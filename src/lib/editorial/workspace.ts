@@ -204,7 +204,7 @@ const DRAFT_FAILED = "('research_failed', 'generation_failed', 'image_generation
  * `unscheduled` (Topics calls it planned).
  */
 function baseSql(tz: string): SQL {
-  const calSource = calendarSourceSql("c");
+  const calSource = calendarSourceSql("c", { splitAi: true }); // Ask the Blog and Promotion apart (D-322)
   // A topic's first source key, a Git article's topic (kind calendar, ref git) as "git" (source-labels.topicSourceKey).
   const topicSource = sql.raw(
     `(select case when s ->> 'kind' = 'calendar' and s ->> 'ref' = 'git' then 'git' else s ->> 'kind' end from jsonb_array_elements(case when jsonb_typeof(t.sources) = 'array' then t.sources else '[]'::jsonb end) s limit 1)`,

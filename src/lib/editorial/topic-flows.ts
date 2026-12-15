@@ -173,6 +173,22 @@ export async function pendingValidation(db?: Db, now = new Date()): Promise<numb
   return r?.busy ? 0 : Number(r?.n ?? 0);
 }
 
+/**
+ * The names of the topics a discovery run hands on (D-322, the owner: "it should list the topic names also"): the
+ * topics validation could take now (`to: "validation"`) or the valid topics waiting for a date (`to: "scheduling"`),
+ * newest first, at most `limit`. Recorded on the run's sync record and listed under "Handed on" in its details.
+ */
+export async function handedOnTitles(to: "validation" | "scheduling", db?: Db, now = new Date(), limit = 20): Promise<string[]> {
+  db ??= await getDb();
+  const where = to === "validation" ? claimable(now) : schedulable(now);
+  // The title the Calendar shows: a person's as written, otherwise the improved one (workspace.ts topicTitle).
+  const persons = sql.raw(`(jsonb_typeof(t.signals -> 'manual') = 'object' or jsonb_typeof(t.signals -> 'edited') in ('object', 'array'))`);
+  const rows = rowsOf<{ title: string }>(
+    await db.execute(sql`select (case when ${persons} then t.title else coalesce(nullif(t.improved_title, ''), t.title) end) as title from seo_topic_candidates t where ${where} order by t.last_seen_at desc, t.title limit ${limit}`),
+  );
+  return rows.map((r) => r.title);
+}
+
 const claimBody = z.object({
   runId: z.string().min(1).max(100),
   /** Topics a person asked to validate (Topics → Validate); empty: the queue. */

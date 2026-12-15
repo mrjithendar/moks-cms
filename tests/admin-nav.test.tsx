@@ -88,6 +88,26 @@ afterEach(() => {
   container.remove();
 });
 
+/** The views the layout lists from the view lists (D-322): their addresses are built, so the source has no literal. */
+async function viewHrefs(): Promise<string[]> {
+  const layout = readFileSync(path.resolve(__dirname, "../src/app/admin/layout.tsx"), "utf8");
+  const v = await import("@/lib/admin-views");
+  const { PROMOTION_VIEWS, promotionViewHref } = await import("@/lib/editorial/calendar-address-keys");
+  const lists: Array<[string, string[]]> = [
+    ["PROMOTION_VIEWS", PROMOTION_VIEWS.map(([view]) => promotionViewHref(view))],
+    ["POST_VIEWS", v.POST_VIEWS.map(([status]) => v.postsViewHref(status))],
+    ["PAGES_TRASH_HREF", [v.PAGES_TRASH_HREF]],
+    ["MEDIA_HISTORY_VIEWS", v.MEDIA_HISTORY_VIEWS.map(([kind]) => v.mediaHistoryHref(kind))],
+    ["COMMENT_VIEWS", v.COMMENT_VIEWS.map(([status]) => `/admin/comments?status=${status}`)],
+    ["MESSAGE_VIEWS", v.MESSAGE_VIEWS.map(([status]) => `/admin/messages?status=${status}`)],
+    ["BOOKING_VIEWS", v.BOOKING_VIEWS.map(([status]) => `/admin/bookings?status=${status}`)],
+    ['profilesHref("writing")', [v.profilesHref("writing")]],
+    ['profilesHref("image")', [v.profilesHref("image")]],
+  ];
+  for (const [name] of lists) expect(layout.includes(name), name).toBe(true);
+  return lists.flatMap(([, hrefs]) => hrefs);
+}
+
 describe("how the menu is arranged (lib/admin-menu.ts)", () => {
   it("is five groups of direct links, in order, with their short names and badge totals (D-305)", () => {
     expect(MENU_GROUPS.map((g) => g.label)).toEqual(["Overview", "Editorial", "SEO intelligence", "AI & automation", "Administration"]);
@@ -95,38 +115,46 @@ describe("how the menu is arranged (lib/admin-menu.ts)", () => {
     expect(groups.map((g) => g.id)).toEqual(["overview", "editorial", "seo", "ai", "admin", "more-operations"]);
     const by = Object.fromEntries(groups.map((g) => [g.id, g]));
     expect(by.overview!.items.map((i) => i.title)).toEqual(["Dashboard", "User manual"]);
-    expect(by.editorial!.items.map((i) => i.title)).toEqual(["Calendar", "Planner", "Discovery", "Review queue", "Results", "Promotion", "Posts", "Media", "Categories", "Comments", "Messages", "Bookings", "Editorial settings", "Content sources"]);
+    expect(by.editorial!.items.map((i) => i.title)).toEqual(["Calendar", "Planner", "Discovery", "Review", "Results", "Promotion", "Posts", "Media", "Categories", "Comments", "Messages", "Bookings", "Settings", "Sources"]);
     expect(by.seo!.items.map((i) => i.title)).toEqual(["Keywords", "Rank tracking", "Backlinks", "Reports"]);
     expect(by.ai!.items.map((i) => i.title)).toEqual(["Skills"]);
     expect(by.admin!.items.map((i) => i.title)).toEqual(["Appearance", "Python practice", "Settings", "Integrations"]);
     expect([by.editorial!.badge, by.seo!.badge]).toEqual([9, 0]);
   });
 
-  it("draws sub-entries only under an entry of their own group, right after it, one level deep (D-315, D-316 to D-320)", () => {
+  it("draws sub-entries only under an entry of their own group, right after it, at most two levels deep (D-315, D-316 to D-320, D-322)", () => {
     const children = MENU_PLACES.filter(([, place]) => place.parent);
+    const parentOf = new Map(MENU_PLACES.map(([href, place]) => [href, place.parent]));
+    const under = (href: string, top: string): boolean => {
+      for (let p = parentOf.get(href); p; p = parentOf.get(p)) if (p === top) return true;
+      return false;
+    };
     for (const [href, place] of children) {
       const at = MENU_PLACES.findIndex(([h]) => h === place.parent);
       expect(at, href).toBeGreaterThanOrEqual(0);
       const [, parent] = MENU_PLACES[at]!;
       expect(parent.group, href).toBe(place.group);
-      expect(parent.parent, href).toBeUndefined();
-      // Between the parent and this entry there are only the parent's other sub-entries.
+      // Two levels at most: a parent's own parent is a top entry (D-322: Promotion's views, History's kinds).
+      if (parent.parent) expect(parentOf.get(parent.parent), href).toBeUndefined();
+      // Between the parent and this entry there are only the parent's other sub-entries and their own.
       const here = MENU_PLACES.findIndex(([h]) => h === href);
       expect(here, href).toBeGreaterThan(at);
-      expect(MENU_PLACES.slice(at + 1, here).every(([, p]) => p.parent === place.parent), href).toBe(true);
+      expect(MENU_PLACES.slice(at + 1, here).every(([h]) => under(h, place.parent!)), href).toBe(true);
     }
     // The Calendar's sub-pages (D-315).
     expect(MENU_PLACES.filter(([, p]) => p.parent === "/admin/calendar").map(([href, p]) => [href, p.title])).toEqual([
       ["/admin/calendar/planner", "Planner"],
       ["/admin/calendar/discovery", "Discovery"],
-      ["/admin/review", "Review queue"],
+      ["/admin/review", "Review"],
       ["/admin/calendar/results", "Results"],
       ["/admin/promotion", "Promotion"],
     ]);
     // The old views that are now part of the list are not entries.
     for (const href of ["/admin/calendar/topics", "/admin/calendar/pipeline"]) expect(MENU_PLACES.some(([h]) => h === href), href).toBe(false);
-    // Every entry is a page of its own: no query, no anchor, no duplicate.
-    expect(MENU_PLACES.filter(([href]) => /[?#]/.test(href)).map(([href]) => href)).toEqual([]);
+    // Every entry is a page of its own: no anchor, no duplicate; an address with a query is a view of a page (D-322),
+    // and only sub-entries have one.
+    expect(MENU_PLACES.filter(([href]) => href.includes("#")).map(([href]) => href)).toEqual([]);
+    for (const [href, place] of MENU_PLACES.filter(([h]) => h.includes("?"))) expect(place.parent, href).toBeDefined();
     expect(new Set(MENU_PLACES.map(([href]) => href)).size).toBe(MENU_PLACES.length);
     expect(MENU_PLACES.every(([, place]) => !("heading" in place))).toBe(true);
     // Pages not built yet are not in the menu.
@@ -164,7 +192,7 @@ describe("how the menu is arranged (lib/admin-menu.ts)", () => {
     const layout = readFileSync(path.resolve(__dirname, "../src/app/admin/layout.tsx"), "utf8");
     const { settingsMenuItems, settingsCategoryHref } = await import("@/lib/settings-areas");
     const inMenu = new Set(SETTINGS_IN_MENU.map((id) => settingsCategoryHref(id)));
-    const listed = [...[...layout.matchAll(/href: "(\/admin[^"]*)"/g)].map((m) => m[1]!), ...settingsMenuItems({ seoAgent: true }).map((i) => i.href).filter((h) => inMenu.has(h))];
+    const listed = [...[...layout.matchAll(/href: "(\/admin[^"]*)"/g)].map((m) => m[1]!), ...settingsMenuItems({ seoAgent: true }).map((i) => i.href).filter((h) => inMenu.has(h)), ...(await viewHrefs())];
     expect(listed.length).toBeGreaterThan(40);
     const placed = new Set(MENU_PLACES.map(([href]) => href));
     expect(listed.filter((href) => !placed.has(href)), "pages without a place in lib/admin-menu.ts (they would show under their old category)").toEqual([]);

@@ -1,25 +1,25 @@
 import Link from "@/components/admin/AdminLink";
 import { Card, PILL_TONES, Stat } from "@/components/admin/ui";
 import { Empty } from "@/components/seo/ui";
-import { discoveryActivity, type ActivityExecution } from "@/lib/editorial/discovery-activity";
-import { ACTIVITY_PERIODS, parseActivityPeriod, sourceName, type ActivityPeriodKey, type ExecutionKind } from "@/lib/editorial/discovery-activity-policy";
+import { DISCOVERY_KEYS } from "@/lib/editorial/calendar-address-keys";
+import { discoveryActivity, resolveDiscoveryScope, type ActivityExecution, type DiscoveryScope } from "@/lib/editorial/discovery-activity";
+import { DISCOVERY_PERIOD_CHOICES, LATEST_RUNS, MAX_CUSTOM_DAYS, parseDiscoveryPeriod, sourceName, type DiscoveryPeriodChoice, type DiscoveryPeriodKey, type ExecutionKind } from "@/lib/editorial/discovery-activity-policy";
 
 /**
- * Discovery Activity (Phase 5, D-309): a self-contained section any admin page can mount, the Calendar workspace
- * first. It reads its own query keys (`activity`, `activityFrom`, `activityTo`) from the page's searchParams and keeps
- * every other key in its links, so it never clashes with the page's own filters.
+ * Discovery Activity (Phase 5, D-309) on Calendar → Discovery. The page has one period (DiscoveryPeriodFilter, keys
+ * `dperiod`, `dfrom`, `dto`), which this section, the Discovery funnel and its Runs table all read: "Latest 10" by
+ * default, or a date period. Links keep every other key of the address.
  *
- *   <DiscoveryActivity query={await searchParams} basePath="/admin/calendar" timeZone={editorialTimeZone()} />
- *
- * A page rendered synchronously (as the page tests do) loads first and renders the view instead:
- *
- *   const activity = await loadDiscoveryActivity(sp);
- *   <DiscoveryActivityView data={activity} query={sp} basePath="/admin/calendar" timeZone={tz} />
+ *   const period = discoveryPeriodOf(query, now, tz);
+ *   const scope = await resolveDiscoveryScope(period, now);
+ *   const activity = await loadDiscoveryActivity(query, { now, timeZone: tz, period, scope });
+ *   <DiscoveryPeriodFilter period={period} query={query} basePath="/admin/calendar/discovery" />
+ *   <DiscoveryActivityView data={activity} query={query} basePath="/admin/calendar/discovery" timeZone={tz} />
  */
 
-export const ACTIVITY_QUERY = { period: "activity", from: "activityFrom", to: "activityTo", all: "activityAll" } as const;
+export const ACTIVITY_QUERY = { period: DISCOVERY_KEYS.period, from: DISCOVERY_KEYS.from, to: DISCOVERY_KEYS.to, all: DISCOVERY_KEYS.all } as const;
 
-/** Runs listed before "Show all": an hourly flow logs about 170 a week, and drawing each with its details made the page slow. */
+/** Runs listed before "Show all" for a date period: an hourly flow logs about 170 a week, and drawing each with its details made the page slow. */
 export const ACTIVITY_LIST_LIMIT = 24;
 
 const KIND_WORDS: Record<ExecutionKind, string> = { succeeded: "Succeeded", failed: "Failed", skipped: "Skipped", running: "Running", cancelled: "Cancelled" };
@@ -34,12 +34,12 @@ function Pill({ tone, children }: { tone: keyof typeof PILL_TONES; children: Rea
   return <span className={`inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset ${PILL_TONES[tone]}`}>{children}</span>;
 }
 
-function hrefWith(basePath: string, query: Record<string, string | undefined>, set: Record<string, string | null>) {
+function hrefWith(basePath: string, query: Record<string, string | undefined>, set: Record<string, string | null>, hash = "#discovery-activity") {
   const q = new URLSearchParams();
   for (const [k, v] of Object.entries(query)) if (typeof v === "string" && !(k in set)) q.set(k, v);
   for (const [k, v] of Object.entries(set)) if (v) q.set(k, v);
   const s = q.toString();
-  return `${basePath}${s ? `?${s}` : ""}#discovery-activity`;
+  return `${basePath}${s ? `?${s}` : ""}${hash}`;
 }
 
 function Execution({ e, tz }: { e: ActivityExecution; tz: string }) {
@@ -86,7 +86,19 @@ function Execution({ e, tz }: { e: ActivityExecution; tz: string }) {
             {(e.pendingValidation > 0 || e.validWaiting > 0) && (
               <>
                 <dt className="text-fg-subtle">Handed on</dt>
-                <dd className="text-fg">{e.pendingValidation > 0 ? `${n(e.pendingValidation)} topics to validation` : `${n(e.validWaiting)} valid topics to scheduling`}</dd>
+                <dd className="text-fg">
+                  {e.pendingValidation > 0 ? `${n(e.pendingValidation)} topics to validation` : `${n(e.validWaiting)} valid topics to scheduling`}
+                  {/* D-322: the names, as recorded on the run (runs from before list only the number). */}
+                  {e.handedOn && e.handedOn.length > 0 && (
+                    <ul className="mt-1 list-disc space-y-0.5 pl-5 text-fg-muted" data-handed-on="">
+                      {e.handedOn.map((t, i) => (
+                        <li key={i} className="[overflow-wrap:anywhere]">
+                          {t}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </dd>
               </>
             )}
             <dt className="text-fg-subtle">Next execution</dt>
@@ -132,31 +144,88 @@ function Execution({ e, tz }: { e: ActivityExecution; tz: string }) {
   );
 }
 
-export type DiscoveryActivityData = { period: ReturnType<typeof parseActivityPeriod>; activity: Awaited<ReturnType<typeof discoveryActivity>> };
+/** The page's one period from its query (`dperiod`, `dfrom`, `dto`), days counted in `timeZone`. */
+export const discoveryPeriodOf = (query: Record<string, string | undefined>, now: Date, timeZone: string) =>
+  parseDiscoveryPeriod({ period: query[DISCOVERY_KEYS.period], from: query[DISCOVERY_KEYS.from], to: query[DISCOVERY_KEYS.to] }, now, timeZone);
 
-/** Reads the section's period from the page's query and loads its records. Pages await this, then render the view. */
-export async function loadDiscoveryActivity(query: Record<string, string | undefined>, now = new Date()): Promise<DiscoveryActivityData> {
-  const period = parseActivityPeriod({ period: query[ACTIVITY_QUERY.period], from: query[ACTIVITY_QUERY.from], to: query[ACTIVITY_QUERY.to] }, now);
-  return { period, activity: await discoveryActivity({ from: period.from, to: period.to, now }) };
+export type DiscoveryActivityData = { period: DiscoveryPeriodChoice; scope: DiscoveryScope; activity: Awaited<ReturnType<typeof discoveryActivity>> };
+
+/**
+ * Reads the page's period from its query and loads this section's records. Pages await this, then render the view;
+ * the Discovery page passes the period and scope it shares with the funnel.
+ */
+export async function loadDiscoveryActivity(
+  query: Record<string, string | undefined>,
+  opts: { now?: Date; timeZone?: string; period?: DiscoveryPeriodChoice; scope?: DiscoveryScope } = {},
+): Promise<DiscoveryActivityData> {
+  const now = opts.now ?? new Date();
+  const period = opts.period ?? discoveryPeriodOf(query, now, opts.timeZone ?? "UTC");
+  const scope = opts.scope ?? (await resolveDiscoveryScope(period, now));
+  return { period, scope, activity: await discoveryActivity({ from: scope.from, to: scope.to, now, limit: scope.latest }) };
 }
 
 /** Loads and renders the section in one step, for a page that mounts it as an async server component. */
 export async function DiscoveryActivity({ query, basePath, timeZone, now = new Date() }: { query: Record<string, string | undefined>; basePath: string; timeZone: string; now?: Date }) {
-  return <DiscoveryActivityView data={await loadDiscoveryActivity(query, now)} query={query} basePath={basePath} timeZone={timeZone} />;
+  return <DiscoveryActivityView data={await loadDiscoveryActivity(query, { now, timeZone })} query={query} basePath={basePath} timeZone={timeZone} />;
 }
 
-/** The section: period picker, the period's recorded numbers, when a source is next due, and the run history. */
+/**
+ * The Discovery page's one period, above Discovery activity and the funnel: Latest 10, Today, This week, Last week,
+ * This month, Last month, or a custom range of days. Changing it closes a selected run and a "Show all" list.
+ */
+export function DiscoveryPeriodFilter({ period, query, basePath }: { period: DiscoveryPeriodChoice; query: Record<string, string | undefined>; basePath: string }) {
+  const own = Object.values(DISCOVERY_KEYS) as string[];
+  const keep = Object.entries(query).filter((e): e is [string, string] => typeof e[1] === "string" && !own.includes(e[0]));
+  const reset = { [DISCOVERY_KEYS.period]: null, [DISCOVERY_KEYS.from]: null, [DISCOVERY_KEYS.to]: null, [DISCOVERY_KEYS.all]: null, [DISCOVERY_KEYS.run]: null };
+  return (
+    <section aria-labelledby="discovery-period-h" className="mb-6 rounded-xl border border-line bg-surface p-4">
+      <h2 id="discovery-period-h" className="mb-2 text-sm font-semibold text-fg">
+        Period <span className="font-normal text-fg-muted">(for Discovery activity, the Discovery funnel and Runs below)</span>
+      </h2>
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        {(Object.keys(DISCOVERY_PERIOD_CHOICES) as DiscoveryPeriodKey[])
+          .filter((k) => k !== "custom")
+          .map((k) => (
+            <Link prefetch={false} key={k} href={hrefWith(basePath, query, { ...reset, [DISCOVERY_KEYS.period]: k === "latest" ? null : k }, "")} aria-current={k === period.key ? "page" : undefined} className={`rounded-full border px-3 py-1 ${k === period.key ? "border-accent text-fg" : "border-line text-fg-muted hover:text-fg"}`}>
+              {DISCOVERY_PERIOD_CHOICES[k]}
+            </Link>
+          ))}
+      </div>
+      <form method="get" action={basePath} className={`mt-3 flex flex-wrap items-end gap-3 rounded-lg border px-3 py-2 text-sm ${period.key === "custom" ? "border-accent" : "border-line"}`}>
+        {keep.map(([k, v]) => (
+          <input key={k} type="hidden" name={k} value={v} />
+        ))}
+        <input type="hidden" name={DISCOVERY_KEYS.period} value="custom" />
+        <span className="font-medium text-fg">Custom range</span>
+        <label className="flex items-center gap-1 text-fg-muted">
+          From <input type="date" name={DISCOVERY_KEYS.from} required defaultValue={period.fromDay ?? undefined} className="rounded border border-line bg-surface px-1 text-fg" />
+        </label>
+        <label className="flex items-center gap-1 text-fg-muted">
+          To <input type="date" name={DISCOVERY_KEYS.to} defaultValue={period.toDay ?? undefined} className="rounded border border-line bg-surface px-1 text-fg" />
+        </label>
+        <button type="submit" className="rounded-full border border-line px-3 py-1 text-fg hover:border-accent">
+          Show range
+        </button>
+      </form>
+      <p className="mt-2 text-xs text-fg-subtle">
+        Showing: {period.label}. {DISCOVERY_PERIOD_CHOICES.latest} is the {LATEST_RUNS} newest runs, whatever their date; the other periods count days in {period.timeZone} time, and a week starts on Monday. A custom range covers at most {MAX_CUSTOM_DAYS} days.
+      </p>
+    </section>
+  );
+}
+
+/** The section: the period's recorded numbers, when a source is next due, and the run history. */
 export function DiscoveryActivityView({ data, query, basePath, timeZone }: { data: DiscoveryActivityData; query: Record<string, string | undefined>; basePath: string; timeZone: string }) {
-  const { period, activity: a } = data;
+  const { period, scope, activity: a } = data;
   const t = a.totals;
-  const keep = Object.entries(query).filter(([k, v]) => typeof v === "string" && !(Object.values(ACTIVITY_QUERY) as string[]).includes(k));
-  const shown = query[ACTIVITY_QUERY.all] === "1" ? a.executions : a.executions.slice(0, ACTIVITY_LIST_LIMIT);
+  const latest = scope.latest !== null;
+  const shown = latest || query[ACTIVITY_QUERY.all] === "1" ? a.executions : a.executions.slice(0, ACTIVITY_LIST_LIMIT);
 
   return (
     <section id="discovery-activity" aria-labelledby="discovery-activity-h" className="mb-6">
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
         <h2 id="discovery-activity-h" className="text-base font-semibold text-fg">
-          Discovery activity <span className="text-sm font-normal text-fg-muted">({period.label.toLowerCase()})</span>
+          Discovery activity <span className="text-sm font-normal text-fg-muted">({period.label})</span>
         </h2>
         <p className="text-sm text-fg-muted">
           Next eligible run:{" "}
@@ -170,49 +239,28 @@ export function DiscoveryActivityView({ data, query, basePath, timeZone }: { dat
         </p>
       </div>
 
-      <div className="mb-4 flex flex-wrap items-end gap-2 text-sm">
-        {(Object.keys(ACTIVITY_PERIODS) as ActivityPeriodKey[])
-          .filter((k) => k !== "custom")
-          .map((k) => (
-            <Link prefetch={false} key={k} href={hrefWith(basePath, query, { [ACTIVITY_QUERY.period]: k, [ACTIVITY_QUERY.from]: null, [ACTIVITY_QUERY.to]: null, [ACTIVITY_QUERY.all]: null })} aria-current={k === period.key ? "page" : undefined} className={`rounded-full border px-3 py-1 ${k === period.key ? "border-accent text-fg" : "border-line text-fg-muted hover:text-fg"}`}>
-              {ACTIVITY_PERIODS[k]}
-            </Link>
-          ))}
-        <form method="get" action={`${basePath}#discovery-activity`} className={`flex flex-wrap items-end gap-2 rounded-full border px-3 py-1 ${period.key === "custom" ? "border-accent" : "border-line"}`}>
-          {keep.map(([k, v]) => (
-            <input key={k} type="hidden" name={k} value={v} />
-          ))}
-          <input type="hidden" name={ACTIVITY_QUERY.period} value="custom" />
-          <label className="flex items-center gap-1 text-fg-muted">
-            From <input type="date" name={ACTIVITY_QUERY.from} required defaultValue={period.fromDay ?? undefined} className="rounded border border-line bg-surface px-1 text-fg" />
-          </label>
-          <label className="flex items-center gap-1 text-fg-muted">
-            To <input type="date" name={ACTIVITY_QUERY.to} defaultValue={period.toDay ?? undefined} className="rounded border border-line bg-surface px-1 text-fg" />
-          </label>
-          <button type="submit" className="text-fg underline">
-            Custom range
-          </button>
-        </form>
-      </div>
-
       <div className="mb-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Stat label="Discovery executions" value={n(t.executions)} hint={`${n(t.succeeded)} successful${t.partial ? ` (${n(t.partial)} partly)` : ""}, ${n(t.failed)} failed, ${n(t.skipped)} skipped${t.running ? `, ${n(t.running)} running` : ""}${t.cancelled ? `, ${n(t.cancelled)} cancelled` : ""}`} />
         <Stat label="Raw topics" value={n(t.raw)} hint={`${n(t.created)} new after ${n(t.exactDuplicates)} exact and ${n(t.semanticDuplicates)} semantic duplicates, ${n(t.seenBefore)} seen before, ${n(t.alreadyCovered)} previously covered`} />
         <Stat label="Valid topics" value={n(t.valid)} hint={`${n(t.irrelevant)} irrelevant, ${n(t.invalid)} invalid; ${n(t.onCalendar)} of the period's topics added to the calendar`} />
-        <Stat label="Scheduled in the period" value={n(t.scheduledInPeriod)} hint={`${n(t.backlogNow)} valid topics in the remaining backlog now`} />
+        <Stat
+          label={latest ? "Scheduled since the oldest of these runs" : "Scheduled in the period"}
+          value={n(t.scheduledInPeriod)}
+          hint={`Topics the scheduling runs gave dates${latest && a.executions.length ? ` since ${when(a.from, timeZone)}` : ""}; ${n(t.backlogNow)} valid topics in the remaining backlog now`}
+        />
       </div>
 
       <Card>
         {a.executions.length ? (
           <>
-            <p className="mb-1 text-sm text-fg-muted">Every run, newest first. Open one for its sources, counts and errors.</p>
+            <p className="mb-1 text-sm text-fg-muted">{latest ? `The ${n(a.executions.length)} newest runs` : "Every run of the period"}, newest first. Open one for its sources, counts and errors.</p>
             {a.truncated && <p className="mb-1 text-sm text-fg-subtle">Only the newest 1,000 runs of this period are listed.</p>}
             <ul className="divide-y divide-line">
               {shown.map((e) => (
                 <Execution key={`${e.at}-${e.runId}`} e={e} tz={timeZone} />
               ))}
             </ul>
-            {shown.length < a.executions.length && (
+            {!latest && shown.length < a.executions.length && (
               <p className="mt-2 text-sm">
                 <Link prefetch={false} className="underline" href={hrefWith(basePath, query, { [ACTIVITY_QUERY.all]: "1" })}>
                   Show all {n(a.executions.length)} runs
@@ -221,7 +269,7 @@ export function DiscoveryActivityView({ data, query, basePath, timeZone }: { dat
             )}
           </>
         ) : (
-          <Empty>No discovery run in this period.</Empty>
+          <Empty>{latest ? "No discovery run on record yet." : "No discovery run in this period."}</Empty>
         )}
       </Card>
     </section>

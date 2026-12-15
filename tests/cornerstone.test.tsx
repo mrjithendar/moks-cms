@@ -207,7 +207,8 @@ describe("the cornerstone flag on a post", () => {
     expect(only).not.toContain("An ordinary article about something else");
     expect(only).toMatch(/<option value="1" selected="">Cornerstone only<\/option>/);
     expect(only).toContain(">Cornerstone</span>");
-    expect(only).toContain("/admin/posts?status=published&amp;cornerstone=1"); // the status tabs keep the filter
+    // The status tabs are menu entries since D-322; the form keeps the status while the filter changes.
+    expect(only).toContain('<input type="hidden" name="status" value="draft"/>');
   });
 
   it("the link graph lists cornerstone articles first", async () => {

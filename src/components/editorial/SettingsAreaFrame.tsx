@@ -13,10 +13,11 @@ const when = (iso: string) =>
  * are recorded there), then the area's content. Since D-310 (Editorial Settings is one page) only the record pages of the
  * Library area (Content sources, Topic categories, Writing & image profiles) use it, under Editorial Settings, with no
  * select of areas. `page`: a record page of the Library area (Content sources…); since D-319 each is a sub-entry of
- * Editorial settings in the menu, so its breadcrumbs are Editorial → Editorial Settings → the page itself. `changed`:
+ * Editorial settings in the menu, so its breadcrumbs are Editorial → Editorial Settings → the page itself. `pageHref`: the page's own address when its
+ * label is not a Library page's (D-322: the writing and the image profiles, one page with `kind`). `changed`:
  * the area's last recorded change (lib/editorial/settings-summaries.ts lastChangeOf), read by the page.
  */
-export function SettingsAreaFrame({ area, page, description, actions, changed, children }: { area: ContentSettingsGroup; page?: string; description?: ReactNode; actions?: ReactNode; changed?: { actor: string; at: string } | null; children: ReactNode }) {
+export function SettingsAreaFrame({ area, page, pageHref, description, actions, changed, children }: { area: ContentSettingsGroup; page?: string; pageHref?: string; description?: ReactNode; actions?: ReactNode; changed?: { actor: string; at: string } | null; children: ReactNode }) {
   return (
     <>
       <AdminHeader
@@ -25,7 +26,7 @@ export function SettingsAreaFrame({ area, page, description, actions, changed, c
         breadcrumbs={[
           { href: "/admin/calendar", label: "Editorial" },
           { href: CALENDAR_SETTINGS_PATH, label: "Editorial Settings" },
-          ...(page ? [{ href: LIBRARY_PAGES.find((p) => p.label === page)?.href ?? contentSettingsGroupHref(area), label: page }] : []),
+          ...(page ? [{ href: pageHref ?? LIBRARY_PAGES.find((p) => p.label === page)?.href ?? contentSettingsGroupHref(area), label: page }] : []),
         ]}
         actions={actions}
       />

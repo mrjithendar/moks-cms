@@ -13,10 +13,9 @@ type Post = { id: string; title: string };
  * Media → Generation history (D-319; the History tab of Generate before): every job with its prompt, crew run, state,
  * time and results, newest first, refreshed while one runs. A job opens on Generate (`?job=`).
  */
-export function History({ posts }: { posts: Post[] }) {
+export function History({ posts, kind = "" }: { posts: Post[]; kind?: "" | "image" | "video" }) {
   const [jobs, setJobs] = useState<JobListItem[] | null>(null);
   const [status, setStatus] = useState("");
-  const [kind, setKind] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -43,15 +42,7 @@ export function History({ posts }: { posts: Post[] }) {
 
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-2 gap-2 sm:max-w-md">
-        <div className="min-w-0">
-          <label className="sr-only" htmlFor="h-kind">Kind</label>
-          <Select id="h-kind" value={kind} onChange={(e) => setKind(e.target.value)}>
-            <option value="">Images and videos</option>
-            <option value="image">Images</option>
-            <option value="video">Videos</option>
-          </Select>
-        </div>
+      <div className="grid gap-2 sm:max-w-xs">
         <div className="min-w-0">
           <label className="sr-only" htmlFor="h-status">State</label>
           <Select id="h-status" value={status} onChange={(e) => setStatus(e.target.value)}>

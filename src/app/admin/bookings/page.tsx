@@ -5,6 +5,7 @@ import { SettingsElsewhere } from "@/components/admin/SettingsParts";
 import { AdminHeader, Card, StatusPill } from "@/components/admin/ui";
 import { Button } from "@/components/ui/form";
 import { adminActor } from "@/lib/admin";
+import { BOOKING_VIEWS, viewTitle } from "@/lib/admin-views";
 import { deleteBooking, listBookings, type BookingFilter } from "@/lib/calcom";
 import { flash } from "@/lib/flash";
 import { effectiveEnv } from "@/lib/runtime-settings";
@@ -32,7 +33,7 @@ export default async function BookingsPage({ searchParams }: { searchParams: Fla
   const [rows, env] = await Promise.all([listBookings(filter), effectiveEnv()]);
   return (
     <>
-      <AdminHeader title="Bookings" description="Meetings booked through Cal.com from the Hire me page, received by webhook. Manage, reschedule or cancel them in Cal.com." />
+      <AdminHeader title={filter === "upcoming" ? "Bookings" : `Bookings · ${viewTitle(BOOKING_VIEWS, filter)}`} description="Meetings booked through Cal.com from the Hire me page, received by webhook. Manage, reschedule or cancel them in Cal.com. Pick a filter under Bookings in the menu." />
       <Flash ok={sp.ok} error={sp.error} />
       {!env.CAL_WEBHOOK_SECRET && (
         <Card>
@@ -42,14 +43,6 @@ export default async function BookingsPage({ searchParams }: { searchParams: Fla
           </p>
         </Card>
       )}
-      <nav aria-label="Filter bookings" className="my-6 flex flex-wrap gap-2">
-        {FILTERS.map((f) => (
-          <Link key={f} href={`/admin/bookings?status=${f}`} aria-current={f === filter ? "page" : undefined}
-            className={`rounded-full px-3 py-1 text-sm font-medium capitalize ${f === filter ? "bg-fg text-canvas" : "border border-slate-200 dark:border-white/10"}`}>
-            {f}
-          </Link>
-        ))}
-      </nav>
       <div className="space-y-4">
         {rows.length === 0 && <p className="text-sm text-slate-500">No bookings.</p>}
         {rows.map((b) => (

@@ -42,6 +42,9 @@ const date = (iso: string, tz: string) => new Date(iso).toLocaleDateString("en-G
 /** A YYYY-MM-DD day (the windows are counted in whole days). */
 const dayLabel = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-GB", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" });
 
+/** One size for every button on the page (the owner asked for no bigger or smaller ones), 2026-12-15. */
+const BUTTON = "sm" as const;
+
 const DEFAULTS: ResultsQuery = { period: "all", source: "", category: "", collection: "", metric: "clicks", sort: "published", dir: "desc" };
 /** The section's address with some values changed: the Calendar's other keys are kept; defaults other than the period are left out. */
 function hrefOf(q: ResultsQuery, patch: Partial<ResultsQuery>, keep: Record<string, string>) {
@@ -126,8 +129,9 @@ export async function loadResults(raw: Raw): Promise<ResultsData> {
  * Editorial → Calendar → Results (D-156, D-216; a section of the Calendar since D-313): what published calendar
  * articles achieved in Search Console and GA4 against the score their topic had, with headline figures, filters, a
  * predicted-against-measured chart, a sortable table with a metric switch, the breakdowns and the topic models. Every
- * number comes from lib/editorial/feedback.ts (resultsView); this only lays it out. Collapsed unless the address asks
- * for it; `keep` is the Calendar's other query keys.
+ * number comes from lib/editorial/feedback.ts (resultsView); this only lays it out. Every button is one size (`BUTTON`),
+ * and the by-source and by-category breakdowns stand one under the other at full width. `keep` is the Calendar's
+ * other query keys.
  */
 export function ResultsSection({ data, raw, timeZone: tz }: { data: ResultsData; raw: Raw; timeZone: string }) {
   const { q, view: v } = data;
@@ -147,16 +151,16 @@ export function ResultsSection({ data, raw, timeZone: tz }: { data: ResultsData;
         Results <span className="text-sm font-normal text-fg-muted">({v.total === 0 ? "no published calendar article yet" : `${n(v.total)} published, ${n(k.measured28)} measured at 28 days`})</span>
       </h2>
       <p className="mt-1 text-sm text-fg-muted">What each published calendar article achieved in Search Console and GA4 in its first 7 and 28 days and in days 29–56, against the score its topic had when it was selected. The topic model learns from these numbers.</p>
-      <div className="mt-3 flex flex-wrap gap-2">
-            <Link href={calendarSettingsHref("topic-ranking")} className={buttonClass("ghost")}>
-              Ranking settings
-            </Link>
-            {v.total > 0 && (
-              <a href={exportHref(q)} className={buttonClass("secondary")} download>
-                Export CSV
-              </a>
-            )}
-            <ApiButton url="/api/admin/editorial/feedback/run" label="Measure and train now" confirm="Measure the calendar articles now and train the topic model? Nothing is changed or published." followHref />
+      <div className="mt-3 flex flex-wrap items-start gap-2">
+        <Link href={calendarSettingsHref("topic-ranking")} className={buttonClass("secondary", BUTTON)}>
+          Ranking settings
+        </Link>
+        {v.total > 0 && (
+          <a href={exportHref(q)} className={buttonClass("secondary", BUTTON)} download>
+            Export CSV
+          </a>
+        )}
+        <ApiButton url="/api/admin/editorial/feedback/run" label="Measure and train now" size={BUTTON} confirm="Measure the calendar articles now and train the topic model? Nothing is changed or published." followHref />
       </div>
       <div className="mt-4">
 
@@ -201,8 +205,8 @@ export function ResultsSection({ data, raw, timeZone: tz }: { data: ResultsData;
                   </select>
                 </label>
               )}
-              <button type="submit" className={buttonClass("primary", "sm")}>Apply</button>
-              {filtered && <Link className={buttonClass("ghost", "sm")} href={hrefOf(q, { period: "all", source: "", category: "", collection: "" }, keep)}>Clear</Link>}
+              <button type="submit" className={buttonClass("primary", BUTTON)}>Apply</button>
+              {filtered && <Link className={buttonClass("secondary", BUTTON)} href={hrefOf(q, { period: "all", source: "", category: "", collection: "" }, keep)}>Clear</Link>}
             </form>
           </Card>
 
@@ -241,9 +245,9 @@ export function ResultsSection({ data, raw, timeZone: tz }: { data: ResultsData;
                   <h3 id="articles-h" className="text-base font-semibold text-fg">
                     Articles ({v.rows.length})
                   </h3>
-                  <nav aria-label="Metric shown in the window columns" className="flex flex-wrap gap-1 text-sm">
+                  <nav aria-label="Metric shown in the window columns" className="flex flex-wrap gap-2">
                     {RESULT_METRICS.map((m) => (
-                      <Link key={m.id} href={hrefOf(q, { metric: m.id }, keep)} aria-current={q.metric === m.id ? "true" : undefined} className={`rounded-md px-2.5 py-1 ${q.metric === m.id ? "bg-surface-sunken font-semibold text-fg" : "text-fg-muted hover:text-fg"}`}>
+                      <Link key={m.id} href={hrefOf(q, { metric: m.id }, keep)} aria-current={q.metric === m.id ? "true" : undefined} className={buttonClass(q.metric === m.id ? "primary" : "secondary", BUTTON)}>
                         {m.label}
                       </Link>
                     ))}
@@ -295,7 +299,7 @@ export function ResultsSection({ data, raw, timeZone: tz }: { data: ResultsData;
               </section>
 
               {(v.bySource.length > 1 || v.byCategory.length > 1) && (
-                <div className="grid gap-4 xl:grid-cols-2">
+                <div className="grid grid-cols-1 gap-4">
                   {v.bySource.length > 1 && <Breakdown title="By source" groups={v.bySource} label={sourceLabel} />}
                   {v.byCategory.length > 1 && <Breakdown title="By category" groups={v.byCategory} label={categoryLabel} />}
                 </div>

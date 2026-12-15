@@ -5,7 +5,7 @@ import { DISCOVERY_SOURCES } from "./discovery-policy";
 import { getDiscoveryConfig, sourceDue, sourceStates } from "./discovery";
 import { funnelOf, runTopics } from "./discovery-funnel";
 import { outcomeCounts } from "./discovery-funnel-policy";
-import { explainRun, kindOf, nextEligible, runCounts, summarize, type Execution, type ExecutionKind, type SourceOutcome } from "./discovery-activity-policy";
+import { explainRun, kindOf, nextEligible, runCounts, summarize, type DiscoveryPeriodChoice, type Execution, type ExecutionKind, type SourceOutcome } from "./discovery-activity-policy";
 
 /**
  * Discovery Activity (Phase 5, D-309): every find_content_topics_flow run in a period, from seo_flow_runs (so a run
@@ -18,6 +18,12 @@ import { explainRun, kindOf, nextEligible, runCounts, summarize, type Execution,
 const MAX_RUNS = 1000;
 
 type FlowRow = { run_id: string; status: string; outcome: string | null; result: Record<string, unknown> | null; error: string | null; triggered_by: string; actor: string | null; started_at: string; finished_at: string | null };
+/** The topic names a run handed on (D-322), as discovery.ts records them; at most 20 short strings. */
+const handedOnOf = (detail: Record<string, unknown> | null | undefined): string[] => {
+  const v = detail?.handedOn;
+  return Array.isArray(v) ? v.filter((t): t is string => typeof t === "string" && t.length > 0).slice(0, 20).map((t) => t.slice(0, 300)) : [];
+};
+
 type JobRow = { started_at: string; status: string; trigger: string; error: string | null; correlation_id: string | null; actor: string | null; detail: Record<string, unknown> | null };
 
 const iso = (v: unknown) => new Date(String(v)).toISOString();
@@ -65,8 +71,53 @@ export type DiscoveryActivity = {
   next: ReturnType<typeof nextEligible> & { enabled: boolean; reasons: Record<string, string | null> };
 };
 
-/** The period's discovery executions, newest first, with their totals and when a source is next due. */
-export async function discoveryActivity(opts: { from: Date; to: Date; now?: Date }, db?: Db): Promise<DiscoveryActivity> {
+/**
+ * What the Discovery page's period covers in records: a window, and for "Latest 10" the newest runs themselves (their
+ * ids, so the funnel reads exactly those runs). Discovery activity, the funnel and its Runs table all use one scope.
+ */
+export type DiscoveryScope = {
+  from: Date;
+  to: Date;
+  /** "Latest 10": list at most this many runs, newest first; null for a date period. */
+  latest: number | null;
+  /** "Latest 10": the ids of those runs (flow runs and older sync records); null for a date period. */
+  runIds: string[] | null;
+};
+
+/**
+ * The newest `n` discovery runs, whatever their date: find_content_topics_flow runs, and sync records with no flow run
+ * (runs from before the workflow engine). Newest first.
+ */
+export async function latestDiscoveryRuns(n: number, db?: Db): Promise<{ id: string | null; at: string }[]> {
+  db ??= await getDb();
+  const rows = rowsOf<{ id: string | null; started_at: string }>(
+    await db.execute(sql`
+      select id, started_at from (
+        select run_id::text as id, started_at from seo_flow_runs where flow_name = 'find_content_topics_flow'
+        union all
+        select j.correlation_id as id, j.started_at from seo_sync_jobs j
+        where j.job_type = 'editorial_discovery' and not exists (select 1 from seo_flow_runs r where r.flow_name = 'find_content_topics_flow' and r.run_id::text = j.correlation_id)
+      ) t order by started_at desc limit ${n}`),
+  );
+  return rows.map((r) => ({ id: r.id, at: iso(r.started_at) }));
+}
+
+/** The page's period as records: a date period as it is; "Latest 10" as the window from the oldest of those runs to now. */
+export async function resolveDiscoveryScope(period: DiscoveryPeriodChoice, now: Date, db?: Db): Promise<DiscoveryScope> {
+  if (period.latest === null && period.from && period.to) return { from: period.from, to: period.to, latest: null, runIds: null };
+  const n = period.latest ?? 10;
+  const runs = await latestDiscoveryRuns(n, db);
+  const oldest = runs.at(-1);
+  // To just after the newest run, or now: whichever is later (a clock a little behind the database's still lists it).
+  const to = runs[0] ? new Date(Math.max(now.getTime(), Date.parse(runs[0].at) + 1)) : now;
+  return { from: oldest ? new Date(oldest.at) : now, to, latest: n, runIds: runs.flatMap((r) => (r.id ? [r.id] : [])) };
+}
+
+/**
+ * The period's discovery executions, newest first, with their totals and when a source is next due. With `limit`,
+ * only the newest that many are listed and counted ("Latest 10").
+ */
+export async function discoveryActivity(opts: { from: Date; to: Date; now?: Date; limit?: number | null }, db?: Db): Promise<DiscoveryActivity> {
   db ??= await getDb();
   const now = opts.now ?? new Date();
   const from = opts.from.toISOString();
@@ -121,6 +172,7 @@ export async function discoveryActivity(opts: { from: Date; to: Date; now?: Date
         outcomes: outcomeCounts(byRun.get(r.run_id) ?? []),
         pendingValidation: Number(result?.pending_validation ?? 0) || 0,
         validWaiting: Number(result?.valid_waiting ?? 0) || 0,
+        handedOn: handedOnOf(job?.detail),
       };
     }),
     ...orphans.map(
@@ -142,7 +194,9 @@ export async function discoveryActivity(opts: { from: Date; to: Date; now?: Date
         validWaiting: 0,
       }),
     ),
-  ].sort((a, b) => b.at.localeCompare(a.at));
+  ]
+    .sort((a, b) => b.at.localeCompare(a.at))
+    .slice(0, opts.limit ?? undefined);
 
   const executions = base.map((e, i): ActivityExecution => ({ ...e, kind: kindOf(e), explanation: explainRun(e), counts: runCounts(e), nextRunAt: i > 0 ? base[i - 1]!.at : null }));
   const due = DISCOVERY_SOURCES.map((k) => {

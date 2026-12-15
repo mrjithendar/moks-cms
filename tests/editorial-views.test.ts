@@ -291,26 +291,32 @@ describe("calendar filters and workspace navigation", () => {
     }
   });
 
-  it("Content sources, Topic categories and Writing & image profiles are record pages under Editorial settings (D-211, D-319)", async () => {
+  it("Content sources, Topic categories and the writing and image profiles are record pages under Editorial settings (D-211, D-319, D-322)", async () => {
     const pages = [
       ["sources", "Content sources"],
       ["topics", "Topic categories"],
-      ["profiles", "Writing &amp; image profiles"],
+      ["profiles", "Writing profiles"],
     ] as const;
     for (const [dir, label] of pages) {
-      const P = (await import(/* @vite-ignore */ `@/app/admin/(growth)/content/${dir}/page`)).default as unknown as () => Promise<React.ReactElement>;
-      const html = renderToStaticMarkup(await P());
+      const P = (await import(/* @vite-ignore */ `@/app/admin/(growth)/content/${dir}/page`)).default as unknown as (p: { searchParams: Promise<{ kind?: string }> }) => Promise<React.ReactElement>;
+      const html = renderToStaticMarkup(await P({ searchParams: Promise.resolve({ kind: "writing" }) }));
       expect(html, dir).not.toContain('aria-label="Content settings"');
       expect(html, dir).toMatch(new RegExp(`<h1[^>]*>${label}</h1>`));
       // A sub-entry of Editorial settings (D-319): Editorial → Editorial Settings → the page in the breadcrumbs.
-      expect(html, dir).toMatch(new RegExp(`href="/admin/calendar/settings">Editorial Settings</a>[\\s\\S]*href="/admin/content/${dir}">${label}</a>`));
+      const own = dir === "profiles" ? "/admin/content/profiles\\?kind=writing" : `/admin/content/${dir}`;
+      expect(html, dir).toMatch(new RegExp(`href="/admin/calendar/settings">Editorial Settings</a>[\\s\\S]*href="${own}">${label}</a>`));
     }
-    // Profiles: writing and image profiles one after the other, no tabs.
-    const Profiles = (await import("@/app/admin/(growth)/content/profiles/page")).default as unknown as () => Promise<React.ReactElement>;
-    const profiles = renderToStaticMarkup(await Profiles());
-    expect(profiles).not.toContain('role="tablist"');
-    expect(profiles).toMatch(/<h3[^>]*>Writing profiles<\/h3>[\s\S]*<h3[^>]*>Image profiles<\/h3>/);
-    expect(profiles.match(/Playground \(A\/B\)/g)).toHaveLength(1); // writing profiles only, as before
+    // Profiles: since D-322 the writing and the image profiles are two menu entries, each this page with `kind`; no tabs.
+    const Profiles = (await import("@/app/admin/(growth)/content/profiles/page")).default as unknown as (p: { searchParams: Promise<{ kind?: string }> }) => Promise<React.ReactElement>;
+    const writing = renderToStaticMarkup(await Profiles({ searchParams: Promise.resolve({ kind: "writing" }) }));
+    const image = renderToStaticMarkup(await Profiles({ searchParams: Promise.resolve({ kind: "image" }) }));
+    for (const profiles of [writing, image]) expect(profiles).not.toContain('role="tablist"');
+    expect(writing).toMatch(/<h3[^>]*>Writing profiles<\/h3>/);
+    expect(writing).not.toMatch(/<h3[^>]*>Image profiles<\/h3>/);
+    expect(image).toMatch(/<h3[^>]*>Image profiles<\/h3>/);
+    expect(writing.match(/Playground \(A\/B\)/g)).toHaveLength(1); // writing profiles only, as before
+    expect(image).not.toContain("Playground (A/B)");
+    await expect(Profiles({ searchParams: Promise.resolve({}) })).rejects.toThrow();
   });
 
   it("SEO pages that show one resource in different ways are views of one menu entry, picked in one select above the page; no tabs, no second sidebar (D-312, D-318)", async () => {
@@ -384,7 +390,7 @@ describe("Discovery, a Calendar sub-page (D-304, D-314, D-315)", () => {
     await discovery.saveCandidates({ runId: "run-f", candidates: [{ title: "Kubernetes in-place pod resize in production", sources: [{ kind: "news", ref: "c1" }], signals: {} }] });
     await discovery.discoveryFinish({ runId: "run-f", status: "succeeded", topics: 1, created: 1, sources: { news: { status: "succeeded", found: 3 } }, funnel: { raw: 3, exactDuplicates: 1, alreadyCovered: 1, created: 1, stored: 2, drops: [{ title: "An old post", reason: "repeats a published article" }] } });
     const { DiscoverySection, loadDiscoverySection } = await import("@/components/editorial/workspace/DiscoverySection");
-    const raw = { ddays: "7", drun: "run-f", status: "all" };
+    const raw = { dperiod: "this_week", drun: "run-f", status: "all" };
     const html = renderToStaticMarkup(DiscoverySection({ data: await loadDiscoverySection(raw), raw, timeZone: "UTC" }));
     expect(html).toContain('<section id="discovery"');
     expect(html).toContain("Discovery funnel");
@@ -392,16 +398,22 @@ describe("Discovery, a Calendar sub-page (D-304, D-314, D-315)", () => {
     expect(html).toContain("Waiting for validation");
     expect(html).toContain("An old post");
     expect(html).toContain("Competitor intelligence");
-    expect(html).toContain('href="/admin/calendar/discovery?status=all&amp;ddays=7&amp;drun=run-f#run"');
-    const badRaw = { ddays: "999", drun: "<script>" };
+    expect(html).toContain('href="/admin/calendar/discovery?dperiod=this_week&amp;status=all&amp;drun=run-f#run"');
+    const badRaw = { dperiod: "999", drun: "<script>" };
     const bad = renderToStaticMarkup(DiscoverySection({ data: await loadDiscoverySection(badRaw), raw: badRaw, timeZone: "UTC" }));
     expect(bad).not.toContain("<script>");
-    // Its own page: an old address with days and run moves to its keys; a plain one shows the funnel.
+    // Its own page: an old address (days and run, ddays, Discovery activity's period) moves to the one period's keys;
+    // a plain one shows the period filter, Discovery activity and the funnel, Latest 10 by default.
     const Discovery = (await import("@/app/admin/(growth)/calendar/discovery/page")).default as unknown as (p: { searchParams: Promise<Record<string, string>> }) => Promise<unknown>;
-    await expect(Discovery({ searchParams: Promise.resolve({ days: "30", run: "run-f" }) })).rejects.toMatchObject({ digest: "NEXT_REDIRECT;replace;/admin/calendar/discovery?ddays=30&drun=run-f#run;307;" });
-    const page = renderToStaticMarkup((await Discovery({ searchParams: Promise.resolve({ ddays: "7" }) })) as React.ReactElement);
+    await expect(Discovery({ searchParams: Promise.resolve({ days: "30", run: "run-f" }) })).rejects.toMatchObject({ digest: "NEXT_REDIRECT;replace;/admin/calendar/discovery?dperiod=this_month&drun=run-f#run;307;" });
+    await expect(Discovery({ searchParams: Promise.resolve({ ddays: "7" }) })).rejects.toMatchObject({ digest: "NEXT_REDIRECT;replace;/admin/calendar/discovery?dperiod=this_week;307;" });
+    await expect(Discovery({ searchParams: Promise.resolve({ activity: "24h" }) })).rejects.toMatchObject({ digest: "NEXT_REDIRECT;replace;/admin/calendar/discovery?dperiod=today;307;" });
+    const page = renderToStaticMarkup((await Discovery({ searchParams: Promise.resolve({}) })) as React.ReactElement);
     expect(page).toMatch(/<h1[^>]*>Discovery<\/h1>/);
     expect(page).toContain("Discovery funnel");
+    expect(page).toContain("Discovery activity");
+    expect(page).toMatch(/aria-current="page"[^>]*>Latest 10</);
+    expect(page.match(/Custom range/g)).toHaveLength(1);
   });
 });
 
@@ -444,8 +456,9 @@ describe("Review queue and Promotion are Calendar sub-pages; the quality report 
     expect(open).not.toContain('role="tab"');
     const promo = renderToStaticMarkup(PromotionSection({ data: await loadPromotion({ pshow: "ideas" }), raw: { pshow: "ideas" } }));
     expect(promo).toContain('<section id="promotion"');
-    expect(promo).toContain('action="/admin/promotion"');
-    expect(promo).toMatch(/<select name="pshow"[^>]*>/);
+    // Promotion's views are menu sub-items since 2026-12-15 (pshow in the address): no Show drop-down, no tabs.
+    expect(promo).not.toContain('name="pshow"');
+    expect(promo).not.toContain("<select");
     expect(promo).not.toContain('role="tab"');
     expect(renderToStaticMarkup(PromotionSection({ data: await loadPromotion({}), raw: {} }))).not.toContain("<details id=\"promotion\"");
   });

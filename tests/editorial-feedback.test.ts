@@ -167,6 +167,10 @@ describe("calendar article outcomes (D-156)", () => {
       // Two sources (manual and the topic's) and one category: the source breakdown is drawn, the category one is not.
       expect(html).toContain("By source");
       expect(html).not.toContain("By category");
+      // 2026-12-15: one button size on the page (sm: min-h-9 px-3), and the breakdowns stack, never side by side.
+      expect(html).not.toMatch(/min-h-1[12] px-[45]/);
+      for (const label of ["Ranking settings", "Export CSV", "Measure and train now", "Apply", "Clicks"]) expect(html).toMatch(new RegExp(`class="[^"]*min-h-9 px-3 text-sm[^"]*"[^>]*>(<[^>]+>)*${label}<`));
+      expect(html).not.toContain("xl:grid-cols-2");
 
       const impressions = renderToStaticMarkup(await Page({ searchParams: Promise.resolve({ rmetric: "impressions", rsource: "manual", status: "published" }) }));
       // Its links keep the address's other keys.

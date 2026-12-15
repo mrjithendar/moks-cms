@@ -86,8 +86,8 @@ export default async function CommentsPage({ searchParams }: { searchParams: Fla
   return (
     <>
       <AdminHeader
-        title="Comments"
-        description="Review new and reported comments, and open, lock or close the discussion on each post. Every decision is recorded in the audit log. Comment text is shown here as plain text."
+        title={tab === "pending" ? "Comments" : `Comments · ${tabLabels[tab]}`}
+        description={`Review new and reported comments, and open, lock or close the discussion on each post. ${counts.pending} pending and ${counts.reported} reported now; pick a filter under Comments in the menu. Every decision is recorded in the audit log. Comment text is shown here as plain text.`}
       />
       <Flash ok={sp.ok} error={sp.error} />
 
@@ -117,27 +117,6 @@ export default async function CommentsPage({ searchParams }: { searchParams: Fla
         )}
       </Card>
 
-      <nav aria-label="Filter comments" className="mb-6 flex flex-wrap gap-2">
-        {TABS.map((s) => {
-          const badge = s === "pending" ? counts.pending : s === "reported" ? counts.reported : 0;
-          return (
-            <Link
-              key={s}
-              href={`/admin/comments?status=${s}`}
-              aria-current={s === tab ? "page" : undefined}
-              className={`inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 text-sm font-medium ${s === tab ? "bg-fg text-canvas" : "border border-line text-fg-muted hover:text-fg"}`}
-            >
-              {tabLabels[s]}
-              {badge > 0 && (
-                <span className="rounded-full bg-accent px-1.5 text-xs font-semibold text-on-accent">
-                  {badge}
-                  <span className="sr-only"> need attention</span>
-                </span>
-              )}
-            </Link>
-          );
-        })}
-      </nav>
 
       {tab === "discussions" ? <Discussions actor={actor} q={sp.q ?? ""} /> : <Queue actor={actor} filter={tab} isAdmin={isAdmin} />}
     </>

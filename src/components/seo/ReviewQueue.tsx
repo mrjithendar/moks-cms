@@ -4,7 +4,8 @@ import Link from "@/components/admin/AdminLink";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Dialog } from "@/components/admin/Dialog";
-import { Alert, Button } from "@/components/ui/form";
+import { Table, td, th } from "@/components/admin/ui";
+import { Alert, Button, buttonClass } from "@/components/ui/form";
 import { PriorityBadge, StatusBadge } from "./badges";
 
 export type QueueItem = {
@@ -34,6 +35,9 @@ export type QueueItem = {
   agent?: { status: string; node: string | null; outcome: string | null } | null;
 };
 
+/** Drafts that can be ticked: regenerated (waiting or failed) or rejected (also scheduled). */
+const SELECTABLE = ["ready_for_review", "generation_failed", "scheduled"];
+
 const ago = (iso: string | null) => {
   if (!iso) return "—";
   const d = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 86_400_000));
@@ -41,8 +45,9 @@ const ago = (iso: string | null) => {
 };
 
 /**
- * The review queue. Cards on phones, dense rows from `md` up. Selected drafts can be rejected or regenerated together;
- * approving is always one article at a time, from its diff view.
+ * The review queue as a table with aligned columns (Title, Kind, Status, Priority, Changes, Updated and Open); on a narrow
+ * screen it scrolls sideways inside its frame. Selected drafts can be rejected or regenerated together; approving is
+ * always one article at a time, from its diff view.
  */
 export function ReviewQueue({ items }: { items: QueueItem[] }) {
   const router = useRouter();
@@ -51,7 +56,9 @@ export function ReviewQueue({ items }: { items: QueueItem[] }) {
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const selectable = items.filter((i) => ["ready_for_review", "generation_failed", "scheduled"].includes(i.status));
+  const selectable = items.filter((i) => SELECTABLE.includes(i.status));
+  const allTicked = selected.size > 0 && selected.size === selectable.length;
+  const tickAll = (on: boolean) => setSelected(on ? new Set(selectable.map((i) => i.id)) : new Set());
   const toggle = (id: string) => setSelected((s) => {
     const n = new Set(s);
     if (n.has(id)) n.delete(id);
@@ -93,7 +100,7 @@ export function ReviewQueue({ items }: { items: QueueItem[] }) {
       {selectable.length > 0 && (
         <div className="mb-3 flex flex-wrap items-center gap-3 text-sm">
           <label className="flex min-h-11 items-center gap-2">
-            <input type="checkbox" className="h-4 w-4" checked={selected.size > 0 && selected.size === selectable.length} onChange={(e) => setSelected(e.target.checked ? new Set(selectable.map((i) => i.id)) : new Set())} />
+            <input type="checkbox" className="h-4 w-4" checked={allTicked} onChange={(e) => tickAll(e.target.checked)} />
             Select all
           </label>
           <Button variant="secondary" size="sm" disabled={!selected.size || busy} onClick={() => void bulkRegenerate()}>Regenerate {selected.size || ""} selected</Button>
@@ -101,50 +108,72 @@ export function ReviewQueue({ items }: { items: QueueItem[] }) {
           <span className="text-xs text-fg-subtle">Approval is per article, from its review page.</span>
         </div>
       )}
-      <ul className="grid gap-3 md:gap-0 md:divide-y md:divide-line md:overflow-hidden md:rounded-xl md:border md:border-line md:bg-surface">
+      <Table
+        head={
+          <tr>
+            <th className={`${th} w-10`}>
+              {selectable.length > 0 && <input type="checkbox" aria-label="Select all drafts" className="h-4 w-4" checked={allTicked} onChange={(e) => tickAll(e.target.checked)} />}
+            </th>
+            <th className={th}>Title</th>
+            <th className={th}>Kind</th>
+            <th className={th}>Status</th>
+            <th className={th}>Priority</th>
+            <th className={th}>Changes</th>
+            <th className={th}>Updated</th>
+            <th className={th}><span className="sr-only">Action</span></th>
+          </tr>
+        }
+      >
         {items.map((i) => (
-          <li key={i.id} className="relative rounded-xl border border-line bg-surface p-4 md:rounded-none md:border-0 md:px-4 md:py-3 md:hover:bg-surface-muted">
-            <div className="flex items-start gap-3">
-              {["ready_for_review", "generation_failed", "scheduled"].includes(i.status) && (
-                <input type="checkbox" aria-label={`Select ${i.title}`} className="relative z-10 mt-1 h-5 w-5 shrink-0 md:h-4 md:w-4" checked={selected.has(i.id)} onChange={() => toggle(i.id)} />
+          <tr key={i.id}>
+            <td className={`${td} w-10`}>
+              {SELECTABLE.includes(i.status) && (
+                <input type="checkbox" aria-label={`Select ${i.title}`} className="mt-0.5 h-4 w-4" checked={selected.has(i.id)} onChange={() => toggle(i.id)} />
               )}
-              <div className="min-w-0 flex-1 md:grid md:grid-cols-[minmax(0,2.2fr)_minmax(0,1.2fr)_auto] md:items-center md:gap-4">
-                <div className="min-w-0">
-                  <Link href={`/admin/review/${i.id}`} className="font-semibold text-fg after:absolute after:inset-0 hover:underline [overflow-wrap:anywhere]">{i.title}</Link>
-                  <p className="mt-0.5 truncate text-xs text-fg-subtle">{i.path}</p>
-                  {i.evidence[0] && <p className="mt-1 line-clamp-2 text-sm text-fg-muted">{i.evidence[0]}</p>}
-                  {i.status === "generation_failed" && i.failureReason && <p className="mt-1 text-sm text-danger">{i.failureReason}</p>}
-                  {i.news && (
-                    <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-fg-subtle">
-                      <span className="rounded-full bg-sky-100 px-2 py-0.5 font-semibold text-info-strong dark:bg-sky-400/15">News</span>
-                      <span>{i.news.job}{i.news.mode === "digest" ? " · digest" : ""}</span>
-                      {i.news.score !== null && <span className="tabular-nums">· score {i.news.score.toFixed(2)}</span>}
-                      <span className={i.news.ageHours >= 48 ? "font-medium text-warning-strong" : ""}>· {i.news.ageHours < 1 ? "just now" : i.news.ageHours < 48 ? `${i.news.ageHours} h old` : `${Math.round(i.news.ageHours / 24)} days old: may be stale`}</span>
-                    </p>
-                  )}
-                  {(i.kind === "new_article" || i.agent) && !i.news && (
-                    <p className="mt-1 text-xs text-fg-subtle">
-                      {i.kind === "new_article" ? "New article (editorial crew)" : "Optimization crew"}
+            </td>
+            <td className={`${td} min-w-72 max-w-xl`}>
+              <Link href={`/admin/review/${i.id}`} className="font-semibold text-fg hover:underline [overflow-wrap:anywhere]">{i.title}</Link>
+              <span className="block truncate text-xs text-fg-subtle">{i.path}</span>
+              {i.evidence[0] && <span className="mt-1 line-clamp-2 block text-sm text-fg-muted">{i.evidence[0]}</span>}
+              {i.status === "generation_failed" && i.failureReason && <span className="mt-1 block text-sm text-danger">{i.failureReason}</span>}
+            </td>
+            <td className={`${td} min-w-40`}>
+              {i.news ? (
+                <>
+                  <span className="rounded-full bg-sky-100 px-2 py-0.5 text-xs font-semibold text-info-strong dark:bg-sky-400/15">News</span>
+                  <span className="mt-1 block text-xs text-fg-subtle">
+                    {i.news.job}{i.news.mode === "digest" ? " · digest" : ""}
+                    {i.news.score !== null && <span className="tabular-nums"> · score {i.news.score.toFixed(2)}</span>}
+                  </span>
+                  <span className={`block text-xs ${i.news.ageHours >= 48 ? "font-medium text-warning-strong" : "text-fg-subtle"}`}>{i.news.ageHours < 1 ? "just now" : i.news.ageHours < 48 ? `${i.news.ageHours} h old` : `${Math.round(i.news.ageHours / 24)} days old: may be stale`}</span>
+                </>
+              ) : (
+                <>
+                  <span className="text-sm text-fg">{i.kind === "new_article" ? "New article" : "Optimisation"}</span>
+                  {(i.kind === "new_article" || i.agent) && (
+                    <span className="block text-xs text-fg-subtle">
+                      {i.kind === "new_article" ? "Editorial crew" : "Optimization crew"}
                       {i.agent ? ` · ${i.agent.outcome === "draft_ready" ? "waiting for your review" : i.agent.status === "running" || i.agent.status === "queued" ? `working${i.agent.node ? ` (${i.agent.node.replace(/_/g, " ")})` : ""}` : (i.agent.outcome ?? i.agent.status).replace(/_/g, " ")}` : ""}
-                    </p>
+                    </span>
                   )}
-                </div>
-                <div className="mt-3 md:mt-0">
-                  <p className="text-sm font-medium text-fg tabular-nums">{i.changeCount ? `${i.changeCount} change${i.changeCount === 1 ? "" : "s"}` : i.status === "generating" ? (i.inBatch ? "In this week's batch…" : "Generating…") : "—"}</p>
-                  {i.breakdown && <p className="text-xs text-fg-subtle">{i.breakdown}</p>}
-                  {i.errorFlags > 0 && <p className="text-xs font-medium text-danger">{i.errorFlags} change{i.errorFlags === 1 ? " needs" : "s need"} attention</p>}
-                </div>
-                <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-fg-subtle md:mt-0 md:justify-end">
-                  <StatusBadge status={i.status} />
-                  <PriorityBadge band={i.band} />
-                  <span className="whitespace-nowrap">{ago(i.generatedAt ?? i.createdAt)}</span>
-                  {i.changeCount > 0 && <span className="whitespace-nowrap">~{i.reviewMinutes} min</span>}
-                </div>
-              </div>
-            </div>
-          </li>
+                </>
+              )}
+            </td>
+            <td className={`${td} whitespace-nowrap`}><StatusBadge status={i.status} /></td>
+            <td className={`${td} whitespace-nowrap`}><PriorityBadge band={i.band} /></td>
+            <td className={`${td} min-w-36`}>
+              <span className="block font-medium text-fg tabular-nums">{i.changeCount ? `${i.changeCount} change${i.changeCount === 1 ? "" : "s"}` : i.status === "generating" ? (i.inBatch ? "In this week's batch…" : "Generating…") : "—"}</span>
+              {i.breakdown && <span className="block text-xs text-fg-subtle">{i.breakdown}</span>}
+              {i.errorFlags > 0 && <span className="block text-xs font-medium text-danger">{i.errorFlags} change{i.errorFlags === 1 ? " needs" : "s need"} attention</span>}
+              {i.changeCount > 0 && <span className="block text-xs text-fg-subtle">~{i.reviewMinutes} min to review</span>}
+            </td>
+            <td className={`${td} whitespace-nowrap`}>{ago(i.generatedAt ?? i.createdAt)}</td>
+            <td className={`${td} text-right`}>
+              <Link href={`/admin/review/${i.id}`} className={buttonClass("secondary", "sm")} aria-label={`Open ${i.title}`}>Open</Link>
+            </td>
+          </tr>
         ))}
-      </ul>
+      </Table>
       <Dialog open={open} onClose={() => setOpen(false)} title={`Reject ${selected.size} draft${selected.size === 1 ? "" : "s"}?`} size="md" footer={<div className="flex justify-end gap-2"><Button variant="secondary" onClick={() => setOpen(false)}>Cancel</Button><Button variant="danger" loading={busy} onClick={bulkReject}>Reject</Button></div>}>
         <p className="text-sm text-fg-muted">Nothing is published. The recommendations stay open, so a future draft can address them differently.</p>
         <label className="mt-3 grid gap-1 text-sm text-fg">Reason (optional, used to improve future drafts)

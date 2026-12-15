@@ -34,6 +34,14 @@ sections further down describe the menu before D-305 and are kept as history.
   (`admin_nav`, `subs`). An entry nobody touched shows its sub-items while it is the current page; while one of its
   sub-items is the current page they are always shown, so the current page is never hidden (`subsShown` in
   `src/lib/admin-menu.ts`). Before D-321 sub-items were always shown.
+- **Views are sub-items too (D-322, the owner's round-2 request: "Remove tabs … add as submenus").** Posts lists
+  Published, Drafts, All, In review, Scheduled, Archived, Trash and Bulk SEO; Pages lists Trash; Comments, Messages
+  and Bookings list their views; Media → History lists Images and Videos; Calendar → Promotion lists its five views.
+  A view is a menu entry whose address carries a query (`src/lib/admin-views.ts`); an entry can sit two levels down
+  (`ancestors` and `depth` in `arrangeMenu`), and every level above the current page stays open. No list page has a
+  row of tabs. Renamed in the same change: Review queue → Review, Generation history → History, Editorial settings →
+  Settings, Content sources → Sources, Topic categories → Categories, and Writing & image profiles became Writing
+  profiles and Image profiles.
 - **Calendar and its sub-items (D-315).** Calendar (the content list) is followed by Planner, Discovery, Review queue,
   Results and Promotion, drawn indented under it and always shown (`parent` in `src/lib/admin-menu.ts`). The review
   badge is on Review queue. (Until D-315 Calendar was one link: first with a Calendar view select, D-305, then one long

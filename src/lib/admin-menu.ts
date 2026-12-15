@@ -9,7 +9,10 @@
  * Since D-305 (the admin redesign, phase 2) the menu is five groups and nothing else: Overview, Editorial, SEO
  * intelligence, AI & automation and Administration. Only a group opens; every entry in it is a direct link to a page.
  * An entry's own pages are entries too (`parent`), drawn indented right under it, one
- * level deep: the Calendar's first (D-315, the owner's request), then every group's (D-316 to D-320). A sub-entry
+ * level deep: the Calendar's first (D-315, the owner's request), then every group's (D-316 to D-320). Since D-322 a
+ * sub-entry can have sub-entries of its own (Calendar → Promotion → its views, Media → History → Images and Videos),
+ * drawn one step further in; that is the deepest the menu goes. Views that were tabs or a Show filter on a page (Posts'
+ * statuses, Comments', Messages' and Bookings' filters, Pages' trash) are sub-entries too, as links with a query. A sub-entry
  * whose parent this person cannot see stands on its own. A button beside an entry opens and folds its sub-entries
  * (D-321, `subsShown`). No horizontal tabs. Views that are not pages of their own
  * (the keyword views, Appearance's sections, the other settings categories) are chosen on the page.
@@ -18,6 +21,8 @@
  */
 
 import { libraryPageOf } from "./content-settings";
+import { PROMOTION_VIEWS, promotionViewHref } from "./editorial/calendar-address-keys";
+import { BOOKING_VIEWS, COMMENT_VIEWS, MEDIA_HISTORY_VIEWS, MESSAGE_VIEWS, mediaHistoryHref, PAGES_TRASH_HREF, POST_VIEWS, postsViewHref, profilesHref } from "./admin-views";
 import { CALENDAR_SETTINGS_PATH, editorialSettingsPagePath, settingsCategoryHref, settingsPartHref, type SettingsCategoryId } from "./settings-areas";
 
 export type NavItem = { href: string; label: string; badge?: number; section: string; exact?: boolean };
@@ -99,30 +104,41 @@ export const MENU_PLACES: [href: string, place: Place][] = [
   ["/admin/calendar", { group: "editorial", title: "Calendar" }],
   ["/admin/calendar/planner", { group: "editorial", title: "Planner", parent: "/admin/calendar" }],
   ["/admin/calendar/discovery", { group: "editorial", title: "Discovery", parent: "/admin/calendar" }],
-  ["/admin/review", { group: "editorial", title: "Review queue", parent: "/admin/calendar" }],
+  ["/admin/review", { group: "editorial", title: "Review", parent: "/admin/calendar" }],
   ["/admin/calendar/results", { group: "editorial", title: "Results", parent: "/admin/calendar" }],
   ["/admin/promotion", { group: "editorial", title: "Promotion", parent: "/admin/calendar" }],
-  // Posts, Media and Editorial settings and their sub-pages, drawn under them (D-319).
+  // Promotion's views, which were its Show drop-down (D-322).
+  ...PROMOTION_VIEWS.map(([view, title]): [string, Place] => [promotionViewHref(view), { group: "editorial", title, parent: "/admin/promotion" }]),
+  // Posts, Media and Editorial settings and their sub-pages, drawn under them (D-319); Posts' statuses, which were tabs
+  // on the page, are sub-entries since D-322.
   ["/admin/posts", { group: "editorial", title: "Posts" }],
+  ...POST_VIEWS.map(([status, title]): [string, Place] => [postsViewHref(status), { group: "editorial", title, parent: "/admin/posts" }]),
   ["/admin/posts/seo", { group: "editorial", title: "Bulk SEO", parent: "/admin/posts" }],
   ["/admin/pages", { group: "editorial", title: "Pages" }],
+  [PAGES_TRASH_HREF, { group: "editorial", title: "Trash", parent: "/admin/pages" }],
   ["/admin/media", { group: "editorial", title: "Media" }],
   ["/admin/media/alt-text", { group: "editorial", title: "Alt text review", parent: "/admin/media" }],
   ["/admin/media/generate", { group: "editorial", title: "Generate", parent: "/admin/media" }],
-  ["/admin/media/generate/history", { group: "editorial", title: "Generation history", parent: "/admin/media" }],
+  ["/admin/media/generate/history", { group: "editorial", title: "History", parent: "/admin/media" }],
+  ...MEDIA_HISTORY_VIEWS.map(([kind, title]): [string, Place] => [mediaHistoryHref(kind), { group: "editorial", title, parent: "/admin/media/generate/history" }]),
   ["/admin/categories", { group: "editorial" }],
   ["/admin/tags", { group: "editorial" }],
   ["/admin/comments", { group: "editorial", title: "Comments" }],
+  ...COMMENT_VIEWS.map(([status, title]): [string, Place] => [`/admin/comments?status=${status}`, { group: "editorial", title, parent: "/admin/comments" }]),
   ["/admin/messages", { group: "editorial" }],
+  ...MESSAGE_VIEWS.map(([status, title]): [string, Place] => [`/admin/messages?status=${status}`, { group: "editorial", title, parent: "/admin/messages" }]),
   ["/admin/bookings", { group: "editorial" }],
-  [CALENDAR_SETTINGS_PATH, { group: "editorial", title: "Editorial settings" }],
+  ...BOOKING_VIEWS.map(([status, title]): [string, Place] => [`/admin/bookings?status=${status}`, { group: "editorial", title, parent: "/admin/bookings" }]),
+  [CALENDAR_SETTINGS_PATH, { group: "editorial", title: "Settings" }],
   [editorialSettingsPagePath("discovery"), { group: "editorial", title: "Discovery", parent: CALENDAR_SETTINGS_PATH }],
   [editorialSettingsPagePath("writing"), { group: "editorial", title: "Writing", parent: CALENDAR_SETTINGS_PATH }],
   [editorialSettingsPagePath("publishing"), { group: "editorial", title: "Publishing", parent: CALENDAR_SETTINGS_PATH }],
   // The Library's record pages (D-211), only while the SEO agent is set up (app/admin/layout.tsx).
-  ["/admin/content/sources", { group: "editorial", title: "Content sources", parent: CALENDAR_SETTINGS_PATH }],
-  ["/admin/content/topics", { group: "editorial", title: "Topic categories", parent: CALENDAR_SETTINGS_PATH }],
-  ["/admin/content/profiles", { group: "editorial", title: "Writing & image profiles", parent: CALENDAR_SETTINGS_PATH }],
+  // Since D-322: shorter names, and the writing and image profiles as two entries.
+  ["/admin/content/sources", { group: "editorial", title: "Sources", parent: CALENDAR_SETTINGS_PATH }],
+  ["/admin/content/topics", { group: "editorial", title: "Categories", parent: CALENDAR_SETTINGS_PATH }],
+  [profilesHref("writing"), { group: "editorial", title: "Writing profiles", parent: CALENDAR_SETTINGS_PATH }],
+  [profilesHref("image"), { group: "editorial", title: "Image profiles", parent: CALENDAR_SETTINGS_PATH }],
 
   // Owned by the SEO agent module (lib/modules.ts): drawn only while it is set up.
   // Each entry's sub-pages are drawn under it (D-318).
@@ -193,7 +209,8 @@ export const MENU_PLACES: [href: string, place: Place][] = [
 ];
 
 /** A page as the menu shows it: `title` inside its group, `label` (its full name) where there is no group around it. */
-export type MenuEntry = NavItem & { title: string; parent?: string };
+/** `ancestors`: the entries it is drawn under, nearest first (at most two since D-322); `depth` is their number. */
+export type MenuEntry = NavItem & { title: string; parent?: string; ancestors?: string[]; depth?: number };
 export type MenuGroup = { id: string; label: string; icon: MenuIconName; items: MenuEntry[]; badge: number };
 export type Menu = { groups: MenuGroup[] };
 
@@ -224,8 +241,15 @@ export function arrangeMenu(items: NavItem[]): Menu {
   const groups: MenuGroup[] = [];
   for (const def of MENU_GROUPS) {
     // A sub-entry whose parent this person cannot see stands on its own.
-    const list = byGroup.get(def.id)?.map((i) => (i.parent && !items.some((x) => x.href === i.parent) ? { ...i, parent: undefined } : i));
-    if (!list || list.length === 0) continue;
+    const seen = byGroup.get(def.id)?.map((i) => (i.parent && !items.some((x) => x.href === i.parent) ? { ...i, parent: undefined } : i));
+    if (!seen || seen.length === 0) continue;
+    // The chain of entries each one is drawn under (D-322: two levels at most).
+    const parentOf = new Map(seen.map((i) => [i.href, i.parent]));
+    const list = seen.map((i) => {
+      const ancestors: string[] = [];
+      for (let p = i.parent; p && ancestors.length < 2 && !ancestors.includes(p); p = parentOf.get(p)) ancestors.push(p);
+      return ancestors.length ? { ...i, ancestors, depth: ancestors.length } : i;
+    });
     list.sort((a, b) => (order.get(a.href) ?? 0) - (order.get(b.href) ?? 0));
     const label = def.alt && !list.some((i) => i.href === def.alt?.unless) ? def.alt.label : def.label;
     groups.push({ id: def.id, label, icon: def.icon, items: list, badge: total(list) });
@@ -374,7 +398,8 @@ export const writeNavPrefs = (prefs: NavPrefs): string =>
  * never hidden); otherwise as the person last left that entry, and when they never touched it, while the entry itself
  * is the current page.
  */
-export function subsShown(parent: string, currentHref: string | undefined, currentParent: string | undefined, subs: Record<string, boolean> | undefined): boolean {
-  if (currentParent === parent) return true;
+export function subsShown(parent: string, currentHref: string | undefined, currentParent: string | readonly string[] | undefined, subs: Record<string, boolean> | undefined): boolean {
+  // `currentParent`: the current page's parent, or (D-322) every entry it is drawn under.
+  if (Array.isArray(currentParent) ? currentParent.includes(parent) : currentParent === parent) return true;
   return subs?.[parent] ?? currentHref === parent;
 }

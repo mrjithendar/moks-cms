@@ -13,24 +13,27 @@ export const CALENDAR_SOURCE_LABEL: Record<Source, string> = {
   ml: "ML query clusters",
   analytics: "Google Analytics",
   x: "X topic spikes",
-  ai: "AI (reader questions, Promotion)",
+  ai: "Ask the Blog or Promotion",
   news: "News desk",
   discovery: "Topic discovery",
-  editorial: "Editorial idea",
-  manual: "Added by hand",
-  git: "Pushed from Git",
+  editorial: "Editorial",
+  manual: "Manual",
+  git: "GitHub",
 };
 
+/** The Calendar list keeps the two AI sources apart (D-322; source-sql.ts `splitAi`). */
+export const AI_SOURCE_LABEL: Record<string, string> = { ask: "Ask the Blog", promotion: "Promotion" };
+
 export const TOPIC_SOURCE_LABEL: Record<string, string> = {
-  manual: "Added by hand",
-  calendar: "From the calendar",
-  git: "Pushed from Git",
+  manual: "Manual",
+  calendar: "Calendar",
+  git: "GitHub",
   x_trend: "X trend",
-  x_search: "X search",
+  x_search: "X.com",
   news: "News",
   gsc_gap: "Search Console gap",
-  content_idea: "Content idea",
-  dataforseo: "DataForSEO keyword",
+  content_idea: "Ideas",
+  dataforseo: "DataForSEO",
 };
 
 /**
@@ -45,4 +48,4 @@ export const topicSourceKey = (s: { kind: string; ref?: string | null }): string
  * item's source. Topic kinds win where a key is in both (`news`, `manual`); an unknown key is shown as it is.
  */
 export const sourceLabel = (k: string): string =>
-  TOPIC_SOURCE_LABEL[k] ?? (CALENDAR_SOURCE_LABEL as Record<string, string>)[k] ?? (k === "unknown" ? "Unknown" : k);
+  TOPIC_SOURCE_LABEL[k] ?? (CALENDAR_SOURCE_LABEL as Record<string, string>)[k] ?? AI_SOURCE_LABEL[k] ?? (k === "unknown" ? "Unknown" : k);

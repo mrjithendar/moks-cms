@@ -63,7 +63,7 @@ describe("the menu", () => {
     const place = new Map(MENU_PLACES);
     for (const href of ["/admin/crewai/flows", "/admin/crewai/runs", "/admin/crewai/crews"]) expect(place.get(href)?.group, href).toBe("ai");
     // The Library's record pages are Editorial settings' (D-211): sub-entries of it in Editorial since D-319.
-    for (const href of ["/admin/content/sources", "/admin/content/topics", "/admin/content/profiles"]) {
+    for (const href of ["/admin/content/sources", "/admin/content/topics", "/admin/content/profiles?kind=writing", "/admin/content/profiles?kind=image"]) {
       expect(place.get(href)?.group, href).toBe("editorial");
       expect(place.get(href)?.parent, href).toBe("/admin/calendar/settings");
     }

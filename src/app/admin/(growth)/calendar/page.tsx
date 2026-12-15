@@ -56,6 +56,8 @@ function Pill({ r }: { r: Pick<WorkspaceRow, "stage"> }) {
   return <span className={`inline-flex items-center whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ring-1 ring-inset ${PILL_TONES[s.tone]}`}>{s.label}</span>;
 }
 
+/** A row's source as a quiet pill beside the status (D-322). */
+const SOURCE_PILL = "inline-flex items-center whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset bg-surface-sunken text-fg-muted ring-line";
 const fmtDay = (r: WorkspaceRow) => (r.scheduledDate ? `${DAY_FMT(r.scheduledDate, { day: "numeric", month: "short", year: "numeric" })}${r.scheduledTime ? ` ${r.scheduledTime}` : ""}` : "");
 const fmtUpdated = (iso: string, tz: string) => new Date(iso).toLocaleString("en-GB", { timeZone: tz, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false });
 const rowId = (key: string) => `row-${key.replace(":", "-")}`;
@@ -145,7 +147,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
   // D-315: a column shows only when a row on this page has a value for it.
   const showScore = page.rows.some((r) => r.score !== null);
   const showScheduled = page.rows.some((r) => !!r.scheduledDate);
-  const columns = 5 + (showScore ? 1 : 0) + (showScheduled ? 1 : 0);
+  const columns = 6 + (showScore ? 1 : 0) + (showScheduled ? 1 : 0);
   const catLabel = (slug: string | null) => (slug ? (categories.find((c) => c.slug === slug)?.label ?? slug) : "");
 
   return (
@@ -164,6 +166,9 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
           </div>
         }
       />
+
+      {/* What the SEO agent is writing now, first on the page (D-322, the owner's request): it was under the filters. */}
+      <CalendarWritingPoller items={writing} />
 
       {/* The counts are filter links on one line (Decisions, Dec 15): no cards. */}
       <nav aria-label="Filter by status" className="mb-4 flex flex-wrap gap-x-4 gap-y-1 text-sm">
@@ -266,7 +271,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
               <label className={field}>
                 Validation
                 <select name="validation" defaultValue={f.validation ?? ""} className={select}>
-                  <option value="">Any</option>
+                  <option value="">All</option>
                   {Object.entries(VALIDATIONS).map(([k, v]) => (
                     <option key={k} value={k}>
                       {v}
@@ -340,7 +345,6 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
         </form>
 
         <WorkspaceBulkBar listId="calendar-list" categories={categories.map((c) => ({ value: c.slug, label: c.label }))} authors={options.authors.map((a) => ({ value: a.id, label: a.name }))} />
-        <CalendarWritingPoller items={writing} />
 
         {page.rows.length ? (
           // D-315: type, category and source sit under the title, status and workflow stage share a column, and the
@@ -357,6 +361,9 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
                   </th>
                   <th scope="col" className="hidden w-44 py-2 pr-4 md:table-cell">
                     Status
+                  </th>
+                  <th scope="col" className="hidden w-36 py-2 pr-4 md:table-cell">
+                    Source
                   </th>
                   {showScore && (
                     <th scope="col" className="hidden w-16 py-2 pr-4 text-right lg:table-cell">
@@ -379,7 +386,9 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
               <tbody>
                 {page.rows.map((r) => {
                   const isOpen = open === r.key;
-                  const meta = [CONTENT_TYPES[r.contentType], catLabel(r.category), sourceLabel(r.source)].filter(Boolean);
+                  // D-322: the source has a column of its own, like the status (the owner: "show source for each topic like status").
+                  const meta = [CONTENT_TYPES[r.contentType], catLabel(r.category)].filter(Boolean);
+                  const source = r.source ? <span className={SOURCE_PILL} data-source={r.source}>{sourceLabel(r.source)}</span> : null;
                   return (
                     <Fragment key={r.key}>
                       <tr id={rowId(r.key)} className={`border-b border-line align-top last:border-b-0 ${isOpen ? "bg-surface-muted" : "hover:bg-surface-muted/50"}`}>
@@ -403,6 +412,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
                           {meta.length > 0 && <p className="mt-0.5 text-xs text-fg-subtle" data-meta="">{meta.join(" · ")}</p>}
                           <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-fg-subtle md:hidden">
                             <Pill r={r} />
+                            {source}
                             {r.scheduledDate && <span className="sm:hidden">{fmtDay(r)}</span>}
                           </div>
                           {r.pipelineNote && (r.bucket === "failed" || r.bucket === "in_progress") && <p className="mt-1 line-clamp-2 text-xs text-fg-subtle [overflow-wrap:anywhere]">{r.pipelineNote}</p>}
@@ -411,6 +421,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
                           <Pill r={r} />
                           {r.workflowStage && <p className="mt-1 text-xs text-fg-subtle">{WORKFLOW_STAGE_LABEL[r.workflowStage]}</p>}
                         </td>
+                        <td className="hidden py-2.5 pr-4 md:table-cell">{source}</td>
                         {showScore && <td className="hidden py-2.5 pr-4 text-right tabular-nums text-fg-muted lg:table-cell">{r.score !== null ? `${Math.round(r.score * 100)}%` : ""}</td>}
                         {showScheduled && <td className="hidden whitespace-nowrap py-2.5 pr-4 text-fg-muted sm:table-cell">{fmtDay(r)}</td>}
                         <td className="hidden whitespace-nowrap py-2.5 pr-4 text-fg-muted xl:table-cell">{fmtUpdated(r.updatedAt, tz)}</td>

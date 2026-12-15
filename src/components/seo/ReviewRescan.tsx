@@ -3,6 +3,7 @@
 import Link from "@/components/admin/AdminLink";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { Table, td, th } from "@/components/admin/ui";
 import { Alert, Button } from "@/components/ui/form";
 
 type Result = { queued?: number; skipped?: { articleId: string; reason: string }[]; requested?: number; error?: string; issues?: string[] };
@@ -10,46 +11,9 @@ type Result = { queued?: number; skipped?: { articleId: string; reason: string }
 async function rescan(body: unknown): Promise<{ ok: boolean; text: string }> {
   const res = await fetch("/api/admin/seo/review/rescan", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
   const data = ((await res?.json().catch(() => ({}))) ?? {}) as Result;
-  if (!res?.ok) return { ok: false, text: [data.error ?? "Could not start the rescan.", ...(data.issues ?? [])].join(" ") };
+  if (!res?.ok) return { ok: false, text: [data.error ?? "Could not start the re-review.", ...(data.issues ?? [])].join(" ") };
   const skipped = data.skipped?.length ?? 0;
   return { ok: true, text: `Queued ${data.queued} of ${data.requested} article${data.requested === 1 ? "" : "s"} for re-review.${skipped ? ` ${skipped} skipped (${data.skipped![0]!.reason}${skipped > 1 ? ", …" : ""}).` : ""} Drafts appear under Articles as they finish.` };
-}
-
-/** "Rescan": the next N articles on the Not reviewed list get a fresh review draft (each is a model run). */
-export function RescanControl({ waiting }: { waiting: number }) {
-  const router = useRouter();
-  const [n, setN] = useState(Math.min(10, Math.max(1, waiting)));
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  return (
-    <div className="grid gap-2">
-      <div className="flex flex-wrap items-end gap-2">
-        <label className="grid gap-1 text-xs font-medium text-fg-muted">
-          Articles to rescan
-          <select value={n} onChange={(e) => setN(Number(e.target.value))} className="min-h-9 rounded-md border border-line-strong bg-surface px-2 text-sm text-fg">
-            {[5, 10, 25].map((v) => <option key={v} value={v}>{v}</option>)}
-          </select>
-        </label>
-        <Button
-          size="sm"
-          loading={busy}
-          disabled={waiting === 0}
-          onClick={async () => {
-            const count = Math.min(n, waiting);
-            if (!window.confirm(`Rescan ${count} article${count === 1 ? "" : "s"}? Each one is a review by the AI model, which has a cost. The drafts wait here for your approval.`)) return;
-            setBusy(true);
-            setMsg(await rescan({ all: true, limit: n }));
-            setBusy(false);
-            router.refresh();
-          }}
-        >
-          Rescan for re-review
-        </Button>
-      </div>
-      <p className="text-xs text-fg-subtle">{waiting === 0 ? "Every article has been reviewed recently." : `${waiting} article${waiting === 1 ? " is" : "s are"} not reviewed: never, or not in the last 90 days. The oldest go first.`}</p>
-      {msg && <Alert tone={msg.ok ? "success" : "error"}>{msg.text}</Alert>}
-    </div>
-  );
 }
 
 export type UnreviewedItem = { articleId: string; title: string; path: string; lastReviewedAt: string | null; lastOutcome: string | null; openRecommendations: number; publishedAt: string | null };
@@ -60,13 +24,23 @@ const since = (iso: string | null) => {
   return d === 0 ? "today" : d === 1 ? "yesterday" : `${d} days ago`;
 };
 
-/** Published articles nobody reviewed recently, with "Review selected" (at most 25 at a time) and "Review now". */
+/** How many articles one request may send (the endpoint's RESCAN_MAX). */
+const MAX = 25;
+const plural = (n: number) => `${n} article${n === 1 ? "" : "s"}`;
+const COST = "Each one is a review by the AI model, which has a cost. The drafts wait here for your approval.";
+
+/**
+ * Published articles nobody reviewed recently, as a table: tick several (at most 25 at a time) and press "Re-review
+ * selected", or "Re-review" on one row. Each sends the articles for a fresh review draft
+ * (POST /api/admin/seo/review/rescan with their ids), after a confirmation that names the model cost.
+ */
 export function UnreviewedList({ items }: { items: UnreviewedItem[] }) {
   const router = useRouter();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const send = async (ids: string[], key: string) => {
+    if (!window.confirm(`Re-review ${plural(ids.length)}? ${COST}`)) return;
     setBusy(key);
     setMsg(await rescan({ articleIds: ids }));
     setBusy(null);
@@ -77,37 +51,57 @@ export function UnreviewedList({ items }: { items: UnreviewedItem[] }) {
     setSelected((s) => {
       const n = new Set(s);
       if (n.has(id)) n.delete(id);
-      else if (n.size < 25) n.add(id);
+      else if (n.size < MAX) n.add(id);
       return n;
     });
+  const firstPage = items.slice(0, MAX).map((i) => i.articleId);
+  const allTicked = selected.size > 0 && selected.size === firstPage.length;
+  const tickAll = (on: boolean) => setSelected(on ? new Set(firstPage) : new Set());
   return (
     <div>
       {msg && <div className="mb-3"><Alert tone={msg.ok ? "success" : "error"}>{msg.text}</Alert></div>}
       <div className="mb-3 flex flex-wrap items-center gap-3 text-sm">
-        <label className="flex min-h-11 items-center gap-2">
-          <input type="checkbox" className="h-4 w-4" checked={selected.size > 0 && selected.size === Math.min(25, items.length)} onChange={(e) => setSelected(e.target.checked ? new Set(items.slice(0, 25).map((i) => i.articleId)) : new Set())} />
-          Select {items.length > 25 ? "first 25" : "all"}
+        <label className="flex min-h-11 items-center gap-2 md:min-h-9">
+          <input type="checkbox" className="h-4 w-4" checked={allTicked} onChange={(e) => tickAll(e.target.checked)} />
+          Select {items.length > MAX ? `first ${MAX}` : "all"}
         </label>
-        <Button size="sm" disabled={!selected.size} loading={busy === "bulk"} onClick={() => window.confirm(`Send ${selected.size} article${selected.size === 1 ? "" : "s"} for an AI review? Each one has a model cost.`) && void send([...selected], "bulk")}>
-          Review {selected.size || ""} selected
+        <Button size="sm" disabled={!selected.size || busy !== null} loading={busy === "bulk"} onClick={() => void send([...selected], "bulk")}>
+          Re-review {selected.size || ""} selected
         </Button>
-        <span className="text-xs text-fg-subtle">At most 25 at a time.</span>
+        <span className="text-xs text-fg-subtle">At most {MAX} at a time. {COST}</span>
       </div>
-      <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
+      <Table
+        head={
+          <tr>
+            <th className={`${th} w-10`}>
+              <input type="checkbox" aria-label={`Select ${items.length > MAX ? `the first ${MAX}` : "all"} articles`} className="h-4 w-4" checked={allTicked} onChange={(e) => tickAll(e.target.checked)} />
+            </th>
+            <th className={th}>Article</th>
+            <th className={th}>Last reviewed</th>
+            <th className={th}>Last outcome</th>
+            <th className={`${th} text-right`}>Open recommendations</th>
+            <th className={th}><span className="sr-only">Action</span></th>
+          </tr>
+        }
+      >
         {items.map((i) => (
-          <li key={i.articleId} className="flex items-start gap-3 px-4 py-3 hover:bg-surface-muted">
-            <input type="checkbox" aria-label={`Select ${i.title}`} className="mt-1 h-4 w-4 shrink-0" checked={selected.has(i.articleId)} onChange={() => toggle(i.articleId)} />
-            <div className="min-w-0 flex-1">
+          <tr key={i.articleId}>
+            <td className={`${td} w-10`}>
+              <input type="checkbox" aria-label={`Select ${i.title}`} className="mt-0.5 h-4 w-4" checked={selected.has(i.articleId)} onChange={() => toggle(i.articleId)} />
+            </td>
+            <td className={`${td} min-w-64`}>
               <Link href={i.path} target="_blank" rel="noopener" className="font-semibold text-fg hover:underline [overflow-wrap:anywhere]">{i.title}</Link>
-              <p className="mt-0.5 text-xs text-fg-subtle">
-                {i.path} · last reviewed {since(i.lastReviewedAt)}{i.lastOutcome ? ` (${i.lastOutcome.replace(/_/g, " ")})` : ""}
-                {i.openRecommendations > 0 && <> · {i.openRecommendations} open recommendation{i.openRecommendations === 1 ? "" : "s"}</>}
-              </p>
-            </div>
-            <Button size="sm" variant="secondary" loading={busy === i.articleId} onClick={() => void send([i.articleId], i.articleId)}>Review now</Button>
-          </li>
+              <span className="block text-xs text-fg-subtle [overflow-wrap:anywhere]">{i.path}</span>
+            </td>
+            <td className={`${td} whitespace-nowrap`}>{since(i.lastReviewedAt)}</td>
+            <td className={`${td} whitespace-nowrap`}>{i.lastOutcome ? i.lastOutcome.replace(/_/g, " ") : "—"}</td>
+            <td className={`${td} text-right tabular-nums`}>{i.openRecommendations}</td>
+            <td className={`${td} text-right`}>
+              <Button size="sm" variant="secondary" disabled={busy !== null && busy !== i.articleId} loading={busy === i.articleId} onClick={() => void send([i.articleId], i.articleId)}>Re-review</Button>
+            </td>
+          </tr>
         ))}
-      </ul>
+      </Table>
     </div>
   );
 }

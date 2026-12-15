@@ -35,17 +35,39 @@ const exec = (over: Partial<Execution> = {}): Execution => ({
 const funnel = (over: Record<string, number> = {}) => funnelPolicy.discoveryFunnelSchema.parse(over);
 
 describe("discovery activity (pure, Phase 5)", () => {
-  it("reads the period from the query: presets, a custom range of whole UTC days, and the last 7 days otherwise", () => {
-    expect(policy.parseActivityPeriod({ period: "24h" }, NOW)).toMatchObject({ key: "24h", to: NOW, from: new Date("2027-06-14T04:30:00Z") });
-    expect(policy.parseActivityPeriod({}, NOW)).toMatchObject({ key: "7d", from: new Date("2027-06-08T04:30:00Z") });
-    expect(policy.parseActivityPeriod({ period: "nonsense" }, NOW).key).toBe("7d");
-    expect(policy.parseActivityPeriod({ period: "custom", from: "2027-06-01", to: "2027-06-03" }, NOW)).toMatchObject({ key: "custom", from: new Date("2027-06-01T00:00:00Z"), to: new Date("2027-06-04T00:00:00Z"), label: "2027-06-01 to 2027-06-03 (UTC)" });
-    // swapped days, an open end (today, up to now), a bad date and a range longer than the limit
-    expect(policy.parseActivityPeriod({ period: "custom", from: "2027-06-03", to: "2027-06-01" }, NOW).from).toEqual(new Date("2027-06-01T00:00:00Z"));
-    expect(policy.parseActivityPeriod({ period: "custom", from: "2027-06-15" }, NOW)).toMatchObject({ from: new Date("2027-06-15T00:00:00Z"), to: NOW });
-    expect(policy.parseActivityPeriod({ period: "custom", from: "2027-13-45" }, NOW).key).toBe("7d");
-    const long = policy.parseActivityPeriod({ period: "custom", from: "2026-01-01", to: "2027-06-01" }, NOW);
-    expect(long.to.getTime() - long.from.getTime()).toBe(policy.MAX_CUSTOM_DAYS * 86_400_000);
+  it("reads the page's one period: Latest 10 by default, days, weeks and months in the editorial time zone, and a custom range", () => {
+    const TZ = "Asia/Kolkata"; // NOW is 10:00 on Tuesday 15 June 2027 there
+    const at = (s: string) => new Date(s);
+    expect(policy.parseDiscoveryPeriod({}, NOW, TZ)).toMatchObject({ key: "latest", latest: 10, from: null, to: null, label: "Latest 10 runs" });
+    expect(policy.parseDiscoveryPeriod({ period: "nonsense" }, NOW, TZ).key).toBe("latest");
+    expect(policy.parseDiscoveryPeriod({ period: "today" }, NOW, TZ)).toMatchObject({ key: "today", from: at("2027-06-14T18:30:00Z"), to: NOW, latest: null, label: "Today, 15 Jun 2027" });
+    expect(policy.parseDiscoveryPeriod({ period: "this_week" }, NOW, TZ)).toMatchObject({ from: at("2027-06-13T18:30:00Z"), to: NOW, label: "This week, 14 Jun 2027 to now" });
+    expect(policy.parseDiscoveryPeriod({ period: "last_week" }, NOW, TZ)).toMatchObject({ from: at("2027-06-06T18:30:00Z"), to: at("2027-06-13T18:30:00Z"), label: "Last week, 7 Jun 2027 to 13 Jun 2027" });
+    expect(policy.parseDiscoveryPeriod({ period: "this_month" }, NOW, TZ)).toMatchObject({ from: at("2027-05-31T18:30:00Z"), to: NOW });
+    expect(policy.parseDiscoveryPeriod({ period: "last_month" }, NOW, TZ)).toMatchObject({ from: at("2027-04-30T18:30:00Z"), to: at("2027-05-31T18:30:00Z"), label: "Last month, 1 May 2027 to 31 May 2027" });
+    // January's last month is December of the year before; a Monday is the first day of its own week
+    expect(policy.parseDiscoveryPeriod({ period: "last_month" }, at("2027-01-10T00:00:00Z"), "UTC")).toMatchObject({ from: at("2026-12-01T00:00:00Z"), to: at("2027-01-01T00:00:00Z") });
+    expect(policy.parseDiscoveryPeriod({ period: "this_week" }, at("2027-06-14T08:00:00Z"), "UTC").from).toEqual(at("2027-06-14T00:00:00Z"));
+    // custom: whole days in the time zone, both included; swapped days; an open end; a bad day; longer than the limit
+    expect(policy.parseDiscoveryPeriod({ period: "custom", from: "2027-06-01", to: "2027-06-03" }, NOW, TZ)).toMatchObject({ key: "custom", from: at("2027-05-31T18:30:00Z"), to: at("2027-06-03T18:30:00Z"), fromDay: "2027-06-01", toDay: "2027-06-03", label: "1 Jun 2027 to 3 Jun 2027" });
+    expect(policy.parseDiscoveryPeriod({ period: "custom", from: "2027-06-03", to: "2027-06-01" }, NOW, TZ).fromDay).toBe("2027-06-01");
+    expect(policy.parseDiscoveryPeriod({ period: "custom", from: "2027-06-15" }, NOW, TZ)).toMatchObject({ from: at("2027-06-14T18:30:00Z"), to: NOW, label: "15 Jun 2027" });
+    expect(policy.parseDiscoveryPeriod({ period: "custom", from: "2027-13-45" }, NOW, TZ).key).toBe("latest");
+    expect(policy.parseDiscoveryPeriod({ period: "custom", from: "2027-02-30" }, NOW, TZ).key).toBe("latest");
+    const long = policy.parseDiscoveryPeriod({ period: "custom", from: "2026-01-01", to: "2027-06-01" }, NOW, TZ);
+    expect(long.to!.getTime() - long.from!.getTime()).toBe(policy.MAX_CUSTOM_DAYS * 86_400_000);
+    expect(long.toDay).toBe("2027-06-01");
+  });
+
+  it("maps an older address's period to the nearest choice", () => {
+    expect(policy.legacyDiscoveryPeriod({ activity: "24h" })).toEqual({ period: "today" });
+    expect(policy.legacyDiscoveryPeriod({ activity: "7d", days: "30" })).toEqual({ period: "this_week" });
+    expect(policy.legacyDiscoveryPeriod({ activity: "30d" })).toEqual({ period: "this_month" });
+    expect(policy.legacyDiscoveryPeriod({ activity: "custom", activityFrom: "2027-06-01", activityTo: "2027-06-03" })).toEqual({ period: "custom", from: "2027-06-01", to: "2027-06-03" });
+    expect(policy.legacyDiscoveryPeriod({ days: "1" })).toEqual({ period: "today" });
+    expect(policy.legacyDiscoveryPeriod({ days: "7" })).toEqual({ period: "this_week" });
+    expect(policy.legacyDiscoveryPeriod({ days: "999" })).toBeNull();
+    expect(policy.legacyDiscoveryPeriod({})).toBeNull();
   });
 
   it("counts a run as failed, skipped, running or successful from its own record", () => {

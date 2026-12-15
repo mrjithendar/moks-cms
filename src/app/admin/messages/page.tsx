@@ -1,9 +1,9 @@
-import Link from "@/components/admin/AdminLink";
 import { LocalTime } from "@/components/LocalTime";
 import { Flash, type FlashParams } from "@/components/admin/Flash";
 import { AdminHeader, Card, StatusPill } from "@/components/admin/ui";
 import { Button } from "@/components/ui/form";
 import { adminActor } from "@/lib/admin";
+import { MESSAGE_VIEWS, viewTitle } from "@/lib/admin-views";
 import { inbox, updateMessage } from "@/lib/contact";
 import { ENQUIRY_LABELS, type EnquiryKind } from "@/lib/hire-me";
 import { flash } from "@/lib/flash";
@@ -28,16 +28,8 @@ export default async function MessagesPage({ searchParams }: { searchParams: Fla
   const rows = await inbox(status);
   return (
     <>
-      <AdminHeader title="Messages" description="Contact-form messages and Hire me enquiries, stored in the database." />
+      <AdminHeader title={status === "all" ? "Messages" : `Messages · ${viewTitle(MESSAGE_VIEWS, status)}`} description="Contact-form messages and Hire me enquiries, stored in the database. Pick a filter under Messages in the menu." />
       <Flash ok={sp.ok} error={sp.error} />
-      <nav aria-label="Filter messages" className="mb-6 flex flex-wrap gap-2">
-        {(["all", "new", "read", "archived", "enquiries"] as const).map((s) => (
-          <Link key={s} href={`/admin/messages?status=${s}`} aria-current={s === status ? "page" : undefined}
-            className={`rounded-full px-3 py-1 text-sm font-medium capitalize ${s === status ? "bg-fg text-canvas" : "border border-slate-200 dark:border-white/10"}`}>
-            {s}
-          </Link>
-        ))}
-      </nav>
       <div className="space-y-4">
         {rows.length === 0 && <p className="text-sm text-slate-500">No messages.</p>}
         {rows.map((m) => (

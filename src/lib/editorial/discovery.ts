@@ -652,10 +652,20 @@ export async function discoveryFinish(raw: unknown, now = new Date()) {
       values ('editorial_discovery', ${origin.trigger}, ${b.status}, ${now.toISOString()}::timestamptz, ${now.toISOString()}::timestamptz, ${b.created + b.updated}, 0, ${b.error ?? null}, ${b.runId}, ${origin.actor},
         ${JSON.stringify({ via: "find_content_topics_flow", topics: b.topics, created: b.created, updated: b.updated, counts: b.counts, sources: b.sources, ...(Object.keys(b.notes).length ? { notes: b.notes } : {}), ...(b.funnel ? { funnel: b.funnel } : {}) })}::jsonb)`);
   }
-  const { pendingValidation, scheduleWaiting } = await import("./topic-flows");
+  const { handedOnTitles, pendingValidation, scheduleWaiting } = await import("./topic-flows");
   const pending = await pendingValidation(db, now);
   // Phase 5: with nothing to validate, valid topics still waiting for a date start schedule_topic_flow after this run.
   const validWaiting = pending > 0 ? 0 : await scheduleWaiting(db, now);
+  // D-322: the names of the topics this run hands on, on its sync record, for "Handed on" in Discovery's run details.
+  if ((pending > 0 || validWaiting > 0) && (asked || b.status === "failed")) {
+    const titles = await handedOnTitles(pending > 0 ? "validation" : "scheduling", db, now).catch(() => []);
+    if (titles.length) {
+      await db
+        .execute(sql`update seo_sync_jobs set detail = coalesce(detail, '{}'::jsonb) || ${JSON.stringify({ handedOn: titles })}::jsonb
+          where job_type = 'editorial_discovery' and correlation_id = ${b.runId}`)
+        .catch(() => {});
+    }
+  }
   return { ok: true, usedThisMonth: await monthRequests(db, now), pendingValidation: pending, validWaiting };
 }
 

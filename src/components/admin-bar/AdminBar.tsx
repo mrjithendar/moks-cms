@@ -220,7 +220,7 @@ function Bar({ data, pathname, admin, pref, onPreference }: { data: AdminBarData
 
         <BarLink href="/admin/comments" label={`Comments${data.badges.comments ? `: ${data.badges.comments} waiting` : ""}`} icon={<MenuGlyph name="comments" className="h-4 w-4" />} badge={data.badges.comments} />
         {data.badges.messages > 0 && <BarLink href="/admin/messages" label={`Messages: ${data.badges.messages} new`} icon={<MenuGlyph name="inbox" className="h-4 w-4" />} badge={data.badges.messages} />}
-        {data.badges.review > 0 && <BarLink href="/admin/review?vshow=articles" label={`Review queue: ${data.badges.review} drafts`} icon={<MenuGlyph name="editorial" className="h-4 w-4" />} badge={data.badges.review} />}
+        {data.badges.review > 0 && <BarLink href="/admin/review?vshow=articles" label={`Review: ${data.badges.review} drafts`} icon={<MenuGlyph name="editorial" className="h-4 w-4" />} badge={data.badges.review} />}
 
         {data.cache && (
           <Menu id="cache" open={open} toggle={toggle} label="Cache" icon={<BoltIcon className="h-4 w-4" />}>

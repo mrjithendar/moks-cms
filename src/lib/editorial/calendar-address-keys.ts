@@ -18,14 +18,40 @@ export const PIPELINE_GROUP_STATUS: Record<string, string> = {
   published: "published",
 };
 
-/** The Discovery funnel's own keys on the Calendar page (D-314): the period in days and one run. */
-export const DISCOVERY_KEYS = { days: "ddays", run: "drun", all: "dall" } as const;
+/**
+ * The Discovery page's own keys: its one period (Latest 10, Today, This week…, or a custom range from / to), shared by
+ * Discovery activity, the funnel and its Runs table; one selected run; and "show all" for a long list.
+ */
+export const DISCOVERY_KEYS = { period: "dperiod", from: "dfrom", to: "dto", run: "drun", all: "dall" } as const;
+
+/** Older Discovery keys (the funnel's days, Discovery activity's own period): the page moves them to DISCOVERY_KEYS. */
+export const LEGACY_DISCOVERY_KEYS = ["ddays", "activity", "activityFrom", "activityTo", "activityAll"] as const;
 
 /** The review section's own keys (D-314): which drafts it shows (was the queue's tabs) and its filters. */
 export const REVIEW_KEYS = { show: "vshow", q: "vq", status: "vstatus", kind: "vkind", type: "vtype", priority: "vpriority", age: "vage", sort: "vsort" } as const;
 
 /** The Promotion section's own keys (D-314): which list it shows (was the page's tabs) and its two sub-filters. */
 export const PROMOTION_KEYS = { show: "pshow", status: "pstatus", ideas: "pideas" } as const;
+
+/**
+ * Promotion's views, in menu order, with their labels (the page's old tabs, then its Show drop-down; since 2026-12-15
+ * the menu's sub-items under Promotion). Each is `/admin/promotion?pshow=<view>`; a plain `/admin/promotion` is the
+ * first, Strategies.
+ */
+export const PROMOTION_VIEWS = [
+  ["strategies", "Strategies"],
+  ["drafts", "Posts to review"],
+  ["opportunities", "Opportunities"],
+  ["posted", "Posted"],
+  ["ideas", "Content ideas"],
+] as const;
+export type PromotionView = (typeof PROMOTION_VIEWS)[number][0];
+
+/** True for one of Promotion's views. */
+export const isPromotionView = (v: string | null | undefined): v is PromotionView => PROMOTION_VIEWS.some(([s]) => s === v);
+
+/** A Promotion view's own address (the menu's sub-item). */
+export const promotionViewHref = (view: PromotionView) => `/admin/promotion?${PROMOTION_KEYS.show}=${view}`;
 
 type RawQuery = Record<string, string | string[] | undefined>;
 const firstOf = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
@@ -77,7 +103,7 @@ export function sectionPageOf(raw: RawQuery): string | null {
   const go = (page: string, q: URLSearchParams, hash = "") => (q.toString() ? `${page}?${q.toString()}${hash}` : null);
   return (
     go(CALENDAR_SECTION_PAGES.results!, pick(Object.values(RESULTS_KEYS))) ??
-    go(CALENDAR_SECTION_PAGES.discovery!, pick([...Object.values(DISCOVERY_KEYS), "activity", "activityFrom", "activityTo"]), firstOf(raw[DISCOVERY_KEYS.run]) ? "#run" : "") ??
+    go(CALENDAR_SECTION_PAGES.discovery!, pick([...LEGACY_DISCOVERY_KEYS, ...Object.values(DISCOVERY_KEYS)]), firstOf(raw[DISCOVERY_KEYS.run]) ? "#run" : "") ??
     go(CALENDAR_SECTION_PAGES["review-queue"]!, pick(Object.values(REVIEW_KEYS))) ??
     go(CALENDAR_SECTION_PAGES.promotion!, pick(Object.values(PROMOTION_KEYS)))
   );
