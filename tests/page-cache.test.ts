@@ -109,12 +109,16 @@ describe("page warm-up (lib/warm.ts)", () => {
 
   it("requests every page and counts server errors", async () => {
     const seen: string[] = [];
+    let rests = 0;
     const sitemap = `<loc>https://jithendar.com/blog</loc><loc>https://jithendar.com/broken</loc><loc>https://jithendar.com/gone</loc>`;
     const r = await warmPages(async (p) => {
       seen.push(p);
       if (p === "/sitemap.xml") return { status: 200, body: sitemap };
       return { status: p === "/broken" ? 500 : p === "/gone" ? 404 : 200, body: "" };
+    }, async () => {
+      rests++;
     });
+    expect(rests).toBe(7); // one page at a time, with a rest after each (2026-12-15)
     expect(seen.slice(1).sort()).toEqual(["/", "/blog", "/broken", "/feed.xml", "/gone", "/news/feed.xml", "/search-index.json"]);
     expect(r).toMatchObject({ pages: 7, failed: 1 });
   });
