@@ -68,28 +68,32 @@ export default async function BackupsPage({ searchParams }: { searchParams: Flas
         )}
         {active && <BackupActivity key={active.id} initial={operationView(active)} cancel={cancelOperationAction} />}
 
-        <div className="grid gap-4 sm:grid-cols-2 2xl:grid-cols-4">
-          <Card>
-            <p className="text-sm text-fg-subtle">Latest backup</p>
-            <p className="mt-1.5 text-lg font-semibold text-fg">{latest ? <LocalTime iso={latest.createdAt} /> : "None yet"}</p>
-            {latest && <p className="mt-1 text-sm text-fg-subtle">{latest.label} · {formatBytes(latest.size)}</p>}
-          </Card>
-          <Card>
-            <p className="text-sm text-fg-subtle">Last successful backup</p>
-            <p className="mt-1.5 text-lg font-semibold text-fg">{last ? <LocalTime iso={last.finishedAt ?? last.startedAt} /> : "Never"}</p>
-            {last && <p className="mt-1 text-sm text-fg-subtle [overflow-wrap:anywhere]">{describeRun(last).replace(/^./, (x) => x.toUpperCase())}</p>}
-          </Card>
-          <Card>
-            <p className="text-sm text-fg-subtle">Stored backups</p>
-            <p className="mt-1.5 text-lg font-semibold text-fg tabular-nums">{list.items.length}</p>
-            <p className="mt-1 text-sm text-fg-subtle">{formatBytes(list.totalBytes)} in {c.r2?.bucket ? `bucket ${c.r2.bucket}` : "the media bucket"}</p>
-          </Card>
-          <Card>
-            <p className="text-sm text-fg-subtle">Schedule</p>
-            <p className="mt-1.5 text-sm font-semibold text-fg [overflow-wrap:anywhere]">{scheduleText(overview)}</p>
-            <p className="mt-1 text-sm text-fg-subtle">Keep the newest {c.retention} of each type{c.maxAgeDays ? `, none older than ${c.maxAgeDays} days` : ""}</p>
-          </Card>
-        </div>
+        {/* One summary box (UI plan phase 5, D-337): four boxes took a whole phone screen before the list. */}
+        <Card className="!p-0">
+          <h2 className="sr-only">Summary</h2>
+          <dl className="divide-y divide-line text-sm sm:grid sm:grid-cols-2 sm:divide-y-0 2xl:grid-cols-4">
+            <div className="px-4 py-3 sm:p-5">
+              <dt className="text-fg-muted">Latest backup</dt>
+              <dd className="mt-0.5 font-semibold text-fg">{latest ? <LocalTime iso={latest.createdAt} /> : "None yet"}</dd>
+              {latest && <dd className="mt-0.5 text-fg-muted">{latest.label} · {formatBytes(latest.size)}</dd>}
+            </div>
+            <div className="px-4 py-3 sm:p-5">
+              <dt className="text-fg-muted">Last successful backup</dt>
+              <dd className="mt-0.5 font-semibold text-fg">{last ? <LocalTime iso={last.finishedAt ?? last.startedAt} /> : "Never"}</dd>
+              {last && <dd className="mt-0.5 text-fg-muted [overflow-wrap:anywhere]">{describeRun(last).replace(/^./, (x) => x.toUpperCase())}</dd>}
+            </div>
+            <div className="px-4 py-3 sm:p-5">
+              <dt className="text-fg-muted">Stored backups</dt>
+              <dd className="mt-0.5 font-semibold text-fg tabular-nums">{list.items.length}</dd>
+              <dd className="mt-0.5 text-fg-muted">{formatBytes(list.totalBytes)} in {c.r2?.bucket ? `bucket ${c.r2.bucket}` : "the media bucket"}</dd>
+            </div>
+            <div className="px-4 py-3 sm:p-5">
+              <dt className="text-fg-muted">Schedule</dt>
+              <dd className="mt-0.5 font-semibold text-fg [overflow-wrap:anywhere]">{scheduleText(overview)}</dd>
+              <dd className="mt-0.5 text-fg-muted">Keep the newest {c.retention} of each type{c.maxAgeDays ? `, none older than ${c.maxAgeDays} days` : ""}</dd>
+            </div>
+          </dl>
+        </Card>
 
         <section aria-labelledby="stored-title">
           <h2 id="stored-title" className="font-semibold text-fg">Stored backups</h2>
@@ -119,7 +123,7 @@ export default async function BackupsPage({ searchParams }: { searchParams: Flas
                       {b.inUse && <StatusPill status="running" />}
                     </div>
                   </div>
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm [&_a]:inline-flex [&_a]:min-h-10 [&_a]:items-center [&_button]:min-h-10 sm:[&_a]:min-h-0 sm:[&_button]:min-h-0">
                     <Link className="link" href={`/admin/backups/${encodeURIComponent(b.name)}`}>Details</Link>
                     {!me.demo && <a className="link" href={`/api/admin/backup?file=${encodeURIComponent(b.name)}`} download>Download</a>}
                     {!b.legacy && !me.demo && (

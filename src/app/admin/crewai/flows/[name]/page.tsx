@@ -167,7 +167,7 @@ async function CodeFlowBody({ name, agent, item }: { name: string; agent: Map<st
             {SCHEDULABLE_FLOWS.includes(name) && <Link href={`/admin/crewai/schedules?flow=${name}`} className={buttonClass("ghost", "sm")}>Manage schedules</Link>}
           </div>
           {mine.length === 0 ? (
-            <Card><p className="text-sm text-fg-muted">{name === "news_job_flow" ? <>Each content flow runs on its own time, set in that flow: <Link className="underline" href="/admin/crewai/flows?kind=content">Flows → Content flows</Link>.</> : SCHEDULABLE_FLOWS.includes(name) ? "Not scheduled: it runs only when started." : "This flow is not started by a schedule."}</p></Card>
+            <Card><p className="text-sm text-fg-muted">{name === "news_job_flow" ? <>Each content flow runs on its own time, set in that flow: <Link className="underline" href="/admin/crewai/flows?category=content">Flows, content category</Link>.</> : SCHEDULABLE_FLOWS.includes(name) ? "Not scheduled: it runs only when started." : "This flow is not started by a schedule."}</p></Card>
           ) : (
             <Table head={<tr><th className={th}>Schedule</th><th className={th}>When</th><th className={th}>Next</th></tr>}>
               {mine.map((s) => (

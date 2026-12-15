@@ -47,10 +47,11 @@ function templates(kind: "crew" | "flow" | "skill", key: string): Record<string,
   return { [`skills/${key}.md`]: `---\nname: ${key}\ndescription: When and why the agents should follow this skill.\nagents: [editorial.writer]\n---\n\nThe guidance, as short rules.\n` };
 }
 
-export function RepoBrowser({ webUrl }: { webUrl: string | null }) {
+/** `initialGroup`: the category to open on (`?group=` from the console's Configuration counts, D-337). */
+export function RepoBrowser({ webUrl, initialGroup }: { webUrl: string | null; initialGroup?: string }) {
   const [tree, setTree] = useState<RepoTree | null>(null);
   const [q, setQ] = useState("");
-  const [group, setGroup] = useState<string>("all");
+  const [group, setGroup] = useState<string>(() => ([...GROUPS, OTHER].some((g) => g.id === initialGroup) ? initialGroup! : "all"));
   const [open, setOpen] = useState<Open | null>(null);
   const [extra, setExtra] = useState<Record<string, string>>({});
   const [issues, setIssues] = useState<Issue[] | null>(null);

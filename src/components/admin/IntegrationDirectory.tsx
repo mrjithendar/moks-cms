@@ -5,6 +5,7 @@ import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { LocalTime } from "@/components/LocalTime";
 import { MenuGlyph } from "@/components/admin/menu-icons";
 import { StatusPill } from "@/components/admin/ui";
+import { WorkspacePickerSlot } from "@/components/editorial/WorkspaceNav";
 import { CloseIcon, SearchIcon } from "@/components/icons";
 import { ApiButton } from "@/components/seo/ApiButton";
 import { buttonClass, inputClass } from "@/components/ui/form";
@@ -99,11 +100,12 @@ export function IntegrationDirectoryView({ groups, open }: { groups: DirectoryGr
 
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-3 rounded-xl border border-line bg-surface p-3 shadow-xs sm:grid-cols-2 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)]">
+      <WorkspacePickerSlot>
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-3 rounded-xl border border-line bg-surface p-3 shadow-xs sm:grid-cols-2 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)] [[data-workspace-picker-slot]_&]:rounded-none [[data-workspace-picker-slot]_&]:border-0 [[data-workspace-picker-slot]_&]:border-t [[data-workspace-picker-slot]_&]:border-line [[data-workspace-picker-slot]_&]:bg-transparent [[data-workspace-picker-slot]_&]:px-0 [[data-workspace-picker-slot]_&]:pb-0 [[data-workspace-picker-slot]_&]:shadow-none">
         <label className="relative block min-w-0 sm:col-span-2 xl:col-span-1">
-          <span className="mb-1 block text-xs font-medium text-fg-muted">Find</span>
+          <span className="mb-1 block text-xs font-medium text-fg-muted">Find an integration</span>
           <span className="relative block">
-            <SearchIcon className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-subtle" />
+            <SearchIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-subtle" />
             <input
               type="search"
               value={q}
@@ -113,11 +115,11 @@ export function IntegrationDirectoryView({ groups, open }: { groups: DirectoryGr
               }}
               placeholder="Name or what it does…"
               autoComplete="off"
-              className={`${inputClass} pl-8 pr-8 [&::-webkit-search-cancel-button]:hidden`}
+              className={`${inputClass} pl-9 pr-11 [&::-webkit-search-cancel-button]:hidden`}
             />
             {q && (
-              <button type="button" onClick={() => setQ("")} aria-label="Clear the search" className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-fg-subtle hover:bg-surface-sunken hover:text-fg">
-                <CloseIcon className="h-3.5 w-3.5" />
+              <button type="button" onClick={() => setQ("")} aria-label="Clear the search" className="absolute right-1 top-1/2 inline-flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-md text-fg-muted hover:bg-surface-sunken hover:text-fg">
+                <CloseIcon className="h-4 w-4" />
               </button>
             )}
           </span>
@@ -144,6 +146,7 @@ export function IntegrationDirectoryView({ groups, open }: { groups: DirectoryGr
           </select>
         </label>
       </div>
+      </WorkspacePickerSlot>
 
       <p className="text-sm text-fg-muted" aria-live="polite">
         {filtering

@@ -280,7 +280,7 @@ describe("pages", () => {
     expect(list).not.toContain("Report <span");
 
     const page = renderToStaticMarkup(await RunPage({ params: Promise.resolve({ id }) }));
-    expect(page).toContain("New article (retired) <span"); // D-197: a retired flow's run still opens
+    expect(page).toMatch(/<h1[^>]*>New article \(retired\) #\d+<\/h1>/); // D-197: a retired flow's run still opens (AdminHeader since D-337)
     expect(page).toContain("CrewAborted: invalid model answer");
     expect(page).toContain("load_brief");
     expect(page).toContain("Started by");

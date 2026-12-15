@@ -339,7 +339,7 @@ describe("the skills pages", () => {
 
   it("shows one skill's agents, status, preview and test, and its history", async () => {
     const html = renderToStaticMarkup(await SkillPage({ params: Promise.resolve({ name: "image-seo" }) }));
-    for (const text of ["About this skill", "Disable for every agent", "Agents", "Assigned (skill_assignments.yaml)", "Not assigned", "Preview and test", "Test run", "Audit trail", "never here"]) expect(html, text).toContain(text);
+    for (const text of ["This skill", "Use and testing", "Disable for every agent", "Agents", "Assigned (skill_assignments.yaml)", "Not assigned", "Preview and test", "Test run", "Audit trail", "never here"]) expect(html, text).toContain(text);
     for (const a of AGENTS.agents) expect(html).toContain(`/admin/crewai/agents/${a.ref}`);
     await expect(SkillPage({ params: Promise.resolve({ name: "ghost" }) })).rejects.toThrow("NEXT_NOT_FOUND");
   });

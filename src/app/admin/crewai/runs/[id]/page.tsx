@@ -1,7 +1,7 @@
 import Link from "@/components/admin/AdminLink";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
-import { Breadcrumbs, Card, Table, td, th } from "@/components/admin/ui";
+import { AdminHeader, Card, Table, td, th } from "@/components/admin/ui";
 import { Ago } from "@/components/crewai/Ago";
 import { AutoRefresh } from "@/components/crewai/AutoRefresh";
 import { ContentRunPanel } from "@/components/crewai/ContentRunPanel";
@@ -156,9 +156,11 @@ export default async function CrewaiRunPage({ params }: { params: Promise<{ id: 
     // An old content flow run whose flow run is gone: what the content run kept, with its own log.
     return (
       <>
-        <Breadcrumbs items={[{ href: "/admin/crewai/runs", label: "Runs" }]} className="mb-3" />
-        <h1 className="mb-4 flex flex-wrap items-center gap-3 text-2xl font-semibold tracking-tight text-fg"><RunStatusIcon status={String(content.run.status)} size={24} />{String(content.run.job_name ?? "Content flow run")}</h1>
-        <p className="mb-6 text-sm text-fg-muted">Started <LocalTime iso={String(content.run.started_at)} /> · {String(content.run.trigger)}. The flow run of this content run is no longer kept.</p>
+        <AdminHeader
+          breadcrumbs={[{ href: "/admin/crewai/runs", label: "Runs" }]}
+          title={String(content.run.job_name ?? "Content flow run")}
+          description={<><RunStatus status={String(content.run.status)} className="align-middle" /> · started <LocalTime iso={String(content.run.started_at)} /> · {String(content.run.trigger)}. The flow run of this content run is no longer kept.</>}
+        />
         <ContentRunPanel id={id} detail={content} logs={await contentRunLogs(id, 0)} />
       </>
     );
@@ -175,49 +177,63 @@ export default async function CrewaiRunPage({ params }: { params: Promise<{ id: 
   const errors = Array.isArray(run.outputs.errors) ? (run.outputs.errors as unknown[]).map(String).filter((e) => e && e !== run.error) : [];
   const links = artifacts(run);
   const cost = run.usage.reduce((n, u) => n + u.costUsd, 0);
+  const stepList = steps.length === 0 ? (
+    <p className="px-2 text-xs text-fg-subtle">{run.history ? (live ? "Waiting for the first step…" : "No steps were recorded.") : "Steps are recorded from migration 0036 on."}</p>
+  ) : (
+    <ol>
+      {steps.map((s) => (
+        <li key={s.step}>
+          <a href="#run-log" className="flex min-h-10 items-center gap-2 rounded-md px-2 py-1.5 hover:bg-surface-sunken lg:min-h-0">
+            <RunStatusIcon status={s.status} />
+            <span className="min-w-0 flex-1 truncate font-mono text-xs text-fg">{s.step}{s.count > 1 ? ` ×${s.count}` : ""}</span>
+            <span className="text-xs tabular-nums text-fg-subtle">{s.seconds != null ? formatDuration(s.seconds * 1000) : ""}</span>
+          </a>
+        </li>
+      ))}
+    </ol>
+  );
   return (
     <>
       <AutoRefresh active={live} seconds={5} />
-      <Breadcrumbs items={[{ href: "/admin/crewai/runs", label: "Runs" }, contentId && contentName ? { href: `/admin/crewai/runs?content=${contentId}`, label: contentName } : { href: `/admin/crewai/runs?flow=${run.flow}`, label: info.label }]} className="mb-3" />
-      <header className="mb-6 flex flex-col gap-4 border-b border-line pb-6 lg:flex-row lg:items-start lg:justify-between">
-        <div className="min-w-0">
-          <h1 className="flex flex-wrap items-center gap-x-3 gap-y-1 text-2xl font-semibold tracking-tight text-fg">
-            <RunStatusIcon status={run.status} size={24} />
-            <span>{title} <span className="font-normal text-fg-subtle">#{run.number ?? "?"}</span></span>
-          </h1>
-          <p className="mt-1.5 text-sm text-fg-muted">
-            <RunStatus status={run.status} /> · {TRIGGER_LABELS[run.triggeredBy] ?? run.triggeredBy}{run.actor ? ` by ${run.actor}` : ""} · started <Ago iso={run.startedAt} />
+      <AdminHeader
+        breadcrumbs={[{ href: "/admin/crewai/runs", label: "Runs" }, contentId && contentName ? { href: `/admin/crewai/runs?content=${contentId}`, label: contentName } : { href: `/admin/crewai/runs?flow=${run.flow}`, label: info.label }]}
+        title={`${title} #${run.number ?? "?"}`}
+        description={
+          <>
+            <RunStatus status={run.status} className="align-middle" /> · {TRIGGER_LABELS[run.triggeredBy] ?? run.triggeredBy}{run.actor ? ` by ${run.actor}` : ""} · started <Ago iso={run.startedAt} />
             {run.outcome ? <> · outcome <span className="font-mono">{run.outcome}</span></> : null}
-          </p>
-          <p className="mt-1 text-xs text-fg-subtle">
-            <code>{run.flow}</code> · run <code>{run.runId}</code>
-            {run.previous && <> · <Link className="hover:underline" href={`/admin/crewai/runs/${run.previous.runId}`}>← #{run.previous.number}</Link></>}
-            {run.next && <> · <Link className="hover:underline" href={`/admin/crewai/runs/${run.next.runId}`}>#{run.next.number} →</Link></>}
-          </p>
-          {(exec.maxAttempts > 1 || exec.version || exec.triggerRun) && (
-            <p className="mt-1 text-xs text-fg-subtle">
-              {exec.version && <>workflow version <code>{exec.version}</code></>}
-              {exec.maxAttempts > 1 && <> · attempt {exec.attempt} of {exec.maxAttempts}</>}
-              {run.status === "retrying" && exec.nextAttemptAt && <> · next attempt <Ago iso={exec.nextAttemptAt} /></>}
-              {exec.triggerRun && (
-                <>
-                  {" "}· {run.triggeredBy === "event" ? "started after" : "retries"}{" "}
-                  <Link className="hover:underline" href={`/admin/crewai/runs/${exec.triggerRun.runId}`}>{exec.triggerRun.flow} #{exec.triggerRun.number ?? "?"}</Link>
-                </>
-              )}
-              {exec.topicIds.length > 0 && <> · {exec.topicIds.length} topic{exec.topicIds.length > 1 ? "s" : ""}</>}
-            </p>
-          )}
-        </div>
-        <div className="flex flex-col items-start gap-2 sm:items-end">
-          <RunActions runId={run.runId} live={live} inputs={run.inputs} blocked={rerunBlocked(run.flow)} retrying={run.status === "retrying"} />
-          {CREW_OF_FLOW[run.flow] && !live && (
-            <Link href={`/admin/crewai/crews/${CREW_OF_FLOW[run.flow]}?source=${run.runId}`} className={buttonClass("ghost", "sm")} title="Edit the crew's prompts and run the crew again on this run's inputs; nothing is saved">
-              Replay with edited prompts
-            </Link>
-          )}
-        </div>
-      </header>
+            <span className="mt-1 block text-xs text-fg-subtle [overflow-wrap:anywhere]">
+              <code>{run.flow}</code> · run <code>{run.runId}</code>
+              {run.previous && <> · <Link className="hover:underline" href={`/admin/crewai/runs/${run.previous.runId}`}>← #{run.previous.number}</Link></>}
+              {run.next && <> · <Link className="hover:underline" href={`/admin/crewai/runs/${run.next.runId}`}>#{run.next.number} →</Link></>}
+            </span>
+            {(exec.maxAttempts > 1 || exec.version || exec.triggerRun) && (
+              <span className="mt-1 block text-xs text-fg-subtle">
+                {exec.version && <>workflow version <code>{exec.version}</code></>}
+                {exec.maxAttempts > 1 && <> · attempt {exec.attempt} of {exec.maxAttempts}</>}
+                {run.status === "retrying" && exec.nextAttemptAt && <> · next attempt <Ago iso={exec.nextAttemptAt} /></>}
+                {exec.triggerRun && (
+                  <>
+                    {" "}· {run.triggeredBy === "event" ? "started after" : "retries"}{" "}
+                    <Link className="hover:underline" href={`/admin/crewai/runs/${exec.triggerRun.runId}`}>{exec.triggerRun.flow} #{exec.triggerRun.number ?? "?"}</Link>
+                  </>
+                )}
+                {exec.topicIds.length > 0 && <> · {exec.topicIds.length} topic{exec.topicIds.length > 1 ? "s" : ""}</>}
+              </span>
+            )}
+          </>
+        }
+        actions={
+          <div className="flex flex-col items-start gap-2 lg:items-end">
+            <RunActions runId={run.runId} live={live} inputs={run.inputs} blocked={rerunBlocked(run.flow)} retrying={run.status === "retrying"} />
+            {CREW_OF_FLOW[run.flow] && !live && (
+              <Link href={`/admin/crewai/crews/${CREW_OF_FLOW[run.flow]}?source=${run.runId}`} className={buttonClass("ghost", "sm")} title="Edit the crew's prompts and run the crew again on this run's inputs; nothing is saved">
+                Replay with edited prompts
+              </Link>
+            )}
+          </div>
+        }
+      />
 
       {run.status === "retrying" && (
         <section aria-labelledby="retrying" className="mb-6 rounded-xl border border-line bg-surface-muted p-4">
@@ -265,28 +281,14 @@ export default async function CrewaiRunPage({ params }: { params: Promise<{ id: 
       )}
 
       <div className="grid gap-6 lg:grid-cols-[15rem_minmax(0,1fr)]">
-        <aside className="lg:sticky lg:top-4 lg:self-start">
+        <aside className="hidden lg:sticky lg:top-4 lg:block lg:self-start">
           <nav aria-label="Run" className="space-y-5 text-sm">
             <div>
               <a href="#summary" className="block rounded-md px-2 py-1.5 font-medium text-fg hover:bg-surface-sunken">Summary</a>
             </div>
             <div>
               <p className="px-2 pb-1 text-xs font-semibold uppercase tracking-wide text-fg-subtle">Steps</p>
-              {steps.length === 0 ? (
-                <p className="px-2 text-xs text-fg-subtle">{run.history ? (live ? "Waiting for the first step…" : "No steps were recorded.") : "Steps are recorded from migration 0036 on."}</p>
-              ) : (
-                <ol>
-                  {steps.map((s) => (
-                    <li key={s.step}>
-                      <a href="#run-log" className="flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-surface-sunken">
-                        <RunStatusIcon status={s.status} />
-                        <span className="min-w-0 flex-1 truncate font-mono text-xs text-fg">{s.step}{s.count > 1 ? ` ×${s.count}` : ""}</span>
-                        <span className="text-xs tabular-nums text-fg-subtle">{s.seconds != null ? formatDuration(s.seconds * 1000) : ""}</span>
-                      </a>
-                    </li>
-                  ))}
-                </ol>
-              )}
+              {stepList}
             </div>
             <div>
               <p className="px-2 pb-1 text-xs font-semibold uppercase tracking-wide text-fg-subtle">Run details</p>
@@ -322,6 +324,14 @@ export default async function CrewaiRunPage({ params }: { params: Promise<{ id: 
               )}
             </Card>
           </section>
+
+          {/* On a phone the step list follows the summary, folded (UI plan phase 5, D-337): from lg it is the side column. */}
+          <details className="group rounded-xl border border-line bg-surface lg:hidden">
+            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-4 text-sm font-semibold text-fg [&::-webkit-details-marker]:hidden">
+              Steps ({steps.length}) <span aria-hidden="true" className="text-fg-subtle transition-transform group-open:rotate-180">⌄</span>
+            </summary>
+            <div className="border-t border-line p-2 text-sm">{stepList}</div>
+          </details>
 
           {run.flow === "crew_test_flow" && <CrewTestResult run={run} />}
           {run.flow === "skill_test_flow" && <SkillTestResult run={run} />}

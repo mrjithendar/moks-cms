@@ -51,7 +51,7 @@ export default async function CrewaiConfigPage({ searchParams }: { searchParams:
         </section>
         <section id="repository" className="scroll-mt-24">
           <h2 className="mb-3 font-semibold text-fg">Repository</h2>
-          {summary.configured ? <RepoBrowser webUrl={summary.webUrl} /> : <Card><Link href={settingsHref("crewai-repository")} className="link">Set up the configuration repository</Link></Card>}
+          {summary.configured ? <RepoBrowser webUrl={summary.webUrl} initialGroup={sp.group} /> : <Card><Link href={settingsHref("crewai-repository")} className="link">Set up the configuration repository</Link></Card>}
         </section>
         <section id="transfer" className="scroll-mt-24">
           <h2 className="mb-3 font-semibold text-fg">Import / export</h2>

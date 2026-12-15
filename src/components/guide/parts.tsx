@@ -51,42 +51,48 @@ export function GuideDiagram({ d, eager = false }: { d: NonNullable<GuideEntry["
       {/* The SVG carries its draw.io source: open it in draw.io (app.diagrams.net) to edit. */}
       {/* Dark mode (D-333): the diagram is drawn light (color-scheme: light) and inverted with its hues kept, so it
           sits on a dark background instead of a bright white box. Printing keeps the light drawing. */}
-      <a href={src} target="_blank" rel="noopener" className="block overflow-x-auto rounded-lg border border-line bg-white p-2 dark:bg-surface print:bg-white">
+      {/* It fits the column at every width (D-337: it was at least 640px wide and scrolled sideways on a phone); a reader
+          who needs the small print opens it full size. */}
+      <a href={src} target="_blank" rel="noopener" className="block rounded-lg border border-line bg-white p-2 dark:bg-surface print:bg-white">
         {/* eslint-disable-next-line @next/next/no-img-element -- static SVG, no optimisation needed */}
         <img
           src={src}
           alt={d.alt}
           loading={eager ? "eager" : "lazy"}
           style={{ colorScheme: "light" }}
-          className="h-auto min-w-[640px] max-w-full dark:invert-[0.92] dark:hue-rotate-180 print:filter-none"
+          className="h-auto w-full max-w-full dark:invert-[0.92] dark:hue-rotate-180 print:filter-none"
         />
       </a>
-      <figcaption className="mt-1 text-xs text-fg-subtle">Diagram (draw.io). Select it to open full size.</figcaption>
+      <figcaption className="mt-1 text-xs text-fg-subtle">Diagram (draw.io). Select it to open full size<span className="sm:hidden"> and zoom in</span>.</figcaption>
     </figure>
   );
 }
 
-/** One settings group as a table: the setting, what it does and its default (never a value saved on a site). */
+/**
+ * One settings group as a table: the setting, what it does and its default (never a value saved on a site). On a phone
+ * each setting is a short block, its name, what it does and "Default: …" one under another (D-337), instead of a
+ * 560px table scrolled sideways.
+ */
 export function SettingsTable({ group }: { group: SettingsGroup }) {
   return (
-    <div className="mt-3 overflow-x-auto">
-      <table className="w-full min-w-[560px] text-left text-sm">
-        <thead>
+    <div className="mt-3 sm:overflow-x-auto">
+      <table className="w-full text-left text-sm max-sm:block sm:min-w-[560px]">
+        <thead className="max-sm:sr-only">
           <tr className="text-xs text-fg-subtle">
             <th className="py-2 pr-4 font-semibold">Setting</th>
             <th className="py-2 pr-4 font-semibold">What it does</th>
             <th className="py-2 font-semibold">Default</th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-line">
+        <tbody className="divide-y divide-line max-sm:block">
           {group.rows.map((r) => (
-            <tr key={`${r.key ?? ""}${r.name}`} className="align-top">
-              <td className="py-2 pr-4 font-medium text-fg">
+            <tr key={`${r.key ?? ""}${r.name}`} className="align-top max-sm:block max-sm:py-2">
+              <td className="py-2 pr-4 font-medium text-fg max-sm:block max-sm:p-0">
                 {r.name}
-                {r.key && <span className="mt-0.5 block font-mono text-xs font-normal text-fg-subtle">{r.key}</span>}
+                {r.key && <span className="mt-0.5 block font-mono text-xs font-normal text-fg-subtle [overflow-wrap:anywhere]">{r.key}</span>}
               </td>
-              <td className="py-2 pr-4 text-fg-muted">{r.help ?? "—"}</td>
-              <td className="py-2 font-mono text-xs text-fg-muted">{r.default ?? "—"}</td>
+              <td className="py-2 pr-4 text-fg-muted max-sm:block max-sm:p-0 max-sm:pt-1">{r.help ?? "—"}</td>
+              <td className="py-2 font-mono text-xs text-fg-muted max-sm:block max-sm:p-0 max-sm:pt-1 [overflow-wrap:anywhere]"><span className="font-sans font-semibold sm:hidden">Default: </span>{r.default ?? "—"}</td>
             </tr>
           ))}
         </tbody>

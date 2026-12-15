@@ -13,9 +13,10 @@ import { CALENDAR_SETTINGS_PATH, SETTINGS_GROUPS, settingsCategoryHref, type Set
  * workspaces are separate, and this one only points to the calendar's settings.
  *
  * `categories`: the ones to list (visible, in order); `sections`: the open category's sections, listed under it in the
- * navigation as links to where each is drawn. `header={false}` leaves out the category's heading, for a category whose
- * one section draws its own under the same name (the same title twice otherwise). `part`: the category's page of its own
- * that is open (D-317), whose name and description are the heading then, under the category's name.
+ * navigation as links to where each is drawn. The page's header is the open category's name and description (D-337);
+ * `header={false}` keeps it "Settings", for a category whose one section draws its own heading under the same name (the
+ * same title twice otherwise). `part`: the category's page of its own that is open (D-317), whose name and description
+ * are the header then, under a link to the category.
  */
 export function AdminSettingsWorkspace({
   categories,
@@ -43,7 +44,14 @@ export function AdminSettingsWorkspace({
   const parts = SETTINGS_GROUPS.filter((p) => categories.some((c) => c.group === p.id)).map((p) => ({ id: p.id, label: p.label }));
   return (
     <>
-      <AdminHeader title="Settings" description="How the site and the admin are run. Each setting saves on its own and applies at once; the site's design goes live when it is published in Appearance. Content settings are in the Editorial calendar." />
+      {/* One header (D-337): the open category's (or page's) name and what it holds, with how Settings works folded under
+          it; before, "Settings", the picker box and the category's own heading were three headers stacked on a phone. */}
+      <AdminHeader
+        title={header ? (part ?? current).label : "Settings"}
+        description={header ? (part ?? current).description : undefined}
+        breadcrumbs={part ? [{ href: settingsCategoryHref(current.id), label: current.label }] : undefined}
+        about={<p>How the site and the admin are run. Each setting saves on its own and applies at once; the site&apos;s design goes live when it is published in Appearance. Content settings are in the Editorial calendar.</p>}
+      />
       <WorkspaceLayout
         label="Admin settings"
         parts={parts}
@@ -63,13 +71,6 @@ export function AdminSettingsWorkspace({
           </>
         }
       >
-        {header && (
-          <div className="mb-6 border-b border-line pb-5">
-            {part && <p className="text-xs font-semibold uppercase tracking-wide text-fg-subtle">{current.label}</p>}
-            <h2 className="text-xl font-semibold tracking-tight text-fg [overflow-wrap:anywhere]">{(part ?? current).label}</h2>
-            <p className="mt-1 max-w-3xl text-sm leading-6 text-fg-muted">{(part ?? current).description}</p>
-          </div>
-        )}
         {children}
         <OldTabLinks />
       </WorkspaceLayout>

@@ -17,7 +17,7 @@ const TONE: Record<InvoicePdfInput["status"], string> = {
  */
 export function InvoiceSheet({ doc }: { doc: InvoicePdfInput }) {
   return (
-    <article data-invoice-sheet className="rounded-xl border border-line bg-surface p-6 text-fg shadow-xs sm:p-10">
+    <article data-invoice-sheet className="rounded-xl border border-line bg-surface p-4 text-fg shadow-xs sm:p-10">
       <div className="flex flex-col gap-6 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
           <p className="text-lg font-semibold [overflow-wrap:anywhere]">{doc.seller.name}</p>
@@ -61,7 +61,20 @@ export function InvoiceSheet({ doc }: { doc: InvoicePdfInput }) {
         </div>
       </div>
 
-      <div className="mt-8 overflow-x-auto" tabIndex={0} role="region" aria-label="Invoice lines (scrolls sideways)">
+      {/* On a phone each line reads top to bottom (UI plan phase 5, D-337): what it is, then quantity × unit price and the
+          amount on one row, instead of a four-column table that scrolled sideways. The table from 640px, and in print. */}
+      <ul aria-label="Invoice lines" className="mt-6 divide-y divide-line border-y border-line sm:hidden print:hidden">
+        {doc.items.map((item, i) => (
+          <li key={i} className="py-3 text-sm">
+            <p className="whitespace-pre-line [overflow-wrap:anywhere]">{item.description}</p>
+            <p className="mt-1 flex items-baseline justify-between gap-3 tabular-nums">
+              <span className="text-fg-muted">{item.quantity} × {item.unitPrice}</span>
+              <span className="font-medium">{item.amount}</span>
+            </p>
+          </li>
+        ))}
+      </ul>
+      <div className="mt-8 hidden overflow-x-auto sm:block print:block" tabIndex={0} role="region" aria-label="Invoice lines (scrolls sideways)">
         <table className="min-w-full text-sm">
           <thead>
             <tr className="bg-surface-muted text-xs font-semibold uppercase tracking-wide text-fg-subtle">
@@ -84,9 +97,9 @@ export function InvoiceSheet({ doc }: { doc: InvoicePdfInput }) {
         </table>
       </div>
 
-      <dl className="ml-auto mt-4 w-full max-w-xs text-sm">
+      <dl className="ml-auto mt-4 w-full text-sm sm:max-w-xs">
         {doc.totals.map((row, i) => (
-          <div key={i} className={`flex items-baseline justify-between gap-6 px-3 py-1.5 ${row.strong ? "mt-1 border-t border-fg pt-2.5 text-base font-semibold" : ""}`}>
+          <div key={i} className={`flex items-baseline justify-between gap-6 py-1.5 sm:px-3 ${row.strong ? "mt-1 border-t border-fg pt-2.5 text-base font-semibold" : ""}`}>
             <dt className={row.strong ? "" : "text-fg-muted"}>{row.label}</dt>
             <dd className="tabular-nums">{row.value}</dd>
           </div>

@@ -28,11 +28,12 @@ export default async function ApiKeysPage({ searchParams }: { searchParams: Flas
       <AdminHeader title="API keys" description="Manage posts and site images from scripts and automations. A key acts with its owner's permissions." />
       <Flash ok={sp.ok} error={sp.error} />
       <Card className="mb-6"><CreateKeyForm /></Card>
-      <Table head={<tr><th className={th}>Name</th><th className={th}>Key</th><th className={th}>Scopes</th><th className={th}>Status</th><th className={th}>Last used</th><th className={th} /></tr>}>
+      <h2 className="mb-3 text-base font-semibold text-fg">Keys</h2>
+      <Table head={<tr><th className={th}>Name</th><th className={th}>Key</th><th className={th}>Scopes</th><th className={th}>Status</th><th className={th}>Last used</th><th className={th}><span className="sr-only">Actions</span></th></tr>}>
         {keys.length === 0 && <tr><td className={td} colSpan={6}>No keys yet.</td></tr>}
         {keys.map(({ key: k, owner, state }) => (
           <tr key={k.id}>
-            <td className={td}><p className="font-medium text-fg">{k.name}</p><p className="text-xs text-slate-500">{owner}</p></td>
+            <td className={td}><p className="font-medium text-fg">{k.name}</p><p className="text-xs text-fg-muted">{owner}</p></td>
             <td className={`${td} font-mono text-xs`}>{k.prefix}…</td>
             <td className={`${td} text-xs`}>{k.scopes.join(", ")}</td>
             <td className={td}><StatusPill status={state === "active" ? "approved" : state === "expired" ? "archived" : "rejected"} label={state === "active" ? "Active" : state === "expired" ? "Expired" : "Revoked"} /> {!k.revokedAt && <span className="text-xs text-fg-muted">{k.expiresAt ? <>expires <LocalTime iso={k.expiresAt.toISOString()} /></> : "no expiry"}</span>}</td>

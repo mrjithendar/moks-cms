@@ -22,6 +22,9 @@ function cell(v: unknown): string {
   return s.length > 120 ? `${s.slice(0, 120)}…` : s;
 }
 
+/** The row browser's page buttons: 40px tall, so a thumb hits them (D-337). */
+const PAGER = "inline-flex min-h-10 items-center rounded-lg border border-line-strong px-3 font-medium text-fg hover:bg-surface-muted";
+
 export default async function DatabasePage({ searchParams }: { searchParams: FlashParams }) {
   await requireRole("admin");
   const sp = await searchParams;
@@ -39,7 +42,7 @@ export default async function DatabasePage({ searchParams }: { searchParams: Fla
       />
       <Flash ok={sp.ok} error={sp.error} />
 
-      <div className="mb-6 grid gap-4 sm:grid-cols-4">
+      <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
         <Stat label="Round trip" value={`${conn.latencyMs} ms`} />
         <Stat label="Tables" value={tables.length} />
         <Stat label="Rows (est.)" value={tables.reduce((n, t) => n + t.rows, 0).toLocaleString()} />
@@ -48,16 +51,16 @@ export default async function DatabasePage({ searchParams }: { searchParams: Fla
 
       <Card className="mb-6">
         <h2 className="mb-1 text-lg font-semibold text-fg">Connection</h2>
-        <p className="mb-4 font-mono text-xs text-slate-500">{conn.target}</p>
-        <dl className="grid gap-4 sm:grid-cols-4">
+        <p className="mb-4 font-mono text-xs text-fg-muted [overflow-wrap:anywhere]">{conn.target}</p>
+        <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
           {Object.entries(conn.details).map(([k, v]) => (
             <div key={k}>
-              <dt className="text-xs uppercase tracking-wider text-slate-500">{k}</dt>
-              <dd className="mt-1 text-sm text-fg">{v}</dd>
+              <dt className="text-xs uppercase tracking-wider text-fg-muted">{k}</dt>
+              <dd className="mt-1 text-sm text-fg [overflow-wrap:anywhere]">{v}</dd>
             </div>
           ))}
         </dl>
-        <p className="mt-4 text-xs text-slate-500">
+        <p className="mt-4 text-xs text-fg-muted">
           The connection string comes from the <code>DATABASE_URL</code> key of Secret <code>jithendar-com-env</code>. Change it there and redeploy; it cannot be changed from the browser, so a typo can never lock you out of the admin.
         </p>
       </Card>
@@ -66,18 +69,35 @@ export default async function DatabasePage({ searchParams }: { searchParams: Fla
         <Card className="mb-6">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-lg font-semibold text-fg">
-              <code>{browse.table}</code> <span className="text-sm font-normal text-slate-500">· {browse.total.toLocaleString()} rows · page {browse.page} of {pages}</span>
+              <code>{browse.table}</code> <span className="text-sm font-normal text-fg-muted">· {browse.total.toLocaleString()} rows · page {browse.page} of {pages}</span>
             </h2>
-            <div className="flex flex-wrap gap-2 text-sm">
-              {browse.page > 1 && <Link className="rounded-lg border border-line-strong px-3 py-1.5" href={`/admin/database?table=${browse.table}&page=${browse.page - 1}`}>← Previous</Link>}
-              {browse.page < pages && <Link className="rounded-lg border border-line-strong px-3 py-1.5" href={`/admin/database?table=${browse.table}&page=${browse.page + 1}`}>Next →</Link>}
-              <Link className="rounded-lg border border-line-strong px-3 py-1.5" href="/admin/database">Close</Link>
-            </div>
+            <nav aria-label="Pages of rows" className="flex flex-wrap gap-2 text-sm">
+              {browse.page > 1 && <Link className={PAGER} href={`/admin/database?table=${browse.table}&page=${browse.page - 1}`}>← Previous</Link>}
+              {browse.page < pages && <Link className={PAGER} href={`/admin/database?table=${browse.table}&page=${browse.page + 1}`}>Next →</Link>}
+              <Link className={PAGER} href="/admin/database">Close</Link>
+            </nav>
           </div>
-          <div className="overflow-x-auto">
+          {/* On a phone each row is a card of column: value lines (UI plan phase 5, D-337), wrapping long values instead of
+              a table of many narrow, cut-off columns scrolled sideways. The table from 640px. */}
+          <ol className="space-y-3 sm:hidden">
+            {browse.rows.map((r, i) => (
+              <li key={i} className="rounded-lg border border-line p-3">
+                <dl className="space-y-1.5 text-xs">
+                  {browse.columns.map((c) => (
+                    <div key={c} className="min-w-0">
+                      <dt className="font-semibold text-fg-muted">{c}</dt>
+                      <dd className="line-clamp-3 font-mono text-fg [overflow-wrap:anywhere]">{cell(r[c]) || "—"}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </li>
+            ))}
+            {browse.rows.length === 0 && <li className="py-6 text-sm text-fg-muted">No rows.</li>}
+          </ol>
+          <div className="hidden overflow-x-auto sm:block">
             <table className="min-w-full divide-y divide-line text-xs">
               <thead>
-                <tr>{browse.columns.map((c) => <th key={c} className="whitespace-nowrap px-3 py-2 text-left font-semibold text-slate-500">{c}</th>)}</tr>
+                <tr>{browse.columns.map((c) => <th key={c} className="whitespace-nowrap px-3 py-2 text-left font-semibold text-fg-muted">{c}</th>)}</tr>
               </thead>
               <tbody className="divide-y divide-line">
                 {browse.rows.map((r, i) => (
@@ -85,14 +105,14 @@ export default async function DatabasePage({ searchParams }: { searchParams: Fla
                     {browse.columns.map((c) => <td key={c} className="max-w-xs truncate whitespace-nowrap px-3 py-2 font-mono text-fg-muted" title={cell(r[c])}>{cell(r[c])}</td>)}
                   </tr>
                 ))}
-                {browse.rows.length === 0 && <tr><td className="px-3 py-6 text-slate-500" colSpan={browse.columns.length}>No rows.</td></tr>}
+                {browse.rows.length === 0 && <tr><td className="px-3 py-6 text-fg-muted" colSpan={browse.columns.length}>No rows.</td></tr>}
               </tbody>
             </table>
           </div>
         </Card>
       ) : null}
 
-      <Table head={<tr><th className={th}>Table</th><th className={th}>Rows (est.)</th><th className={th}>Size</th><th className={th}>Last vacuum</th><th className={th}>Last analyze</th><th className={th} /></tr>}>
+      <Table head={<tr><th className={th}>Table</th><th className={th}>Rows (est.)</th><th className={th}>Size</th><th className={th}>Last vacuum</th><th className={th}>Last analyze</th><th className={th}><span className="sr-only">Actions</span></th></tr>}>
         {tables.map((t) => (
           <tr key={t.name}>
             <td className={`${td} font-mono`}>{t.name}</td>
@@ -100,14 +120,14 @@ export default async function DatabasePage({ searchParams }: { searchParams: Fla
             <td className={`${td} whitespace-nowrap`}>{t.size}</td>
             <td className={`${td} text-xs`}>{t.lastVacuum?.slice(0, 16) ?? "—"}</td>
             <td className={`${td} text-xs`}>{t.lastAnalyze?.slice(0, 16) ?? "—"}</td>
-            <td className={`${td} text-right`}><Link className="font-semibold text-brand-600 hover:underline dark:text-brand-300" href={`/admin/database?table=${t.name}`}>Browse</Link></td>
+            <td className={`${td} text-right`}><Link className="font-semibold text-accent-text hover:underline" href={`/admin/database?table=${t.name}`}>Browse</Link></td>
           </tr>
         ))}
       </Table>
 
       <Card className="mt-6">
         <h2 className="mb-1 text-lg font-semibold text-fg">Maintenance</h2>
-        <p className="mb-4 text-sm text-slate-500">Safe housekeeping. Each run is recorded in the audit log. Postgres also autovacuums on its own.</p>
+        <p className="mb-4 text-sm text-fg-muted">Safe housekeeping. Each run is recorded in the audit log. Postgres also autovacuums on its own.</p>
         <div className="flex flex-wrap gap-3">
           {Object.entries(MAINTENANCE).map(([task, label]) => (
             <form key={task} action={maintain} className="max-w-full">
