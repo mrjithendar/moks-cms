@@ -71,8 +71,8 @@ describe("the menu", () => {
     expect(MENU_PLACES.some(([, p]) => /\bjobs?\b/i.test(p.title ?? ""))).toBe(false);
   });
 
-  it("lists no Schedules page: it is part of Flows", () => {
-    expect(MENU_PLACES.some(([href]) => href === "/admin/crewai/schedules")).toBe(false);
+  it("lists Schedules as part of Flows: a sub-item under it (D-317)", () => {
+    expect(MENU_PLACES.find(([href]) => href === "/admin/crewai/schedules")?.[1]).toEqual({ group: "ai", title: "Schedules", parent: "/admin/crewai/flows" });
   });
 
   it("has five groups and no parts (D-305)", () => {

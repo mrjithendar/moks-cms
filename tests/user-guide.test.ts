@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import { SETTINGS_CATEGORIES, settingsHref, settingsMenuItems } from "@/lib/settings-areas";
+import { SETTINGS_CATEGORIES, settingsHref, settingsMenuItems, settingsPartsOf } from "@/lib/settings-areas";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
@@ -30,6 +30,8 @@ function adminRoutes(): Set<string> {
   walk(path.join(ROOT, "src/app/admin"), "/admin");
   // The Settings area's one dynamic page is a page per category (lib/settings-areas.ts).
   if (out.delete("/admin/settings/[category]")) for (const c of SETTINGS_CATEGORIES) out.add(`/admin/settings/${c.id}`);
+  // And a page per category page of its own (D-317: AI & SEO's SEO rules, Search engines, ML & retrieval).
+  if (out.delete("/admin/settings/[category]/[part]")) for (const c of SETTINGS_CATEGORIES) for (const p of settingsPartsOf(c.id)) out.add(`/admin/settings/${c.id}/${p.id}`);
   return out;
 }
 

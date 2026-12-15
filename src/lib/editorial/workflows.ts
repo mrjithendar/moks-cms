@@ -7,7 +7,7 @@ import { listSchedules, type Schedule } from "@/lib/crewai/schedules";
 import { workflowDefinitions, type AgentWorkflow } from "@/lib/seo-agent/client";
 
 /**
- * The ten editorial workflows on one page (AI & automation → Flows, Editorial workflows; D-183, D-312): each one's latest run, when it runs
+ * The ten editorial workflows on one page (AI & automation → Flows → Editorial workflows; D-183, D-312, D-317): each one's latest run, when it runs
  * next, what started it, how long it took, its error, its attempts and its recent history, with Run, Retry, Cancel and
  * details. The runs are seo_flow_runs rows (the one execution record, D-176); a workflow's definition (triggers, retry
  * policy, time limit) comes from the agent's GET /workflows; its next run from seo_flow_schedules.

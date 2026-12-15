@@ -64,12 +64,15 @@ export function SectionBlock({ section, first, heading, eyebrow, flash, children
   );
 }
 
-/** A group whose sections (some or all) belong to the SEO agent while it is not set up: why, and how to set it up. */
-export function AgentHiddenNotice({ shown, hidden, reason }: { shown: number; hidden: number; reason?: string }) {
+/**
+ * A group whose sections (some or all) belong to the SEO agent while it is not set up: why, and how to set it up. `of`
+ * names what is counted: the group, or one page of it (D-317: AI & SEO's pages of their own).
+ */
+export function AgentHiddenNotice({ shown, hidden, reason, of = "group" }: { shown: number; hidden: number; reason?: string; of?: "group" | "page" }) {
   return (
     <Card>
       <p className="text-sm text-fg-muted">
-        {shown === 0 ? "Every setting of this group belongs to the SEO agent, which is not set up." : `${hidden} more setting${hidden === 1 ? "" : "s"} of this group belong${hidden === 1 ? "s" : ""} to the SEO agent, which is not set up.`} {reason}
+        {shown === 0 ? `Every setting of this ${of} belongs to the SEO agent, which is not set up.` : `${hidden} more setting${hidden === 1 ? "" : "s"} of this ${of} belong${hidden === 1 ? "s" : ""} to the SEO agent, which is not set up.`} {reason}
       </p>
       <Link href={settingsHref("seo-agent")} className={`${buttonClass("primary", "sm")} mt-3`}>
         Set up the SEO agent

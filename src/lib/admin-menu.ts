@@ -17,7 +17,7 @@
  */
 
 import { libraryPageOf } from "./content-settings";
-import { CALENDAR_SETTINGS_PATH, settingsCategoryHref, type SettingsCategoryId } from "./settings-areas";
+import { CALENDAR_SETTINGS_PATH, settingsCategoryHref, settingsPartHref, type SettingsCategoryId } from "./settings-areas";
 
 export type NavItem = { href: string; label: string; badge?: number; section: string; exact?: boolean };
 
@@ -123,14 +123,25 @@ export const MENU_PLACES: [href: string, place: Place][] = [
   ["/admin/reports", { group: "seo", title: "Reports" }],
   ["/admin/redirects", { group: "seo" }],
 
-  // The SEO agent's flows and crews, their runs, the models and data (also owned by the module).
+  // The SEO agent's flows and crews, their runs, the models and data (also owned by the module), each with its
+  // sub-pages drawn under it (D-317).
   ["/admin/crewai", { group: "ai", title: "Overview" }],
+  ["/admin/crewai/config", { group: "ai", title: "Configuration", parent: "/admin/crewai" }],
   ["/admin/crewai/flows", { group: "ai", title: "Flows" }],
+  ["/admin/crewai/workflows", { group: "ai", title: "Editorial workflows", parent: "/admin/crewai/flows" }],
+  ["/admin/crewai/schedules", { group: "ai", title: "Schedules", parent: "/admin/crewai/flows" }],
   ["/admin/crewai/crews", { group: "ai", title: "Crews" }],
+  ["/admin/crewai/categories", { group: "ai", title: "Categories", parent: "/admin/crewai/crews" }],
   ["/admin/crewai/agents", { group: "ai", title: "Agents" }],
   ["/admin/automation/skills", { group: "ai", title: "Skills" }],
+  ["/admin/automation/skills/custom", { group: "ai", title: "Your skills", parent: "/admin/automation/skills" }],
   ["/admin/crewai/runs", { group: "ai", title: "Executions" }],
   [settingsCategoryHref("ai-seo"), { group: "ai", title: "AI settings" }],
+  [settingsPartHref("ai-seo", "seo-rules"), { group: "ai", title: "SEO rules", parent: settingsCategoryHref("ai-seo") }],
+  [settingsPartHref("ai-seo", "search-engines"), { group: "ai", title: "Search engines", parent: settingsCategoryHref("ai-seo") }],
+  [settingsPartHref("ai-seo", "ml-retrieval"), { group: "ai", title: "ML & retrieval", parent: settingsCategoryHref("ai-seo") }],
+  ["/admin/models", { group: "ai", title: "ML models", parent: settingsCategoryHref("ai-seo") }],
+  ["/admin/article-index", { group: "ai", title: "Article index", parent: settingsCategoryHref("ai-seo") }],
 
   // Administration, each entry with its own pages drawn under it (D-316).
   ["/admin/appearance", { group: "admin", title: "Appearance" }],
@@ -230,8 +241,6 @@ export const MENU_HOMES: [path: string, home: string][] = [
   // SEO intelligence and AI & automation pages that are views of one entry (D-312, lib/page-views.ts), or merged into one.
   ...["/admin/content-audit", "/admin/page-insights"].map((p): [string, string] => [p, "/admin/technical"]),
   ...["/admin/search", "/admin/analytics", "/admin/content/analytics", "/admin/crewai/reports"].map((p): [string, string] => [p, "/admin/reports"]),
-  ["/admin/crewai/workflows", "/admin/crewai/flows"],
-  ...["/admin/crewai/categories", "/admin/crewai/config", "/admin/models", "/admin/article-index"].map((p): [string, string] => [p, settingsCategoryHref("ai-seo")]),
   ...["/admin/content/topics", "/admin/content/profiles"].map((p): [string, string] => [p, CALENDAR_SETTINGS_PATH]),
   ["/admin/settings", settingsCategoryHref("general")],
 ];

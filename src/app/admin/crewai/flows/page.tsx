@@ -2,11 +2,10 @@ import Link from "next/link";
 import { AdminHeader } from "@/components/admin/ui";
 import { CatalogFilters } from "@/components/crewai/CatalogFilters";
 import { CatalogList } from "@/components/crewai/CatalogList";
-import { WorkflowBoard } from "@/components/crewai/WorkflowBoard";
+import { OldWorkflowsAnchor } from "@/components/crewai/OldWorkflowsAnchor";
 import { buttonClass } from "@/components/ui/form";
 import { listCatalog, listCategories, parseFilter, syncFromAgent } from "@/lib/crewai/catalog";
 import { agentFlows } from "@/lib/crewai/catalogue";
-import { workflowBoard } from "@/lib/editorial/workflows";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Flows" };
@@ -16,8 +15,8 @@ export const metadata = { title: "Flows" };
  * more: each is a workflow with categories and tags, edited, duplicated, switched off or deleted the same way, and run
  * by the same engine (lib/crewai/catalog.ts). The old ?kind= addresses become category filters.
  *
- * Since D-312 it is the one place for flows: the editorial workflows' board (formerly its own page, Workflows) opens it
- * as an expandable section, then the list of every flow.
+ * Since D-317 it is the list alone ("All flows"); the editorial workflows' board (a section of this page from D-312) and
+ * the schedules are its sub-items in the menu, pages of their own (/admin/crewai/workflows, /admin/crewai/schedules).
  */
 export default async function CrewaiFlowsPage({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> } = {}) {
   const sp = (await searchParams) ?? {};
@@ -25,7 +24,7 @@ export default async function CrewaiFlowsPage({ searchParams }: { searchParams?:
   const filter = parseFilter(legacy && !sp.category ? { ...sp, category: legacy } : sp);
   const agent = await agentFlows();
   await syncFromAgent(agent ? [...agent.values()] : null, null).catch(() => 0);
-  const [page, categories, board] = await Promise.all([listCatalog("flow", filter), listCategories(), workflowBoard()]);
+  const [page, categories] = await Promise.all([listCatalog("flow", filter), listCategories()]);
   return (
     <>
       <AdminHeader
@@ -40,11 +39,7 @@ export default async function CrewaiFlowsPage({ searchParams }: { searchParams?:
           </>
         }
       />
-      <details open id="editorial-workflows" className="mb-8 border-b border-line pb-8">
-        <summary className="cursor-pointer text-lg font-semibold text-fg">Editorial workflows</summary>
-        <p className="mt-1 mb-4 max-w-3xl text-sm text-fg-muted">From topic discovery to publication and performance: when each last ran and how it went, when it runs next, and what failed. Run, retry or cancel here; open a run for its steps, logs and agents.</p>
-        <WorkflowBoard board={board} />
-      </details>
+      <OldWorkflowsAnchor />
       <h2 className="mb-4 text-lg font-semibold text-fg">All flows</h2>
       {!agent && <p role="status" className="mb-4 rounded-lg border border-line bg-surface-muted p-3 text-sm text-fg-muted">The SEO agent did not answer: the list is the admin&apos;s own, and flows cannot be started until it is back.</p>}
       <CatalogFilters kind="flow" filter={filter} categories={categories} facets={page.facets} total={page.total} />

@@ -120,6 +120,12 @@ describe("states, tests and pages", () => {
       const Calendar = (await import("@/app/admin/(growth)/calendar/settings/page")).default as unknown as (p: { searchParams: Promise<Record<string, string>> }) => Promise<React.ReactElement>;
       return renderToStaticMarkup(await Calendar({ searchParams: query }));
     }
+    // A section on one of its category's pages of their own (D-317: AI & SEO's) is drawn there.
+    const part = section ? areas.settingsPartOf(areas.settingsSection(section)!) : undefined;
+    if (part) {
+      const Part = (await import("@/app/admin/settings/[category]/[part]/page")).default as unknown as (p: { params: Promise<{ category: string; part: string }>; searchParams: Promise<Record<string, string>> }) => Promise<React.ReactElement>;
+      return renderToStaticMarkup(await Part({ params: Promise.resolve({ category, part: part.id }), searchParams: query }));
+    }
     const Page = (await import("@/app/admin/settings/[category]/page")).default as unknown as PageFn;
     return renderToStaticMarkup(await Page({ params: Promise.resolve({ category }), searchParams: query }));
   };

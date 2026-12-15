@@ -37,11 +37,11 @@ describe("the view groups", () => {
   });
 
   it("lists each group's views in order, every one a page that exists, no page in two groups", () => {
-    expect(VIEW_GROUPS.map((g) => VIEW_GROUP_LABELS[g])).toEqual(["Keywords", "Content opportunities", "Site audit", "Reports", "AI settings"]);
+    // AI settings was a group until D-317: its pages are sub-items in the menu now (tests/admin-submenus-ai.test.ts).
+    expect(VIEW_GROUPS.map((g) => VIEW_GROUP_LABELS[g])).toEqual(["Keywords", "Content opportunities", "Site audit", "Reports"]);
     expect(pageViews("opportunities").map((v) => v.label)).toEqual(["Recommendations", "Content gaps"]);
     expect(pageViews("site-audit").map((v) => v.label)).toEqual(["Technical health", "Content audit", "Page insights"]);
     expect(pageViews("reports").map((v) => v.label)).toEqual(["Reports", "Search performance", "Visitor analytics", "Content analytics"]);
-    expect(pageViews("ai-settings").map((v) => v.label)).toEqual(["AI & SEO settings", "Categories", "Import & export", "ML models", "Article index"]);
     const seen = new Map<string, string>();
     for (const g of VIEW_GROUPS) {
       const views = pageViews(g);

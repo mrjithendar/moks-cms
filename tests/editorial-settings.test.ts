@@ -38,7 +38,9 @@ describe("Editorial calendar, AI & SEO and Integrations (D-149, regrouped by D-1
     expect(areas.aliasedCategoryHref("general", {})).toBeNull();
     for (const gone of ["ai", "agent", "assistants", "seo", "publishing"]) expect(areas.settingsCategory(gone), gone).toBeUndefined();
     expect(areas.settingsHref("mcp", "mcp-clients-h")).toBe("/admin/settings/ai-seo?section=mcp#mcp-clients-h");
-    expect(areas.movedTo("/admin/integrations", { section: "rag" })).toBe("/admin/settings/ai-seo?section=rag");
+    // Hybrid RAG is on AI & SEO's ML & retrieval page (D-317), and an old category address opens a section there at once.
+    expect(areas.movedTo("/admin/integrations", { section: "rag" })).toBe("/admin/settings/ai-seo/ml-retrieval?section=rag");
+    expect(areas.aliasedCategoryHref("seo", { section: "robots", ok: "Saved." })).toBe("/admin/settings/ai-seo/search-engines?section=robots&ok=Saved.");
   });
 });
 

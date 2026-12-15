@@ -83,12 +83,24 @@ export default async function AdminLayout({ children }: { children: ReactNode })
           { href: "/admin/ai-visibility", label: "AI visibility", section: "SEO" },
           { href: "/admin/reports", label: "SEO-AI reports", section: "SEO" },
           { href: "/admin/redirects", label: "Redirects", section: "SEO" },
+          // AI & automation and the sub-pages drawn under its entries (D-317); AI settings (Admin settings → AI & SEO)
+          // is listed with the settings below, its pages of their own and the AI records set once here.
           { href: "/admin/crewai", label: "CrewAI console", section: "AI & automation" },
+          { href: "/admin/crewai/config", label: "CrewAI configuration", section: "AI & automation" },
           { href: "/admin/crewai/flows", label: "Flows", section: "AI & automation" },
+          { href: "/admin/crewai/workflows", label: "Editorial workflows", section: "AI & automation" },
+          { href: "/admin/crewai/schedules", label: "Flow schedules", section: "AI & automation" },
           { href: "/admin/crewai/crews", label: "Crews", section: "AI & automation" },
+          { href: "/admin/crewai/categories", label: "Crew and flow categories", section: "AI & automation" },
           { href: "/admin/crewai/agents", label: "Agents", section: "AI & automation" },
           { href: "/admin/automation/skills", label: "Skills", section: "AI & automation" },
+          { href: "/admin/automation/skills/custom", label: "Your skills", section: "AI & automation" },
           { href: "/admin/crewai/runs", label: "Flow runs", section: "AI & automation" },
+          { href: "/admin/settings/ai-seo/seo-rules", label: "SEO rules settings", section: "AI & automation" },
+          { href: "/admin/settings/ai-seo/search-engines", label: "Search engine settings", section: "AI & automation" },
+          { href: "/admin/settings/ai-seo/ml-retrieval", label: "ML and retrieval settings", section: "AI & automation" },
+          { href: "/admin/models", label: "ML models", section: "AI & automation" },
+          { href: "/admin/article-index", label: "Article index", section: "AI & automation" },
         ]
       : []),
     // Administration: how the site and the admin are run.

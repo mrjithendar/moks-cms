@@ -12,7 +12,7 @@ const LIVE = ["queued", "running", "retrying"];
 const RETRYABLE = ["retrying", "failed", "timed_out", "cancelled"];
 
 /**
- * Retry and Cancel for a workflow's latest run (AI & automation → Flows, Editorial workflows; D-183), each behind a confirmation. Retry:
+ * Retry and Cancel for a workflow's latest run (AI & automation → Flows → Editorial workflows; D-183), each behind a confirmation. Retry:
  * a run waiting to retry starts its next attempt now; a failed, timed-out or cancelled one starts once more as a new run
  * with the same inputs (the agent links it to the run it retries, D-176). Both go through /api/admin/crewai/runs/{id},
  * which checks the role, the origin and the flow's start rules, and writes the audit log.

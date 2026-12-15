@@ -43,10 +43,10 @@ sections further down describe the menu before D-305 and are kept as history.
   every width (`components/editorial/WorkspaceNav.tsx`, `components/admin/SettingsSections.tsx`). Every option carries
   its address (`data-href`).
 - **Views of one entry have no menu entry of their own** (D-312, `src/lib/page-views.ts`): Content audit and Page
-  insights are views of Site audit; Search performance, Visitor analytics and Content analytics of Reports; Categories,
-  Import & export, ML models and Article index of AI settings. While one is open the menu marks its entry as current
-  (`MENU_HOMES`). CrewAI reports and Workflows were merged: `/admin/crewai/reports` redirects to Reports and
-  `/admin/crewai/workflows` to Flows' Editorial workflows section, query kept (`src/lib/legacy-ai-addresses.ts`).
+  insights are views of Site audit; Search performance, Visitor analytics and Content analytics of Reports. While one is
+  open the menu marks its entry as current (`MENU_HOMES`). CrewAI reports was merged: `/admin/crewai/reports` redirects
+  to Reports, query kept (`src/lib/legacy-ai-addresses.ts`). (AI settings' views and Workflows are sub-items since
+  D-317, below.)
 - **Unbuilt pages stay out of the menu** (SEO overview, Competitors, Tools, Lab, License): no empty pages or
   placeholder entries.
 - **Permissions are unchanged**: the layout decides what a person may see exactly as before (`src/app/admin/layout.tsx`
@@ -58,7 +58,7 @@ sections further down describe the menu before D-305 and are kept as history.
 | Overview | Dashboard (with Search & traffic under it), User manual (with FAQs and Settings reference under it) |
 | Editorial | Calendar, Posts, Pages, Media, Categories, Tags, Comments, Messages, Bookings, Content sources, Editorial settings |
 | SEO intelligence (SEO agent module) | Keywords, Content opportunities, Rank tracking, Backlinks, Site audit, Internal links, AI visibility, Reports, Redirects |
-| AI & automation (SEO agent module) | Overview (CrewAI console), Flows, Crews, Agents, Skills, Executions, AI settings |
+| AI & automation (SEO agent module) | Overview (CrewAI console), Flows, Crews, Agents, Skills, Executions, AI settings; sub-items below (D-317) |
 | Administration | Appearance; Users & access (Profile, API keys, Privacy under it); Payments (Invoices); Backup & restore (Export & import); System health (Audit logs, Cache, Sync, Database); Python practice (Problems, Roles & topics); Settings (Integrations, Notifications, Security) |
 
 Pages that left the menu and where they are now: New post, New page and Generate media from their list pages; the
@@ -97,6 +97,36 @@ Overview (owner's answers, 2026-12-15).
   `?kind=guide` and `?kind=all` stay on the home. `faq` and `settings-reference` are reserved guide ids
   (`GUIDE_RESERVED_IDS`), like `print`. The public manual (`/user-manual`) is unchanged: one page with the chips.
 - Addresses: `src/lib/overview-addresses.ts`. Tests: `tests/admin-submenus-overview.test.tsx`.
+
+### AI & automation sub-items (D-317)
+
+Each entry of AI & automation that had a long page or a page picker now has its parts as sub-items, drawn indented
+under it and always shown (`parent` in `src/lib/admin-menu.ts`); each is a page of its own that marks itself current.
+
+| Entry | Sub-items (in order) |
+|---|---|
+| Overview (`/admin/crewai`) | Configuration (`/admin/crewai/config`: Git, import & export, sync history) |
+| Flows (`/admin/crewai/flows`, the "All flows" catalog only) | Editorial workflows (`/admin/crewai/workflows`, the workflow board), Schedules (`/admin/crewai/schedules`) |
+| Crews (`/admin/crewai/crews`) | Categories (`/admin/crewai/categories`) |
+| Agents | none |
+| Skills (`/admin/automation/skills`, the versioned skills) | Your skills (`/admin/automation/skills/custom`, the skills you edit and add) |
+| Executions | none |
+| AI settings (`/admin/settings/ai-seo`, the AI configuration: agent limits, run history, Ask the Blog, MCP, Lab) | SEO rules (`/admin/settings/ai-seo/seo-rules`), Search engines (`…/search-engines`), ML & retrieval (`…/ml-retrieval`), ML models (`/admin/models`), Article index (`/admin/article-index`) |
+
+- The **AI settings page picker is gone** (`src/lib/page-views.ts` has no `ai-settings` group): Categories,
+  Configuration, ML models and Article index are sub-items, and none of them is homed on AI settings in `MENU_HOMES`
+  any more.
+- AI & SEO's other headings are **pages of their own inside the settings category** (`SETTINGS_PARTS` in
+  `src/lib/settings-areas.ts`, drawn by `src/app/admin/settings/[category]/[part]/page.tsx` with the category page's
+  view, `src/app/admin/settings/category-view.tsx`). `settingsHref()` gives each section its page;
+  `/admin/settings/ai-seo?section=<id>` for a section on another page redirects there with the rest of the query
+  (`ok`, `error`, `q`). The settings search and the category's Section select list every section of AI & SEO, under
+  the name of its page. Each page counts its own settings that wait for the SEO agent.
+- **Without the SEO agent** the AI & automation group is not drawn, so Robots.txt, verification, IndexNow and Hybrid
+  RAG are reached from Settings → AI & SEO: its Section select and a "More AI & SEO settings" list on its page.
+- **Old addresses**: `/admin/crewai/workflows` is a page again (it redirected to Flows' `#editorial-workflows` since
+  D-312); a bookmark of that anchor is sent on in the browser (`components/crewai/OldWorkflowsAnchor.tsx`), since a
+  fragment never reaches the server. Old settings addresses (`movedTo`, `CATEGORY_ALIASES`) open the section's page.
 
 ## Before D-305: what a person saw (history)
 
@@ -324,7 +354,8 @@ section header, and below `lg` a category select plus a row of section pills.
 - **Addresses:** `/admin/settings/<category>` opens a group; `?section=<id>` (every settings link and every form's
   redirect) scrolls to that section and shows a saved form's message in it. `/admin/settings` and any unknown category
   open General; `?q=` fills the search. Old category names, a section under the wrong category and the content
-  categories redirect as before.
+  categories redirect as before. Since D-317 a group can have pages of their own (`/admin/settings/<category>/<page>`,
+  AI & SEO's three); a section asked on the wrong page of its group is sent to its page, the query kept.
 - **Layout** (`components/editorial/WorkspaceNav.tsx`, the calendar's workspaces' too): from `lg` a sticky list that
   scrolls on its own, the open group's sections under it as links (AI & SEO's under its four headings), a search box
   above it, and a line pointing to Editorial → Settings below it; below `lg` the search and one `<select>`.
@@ -344,7 +375,7 @@ section header, and below `lg` a category select plus a row of section pills.
 | Appearance & theme (`appearance`) | `appearance` (links into the Appearance editor) | General & appearance → Appearance |
 | Integrations (`integrations`) | the directory; 19 sections opened under their rows | Integrations → 20 sections, one at a time; a card grid |
 | Email & notifications (`email`) | `email-sender`, `email-test` | Email & notifications → 2 sections |
-| AI & SEO (`ai-seo`) | 13 sections under AI configuration, SEO intelligence, Search engine controls, ML & retrieval | AI & SEO → 13 sections, one at a time |
+| AI & SEO (`ai-seo`) | 13 sections: AI configuration on the group's page; SEO rules, Search engines, ML & retrieval on pages of their own since D-317 (`/admin/settings/ai-seo/<page>`) | AI & SEO → 13 sections, one at a time |
 | Media & storage (`storage`) | `video-destinations`, `move-media` | Media & storage → 2 sections |
 | Security & privacy (`security`) | `security` (read only) | — (new) |
 | System & operations (`system`) | `backups`, `cloudflare-purge`, `data`, then the Tools pages | System & operations → 3 sections |

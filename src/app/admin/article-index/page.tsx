@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { Flash } from "@/components/admin/Flash";
 import { AdminHeader, Card, Stat } from "@/components/admin/ui";
-import { PageViewPicker } from "@/components/admin/PageViewPicker";
 import { ragStatus } from "@/lib/rag/sync";
 import { AgentError, articleIndexOverview } from "@/lib/seo-agent/client";
 import { settingsHref } from "@/lib/settings-areas";
@@ -28,7 +27,6 @@ export default async function ArticleIndexPage() {
         title="Article index"
         description="The published posts Ask the Blog and the SEO agents search: one collection in the shared Hybrid RAG service."
       />
-      <PageViewPicker group="ai-settings" current="article-index" />
     </>
   );
   const [overview, sync] = await Promise.all([

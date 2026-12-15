@@ -20,5 +20,17 @@ export function keepQuery(path: string, query: Query, hash = ""): string {
 /** AI & automation → CrewAI reports became SEO intelligence → Reports, which has the same filters (q, category, status, type, from, to, page). */
 export const crewaiReportsAddress = (query: Query = {}) => keepQuery("/admin/reports", query);
 
-/** AI & automation → Workflows is the Editorial workflows section of AI & automation → Flows. */
-export const workflowsAddress = (query: Query = {}) => keepQuery("/admin/crewai/flows", query, "#editorial-workflows");
+/**
+ * AI & automation → Flows → Editorial workflows: a page of its own again since D-317 (D-312 had made it a section of
+ * Flows, `/admin/crewai/flows#editorial-workflows`). A fragment never reaches the server, so the Flows page sends that
+ * old anchor here in the browser (OldWorkflowsAnchor), with the query kept.
+ */
+export const WORKFLOWS_PATH = "/admin/crewai/workflows";
+export const OLD_WORKFLOWS_ANCHOR = "#editorial-workflows";
+
+/** Where an address of the Flows page goes: the Editorial workflows page for the old anchor (query kept), else null. */
+export function oldWorkflowsAnchorTarget(hash: string, search: string): string | null {
+  if (hash !== OLD_WORKFLOWS_ANCHOR) return null;
+  const q = new URLSearchParams(search).toString();
+  return `${WORKFLOWS_PATH}${q ? `?${q}` : ""}`;
+}

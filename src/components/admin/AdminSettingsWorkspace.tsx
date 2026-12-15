@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { OldTabLinks } from "@/components/admin/OldTabLinks";
 import { WorkspaceLayout, type SearchEntry, type WorkspaceSub } from "@/components/editorial/WorkspaceNav";
 import { AdminHeader } from "@/components/admin/ui";
-import { CALENDAR_SETTINGS_PATH, SETTINGS_GROUPS, settingsCategoryHref, type SettingsCategory } from "@/lib/settings-areas";
+import { CALENDAR_SETTINGS_PATH, SETTINGS_GROUPS, settingsCategoryHref, type SettingsCategory, type SettingsPart } from "@/lib/settings-areas";
 
 /**
  * The frame of every page of Admin settings (D-169): the vertical navigation of its categories under their headings
@@ -14,11 +14,13 @@ import { CALENDAR_SETTINGS_PATH, SETTINGS_GROUPS, settingsCategoryHref, type Set
  *
  * `categories`: the ones to list (visible, in order); `sections`: the open category's sections, listed under it in the
  * navigation as links to where each is drawn. `header={false}` leaves out the category's heading, for a category whose
- * one section draws its own under the same name (the same title twice otherwise).
+ * one section draws its own under the same name (the same title twice otherwise). `part`: the category's page of its own
+ * that is open (D-317), whose name and description are the heading then, under the category's name.
  */
 export function AdminSettingsWorkspace({
   categories,
   current,
+  part,
   sections,
   section,
   search,
@@ -29,6 +31,7 @@ export function AdminSettingsWorkspace({
 }: {
   categories: readonly SettingsCategory[];
   current: SettingsCategory;
+  part?: SettingsPart;
   sections: readonly WorkspaceSub[];
   section?: string;
   search: readonly SearchEntry[];
@@ -48,7 +51,7 @@ export function AdminSettingsWorkspace({
         current={current.id}
         subs={sections}
         unsaved
-        boundaryKey={`${current.id}:${section ?? ""}`}
+        boundaryKey={`${current.id}${part ? `/${part.id}` : ""}:${section ?? ""}`}
         search={{ entries: search, fields, initialQuery: query }}
         footer={
           <>
@@ -62,8 +65,9 @@ export function AdminSettingsWorkspace({
       >
         {header && (
           <div className="mb-6 border-b border-line pb-5">
-            <h2 className="text-xl font-semibold tracking-tight text-fg [overflow-wrap:anywhere]">{current.label}</h2>
-            <p className="mt-1 max-w-3xl text-sm leading-6 text-fg-muted">{current.description}</p>
+            {part && <p className="text-xs font-semibold uppercase tracking-wide text-fg-subtle">{current.label}</p>}
+            <h2 className="text-xl font-semibold tracking-tight text-fg [overflow-wrap:anywhere]">{(part ?? current).label}</h2>
+            <p className="mt-1 max-w-3xl text-sm leading-6 text-fg-muted">{(part ?? current).description}</p>
           </div>
         )}
         {children}

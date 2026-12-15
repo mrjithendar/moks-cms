@@ -8,7 +8,8 @@
  * categories are the Editorial calendar's (D-164, D-166).
  *
  * A section is one form (or one group of forms that save together) and has ONE address:
- * `/admin/settings/<category>?section=<id>`. Section ids are unique across all categories, so an old address only needs
+ * `/admin/settings/<category>?section=<id>`, or `/admin/settings/<category>/<part>?section=<id>` for a section on a page
+ * of its own inside its category (SETTINGS_PARTS, D-317). Section ids are unique across all categories, so an old address only needs
  * the section id to find its new home (OLD_ADDRESSES below). Feature pages (Users, Cache, Payments, Practice…) keep
  * their records and operations and link here; they hold no settings of their own (docs/SETTINGS.md, rule 2).
  *
@@ -268,6 +269,9 @@ export const CATEGORY_ALIASES: Readonly<Record<string, SettingsCategoryId>> = { 
 export function aliasedCategoryHref(id: string, query: Record<string, string | string[] | undefined>): string | null {
   const to = CATEGORY_ALIASES[id];
   if (!to) return null;
+  // A section of the category opens on its own page at once (D-317: some are on a page of their own).
+  const asked = typeof query.section === "string" ? settingsSection(query.section) : undefined;
+  if (asked?.category === to && settingsPartOf(asked)) return settingsSectionTarget(asked.id, query);
   return withQuery(settingsCategoryHref(to), query);
 }
 
@@ -308,8 +312,39 @@ export const settingsKeptInCalendar = (id: SettingsCategoryId) => CALENDAR_SETTI
 export const settingsCategoryHref = (id: SettingsCategoryId) =>
   settingsKeptInCalendar(id) ? (id === "editorial" ? CALENDAR_SETTINGS_PATH : `${CALENDAR_SETTINGS_PATH}?group=${id}`) : `${SETTINGS_PATH}/${id}`;
 
-/** The page that opens one section of a category with `?section=<id>` (no query of its own). */
-const sectionPage = (category: SettingsCategoryId) => (settingsKeptInCalendar(category) ? CALENDAR_SETTINGS_PATH : `${SETTINGS_PATH}/${category}`);
+/**
+ * Pages of their own inside a category (D-317, the owner's request for sub-items instead of long pages): AI & SEO keeps
+ * its AI configuration on `/admin/settings/ai-seo` and draws each other heading on a page under it, a sub-item of AI &
+ * automation → AI settings in the menu. A section is on the page of its heading (`subgroups`), else on the category's
+ * own page. Ids are unique within their category and are the last part of the address.
+ */
+export type SettingsPart = { id: string; label: string; description: string; subgroups: readonly string[] };
+export const SETTINGS_PARTS = {
+  "ai-seo": [
+    { id: "seo-rules", label: "SEO rules", description: "How the SEO checks score and judge pages, internal linking and search-engine submission, the technical-health crawler, and when the SEO jobs run.", subgroups: ["seo"] },
+    { id: "search-engines", label: "Search engines", description: "What search engines and AI crawlers may read (robots.txt), the ownership tokens of Google and Bing, and IndexNow.", subgroups: ["search"] },
+    { id: "ml-retrieval", label: "ML & retrieval", description: "The machine-learning models, ranking and the agent's retrieval, and the Hybrid RAG collection the published posts are indexed into.", subgroups: ["ml"] },
+  ],
+} as const satisfies Partial<Record<SettingsCategoryId, readonly SettingsPart[]>>;
+
+/** A category's pages of their own, in order (empty when it has none). */
+export const settingsPartsOf = (category: SettingsCategoryId): readonly SettingsPart[] => (SETTINGS_PARTS as Partial<Record<SettingsCategoryId, readonly SettingsPart[]>>)[category] ?? [];
+
+/** One page of a category by its id. */
+export const settingsPart = (category: SettingsCategoryId, id: string): SettingsPart | undefined => settingsPartsOf(category).find((p) => p.id === id);
+
+/** The page of its category a section is drawn on (undefined: the category's own page). */
+export const settingsPartOf = (s: SettingsSectionDef): SettingsPart | undefined => (s.subgroup ? settingsPartsOf(s.category).find((p) => p.subgroups.includes(s.subgroup!)) : undefined);
+
+/** A page of a category: `/admin/settings/<category>/<part>`. */
+export const settingsPartHref = (category: SettingsCategoryId, part: string) => `${SETTINGS_PATH}/${category}/${part}`;
+
+/** The page that opens one section with `?section=<id>` (no query of its own): its category's, or its part's (D-317). */
+function sectionPage(s: SettingsSectionDef): string {
+  if (settingsKeptInCalendar(s.category)) return CALENDAR_SETTINGS_PATH;
+  const part = settingsPartOf(s);
+  return part ? settingsPartHref(s.category, part.id) : `${SETTINGS_PATH}/${s.category}`;
+}
 
 /**
  * The address of a section, and optionally of an element in it: `/admin/settings/integrations?section=social#…`. Throws for
@@ -318,7 +353,16 @@ const sectionPage = (category: SettingsCategoryId) => (settingsKeptInCalendar(ca
 export function settingsHref(id: string, anchor?: string): string {
   const s = BY_ID.get(id);
   if (!s) throw new Error(`Unknown settings section ${id}`);
-  return `${sectionPage(s.category)}?section=${encodeURIComponent(id)}${anchor ? `#${anchor}` : ""}`;
+  return `${sectionPage(s)}?section=${encodeURIComponent(id)}${anchor ? `#${anchor}` : ""}`;
+}
+
+/**
+ * A section's address with the rest of `query` kept (`?ok=` / `?error=` after a form saved, `?q=`…): where a settings
+ * page sends a section it does not draw, so the message still shows in the section it came from.
+ */
+export function settingsSectionTarget(id: string, query: Record<string, string | string[] | undefined>): string {
+  const rest = Object.fromEntries(Object.entries(query).filter(([k]) => k !== "section"));
+  return withQuery(settingsHref(id), rest);
 }
 
 /** What a person can see: the module's sections only while it is set up. */
@@ -425,7 +469,7 @@ export function movedTo(oldPath: string, query: Record<string, string | string[]
     for (const one of Array.isArray(v) ? v : [v]) params.append(k, one);
   }
   const anchor = OLD_ANCHORS[old];
-  return `${sectionPage(BY_ID.get(id)!.category)}?${params.toString()}${anchor ? `#${anchor}` : ""}`;
+  return `${sectionPage(BY_ID.get(id)!)}?${params.toString()}${anchor ? `#${anchor}` : ""}`;
 }
 
 // --- Search -------------------------------------------------------------------------------------------------------

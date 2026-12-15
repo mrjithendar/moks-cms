@@ -58,6 +58,12 @@ async function page(category: string, section?: string) {
   const Page = (await import("@/app/admin/settings/[category]/page")).default as unknown as PageFn;
   return renderToStaticMarkup(await Page({ params: Promise.resolve({ category }), searchParams: Promise.resolve<Record<string, string>>(section ? { section } : {}) }));
 }
+type PartPageFn = (props: { params: Promise<{ category: string; part: string }>; searchParams: Promise<Record<string, string>> }) => Promise<React.ReactElement>;
+/** A category's page of its own (D-317: AI & SEO's SEO rules, Search engines, ML & retrieval). */
+async function partPage(category: string, part: string, query: Record<string, string> = {}) {
+  const Page = (await import("@/app/admin/settings/[category]/[part]/page")).default as unknown as PartPageFn;
+  return renderToStaticMarkup(await Page({ params: Promise.resolve({ category, part }), searchParams: Promise.resolve(query) }));
+}
 
 beforeAll(async () => {
   const db = await freshDb();
@@ -192,8 +198,10 @@ describe("one home per form", () => {
 
   it("lists only the settings categories named in SETTINGS_IN_MENU, and Editorial settings once (D-305)", async () => {
     const { MENU_PLACES, SETTINGS_IN_MENU } = await import("@/lib/admin-menu");
-    const settingsPages = MENU_PLACES.filter(([href]) => href.startsWith("/admin/settings")).map(([href]) => href);
+    const settingsPages = MENU_PLACES.filter(([href, p]) => href.startsWith("/admin/settings") && !p.parent).map(([href]) => href);
     expect(settingsPages.sort()).toEqual(SETTINGS_IN_MENU.map((id) => `/admin/settings/${id}`).sort());
+    // AI & SEO's pages of their own are sub-entries of AI settings (D-317).
+    expect(MENU_PLACES.filter(([href, p]) => href.startsWith("/admin/settings") && p.parent).map(([href, p]) => [href, p.parent])).toEqual(areas.settingsPartsOf("ai-seo").map((x) => [`/admin/settings/ai-seo/${x.id}`, "/admin/settings/ai-seo"]));
     for (const id of SETTINGS_IN_MENU) expect(IN_SETTINGS.some((c) => c.id === id), id).toBe(true);
     // The content settings: one entry, in Editorial.
     expect(MENU_PLACES.filter(([href]) => href.startsWith("/admin/calendar/settings"))).toEqual([["/admin/calendar/settings", expect.objectContaining({ group: "editorial" })]]);
@@ -209,27 +217,34 @@ describe("the Settings pages (one workspace, D-169)", () => {
 
   it("draw each group with all its sections one after the other, each heading once, the group marked in the navigation", async () => {
     const { SECTION_RENDERS } = await import("@/app/admin/settings/sections");
-    for (const c of IN_SETTINGS.filter((x) => x.id !== "integrations")) {
-      const html = await page(c.id);
+    // A category with pages of their own (D-317) is drawn page by page, each with only its sections.
+    const pages = IN_SETTINGS.filter((x) => x.id !== "integrations").flatMap((c) => [{ c, part: undefined as string | undefined }, ...areas.settingsPartsOf(c.id).map((p) => ({ c, part: p.id }))]);
+    expect(pages.filter((x) => x.part).map((x) => `${x.c.id}/${x.part}`)).toEqual(["ai-seo/seo-rules", "ai-seo/search-engines", "ai-seo/ml-retrieval"]);
+    for (const { c, part } of pages) {
+      const html = part ? await partPage(c.id, part) : await page(c.id);
+      const where = part ? `${c.id}/${part}` : c.id;
       // The group is the open one in the list, every group is listed, and none of the calendar's.
-      expect(html, c.id).toMatch(new RegExp(`<option [^>]*selected=""[^>]*>${esc(c.label)}</option>`));
-      for (const other of IN_SETTINGS) expect(html, `${c.id} lists ${other.id}`).toContain(`href="/admin/settings/${other.id}"`);
-      expect(html, c.id).not.toContain('href="/admin/settings/editorial"');
-      expect(html, c.id).toContain('href="/admin/calendar/settings"'); // the pointer to the calendar's settings
-      // Every section of the group is drawn (Move media only while media is on the old bucket).
-      const sections = SETTINGS_SECTIONS.filter((x) => x.category === c.id && x.id !== "move-media");
-      for (const s of sections) expect(html, `${c.id} draws ${s.id}`).toContain(`id="section-${s.id}"`);
-      // The group's title once; a section's title from the page only when it has none of its own and is not alone.
-      expect(html.match(new RegExp(`<h2[^>]*>${esc(c.label)}</h2>`, "g")) ?? [], c.id).toHaveLength(1);
+      expect(html, where).toMatch(new RegExp(`<option [^>]*selected=""[^>]*>${esc(c.label)}</option>`));
+      for (const other of IN_SETTINGS) expect(html, `${where} lists ${other.id}`).toContain(`href="/admin/settings/${other.id}"`);
+      expect(html, where).not.toContain('href="/admin/settings/editorial"');
+      expect(html, where).toContain('href="/admin/calendar/settings"'); // the pointer to the calendar's settings
+      // Every section of the page is drawn (Move media only while media is on the old bucket), and no other.
+      const sections = SETTINGS_SECTIONS.filter((x) => x.category === c.id && x.id !== "move-media" && areas.settingsPartOf(x)?.id === part);
+      expect(sections.length, where).toBeGreaterThan(0);
+      for (const s of sections) expect(html, `${where} draws ${s.id}`).toContain(`id="section-${s.id}"`);
+      for (const s of SETTINGS_SECTIONS.filter((x) => x.category === c.id && !sections.includes(x))) expect(html, `${where} does not draw ${s.id}`).not.toContain(`id="section-${s.id}"`);
+      // The page's title once; a section's title from the page only when it has none of its own and is not alone.
+      const title = part ? areas.settingsPart(c.id, part)!.label : c.label;
+      expect(html.match(new RegExp(`<h2[^>]*>${esc(title)}</h2>`, "g")) ?? [], where).toHaveLength(1);
       const headings = [...html.matchAll(/<h[23][^>]*>([^<]+)<\/h[23]>/g)].map((m) => m[1]!);
-      expect(headings.filter((t, i) => headings.indexOf(t) !== i), `${c.id}: headings drawn twice`).toEqual([]);
+      expect(headings.filter((t, i) => headings.indexOf(t) !== i), `${where}: headings drawn twice`).toEqual([]);
       for (const s of sections) {
         const own = Boolean(SECTION_RENDERS[s.id]!.ownHeading);
         expect(html.match(new RegExp(`<h3 class="text-lg font-semibold text-fg[^"]*">${esc(s.label)}</h3>`, "g")) ?? [], `${s.id}: the page's heading`).toHaveLength(own || sections.length === 1 ? 0 : 1);
       }
       // No row of tabs, no element id twice.
-      expect(html, c.id).not.toContain('role="tablist"');
-      expect(dupIds(html), `${c.id}: element ids used twice`).toEqual([]);
+      expect(html, where).not.toContain('role="tablist"');
+      expect(dupIds(html), `${where}: element ids used twice`).toEqual([]);
     }
     expect(await page("storage", "move-media")).toContain("Move existing media from S3 to R2");
   }, 120_000);
@@ -245,11 +260,41 @@ describe("the Settings pages (one workspace, D-169)", () => {
     expect(html.slice(0, html.indexOf('id="section-email-test"'))).not.toContain("Sent.");
   });
 
-  it("draw AI & SEO's sections under its headings", async () => {
-    const html = await page("ai-seo");
-    const order = ["AI configuration", "SEO intelligence", "Search engine controls", "ML &amp; retrieval"].map((h) => html.indexOf(`>${h}</p>`));
-    expect(order.every((i) => i > 0)).toBe(true);
-    expect([...order].sort((a, b) => a - b)).toEqual(order);
+  it("draw AI & SEO's headings as pages of their own, each listing every section of the category in its Section select (D-317)", async () => {
+    const main = await page("ai-seo");
+    const seo = await partPage("ai-seo", "seo-rules");
+    // One heading per page, so no heading is drawn above its sections.
+    for (const h of ["AI configuration", "SEO intelligence", "Search engine controls", "ML &amp; retrieval"]) expect(main).not.toContain(`>${h}</p>`);
+    // The select: this page's sections scroll, the others open their page, under the page's name.
+    expect(main).toContain('<option value="mcp" data-href="#section-mcp">MCP</option>');
+    expect(main).toContain('<option value="robots" data-href="/admin/settings/ai-seo/search-engines?section=robots">');
+    expect(main).toMatch(/<optgroup label="SEO rules"><option value="scoring" data-href="\/admin\/settings\/ai-seo\/seo-rules\?section=scoring">/);
+    expect(seo).toContain('<option value="scoring" data-href="#section-scoring">');
+    expect(seo).toContain('<option value="mcp" data-href="/admin/settings/ai-seo?section=mcp">');
+    // The page's own name and what it holds, under the category's name.
+    expect(seo).toMatch(/AI &amp; SEO<\/p><h2[^>]*>SEO rules<\/h2>/);
+  });
+
+  it("send a section of AI & SEO asked on another of its pages to its own page, keeping a saved form's message (D-317)", async () => {
+    const Page = (await import("@/app/admin/settings/[category]/page")).default as unknown as PageFn;
+    await expect(Page({ params: Promise.resolve({ category: "ai-seo" }), searchParams: Promise.resolve({ section: "robots", ok: "Saved." }) })).rejects.toThrow("NEXT_REDIRECT");
+    expect(redirects).toEqual(["/admin/settings/ai-seo/search-engines?section=robots&ok=Saved."]);
+    redirects.length = 0;
+    await expect(partPage("ai-seo", "seo-rules", { section: "rag", error: "Failed." })).rejects.toThrow("NEXT_REDIRECT");
+    expect(redirects).toEqual(["/admin/settings/ai-seo/ml-retrieval?section=rag&error=Failed."]);
+    redirects.length = 0;
+    await expect(partPage("ai-seo", "search-engines", { section: "mcp" })).rejects.toThrow("NEXT_REDIRECT");
+    expect(redirects).toEqual(["/admin/settings/ai-seo?section=mcp"]);
+    // An unknown page opens the category (or the section asked), a page under a category without pages too.
+    redirects.length = 0;
+    await expect(partPage("ai-seo", "nope", { q: "robots" })).rejects.toThrow("NEXT_REDIRECT");
+    await expect(partPage("ai-seo", "nope", { section: "indexnow" })).rejects.toThrow("NEXT_REDIRECT");
+    await expect(partPage("email", "seo-rules")).rejects.toThrow("NEXT_REDIRECT");
+    expect(redirects).toEqual(["/admin/settings/ai-seo?q=robots", "/admin/settings/ai-seo/search-engines?section=indexnow", "/admin/settings/email"]);
+    // A page's own section opens there, with the message in it.
+    const html = await partPage("ai-seo", "search-engines", { section: "indexnow", ok: "Saved." });
+    const box = html.slice(html.indexOf('id="section-indexnow"'));
+    expect(box.slice(0, box.indexOf("</section>"))).toContain("Saved.");
   });
 
   it("open Integrations as a directory, and an integration's form under its row (only that form)", async () => {
@@ -281,16 +326,27 @@ describe("the Settings pages (one workspace, D-169)", () => {
     // An old category's address still opens its new one (D-149, D-154).
     redirects.length = 0;
     await expect(page("seo", "robots")).rejects.toThrow("NEXT_REDIRECT");
-    expect(redirects).toEqual(["/admin/settings/ai-seo?section=robots"]);
+    expect(redirects).toEqual(["/admin/settings/ai-seo/search-engines?section=robots"]);
   });
 
   it("say how to set up the SEO agent when a group's settings wait for it", async () => {
     agentInstalled = false;
     const html = await page("ai-seo", "mcp");
-    expect(html).toContain("belong to the SEO agent, which is not set up");
+    expect(html).toContain("Every setting of this page belongs to the SEO agent, which is not set up.");
     expect(html).toContain(`href="${settingsHref("seo-agent")}"`);
-    expect(html).toContain('id="section-robots"'); // what works without the agent is drawn
     expect(html).not.toContain('id="section-mcp"');
+    // What works without the agent stays one choice away (D-317): the category's other pages, which the menu does not
+    // list then, in the Section select and in a list of its own.
+    expect(html).toContain('data-href="/admin/settings/ai-seo/search-engines?section=robots"');
+    expect(html).toContain('href="/admin/settings/ai-seo/search-engines"');
+    expect(html).toContain('href="/admin/settings/ai-seo/ml-retrieval"');
+    expect(html).not.toContain('href="/admin/settings/ai-seo/seo-rules"');
+    const ml = await partPage("ai-seo", "ml-retrieval");
+    expect(ml).toContain("1 more setting of this page belongs to the SEO agent, which is not set up.");
+    expect(ml).toContain('id="section-rag"');
+    expect(ml).not.toContain('id="section-ml"');
+    expect(await partPage("ai-seo", "search-engines")).not.toContain("belong");
+    expect(await partPage("ai-seo", "seo-rules")).toContain("Every setting of this page belongs to the SEO agent");
     // An Integrations section of the agent's says so under its row.
     const emb = await page("integrations", "embeddings");
     expect(emb).toContain("The SEO agent is not set up");
@@ -373,7 +429,7 @@ describe("old addresses", () => {
   it("send every old section to the section that has it now, keeping the rest of the query", () => {
     for (const [old, map] of Object.entries(OLD_ADDRESSES)) for (const id of Object.values(map)) expect(areas.settingsSection(id), `${old} → ${id}`).toBeDefined();
     expect(movedTo("/admin/integrations", {})).toBe("/admin/settings/integrations?section=integration-directory");
-    expect(movedTo("/admin/integrations", { section: "rag", q: "kubernetes ingress" })).toBe("/admin/settings/ai-seo?section=rag&q=kubernetes+ingress");
+    expect(movedTo("/admin/integrations", { section: "rag", q: "kubernetes ingress" })).toBe("/admin/settings/ai-seo/ml-retrieval?section=rag&q=kubernetes+ingress");
     expect(movedTo("/admin/integrations", { section: "gemini-title" })).toBe("/admin/calendar/settings?section=media-generation");
     expect(movedTo("/admin/storage", { section: "move", plan: "1" })).toBe("/admin/settings/storage?section=move-media&plan=1");
     expect(movedTo("/admin/email", { section: "test", ok: "Sent." })).toBe("/admin/settings/email?section=email-test&ok=Sent.");

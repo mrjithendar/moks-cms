@@ -8,17 +8,16 @@
  * - Content opportunities: recommendations and content gaps.
  * - Site audit: technical health, content audit and page insights.
  * - Reports: the reports library and the three dashboards (search, visitors, content).
- * - AI settings: the AI & SEO settings and the AI records that are set once (categories, import & export, ML models,
- *   the article index).
+ *
+ * AI settings was a group too until D-317: its pages are sub-items of AI & automation in the menu now.
  *
  * Pure (the keyword view type is a type import), so pages and tests share it.
  */
 
 import type { View } from "./seo-intel/keywords";
 import { KEYWORD_VIEWS, keywordViewHref } from "./seo-workspace";
-import { settingsCategoryHref } from "./settings-areas";
 
-export type ViewGroupId = "keywords" | "opportunities" | "site-audit" | "reports" | "ai-settings";
+export type ViewGroupId = "keywords" | "opportunities" | "site-audit" | "reports";
 export type PageView = { id: string; label: string; href: string };
 
 /** The select's label: the menu entry the views belong to. */
@@ -27,7 +26,6 @@ export const VIEW_GROUP_LABELS: Record<ViewGroupId, string> = {
   opportunities: "Content opportunities",
   "site-audit": "Site audit",
   reports: "Reports",
-  "ai-settings": "AI settings",
 };
 
 /** Keyword views that open as Content opportunities instead of Keywords (they are content to write, not queries). */
@@ -63,14 +61,6 @@ export function pageViews(group: ViewGroupId, filters?: string | URLSearchParams
         { id: "search", label: "Search performance", href: "/admin/search" },
         { id: "analytics", label: "Visitor analytics", href: "/admin/analytics" },
         { id: "content-analytics", label: "Content analytics", href: "/admin/content/analytics" },
-      ];
-    case "ai-settings":
-      return [
-        { id: "settings", label: "AI & SEO settings", href: settingsCategoryHref("ai-seo") },
-        { id: "categories", label: "Categories", href: "/admin/crewai/categories" },
-        { id: "config", label: "Import & export", href: "/admin/crewai/config" },
-        { id: "models", label: "ML models", href: "/admin/models" },
-        { id: "article-index", label: "Article index", href: "/admin/article-index" },
       ];
   }
 }
