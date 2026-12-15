@@ -234,6 +234,16 @@ export const INTEGRATIONS_CATALOGUE: IntegrationDef[] = [
     credentials: "None: feeds are read without credentials.",
   },
   {
+    id: "calendars",
+    name: "Calendars (Google Calendar, Microsoft 365, iCal)",
+    group: "sources",
+    description: "The calendar the editorial dates live in: each dated item is an event there, and moving or deleting the event changes the item.",
+    configure: [{ label: "Connected calendars", section: "calendars" }],
+    credentials: "Google and Microsoft 365: the refresh token from their sign-in; iCal (CalDAV): a user name and app password. Saved here, encrypted with SETTINGS_ENCRYPTION_KEY, and never shown again. A .ics feed needs none.",
+    access: "Google: list calendars and read and write events (calendar.calendarlist.readonly, calendar.events). Microsoft 365: offline_access, User.Read, Calendars.ReadWrite. Their OAuth apps are set in the deployment (docs/CALENDARS.md).",
+    docs: "https://developers.google.com/calendar",
+  },
+  {
     id: "news-api",
     name: "News APIs",
     group: "sources",
@@ -414,7 +424,7 @@ export const AVAILABLE_INTEGRATIONS = INTEGRATIONS_CATALOGUE.filter((i) => !i.un
  * status and a link to Integrations: the category refers to them and keeps no credential of its own.
  */
 export const CATEGORY_INTEGRATIONS: Partial<Record<SettingsCategoryId, string[]>> = {
-  editorial: ["litellm", "seo-agent", "x-api", "gsc", "ga4", "dataforseo", "rag", "reddit", "content-sources"],
+  editorial: ["litellm", "seo-agent", "x-api", "gsc", "ga4", "dataforseo", "rag", "reddit", "content-sources", "calendars"],
   "ai-seo": ["litellm", "seo-agent", "rag", "embeddings", "gsc", "ga4", "pagespeed"],
   access: ["google-sign-in", "github-sign-in", "turnstile"],
   email: ["email", "mailchimp"],

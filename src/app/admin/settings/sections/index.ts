@@ -1,6 +1,7 @@
 import { AI_SEO_RENDERS, type SectionRender } from "@/app/admin/(growth)/automation/sections";
 import { ContentFetchingSection, CrewaiRepositorySection } from "./agent-extras";
 import BackupsSection from "./backups";
+import CalendarsSection from "./calendars";
 import DataForSeoSection from "./dataforseo";
 import IntegrationDirectorySection from "./integration-directory";
 import { CommentsSection, ContentStructureSection, EditorialHistorySection, EmailSenderSection, SignInSection, TitleTemplatesSection } from "./overviews";
@@ -96,6 +97,7 @@ export const SECTION_RENDERS: Record<string, SectionImpl> = {
   "seo-agent": { render: SeoAgentSection },
   "crewai-repository": { render: CrewaiRepositorySection },
   dataforseo: { render: DataForSeoSection },
+  calendars: { render: CalendarsSection },
   cloudflare: { render: CloudflareSection },
   "media-storage": { render: MediaStorageSection },
   "cloudflare-stream": { render: runtimeSection("cloudflare-stream") },

@@ -131,6 +131,17 @@ const CHECKS: Record<string, (c: Ctx) => Promise<Partial0>> = {
     if (enabled === 0) return { state: "off", detail: `${total} source${total === 1 ? "" : "s"}, none switched on.`, lastSuccessAt: iso(r?.last), testable: false };
     return { state: failing ? "degraded" : "ok", detail: `${enabled} of ${total} source${total === 1 ? "" : "s"} on${failing ? `; ${failing} failing on the last fetch` : ""}.`, lastSuccessAt: iso(r?.last), testable: false };
   },
+  async calendars() {
+    const { listConnections } = await import("./calendars/store");
+    const all = await listConnections();
+    if (all.length === 0) return notConfigured("No calendar connected: the dates stay with each item.");
+    const active = all.find((c) => c.active && c.calendarId);
+    const name = active ? `${active.calendarName ?? active.label} (${active.providerLabel})` : null;
+    const facts = [{ label: "Connected", value: `${all.length} calendar${all.length === 1 ? "" : "s"}` }];
+    if (!active) return { state: "configured", detail: `${all.length} connected, none in use for the editorial dates.`, lastSuccessAt: null, testable: false, facts };
+    if (active.lastSyncError) return { state: "degraded", detail: `${name} in use; the last sync failed: ${active.lastSyncError}`.slice(0, 300), lastSuccessAt: null, testable: false, facts };
+    return { state: active.lastSyncAt ? "ok" : "configured", detail: `${name} in use${active.lastSyncAt ? "" : "; not synced yet"}.`, lastSuccessAt: active.lastSyncAt, testable: false, facts };
+  },
   async cloudflare({ env, tests }) {
     const { cloudflareConfig } = await import("./cloudflare");
     const cfg = await cloudflareConfig(env);

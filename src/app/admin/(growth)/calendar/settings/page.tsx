@@ -3,12 +3,11 @@ import type { ReactNode } from "react";
 import { redirect } from "next/navigation";
 import { Flash } from "@/components/admin/Flash";
 import { AdminHeader } from "@/components/admin/ui";
-import { ConnectedCalendars } from "@/components/calendars/ConnectedCalendars";
+import { ConnectedCalendarSummary } from "@/components/calendars/ConnectedCalendarSummary";
 import { EditorialPublishingCard } from "@/components/editorial/EditorialPublishingCard";
 import { EditorialSettingsSearch, EditorialSettingsSection, type EntryMeta } from "@/components/editorial/EditorialSettingsSections";
 import { ScrollToSection } from "@/components/editorial/WorkspaceNav";
 import { Alert } from "@/components/ui/form";
-import { oauthConfigured } from "@/lib/calendars/oauth";
 import { listConnections } from "@/lib/calendars/store";
 import { CONTENT_SETTINGS_GROUPS } from "@/lib/content-settings";
 import {
@@ -39,8 +38,6 @@ export const dynamic = "force-dynamic";
 type Query = Record<string, string | undefined>;
 type Connections = Awaited<ReturnType<typeof listConnections>>;
 type Ctx = { query: Query; summaries: Record<string, string>; connections: Connections | null; publishing: EditorialSettings; timeZone: string };
-
-const CONNECTED_CALENDAR: EditorialSettingsEntry = { kind: "panel", id: "connected-calendar" };
 
 /**
  * Editorial → Editorial Settings (D-310, admin redesign Phase 6): every editorial and content setting on one
@@ -81,8 +78,6 @@ export default async function EditorialSettingsPage({ searchParams }: { searchPa
   // Where a saved form's message goes: the entry the address names (the publishing form's message goes to the half it was saved from).
   const flashEntry = asked ? entryOf(asked.id, query) : null;
   const flashKey = flashEntry && (flashEntry.kind === "panel" || listed.has(flashEntry.id)) ? entryKey(flashEntry) : null;
-  // The calendar OAuth callback comes back with `?connected=` or `?error=` (with `?group=calendar`).
-  const calendarFlash = !flashKey && Boolean(query.connected || (query.group === "calendar" && query.error));
   const openSection = sectionOfQuery((k) => query[k]);
 
   const sections = await Promise.all(
@@ -93,9 +88,9 @@ export default async function EditorialSettingsPage({ searchParams }: { searchPa
     }),
   );
 
-  const scrollTo = flashEntry && flashKey ? entryAnchor(flashEntry) : calendarFlash ? entryAnchor(CONNECTED_CALENDAR) : openSection ? editorialSectionAnchor(openSection.id) : null;
-  const flashFor = flashKey ?? (calendarFlash ? entryKey(CONNECTED_CALENDAR) : null);
-  const flash = flashKey ? <Flash ok={query.ok} error={query.error} /> : calendarFlash ? calendarMessage(query) : undefined;
+  const scrollTo = flashEntry && flashKey ? entryAnchor(flashEntry) : openSection ? editorialSectionAnchor(openSection.id) : null;
+  const flashFor = flashKey;
+  const flash = flashKey ? <Flash ok={query.ok} error={query.error} /> : undefined;
 
   return (
     <>
@@ -159,10 +154,6 @@ function entryOf(id: string, query: Query): EditorialSettingsEntry {
   return { kind: "section", id };
 }
 
-function calendarMessage(query: Query) {
-  return query.connected ? <Alert tone="success">Connected. Now pick which calendar to use, then press Use for the editorial calendar.</Alert> : <Alert tone="error">{(query.error ?? "").slice(0, 200)}</Alert>;
-}
-
 /** One entry: what it is called and found by, and what it draws. A form that fails to load says so; the rest of the page still works. */
 async function drawEntry(e: EditorialSettingsEntry, ctx: Ctx): Promise<{ meta: EntryMeta; node: ReactNode }> {
   const key = entryKey(e);
@@ -215,7 +206,15 @@ function drawPanel(id: EditorialPanelId, ctx: Ctx): ReactNode {
         </p>
       );
     case "connected-calendar":
-      return ctx.connections ? <ConnectedCalendars connections={ctx.connections} oauth={oauthConfigured()} /> : <Alert tone="error">The connected calendars could not be loaded. Reload the page to try again.</Alert>;
+      // The calendar in use, and a link to Integrations → Connected calendars, where calendars are connected (their
+      // sign-ins and app passwords are credentials, so they are kept there and nowhere else).
+      return ctx.connections ? (
+        <p className="text-sm text-fg">
+          <ConnectedCalendarSummary connection={ctx.connections.find((c) => c.active && c.calendarId) ?? null} />
+        </p>
+      ) : (
+        <Alert tone="error">The connected calendars could not be loaded. Reload the page to try again.</Alert>
+      );
     case "publishing-policy":
       return <EditorialPublishingCard initial={ctx.publishing} timeZone={ctx.timeZone} part="policy" />;
     case "publishing-schedule":

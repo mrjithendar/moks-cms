@@ -220,11 +220,49 @@ describe("states, tests and pages", () => {
     }
   });
 
+  it("keeps calendar connections and their app passwords in Integrations → Connected calendars, never shown again", async () => {
+    const { seal } = await import("@/lib/secrets");
+    const { sql } = await import("drizzle-orm");
+    const { getDb } = await import("@/db");
+    const { providerOf } = await import("@/lib/calendars/store");
+    const { integrationHealth } = await import("@/lib/integration-health");
+    expect((await integrationHealth(["calendars"], { fresh: true }))[0]).toMatchObject({ id: "calendars", state: "not configured" });
+    const password = "caldav-app-password-0123456789";
+    const sealed = JSON.stringify(seal(JSON.stringify({ username: "me@example.com", password })));
+    const db = await getDb();
+    await db.execute(sql`insert into calendar_connection (provider, label, account, calendar_id, calendar_name, calendar_url, credentials, active)
+      values ('caldav', 'Work calendar', 'me@example.com', 'https://dav.example.com/cal/', 'Launch plan', 'https://dav.example.com/cal/', ${sealed}::jsonb, true)`);
+    try {
+      // A connection saved before the move is the same row, read the same way: its app password still opens it.
+      const { rowsOf } = await import("@/db/rows");
+      const id = rowsOf<{ id: string }>(await db.execute(sql`select id from calendar_connection where label = 'Work calendar'`))[0]!.id;
+      const { connection } = await providerOf(id);
+      expect(connection.account).toBe("me@example.com");
+      // Integrations draws the connection form (with its app password field) and the connection, never the password.
+      const html = await page("integrations", "calendars");
+      expect(html).toContain("Connect a calendar");
+      expect(html).toContain('type="password"');
+      expect(html).toContain("Work calendar");
+      expect(html).not.toContain(password);
+      const [health] = await integrationHealth(["calendars"], { fresh: true });
+      expect(health).toMatchObject({ id: "calendars", state: "configured" });
+      expect(health!.detail).toContain("Launch plan");
+      expect(JSON.stringify(health)).not.toContain(password);
+      // Editorial Settings names the calendar in use and links here; it has no calendar form of its own.
+      const editorial = await page("editorial");
+      expect(editorial).toContain("Launch plan");
+      expect(editorial).toContain(`href="${areas.settingsHref("calendars")}"`);
+      expect(editorial).not.toContain('type="password"');
+    } finally {
+      await db.execute(sql`delete from calendar_connection`);
+    }
+  }, 60_000);
+
   it("draws no password field in any section outside Integrations", async () => {
     for (const s of areas.SETTINGS_SECTIONS.filter((x) => x.category !== "integrations" && x.id !== "move-media")) {
-      // Editorial Settings (D-310) is one page, so it also draws the connected calendar, whose CalDAV connection asks
-      // for that calendar's app password (follow-up: move calendar connections to Integrations).
-      const html = (await page(s.category, s.id)).replace(/App password<input[^>]*type="password"[^>]*>/g, "");
+      // Editorial Settings (D-310) is one page: it shows the calendar in use, but the calendar connections (and their
+      // app passwords) are in Integrations → Connected calendars.
+      const html = await page(s.category, s.id);
       expect(html, s.id).not.toContain('type="password"');
     }
   }, 60_000);

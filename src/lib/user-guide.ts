@@ -339,11 +339,11 @@ const guides: GuideEntry[] = [
     section: "Editorial & AI",
     title: "Connected calendar",
     summary: "Choose the calendar your editorial dates live in: Google Calendar, Microsoft 365 (Teams) or iCal, and import when you switch.",
-    href: "/admin/calendar/settings?open=general#editorial-connected-calendar",
+    href: "/admin/settings/integrations?section=calendars",
     adminOnly: true,
     keywords: ["google calendar", "outlook", "microsoft 365", "teams", "ical", "caldav", "icloud", "ics", "import", "switch calendar", "sync"],
     body: [
-      "Editorial → Editorial Settings → General → Connected calendar chooses where the dates of the editorial items live. Connect Google Calendar or Microsoft 365 (the Outlook calendar, which is the one Teams shows) with their sign-in, or an iCal calendar over CalDAV (iCloud, Fastmail, Nextcloud…) with its server address, user name and an app password. Then pick the calendar and press Use for the editorial calendar. One calendar is used at a time.",
+      "Administration → Settings → Integrations → Connected calendars chooses where the dates of the editorial items live (Editorial Settings → General shows which calendar is in use and links there). The sign-ins and app passwords are kept there, encrypted, with the other credentials. Connect Google Calendar or Microsoft 365 (the Outlook calendar, which is the one Teams shows) with their sign-in, or an iCal calendar over CalDAV (iCloud, Fastmail, Nextcloud…) with its server address, user name and an app password. Then pick the calendar and press Use for the editorial calendar. One calendar is used at a time.",
       "Every item with a date becomes an event there (30 minutes at its time, or all day without a time, shown as free time). A new date, time or title in the CMS updates the event within a few minutes, and an item that loses its date or is deleted loses its event. Sync now does it at once.",
       "It works both ways: move an item's event in your calendar and the item takes the new date; delete the event and the item's date is cleared. Nothing is ever published from the calendar: when the post was already scheduled, it goes back to draft with a note, and you press Schedule to publish it at the new time. A date changed in the calendar is yours, like one picked on this page: the automation does not plan that item again.",
       "Events you add yourself are left alone, unless you tick Events I add in this calendar become editorial items on the connection: then each new future event becomes an item with that date.",
