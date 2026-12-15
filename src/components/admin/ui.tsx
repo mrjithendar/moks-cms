@@ -119,12 +119,13 @@ export const td = "px-4 py-3 align-top text-sm text-fg-muted";
  * TableLabels, UI plan phase 1, D-331); `stack={false}` keeps the sideways scroll (a grid of numbers read across). The frame is
  * `relative` so that what is positioned inside it (the `sr-only` label of an actions column) is placed in the frame:
  * without it, such a label is placed at its spot in the wide table relative to the page, and the whole page scrolled
- * sideways (Flows → Schedules on a phone, 2026-11-26).
+ * sideways (Flows → Schedules on a phone, 2026-11-26). `stack="grid"` (D-335) puts a phone card's figures three to a
+ * line under the row's name, for a table of numbers.
  */
-export function Table({ head, children, stack = true }: { head: ReactNode; children: ReactNode; stack?: boolean }) {
+export function Table({ head, children, stack = true }: { head: ReactNode; children: ReactNode; stack?: boolean | "grid" }) {
   return (
     <div className="relative overflow-x-auto rounded-xl border border-line bg-surface" tabIndex={0} role="region" aria-label="Table (scrolls sideways)">
-      <table data-stack={stack ? "" : undefined} className="min-w-full divide-y divide-line">
+      <table data-stack={stack === "grid" ? "grid" : stack ? "" : undefined} className="min-w-full divide-y divide-line">
         <thead className="bg-surface-muted">{head}</thead>
         <tbody className="divide-y divide-line [&>tr]:transition-colors [&>tr:hover]:bg-surface-muted">{children}</tbody>
       </table>

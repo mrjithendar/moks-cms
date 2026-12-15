@@ -40,9 +40,17 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
         actions={<a href={`/api/admin/audit${qs(filter, { page: "" })}`} className={buttonClass("secondary")} download>Export CSV</a>}
       />
 
+      {/* D-335: on a phone the security figures are one short paragraph, the busiest addresses and accounts fold, and
+          each entry is a card, so the entries start a screen or two sooner. Every figure is a count from the log. */}
       <section aria-labelledby="sec-title" className="mb-8 space-y-4">
         <h2 id="sec-title" className="text-lg font-semibold text-fg">Security, last 24 hours</h2>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <p className="rounded-xl border border-line bg-surface p-4 text-sm leading-6 text-fg-muted sm:hidden">
+          <Link className="font-semibold text-fg underline" href={`/admin/audit${qs({ ...filter, page: 1 }, { q: "auth.login_failed", days: "1", ip: "", category: "", severity: "" })}`}>
+            {sec.failedLogins} failed sign-in{sec.failedLogins === 1 ? "" : "s"}
+          </Link>{" "}
+          from {sec.uniqueFailingIps} IP address{sec.uniqueFailingIps === 1 ? "" : "es"}, {sec.rateLimited} rate-limited, {sec.captchaFailed} blocked by Turnstile and {sec.successfulLogins} successful sign-in{sec.successfulLogins === 1 ? "" : "s"}.
+        </p>
+        <div className="grid gap-4 max-sm:hidden sm:grid-cols-2 lg:grid-cols-4">
           <Stat label="Failed sign-ins" value={sec.failedLogins} hint={<Link className="underline" href={`/admin/audit${qs({ ...filter, page: 1 }, { q: "auth.login_failed", days: "1", ip: "", category: "", severity: "" })}`}>Show</Link>} />
           <Stat label="Rate-limited / Turnstile blocked" value={`${sec.rateLimited} / ${sec.captchaFailed}`} />
           <Stat label="IPs with failures" value={sec.uniqueFailingIps} />
@@ -75,7 +83,11 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
         )}
 
         {(sec.topIps.length > 0 || sec.topAccounts.length > 0) && (
-          <div className="grid gap-4 lg:grid-cols-2">
+          <details className="group">
+            <summary className="inline-flex min-h-10 cursor-pointer list-none items-center gap-1 text-sm font-semibold text-accent-text">
+              Where the failures came from ({sec.topIps.length} IP address{sec.topIps.length === 1 ? "" : "es"}, {sec.topAccounts.length} account{sec.topAccounts.length === 1 ? "" : "s"}) <span aria-hidden="true" className="transition-transform group-open:rotate-180">⌄</span>
+            </summary>
+          <div className="mt-3 grid gap-4 lg:grid-cols-2">
             {sec.topIps.length > 0 && (
               <Table head={<tr><th className={th}>IP address</th><th className={th}>Failures</th><th className={th}>Accounts</th><th className={th}>Last seen</th></tr>}>
                 {sec.topIps.map((r) => (
@@ -101,6 +113,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
               </Table>
             )}
           </div>
+          </details>
         )}
       </section>
 
@@ -152,7 +165,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
       </FilterFold>
       <p className="mb-3 text-sm text-fg-subtle">{total} matching entr{total === 1 ? "y" : "ies"}. Times are local; the CSV uses UTC.</p>
 
-      <Table head={<tr><th className={th}>When</th><th className={th}>Severity</th><th className={th}>Actor</th><th className={th}>Action</th><th className={th}>Target</th><th className={th}>IP / client</th><th className={th}>Details</th></tr>}>
+      <Table stack="grid" head={<tr><th className={th}>When</th><th className={th}>Severity</th><th className={th}>Actor</th><th className={th}>Action</th><th className={th}>Target</th><th className={th}>IP / client</th><th className={th}>Details</th></tr>}>
         {rows.length === 0 && <tr><td className={td} colSpan={7}>No entries.</td></tr>}
         {rows.map((r) => (
           <tr key={r.id}>
@@ -160,12 +173,12 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
             <td className={td}><StatusPill status={r.severity} /></td>
             <td className={`${td} max-w-[12rem] truncate`} title={r.actor}>{r.actor}</td>
             <td className={`${td} whitespace-nowrap font-mono text-xs`}>{r.action}</td>
-            <td className={`${td} max-w-[14rem] truncate`} title={r.target ?? ""}>{r.target}</td>
-            <td className={`${td} max-w-[14rem]`}>
+            <td data-phone-wide="" className={`${td} max-w-[14rem] truncate`} title={r.target ?? ""}>{r.target}</td>
+            <td data-phone-wide="" className={`${td} max-w-[14rem]`}>
               {r.ip ? <Link href={`/admin/audit${qs({ ...filter, page: 1 }, { ip: r.ip })}`} className="block truncate font-mono text-xs underline" title={r.ip}>{r.ip}</Link> : <span className="text-xs">—</span>}
               {r.userAgent && <span className="block truncate text-xs text-fg-subtle" title={r.userAgent}>{r.userAgent}</span>}
             </td>
-            <td className={`${td} max-w-sm truncate font-mono text-xs`} title={r.detail ? JSON.stringify(r.detail) : ""}>{summary(r.detail)}</td>
+            <td data-phone-wide="" className={`${td} max-w-sm truncate font-mono text-xs`} title={r.detail ? JSON.stringify(r.detail) : ""}>{summary(r.detail)}</td>
           </tr>
         ))}
       </Table>

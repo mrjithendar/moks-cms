@@ -27,7 +27,7 @@ export default async function SyncHistoryPage({ searchParams }: { searchParams: 
       </Section>
       <Section title={`${d.total} runs`}>
         {d.rows.length ? (
-          <Table head={<tr><th className={th}>Started</th><th className={th}>Job</th><th className={th}>Trigger</th><th className={th}>Window</th><th className={th}>Status</th><th className={th}>Rows</th><th className={th}>Requests</th><th className={th}>Retries</th><th className={th}>Error or note</th></tr>}>
+          <Table stack="grid" head={<tr><th className={th}>Started</th><th className={th}>Job</th><th className={th}>Trigger</th><th className={th}>Window</th><th className={th}>Status</th><th className={th}>Rows</th><th className={th}>Requests</th><th className={th}>Retries</th><th className={th}>Error or note</th></tr>}>
             {d.rows.map((r) => (
               <tr key={r.id}>
                 <td className={`${td} whitespace-nowrap`}>{fmtWhen(r.startedAt)}</td>
@@ -41,15 +41,15 @@ export default async function SyncHistoryPage({ searchParams }: { searchParams: 
                     </a>
                   ) : null}
                 </td>
-                <td className={`${td} whitespace-nowrap`}>{r.window ?? "—"}</td>
-                <td className={td}><StatusPill status={tone(r.status)} /> <span className="text-xs">{r.status}</span></td>
+                <td data-phone-wide="" className={`${td} sm:whitespace-nowrap`}>{r.window ?? "—"}</td>
+                <td data-phone-wide="" className={td}><StatusPill status={tone(r.status)} /> <span className="text-xs">{r.status}</span></td>
                 <td className={`${td} tabular-nums`}>{r.rows}</td>
                 <td className={`${td} tabular-nums`}>
                   {r.apiRequests}
                   {r.costUsd ? <span className="block text-xs text-fg-subtle" title="What DataForSEO (or AI visibility's answers) charged for this run">{formatUsd(r.costUsd)}</span> : null}
                 </td>
                 <td className={`${td} tabular-nums`}>{r.retries}</td>
-                <td className={`${td} text-xs`}>
+                <td data-phone-wide="" className={`${td} text-xs`}>
                   <SyncErrorCell error={r.error} errorCode={r.errorCode} correlationId={r.correlationId} job={r.jobType} status={r.status} />
                   <span className="block text-fg-subtle">id {r.correlationId.slice(0, 8)}</span>
                 </td>

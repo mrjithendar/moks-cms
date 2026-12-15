@@ -65,6 +65,11 @@ Weights 400/500/600/700 only. The reading column (`max-w-reading`, 43rem) is abo
 - States: hover = surface/line shift; focus = 2px accent outline (`:focus-visible`, global); active/current =
   `accent-soft` + `accent-text` or an accent underline; disabled = 55% opacity + `not-allowed`; loading =
   spinner; skeleton = `.skeleton` utility (pulse, off under reduced motion).
+- Admin tables on a phone (below 640px): every `Table` is one card per row (`data-stack`); `stack="grid"` sets a
+  card's figures three to a line under the row's name (`data-phone-wide` for a cell that needs the line,
+  `data-phone-hide` for one a phone leaves out). Sortable headings are not shown there, so a sorted list adds
+  `PhoneSort` (D-335). Sticky bars in an admin page add `var(--admin-menu-bar)` to their top to stay under the phone
+  Menu bar.
 - Icons: `components/icons.tsx` (1.75 stroke, 16/20px). No emoji as icons.
 - Code blocks: framed, language label from Shiki (`data-language`), labelled copy button with live
   announcement; tables and code scroll inside their own focusable region.

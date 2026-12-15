@@ -106,8 +106,10 @@ export function BulkPosts({ rows, trash = false }: { rows: PostRowView[]; trash?
           {message.issues && <ul className="mt-2 list-disc pl-5">{message.issues.map((i) => <li key={i}>{i}</li>)}</ul>}
         </Alert>
       )}
-      <div className="overflow-x-auto rounded-2xl border border-line bg-surface shadow-sm">
-        <table className="min-w-full divide-y divide-line">
+      {/* On a phone each post is a card (D-335): its title with the checkbox beside it, its status and its date; the
+          section and author are left out there, and the row's actions fold under "More". */}
+      <div className="relative overflow-x-auto rounded-xl border border-line bg-surface shadow-sm">
+        <table data-stack="" className="min-w-full divide-y divide-line">
           <thead className="bg-surface-muted">
             <tr>
               <th className={th}>
@@ -128,10 +130,10 @@ export function BulkPosts({ rows, trash = false }: { rows: PostRowView[]; trash?
             )}
             {rows.map((r) => (
               <tr key={r.id} className={selected.has(r.id) ? "bg-brand-50/50 dark:bg-brand-500/5" : undefined}>
-                <td className={td}>
-                  <input type="checkbox" aria-label={`Select ${r.title}`} checked={selected.has(r.id)} onChange={() => toggle(r.id)} />
+                <td className={`${td} max-sm:float-left max-sm:mr-3 max-sm:mt-2.5`}>
+                  <input type="checkbox" aria-label={`Select ${r.title}`} checked={selected.has(r.id)} onChange={() => toggle(r.id)} className="max-sm:h-5 max-sm:w-5" />
                 </td>
-                <td className={`${td} min-w-72`}>
+                <td data-phone-lead="" className={`${td} sm:min-w-72`}>
                   {trash ? (
                     <span className="font-medium text-fg">{r.title}</span>
                   ) : (
@@ -165,11 +167,11 @@ export function BulkPosts({ rows, trash = false }: { rows: PostRowView[]; trash?
                 </td>
                 <td className={td}>
                   <StatusPill status={trash ? "trash" : r.status} />
-                  {r.scheduledFor && <p className="mt-1 whitespace-nowrap text-xs text-slate-500">{r.scheduledFor}</p>}
+                  {r.scheduledFor && <p className="mt-1 whitespace-nowrap text-xs text-fg-muted">{r.scheduledFor}</p>}
                   {r.pinned && <p className="mt-1 whitespace-nowrap text-xs font-medium text-accent-text">{r.pinned}</p>}
                 </td>
-                <td className={td}>{r.collection} · {r.category}</td>
-                <td className={td}>{r.author}</td>
+                <td data-phone-hide="" className={td}>{r.collection} · {r.category}</td>
+                <td data-phone-hide="" className={td}>{r.author}</td>
                 <td className={`${td} whitespace-nowrap`}>{trash ? "Trashed " : ""}{r.saved}</td>
               </tr>
             ))}

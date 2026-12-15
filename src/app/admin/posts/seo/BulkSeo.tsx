@@ -136,7 +136,8 @@ export function BulkSeo({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-surface p-3">
+      {/* The Save bar stays in view while the posts scroll by (D-335): on a phone each post is a card a screen tall. */}
+      <div className="sticky top-[calc(var(--spacing-chrome)+var(--admin-menu-bar,0px)+0.5rem)] z-10 flex flex-wrap items-center gap-2 rounded-xl border border-line bg-surface p-3 shadow-sm">
         <span className="mr-2 text-sm font-medium" aria-live="polite">
           {changed.length > 0 ? `${changed.length} changed post(s) not saved yet` : `${total} post(s) match`}
         </span>
@@ -187,8 +188,11 @@ export function BulkSeo({
                 </p>
               </td>
               <td className={td}>
-                <input type="checkbox" aria-label={`Hide ${r.title} from search engines (noindex)`} checked={row.edit.noindex}
-                  onChange={(e) => edit(r.id, { noindex: e.target.checked })} />
+                <label className="inline-flex min-h-10 items-center gap-2 sm:min-h-0">
+                  <input type="checkbox" aria-label={`Hide ${r.title} from search engines (noindex)`} checked={row.edit.noindex}
+                    className="max-sm:h-5 max-sm:w-5" onChange={(e) => edit(r.id, { noindex: e.target.checked })} />
+                  <span aria-hidden="true" className="text-sm text-fg sm:hidden">Hide from search engines</span>
+                </label>
               </td>
               <td className={`${td} min-w-48`}>
                 {row.error ? (
@@ -215,7 +219,7 @@ export function BulkSeo({
       {pagination.pages > 1 && (
         <nav aria-label="Pages" className="mt-6 flex items-center justify-between gap-4 text-sm">
           {pagination.newer ? <Link href={pagination.newer} onClick={guard} className="rounded-lg px-3 py-2 font-medium underline">← Newer</Link> : <span />}
-          <span className="text-slate-500">Page {pagination.page} of {pagination.pages}</span>
+          <span className="text-fg-muted">Page {pagination.page} of {pagination.pages}</span>
           {pagination.older ? <Link href={pagination.older} onClick={guard} className="rounded-lg px-3 py-2 font-medium underline">Older →</Link> : <span />}
         </nav>
       )}

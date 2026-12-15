@@ -9,7 +9,7 @@ import { useCallback, useEffect, useState } from "react";
 import { CoverImagePicker } from "@/components/admin/CoverImagePicker";
 import type { GenerateOptions } from "@/components/admin/media-gen/generate-options";
 import { sectionHeadings } from "@/components/admin/media-gen/enhancement";
-import { autoHideClass, editorBarOffset, Panel, PreviewDialog, RevisionsPanel, SaveIndicator, SearchPreview, useAutoHideBar, type SaveState } from "@/components/admin/editor/EditorChrome";
+import { autoHideClass, editorBarOffset, Panel, PreviewDialog, RevisionsPanel, SaveIndicator, SearchPreview, useAutoHideBar, useBarHeight, type SaveState } from "@/components/admin/editor/EditorChrome";
 import { SeoSuggest } from "@/components/admin/editor/SeoSuggest";
 import { Alert, Button, buttonClass, Field, Input, Textarea } from "@/components/ui/form";
 import type { PageFormValue } from "@/lib/site-pages";
@@ -61,6 +61,7 @@ export function PageEditor({
   const [editorKey, setEditorKey] = useState(0);
   const dirty = !same(v, committed);
   const barHidden = useAutoHideBar();
+  const [barRef, barHeight] = useBarHeight<HTMLDivElement>();
   const set = <K extends keyof PageFormValue>(k: K, value: PageFormValue[K]) => setV((p) => ({ ...p, [k]: value }));
 
   useEffect(() => {
@@ -121,8 +122,8 @@ export function PageEditor({
   }
 
   return (
-    <div style={editorBarOffset(barHidden)}>
-      <div className={`sticky top-chrome z-20 -mx-4 mb-6 flex flex-wrap items-center gap-2 border-b border-line bg-canvas px-4 py-2 sm:mx-0 sm:rounded-b-xl sm:border sm:border-t-0 sm:px-3 [[data-editor-focus]_&]:top-0 ${autoHideClass(barHidden)}`}>
+    <div style={editorBarOffset(barHidden, barHeight)}>
+      <div ref={barRef} className={`sticky top-[calc(var(--spacing-chrome)+var(--admin-menu-bar,0px))] z-20 -mx-4 mb-6 flex flex-wrap items-center gap-2 border-b border-line bg-canvas px-4 py-2 sm:mx-0 sm:rounded-b-xl sm:border sm:border-t-0 sm:px-3 [[data-editor-focus]_&]:top-0 ${autoHideClass(barHidden)}`}>
         <Link href="/admin/pages" className="inline-flex min-h-10 items-center rounded-lg px-2 text-sm font-medium text-fg-muted hover:bg-surface-sunken hover:text-fg"
           onClick={(e) => { if (dirty && !window.confirm("You have unsaved changes. Leave anyway?")) e.preventDefault(); }}>← Pages</Link>
         <SaveIndicator state={state} dirty={dirty} status="live" />
