@@ -298,7 +298,7 @@ same file as the CM). Checked live against the running pods on 2026-12-14: every
 | SEO_LAB_FAILOVER | What to try when a pod does not start: node, arch, digest, qemu | "" = none | node,digest,qemu (CM) | D-233, D-264 |
 | SEO_LAB_JOB_TTL_SECONDS | Finished lab Job kept for | 60 (10-600) | not set | first lab (no decision file) |
 | SEO_LAB_MAX_COMMANDS, SEO_LAB_MAX_GIFS | Commands and recordings per draft | 5 (1-15), 2 (0-5) | not set | first lab (no decision file) |
-| SEO_LAB_EXPECT_SIMILARITY | Similarity (0-1) at which a block's expected output still counts as matched | none (owner's number; unset = exact, ellipsis, regex only) | CM "0.9" (owner 2026-12-15, jithendar.com #111) | D-290, D-324 |
+| SEO_LAB_EXPECT_SIMILARITY | Similarity (0-1) at which a block's expected output still counts as matched | none (owner's number; unset = exact, ellipsis, regex only) | CM "0.9" (owner 2026-12-15, jithendar.com #111) | D-290, D-325 |
 | SEO_LAB_TOOL_CACHE_URL | The tool cache; empty = off | "" | lab-tool-cache Service (CM) | D-225 |
 | SEO_LAB_TOOL_CACHE_WAKE_SECONDS | Wait for a cache scaled to zero; 0 = always on | 0 | not set (cache always on) | D-237 |
 | LAB_TOOL_CACHE_MIRRORS | Package mirrors in the cache | "" | pypi,npm,terraform,apt,registry,brew (tool cache env) | D-235, D-244, D-256, D-263, D-267 |
@@ -325,7 +325,7 @@ same file as the CM). Checked live against the running pods on 2026-12-14: every
 | SEO_LAB_RESEARCH_MAX_TURNS, SEO_LAB_RESEARCH_TIMEOUT_SECONDS | Research turns and time; research is off until all three are set | "" | 20, 600 (CM) | D-232 (KAN-97) |
 | SEO_LAB_RESEARCH_CREW | The Editorial Researcher may start research runs | false | true (CM) | D-232 (KAN-91) |
 | SEO_RESEARCH_DOCLING_URL, SEO_RESEARCH_DOCLING_TIMEOUT_SECONDS | Docling for PDFs and Office files in research fetches | "", — | docling-serve.rag, 180 (CM) | D-265 (KAN-109) |
-| Lab logs and traces | One JSON line per step with `lab_run_id`, `lab.run` / `lab.attempt` spans; `msg` and `purpose` at most 500 characters, cut ones end in `…` (owner 2026-12-15) | code (`LOG_TEXT_MAX`, app/execution/lab.py) | — | D-274, D-324 |
+| Lab logs and traces | One JSON line per step with `lab_run_id`, `lab.run` / `lab.attempt` spans; `msg` and `purpose` at most 500 characters, cut ones end in `…` (owner 2026-12-15) | code (`LOG_TEXT_MAX`, app/execution/lab.py) | — | D-274, D-325 |
 
 ---
 
