@@ -40,6 +40,16 @@ export async function compileBodies(bodies: string[], compile: (body: string) =>
  * release (2026-12-15, 28 releases that day).
  */
 const WARM_CONCURRENCY = 1;
+/**
+ * PAGE_WARMUP_READY_GATE=true says the readiness probe points at /api/ready, so a starting pod gets no visitors until
+ * its warm-up ends. That first pass then runs flat out (2 pages at a time, no rest), about half the time of the gentle
+ * pass, which keeps a rolling release short. Later passes (after a cache clear) serve visitors and stay gentle.
+ */
+const FAST_CONCURRENCY = 2;
+const noRest = async () => {};
+export function fastStartupWarmup(): boolean {
+  return process.env.PAGE_WARMUP_READY_GATE === "true";
+}
 const restAfter = (renderMs: number) => new Promise<void>((resolve) => setTimeout(resolve, Math.min(2000, Math.max(100, renderMs))));
 const WARM_MAX_PAGES = 1000;
 const WARM_DEBOUNCE_MS = 10_000;
@@ -86,7 +96,11 @@ export function sitemapPaths(xml: string, origin: string): string[] {
   return [...out].slice(0, WARM_MAX_PAGES);
 }
 
-export async function warmPages(fetcher: Fetcher = localFetcher(), rest: (renderMs: number) => Promise<void> = restAfter): Promise<{ pages: number; failed: number; ms: number }> {
+export async function warmPages(
+  fetcher: Fetcher = localFetcher(),
+  rest: (renderMs: number) => Promise<void> = restAfter,
+  concurrency = WARM_CONCURRENCY,
+): Promise<{ pages: number; failed: number; ms: number }> {
   const started = Date.now();
   const { siteUrl } = await import("@/config/site");
   const sitemap = await fetcher("/sitemap.xml");
@@ -103,7 +117,7 @@ export async function warmPages(fetcher: Fetcher = localFetcher(), rest: (render
       await rest(Date.now() - t);
     }
   }
-  await Promise.all(Array.from({ length: WARM_CONCURRENCY }, worker));
+  await Promise.all(Array.from({ length: concurrency }, worker));
   return { pages: paths.length, failed, ms: Date.now() - started };
 }
 
@@ -129,9 +143,10 @@ function runWarmup(reason: string) {
     return;
   }
   const started = Date.now();
-  running = warmPages()
+  const fast = !warmedUp && fastStartupWarmup();
+  running = (fast ? warmPages(undefined, noRest, FAST_CONCURRENCY) : warmPages())
     .then((r) => {
-      log.info("pages warmed", { reason, ...r });
+      log.info("pages warmed", { reason, fast, ...r });
       recordPageWarmup(reason, "ok", r.ms / 1000, r.pages, r.failed);
     })
     .catch((err) => {
