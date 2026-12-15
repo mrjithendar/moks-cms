@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
-import { AskBlog } from "@/components/ask/AskBlog";
-import { FollowBox } from "@/components/follow/FollowBox";
+import { FollowAndAsk } from "@/components/follow/FollowBox";
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { notFound, permanentRedirect } from "next/navigation";
@@ -15,6 +14,7 @@ import { JsonLd } from "@/components/JsonLd";
 import { mdxComponents } from "@/components/Mdx";
 import { MembersGate } from "@/components/MembersGate";
 import { TableOfContents } from "@/components/TableOfContents";
+import { TocButton } from "@/components/TocButton";
 import { TagList } from "@/components/TagList";
 import { AdSlot } from "@/components/integrations/AdSlot";
 import { ArticleEngagement } from "@/components/integrations/ThirdPartyClient";
@@ -264,10 +264,6 @@ export async function ArticleView({
 
             {a.share.enabled && a.share.networks.length > 0 && <ShareLinks url={canonicalFor(article)} title={fm.title} networks={a.share.networks} />}
 
-            {!article.preview && <AskBlog placement="articles" />}
-
-            {!article.preview && <FollowBox />}
-
             {!article.preview && <ArticleEngagement collection={collection} slug={article.slug} />}
             {!article.preview && ads?.slots.articleEnd && <AdSlot client={ads.client} slot={ads.slots.articleEnd} test={ads.test} />}
 
@@ -332,18 +328,25 @@ export async function ArticleView({
               </nav>
             )}
 
+            {/* One "Follow and ask" box: new posts by email or notification, and Ask the Blog where the corner chat
+                does not already offer it (D-333). */}
+            {!article.preview && <FollowAndAsk placement="article" />}
+
             <footer className="mt-12 space-y-8 border-t border-line pt-8">
               <TagList tags={fm.tags} />
-              {!article.preview && <HireCta hire={config.hireMe} />}
+              {!article.preview && <HireCta hire={config.hireMe} category={fm.category} />}
               {a.showAuthorCard && <AuthorCard author={author} />}
             </footer>
-
-            {article.id && !article.preview && <Comments postId={article.id} path={article.path} />}
           </div>
 
           {hasToc && <ScrollSpy />}
+          {hasToc && (
+            <TocButton>
+              <TableOfContents headings={headings} id="toc-heading-pinned" />
+            </TocButton>
+          )}
           {!article.preview && <ReadingProgress />}
-      {sidebarToc && (
+          {sidebarToc && (
             <aside className="hidden pt-10 xl:col-start-3 xl:row-start-2 xl:block">
               <div className="sticky top-[calc(var(--spacing-header)+2rem)] max-h-[calc(100dvh-var(--spacing-header)-4rem)] overflow-y-auto pb-4">
                 <TableOfContents headings={headings} />
@@ -369,6 +372,15 @@ export async function ArticleView({
             </ul>
           </Container>
         </section>
+      )}
+
+      {/* Comments come last, after Related reading (D-333). */}
+      {article.id && !article.preview && (
+        <Container>
+          <div className={`${column} pb-4`}>
+            <Comments postId={article.id} path={article.path} />
+          </div>
+        </Container>
       )}
     </article>
   );

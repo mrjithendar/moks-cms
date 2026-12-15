@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { schema } from "@/db";
-import { activeOffers, bookingUrlFor, hireCtaVisible, priceLabel, type HireMe } from "@/lib/hire-me";
+import { activeOffers, bookingUrlFor, hireCtaCategories, hireCtaShownFor, hireCtaVisible, priceLabel, type HireMe } from "@/lib/hire-me";
 import { defaultConfig, mergeWithDefaults, validateConfig, type SiteConfig } from "@/lib/site-config/schema";
 import { freshDb } from "./db-helpers";
 
@@ -139,6 +139,32 @@ describe("Enquiries (submitEnquiry)", () => {
     for (const stmt of down) await db.execute(stmt);
     expect(await cols()).not.toEqual(expect.arrayContaining(["kind"]));
     expect(await cols()).not.toEqual(expect.arrayContaining(["details"]));
+  });
+});
+
+describe("Hire me box after articles: only on the listed categories (D-333)", () => {
+  it("defaults to the cloud, Kubernetes, DevOps/SRE and AI platform categories", () => {
+    expect(hireCtaCategories(hire())).toEqual(["aws-cloud", "kubernetes", "devops-sre", "ai-engineering", "ai-agents"]);
+    expect(hireCtaShownFor(hire(), "kubernetes")).toBe(true);
+    expect(hireCtaShownFor(hire(), "cybersecurity")).toBe(false);
+  });
+
+  it("reads commas or spaces, ignores case, and an empty list shows it nowhere", () => {
+    expect(hireCtaShownFor(hire((h) => void (h.articleCta.categories = " MLOps ,kubernetes  aws-cloud")), "mlops")).toBe(true);
+    expect(hireCtaShownFor(hire((h) => void (h.articleCta.categories = "")), "kubernetes")).toBe(false);
+  });
+
+  it("stays hidden when the box is off, has no text or no work is taken", () => {
+    expect(hireCtaShownFor(hire((h) => void (h.articleCta.enabled = false)), "kubernetes")).toBe(false);
+    expect(hireCtaShownFor(hire((h) => void (h.articleCta.text = "")), "kubernetes")).toBe(false);
+    expect(hireCtaShownFor(hire((h) => void (h.availability = "unavailable")), "kubernetes")).toBe(false);
+  });
+
+  it("a stored config saved before the setting existed gets the default list", () => {
+    const old = structuredClone(defaultConfig()) as SiteConfig;
+    delete (old.hireMe.articleCta as Partial<SiteConfig["hireMe"]["articleCta"]>).categories;
+    const merged = mergeWithDefaults(old) as SiteConfig;
+    expect(merged.hireMe.articleCta.categories).toBe(defaultConfig().hireMe.articleCta.categories);
   });
 });
 

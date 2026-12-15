@@ -648,9 +648,11 @@ export function HireMePanel() {
           <TextField path={`hireMe.offers.${k}.bookingUrl`} label="Booking link for this offer (optional)" placeholder="https://cal.com/your-name/consulting" type="url" />
         </Panel>
       ))}
-      <Panel title="Call to action in articles" description="A short box at the end of every article, linking to /hire-me. Hidden while you are not taking new work.">
+      <Panel title="Call to action in articles" description="A short box at the end of articles in the categories you list, linking to /hire-me. Hidden while you are not taking new work.">
         <Toggle path="hireMe.articleCta.enabled" label="Show it" />
         <TextField path="hireMe.articleCta.text" label="Text" max={200} multiline rows={2} />
+        <TextField path="hireMe.articleCta.categories" label="Hire me box: show on these categories" max={500} placeholder="aws-cloud, kubernetes, devops-sre"
+          hint="Category slugs, separated by commas (as in /category/<slug>). Empty: the box shows on no article." />
       </Panel>
     </>
   );

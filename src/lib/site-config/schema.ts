@@ -403,6 +403,8 @@ const advanced = z.object({ customCss: z.object({ enabled: z.boolean(), css: z.s
 export const HIRE_OFFERS = ["consulting", "freelance", "speaking", "mentoring"] as const;
 export type HireOfferKey = (typeof HIRE_OFFERS)[number];
 export const HIRE_CURRENCIES = ["SGD", "USD", "EUR", "GBP", "INR", "AUD"] as const;
+/** Categories whose articles show the Hire me box by default: the paid work it advertises (D-333). */
+export const HIRE_CTA_DEFAULT_CATEGORIES = ["aws-cloud", "kubernetes", "devops-sre", "ai-engineering", "ai-agents"] as const;
 export const HIRE_UNITS = ["hour", "day", "session", "project", "talk", "month"] as const;
 const hireOffer = z.object({
   enabled: z.boolean(),
@@ -452,8 +454,11 @@ const hireMe = z.object({
   /** Paid calls (Razorpay): visitors pick a length in minutes and pay before booking. See lib/hire-me.ts and lib/razorpay.ts. */
   paidCall,
   offers: z.object(Object.fromEntries(HIRE_OFFERS.map((k) => [k, hireOffer])) as Record<HireOfferKey, typeof hireOffer>),
-  /** A short "work with me" box at the end of articles, above the author card. */
-  articleCta: z.object({ enabled: z.boolean(), text: text(200) }),
+  /**
+   * A short "work with me" box at the end of articles, above the author card. `categories`: comma-separated category
+   * slugs whose articles show it (D-333); empty = no article shows it.
+   */
+  articleCta: z.object({ enabled: z.boolean(), text: text(200), categories: text(500) }),
 });
 
 const base = z.object({
@@ -802,7 +807,12 @@ export function defaultConfig(): SiteConfig {
           bookingUrl: "",
         },
       },
-      articleCta: { enabled: true, text: "Need something like this built or reviewed for your team? I take on consulting and freelance work." },
+      articleCta: {
+        enabled: true,
+        text: "Need something like this built or reviewed for your team? I take on consulting and freelance work.",
+        // The paid work the box advertises: cloud, Kubernetes, DevOps/SRE and AI platforms (D-333).
+        categories: HIRE_CTA_DEFAULT_CATEGORIES.join(", "),
+      },
     },
   };
 }

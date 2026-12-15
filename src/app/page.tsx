@@ -1,7 +1,5 @@
 import type { Metadata } from "next";
-import { AskBlog } from "@/components/ask/AskBlog";
-import { FollowBox } from "@/components/follow/FollowBox";
-import { Container } from "@/components/Container";
+import { FollowAndAsk } from "@/components/follow/FollowBox";
 import { JsonLd } from "@/components/JsonLd";
 import { HomeSections } from "@/components/sections/HomeSections";
 import { site, siteUrl } from "@/config/site";
@@ -29,11 +27,7 @@ export default async function HomePage() {
   return (
     <>
       <JsonLd data={[websiteLd(), organizationLd()]} />
-      <HomeSections config={config} />
-      <Container>
-        <AskBlog placement="home" />
-        <FollowBox placement="home" />
-      </Container>
+      <HomeSections config={config} afterLatest={<FollowAndAsk placement="home" />} />
     </>
   );
 }
