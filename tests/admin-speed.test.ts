@@ -171,6 +171,15 @@ describe("server load (2026-12-15, round 3)", () => {
     expect(page).not.toContain("syncFromAgent(");
     const lib = read("src/lib/crewai/catalogue.ts");
     expect(lib).toContain("FRESH_MS = 60_000");
+    // One copy for every page bundle of the process (D-323), and one statement per catalogue, not one per flow.
+    expect(lib).toContain('Symbol.for("jithendar.agentCatalogue")');
+    const catalog = read("src/lib/crewai/catalog.ts");
+    expect(catalog.match(/jsonb_to_recordset/g)?.length).toBe(2);
+  });
+
+  it("starts the Dashboard's admin queries with its counts", () => {
+    const lib = read("src/lib/dashboard.ts");
+    expect(lib.indexOf("const adminOnlyP")).toBeLessThan(lib.indexOf("postCounts(),"));
   });
 
   it("knows which post rows reach public pages", async () => {

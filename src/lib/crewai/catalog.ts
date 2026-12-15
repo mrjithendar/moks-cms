@@ -142,25 +142,28 @@ export async function listCatalog(kind: CatalogKind, f: CatalogFilter = {}, db?:
   const join = kind === "crew" ? sql`left join crew_runs s on s.key = t.key` : sql`left join flow_runs s on s.key = t.key`;
   const dir = f.dir === "asc" || (f.dir == null && (f.sort ?? "name") === "name") ? sql`asc` : sql`desc`;
   const order = ORDER[f.sort ?? "name"];
-  const rows = rowsOf<Record<string, unknown>>(
-    await d.execute(sql`${stats}
+  // The run statistics (every run of every flow) are joined only when a run filter needs them (D-323).
+  const fStats = f.run ? stats : sql``;
+  const fJoin = f.run ? join : sql``;
+  const [rowsRaw, facetsRaw] = await Promise.all([
+    d.execute(sql`${stats}
       select t.*, s.runs_total, s.runs_running, s.last_run, count(*) over () as total_rows
       from ${TABLE[kind]} t ${join}
       where ${where(kind, f)}
       order by ${order} ${dir}, t.key asc
       limit ${size} offset ${(page - 1) * size}`),
-  );
+    d.execute(sql`${fStats}
+      select 'category' as kind, c as value, count(*)::int as n from ${TABLE[kind]} t ${fJoin}, unnest(t.categories) c where ${where(kind, f, { facets: true })} group by c
+      union all
+      select 'tag' as kind, g as value, count(*)::int as n from ${TABLE[kind]} t ${fJoin}, unnest(t.tags) g where ${where(kind, f, { facets: true })} group by g`),
+  ]);
+  const rows = rowsOf<Record<string, unknown>>(rowsRaw);
   let total = Number(rows[0]?.total_rows ?? 0);
   if (rows.length === 0 && page > 1) {
     const [n] = rowsOf<{ n: number }>(await d.execute(sql`${stats} select count(*)::int as n from ${TABLE[kind]} t ${join} where ${where(kind, f)}`));
     total = Number(n?.n ?? 0);
   }
-  const facetRows = rowsOf<{ kind: string; value: string; n: number }>(
-    await d.execute(sql`${stats}
-      select 'category' as kind, c as value, count(*)::int as n from ${TABLE[kind]} t ${join}, unnest(t.categories) c where ${where(kind, f, { facets: true })} group by c
-      union all
-      select 'tag' as kind, g as value, count(*)::int as n from ${TABLE[kind]} t ${join}, unnest(t.tags) g where ${where(kind, f, { facets: true })} group by g`),
-  );
+  const facetRows = rowsOf<{ kind: string; value: string; n: number }>(facetsRaw);
   return {
     items: rows.map((r) => toItem(kind, r)),
     total,
@@ -546,27 +549,39 @@ export async function flowSwitches() {
  */
 export async function syncFromAgent(flows: AgentFlow[] | null, crews: AgentCrew[] | null, db?: Db): Promise<number> {
   const d = db ?? (await getDb());
+  // One statement for all flows and one for all crews (D-323): a row per flow was ~60 queries on the first visit of
+  // each Flows page per pod, and the Crews page paid one per crew on every visit.
+  const flowRows = new Map<string, { key: string; label: string; description: string; cats: string[]; start: string; crews: string[] }>();
+  for (const f of flows ?? []) {
+    if (RUNNER_FLOWS.includes(f.name) || !/^[a-z][a-z0-9_]{2,39}_flow$/.test(f.name)) continue;
+    const start = ["manual", "review", "approval", "schedule", "internal"].includes(String(f.start)) ? String(f.start) : "manual";
+    const cats = (f.categories ?? []).filter((c) => SLUG.test(c)).slice(0, 10);
+    flowRows.set(f.name, { key: f.name, label: (f.label ?? f.name).slice(0, 120), description: (f.description ?? "").slice(0, 1000), cats, start, crews: [...(f.crews ?? [])].map(String) });
+  }
+  const crewRows = new Map<string, { key: string; label: string; description: string; cats: string[] }>();
+  for (const c of crews ?? []) {
+    if (!KEY.test(c.crew)) continue;
+    const cats = (c.categories ?? []).filter((x) => SLUG.test(x)).slice(0, 10);
+    crewRows.set(c.crew, { key: c.crew, label: (c.label || c.crew).slice(0, 120), description: (c.description ?? "").slice(0, 1000), cats });
+  }
   let added = 0;
   try {
-    for (const f of flows ?? []) {
-      if (RUNNER_FLOWS.includes(f.name) || !/^[a-z][a-z0-9_]{2,39}_flow$/.test(f.name)) continue;
-      const start = ["manual", "review", "approval", "schedule", "internal"].includes(String(f.start)) ? String(f.start) : "manual";
-      const cats = (f.categories ?? []).filter((c) => SLUG.test(c)).slice(0, 10);
+    if (flowRows.size) {
       const r = rowsOf<{ inserted: boolean }>(
         await d.execute(sql`insert into crewai_flows (key, label, description, categories, definition, flow_name, start, crews, created_by, updated_by)
-          select ${f.name}, ${(f.label ?? f.name).slice(0, 120)}, ${(f.description ?? "").slice(0, 1000)}, array(select slug from crewai_categories where slug = any(${pgArray(cats)})), 'code', ${f.name}, ${start}, ${pgArray(f.crews ?? [])}, 'seo-agent', 'seo-agent'
+          select x.key, x.label, x.description, array(select slug from crewai_categories where slug = any(x.cats)), 'code', x.key, x.start, x.crews, 'seo-agent', 'seo-agent'
+          from jsonb_to_recordset(${JSON.stringify([...flowRows.values()])}::jsonb) as x(key text, label text, description text, cats text[], start text, crews text[])
           on conflict (key) do update set crews = excluded.crews, start = excluded.start
             where crewai_flows.definition = 'code' and (crewai_flows.crews is distinct from excluded.crews or crewai_flows.start is distinct from excluded.start)
           returning (xmax = 0) as inserted`),
       );
-      if (r[0]?.inserted) added++;
+      added += r.filter((x) => x.inserted).length;
     }
-    for (const c of crews ?? []) {
-      if (!KEY.test(c.crew)) continue;
-      const cats = (c.categories ?? []).filter((x) => SLUG.test(x)).slice(0, 10);
+    if (crewRows.size) {
       const r = rowsOf<{ key: string }>(
         await d.execute(sql`insert into crewai_crews (key, label, description, categories, definition, created_by, updated_by)
-          select ${c.crew}, ${(c.label || c.crew).slice(0, 120)}, ${(c.description ?? "").slice(0, 1000)}, array(select slug from crewai_categories where slug = any(${pgArray(cats)})), 'code', 'seo-agent', 'seo-agent'
+          select x.key, x.label, x.description, array(select slug from crewai_categories where slug = any(x.cats)), 'code', 'seo-agent', 'seo-agent'
+          from jsonb_to_recordset(${JSON.stringify([...crewRows.values()])}::jsonb) as x(key text, label text, description text, cats text[])
           on conflict (key) do nothing returning key`),
       );
       added += r.length;

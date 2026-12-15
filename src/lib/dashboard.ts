@@ -19,6 +19,28 @@ export async function dashboardData(user: { id: string; role: string }) {
   const admin = user.role === "admin";
   const p = schema.post;
 
+  // Started with the counts below, not after them (D-323): one wait for the database, not two.
+  const adminOnlyP = admin
+    ? Promise.all([
+        db.execute(sql`select count(*)::int as total,
+            count(*) filter (where created_at > now() - interval '7 days')::int as week,
+            count(*) filter (where role = 'admin')::int as admins,
+            count(*) filter (where role = 'author')::int as authors,
+            count(*) filter (where banned)::int as banned
+          from "user"`),
+        db.select({ n: sql<number>`count(*)::int` }).from(schema.contactMessage).where(eq(schema.contactMessage.status, "new")),
+        db.select().from(schema.auditLog).orderBy(desc(schema.auditLog.createdAt)).limit(8),
+        securityOverview(24),
+        lastBackups(),
+        storageReady(),
+        emailSummary(),
+        activeProviders(),
+        imageAlias(),
+        turnstileKeys(),
+      ])
+    : Promise.resolve(null);
+  adminOnlyP.catch(() => undefined); // awaited below; this only marks it handled if the counts fail first
+
   const [counts, moderation, byCollection, [comments7d], [media], myDrafts, upcoming, recentPublished, recentComments] = await Promise.all([
     postCounts(),
     moderationCounts(),
@@ -66,26 +88,8 @@ export async function dashboardData(user: { id: string; role: string }) {
       .orderBy(desc(schema.comment.createdAt))
       .limit(5),
   ]);
+  const adminOnly = await adminOnlyP;
 
-  const adminOnly = admin
-    ? await Promise.all([
-        db.execute(sql`select count(*)::int as total,
-            count(*) filter (where created_at > now() - interval '7 days')::int as week,
-            count(*) filter (where role = 'admin')::int as admins,
-            count(*) filter (where role = 'author')::int as authors,
-            count(*) filter (where banned)::int as banned
-          from "user"`),
-        db.select({ n: sql<number>`count(*)::int` }).from(schema.contactMessage).where(eq(schema.contactMessage.status, "new")),
-        db.select().from(schema.auditLog).orderBy(desc(schema.auditLog.createdAt)).limit(8),
-        securityOverview(24),
-        lastBackups(),
-        storageReady(),
-        emailSummary(),
-        activeProviders(),
-        imageAlias(),
-        turnstileKeys(),
-      ])
-    : null;
 
   let site = null;
   if (adminOnly) {

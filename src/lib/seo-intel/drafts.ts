@@ -355,7 +355,7 @@ export async function reviewQueue(f: QueueFilter = {}) {
   const db = await getDb();
   const rows = rowsOf<Record<string, unknown>>(
     await db.execute(sql`
-      select d.*, p.title as article_title, p.collection as article_collection, p.slug as article_slug,
+      select to_jsonb(d) - 'base_snapshot' as draft, p.title as article_title, p.collection as article_collection, p.slug as article_slug,
         coalesce(
           (select json_build_object('status', fr.status, 'node', fr.current_step, 'outcome', fr.outputs->>'outcome') from seo_flow_runs fr where fr.draft_id = d.id order by fr.started_at desc limit 1),
           (select json_build_object('status', ar.status, 'node', ar.current_node, 'outcome', ar.outcome) from seo_agent_runs ar where ar.thread_id = d.thread_id)
@@ -370,10 +370,14 @@ export async function reviewQueue(f: QueueFilter = {}) {
         ${f.maxAgeDays ? sql`and d.created_at > now() - make_interval(days => ${f.maxAgeDays})` : sql``}
       order by d.created_at desc limit 300`),
   );
-  const items = rows.map((r) => {
+  // The list never reads a draft's copy of the whole article (base_snapshot), so the query leaves it out (D-323):
+  // up to 300 article bodies were sent and parsed on every visit.
+  const items = rows.map((raw) => {
+    const { draft, ...rest } = raw;
+    const r: Record<string, unknown> = { ...((typeof draft === "string" ? JSON.parse(draft) : draft) as Record<string, unknown>), ...rest };
     const d = normalize(r);
     const recs = (typeof r.recs === "string" ? JSON.parse(r.recs) : r.recs ?? []) as { problem: string; band: string; category: string }[];
-    const sum = summarize(d.base_snapshot, d.changes.filter(isActive));
+    const sum = summarize(null, d.changes.filter(isActive));
     // News desk drafts: score × freshness (news goes stale; half-life 24 h) × the job's review priority.
     const news = (typeof r.news === "string" ? JSON.parse(r.news) : r.news ?? null) as { job: string | null; jobId: string; score: number | null; reviewPriority: number | null; status: string; mode: string } | null;
     const ageHours = (Date.now() - new Date(String(r.created_at)).getTime()) / 3_600_000;
