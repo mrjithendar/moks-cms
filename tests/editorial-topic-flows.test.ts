@@ -293,6 +293,21 @@ describe("schedule candidates and commit", () => {
     expect(t).toMatchObject({ title: `${TITLES[0]}: improved`, originalTitle: TITLES[0], validationScore: 0.8, scores: { audience_relevance: 0.9 }, timeSensitive: true });
   });
 
+  it("reports valid topics waiting for a date after each discovery run, and none while a schedule run holds claims (Phase 5)", async () => {
+    const ids = await validTopics(3);
+    expect(await flows.scheduleWaiting(db, NOW)).toBe(3);
+    // A discovery run that found nothing still reports the waiting backlog, so scheduling starts after it.
+    expect(await discovery.discoveryFinish({ runId: "r-idle", status: "skipped", topics: 0, sources: {} }, NOW)).toMatchObject({ pendingValidation: 0, validWaiting: 3 });
+    // A schedule run holding live claims takes them: no second run is started behind it.
+    await db.execute(sql`update seo_topic_candidates set schedule_claimed_by = 'run-s', schedule_claimed_at = ${NOW.toISOString()}::timestamptz where id = ${ids[0]!}`);
+    expect(await flows.scheduleWaiting(db, min(1))).toBe(0);
+    // A dead run's claim expires with its lease and the topic is waiting again.
+    expect(await flows.scheduleWaiting(db, min(flows.SCHEDULE_LEASE_MINUTES + 1))).toBe(3);
+    // Topics waiting for validation come first: scheduling follows that run instead.
+    await discovery.saveCandidates({ runId: "d3", candidates: [{ title: "A topic still waiting for validation", sources: [{ kind: "gsc_gap", ref: "waiting-2" }], signals: {} }] });
+    expect(await discovery.discoveryFinish({ runId: "r-new", status: "skipped", topics: 0, sources: {} }, min(flows.SCHEDULE_LEASE_MINUTES + 1))).toMatchObject({ pendingValidation: 1, validWaiting: 0 });
+  });
+
   it("serves maxPerRun \"all\" when the owner chose all valid topics (D-189), and keeps a saved number as it is", async () => {
     await validTopics(2);
     await ranking.saveRankingSettings({ categories: { allowed: [], priorities: {} }, selection: { maxPerRun: 1 }, lookupKeywords: false, spreadCategories: false }, "admin");

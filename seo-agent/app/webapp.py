@@ -590,7 +590,7 @@ class HttpWebApp:
         return dict(await self._req("POST", "/editorial/discovery/candidates", json=body, timeout=60.0))
 
     async def editorial_discovery_finish(self, body: dict[str, Any]) -> dict[str, Any]:
-        """Close the discovery run on the web side (each source's state, sync row, X request row): {pendingValidation}."""
+        """Close the discovery run on the web side (each source's state, sync row, X request row): {pendingValidation, validWaiting}."""
         return dict(await self._req("POST", "/editorial/discovery/finish", json=body))
 
     async def editorial_discovery_dataforseo(self, body: dict[str, Any]) -> dict[str, Any]:

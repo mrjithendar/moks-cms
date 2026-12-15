@@ -652,6 +652,11 @@ class FindContentTopicsFlow(NewsHelpers, SeoFlow[FindContentTopicsState]):
             # (app/workflows/catalogue.py) starts validate_calendar_topic_flow when this run leaves topics waiting.
             if pending and s.outcome != "disabled":
                 s.result["pending_validation"] = pending
+            # Phase 5: with nothing waiting for validation, valid topics still waiting for a date start
+            # schedule_topic_flow after this run, so the backlog is reconsidered every hour, found something or not.
+            waiting = 0 if pending else int((fin or {}).get("validWaiting") or 0)
+            if waiting and s.outcome != "disabled":
+                s.result["valid_waiting"] = waiting
             rec.detail.update(s.result)
             if s.outcome not in ("disabled", "nothing_due"):
                 log.info(
@@ -660,6 +665,6 @@ class FindContentTopicsFlow(NewsHelpers, SeoFlow[FindContentTopicsState]):
                     created,
                     updated,
                     f", {sum(dropped.values())} already published or scheduled" if any(dropped.values()) else "",
-                    f"; {pending} waiting for validation" if pending else "",
+                    f"; {pending} waiting for validation" if pending else (f"; {waiting} valid waiting for a date" if waiting else ""),
                     extra={"event": "discovery_done"},
                 )

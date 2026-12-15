@@ -210,15 +210,21 @@ async def test_nothing_to_validate(llm: Any) -> None:
 
 
 def test_the_engine_chain_is_declared() -> None:
-    from app.workflows.catalogue import DECLARED, schedule_after_validation, validate_after_discovery
+    from app.workflows.catalogue import DECLARED, schedule_after_discovery, schedule_after_validation, validate_after_discovery
 
     by = {d.name: d for d in DECLARED}
     assert [(t.on, sorted(t.when)) for t in by["validate_calendar_topic_flow"].after] == [("find_content_topics_flow", ["succeeded"])]
-    assert [(t.on, sorted(t.when)) for t in by["schedule_topic_flow"].after] == [("validate_calendar_topic_flow", ["succeeded"])]
+    # D-309: scheduling also starts after a discovery run that left nothing to validate but valid topics waiting.
+    assert [(t.on, sorted(t.when)) for t in by["schedule_topic_flow"].after] == [
+        ("validate_calendar_topic_flow", ["succeeded"]),
+        ("find_content_topics_flow", ["succeeded"]),
+    ]
     assert by["schedule_topic_flow"].credentials == frozenset()  # no model, no moks-rag
     assert validate_after_discovery({"outputs": {"result": {"pending_validation": 0}}}) is None
     assert validate_after_discovery({"outputs": {}}) is None
     assert schedule_after_validation({"outputs": {"result": {"valid_waiting": 0}}, "inputs": {}}) is None
+    assert schedule_after_discovery({"outputs": {"result": {"pending_validation": 2, "valid_waiting": 3}}}) is None
+    assert schedule_after_discovery({"outputs": {"result": {"valid_waiting": 0}}}) is None
 
 
 

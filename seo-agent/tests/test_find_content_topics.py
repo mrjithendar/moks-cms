@@ -43,6 +43,7 @@ class DiscoveryWeb(FakeWebApp):
     open_topics: list[dict[str, str]] = field(default_factory=list)
     x_answers: dict[str, Any] = field(default_factory=dict)  # "<kind>:<label or woeid>" -> Exception or dict
     pending: int = 0
+    valid_waiting: int = 0
     x_calls: list[dict[str, Any]] = field(default_factory=list)
     dfs_calls: int = 0
     seo_calls: int = 0
@@ -95,7 +96,7 @@ class DiscoveryWeb(FakeWebApp):
 
     async def editorial_discovery_finish(self, body: dict[str, Any]) -> dict[str, Any]:
         self.finished.append(body)
-        return {"ok": True, "pendingValidation": self.pending}
+        return {"ok": True, "pendingValidation": self.pending, "validWaiting": self.valid_waiting}
 
 
 async def run(c: Any, inputs: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -425,3 +426,42 @@ async def test_news_skips_empty_ingest_run_when_no_sources_are_due_and_reads_unc
     assert r2["status"] == "succeeded" and r2["outputs"]["outcome"] == "topics_found"
     assert store.runs == {}
     assert any(t["title"] == "Cilium 1.18 adds native Gateway API conformance" for t in web.stored)
+
+
+async def test_a_run_with_nothing_to_validate_starts_scheduling_when_valid_topics_wait_for_a_date(llm: Any) -> None:
+    """Phase 5: the valid backlog is reconsidered after every discovery run, even one that found nothing new."""
+    import asyncio
+
+    from app.workflows.catalogue import schedule_after_discovery
+
+    web = DiscoveryWeb(news_enabled=False, due=dict.fromkeys(SOURCES, False), valid_waiting=3)
+    c = memory_container(settings(), llm=llm, web=web)
+    r = await run(c)
+    assert r["status"] == "succeeded"
+    assert r["outputs"]["result"]["valid_waiting"] == 3
+    assert "pending_validation" not in r["outputs"]["result"]
+    assert schedule_after_discovery({"outputs": r["outputs"]}) == {}
+    async with asyncio.timeout(5):
+        while not (v := [x for x in c.store.rows.values() if x["flow_name"] == "schedule_topic_flow"]):  # noqa: ASYNC110 - the event fires in a task
+            await asyncio.sleep(0.01)
+    assert v[0]["triggered_by"] == "event" and v[0]["trigger_run_id"] == r["run_id"]
+
+
+async def test_validation_comes_first_and_nothing_waiting_starts_no_scheduling(llm: Any) -> None:
+    from app.workflows.catalogue import schedule_after_discovery
+
+    r = await run(memory_container(settings(), llm=llm, web=DiscoveryWeb(news_enabled=False, pending=2, valid_waiting=5)))
+    assert r["outputs"]["result"]["pending_validation"] == 2
+    assert "valid_waiting" not in r["outputs"]["result"]  # validation runs first; scheduling follows it
+    assert schedule_after_discovery({"outputs": r["outputs"]}) is None
+    r = await run(memory_container(settings(), llm=llm, web=DiscoveryWeb(news_enabled=False, due=dict.fromkeys(SOURCES, False))))
+    assert "valid_waiting" not in r["outputs"]["result"]
+    assert schedule_after_discovery({"outputs": r["outputs"]}) is None
+    assert schedule_after_discovery({"outputs": {}}) is None
+
+
+def test_schedule_topic_flow_listens_to_both_validation_and_discovery() -> None:
+    from app.workflows.catalogue import DECLARED
+
+    d = next(d for d in DECLARED if d.name == "schedule_topic_flow")
+    assert {t.on for t in d.after} == {"validate_calendar_topic_flow", "find_content_topics_flow"}
