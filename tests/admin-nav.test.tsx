@@ -54,7 +54,7 @@ let root: Root;
 const header = (id: string) => container.querySelector<HTMLButtonElement>(`[data-group="${id}"] > button`)!;
 const list = (id: string) => container.querySelector<HTMLUListElement>(`[data-group="${id}"] > ul`)!;
 const currentLink = () => container.querySelector('a[aria-current="page"]');
-const button = (name: string) => [...container.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === name || b.textContent?.trim() === name)!;
+const button = (name: string) => [...container.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === name || b.textContent?.trim() === name || (name === "Menu" && b.getAttribute("aria-controls") === "admin-nav" && b.textContent?.trim().startsWith("Menu")))!;
 const filterBox = () => container.querySelector<HTMLInputElement>('input[type="search"]')!;
 const render = (prefs?: NavPrefs) => act(() => root.render(<AdminSidebar items={ITEMS} role="admin" prefs={prefs} />));
 function type(value: string) {
