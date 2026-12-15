@@ -5,6 +5,7 @@ import { rowsOf } from "@/db/rows";
 import { emailSummary } from "./mail";
 import { getRedis } from "./redis";
 import { cacheBusStatus, type BusStatus } from "./cache-bus";
+import { pageCacheStats } from "./page-cache";
 import { indexNowKey } from "./indexnow-key";
 import { generationUsage } from "./media-gen/usage";
 import { checkStorage } from "./storage";
@@ -45,6 +46,22 @@ export async function redisCheck(env: Record<string, string | undefined> = proce
   await redis.ping();
   const used = (await redis.info("memory")).match(/used_memory_human:(\S+)/)?.[1];
   return { status: "ok", detail: `PONG · ${used ?? "?"} used` };
+}
+
+/**
+ * The shared page cache (cache-handler.mjs, D-329): this pod's connection state and counters, no Valkey command.
+ * Never "down": without it each pod renders into its own memory, as before.
+ */
+export function sharedPageCacheCheck(stats = pageCacheStats().shared): Probe {
+  const counts = `${stats.hits} hits · ${stats.misses} misses · ${stats.writes} writes · ${stats.errors} errors`;
+  switch (stats.state) {
+    case "not configured":
+      return { status: "not configured", detail: "shared page cache: not configured (PAGE_CACHE_REDIS_URL unset): each pod renders the site into its own memory" };
+    case "connected":
+      return { status: "ok", detail: `shared page cache: connected · build ${stats.buildId.slice(0, 12)} · ${counts}` };
+    default:
+      return { status: "degraded", detail: `shared page cache: ${stats.state}; this pod serves from its own memory meanwhile · ${counts}` };
+  }
 }
 
 /**
@@ -109,6 +126,7 @@ export async function systemChecks(): Promise<{ app: Record<string, string>; che
     }),
     timed("Redis (optional)", { group: "Core", env: "REDIS_URL" }, () => redisCheck()),
     timed("Cache bus (Valkey pub/sub)", { group: "Core", env: "CACHE_BUS_REDIS_URL or REDIS_URL" }, async () => cacheBusCheck()),
+    timed("Page cache (shared)", { group: "Core", env: "PAGE_CACHE_REDIS_URL" }, async () => sharedPageCacheCheck()),
     timed("Media storage", { group: "Core", href: "/admin/settings/integrations?section=media-storage" }, checkStorage),
     timed("Scheduled publishing & IndexNow", { group: "Publishing", href: "/admin/posts?status=scheduled" }, async () => {
       const db = await getDb();

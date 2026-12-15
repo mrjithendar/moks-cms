@@ -96,8 +96,8 @@ export function createCacheBus(opts: Options = {}) {
   const publishWaitMs = opts.publishWaitMs ?? 1500;
   const logEveryMs = opts.logEveryMs ?? 60_000;
 
-  const handlers = new Map<Kind, Set<() => void>>();
-  const pageHandlers = new Set<(path: string | null) => void>();
+  const handlers = new Map<Kind, Set<(remote: boolean) => void>>();
+  const pageHandlers = new Set<(path: string | null, remote: boolean) => void>();
   const conns: Partial<Record<Role, Promise<BusConnection | null>>> = {};
   const up: Record<Role, boolean> = { publisher: false, subscriber: false };
   // First connect of the publisher: one shared wait, so a burst of publishes adds one listener, not one each.
@@ -126,20 +126,21 @@ export function createCacheBus(opts: Options = {}) {
     setCacheBusConnected(role, value);
   }
 
-  function clearLocal(kind: Kind) {
+  /** `remote`: the change came from another replica (handlers may skip what only its origin should do). */
+  function clearLocal(kind: Kind, remote = false) {
     for (const clear of handlers.get(kind) ?? []) {
       try {
-        clear();
+        clear(remote);
       } catch (err) {
         log.warn("cache invalidation handler failed", { event: "cache_bus_handler_failed", kind, err });
       }
     }
   }
 
-  function purgeLocal(path: string | null) {
+  function purgeLocal(path: string | null, remote = false) {
     for (const purge of pageHandlers) {
       try {
-        purge(path);
+        purge(path, remote);
       } catch (err) {
         log.warn("page purge handler failed", { event: "cache_bus_handler_failed", kind: PAGE_KIND, err });
       }
@@ -159,12 +160,12 @@ export function createCacheBus(opts: Options = {}) {
       const target = path === undefined ? null : purgeablePath(path);
       if (path !== undefined && target === null) return; // a path that is not a public URL path: ignored
       recordCacheBusReceived(PAGE_KIND);
-      purgeLocal(target);
+      purgeLocal(target, true);
       return;
     }
     if (!KINDS.includes(kind as Kind)) return; // unknown kind: never becomes a metric label
     recordCacheBusReceived(kind as Kind);
-    clearLocal(kind as Kind);
+    clearLocal(kind as Kind, true);
   }
 
   /** One connection per role, created on first use. Never rejects. */
@@ -271,7 +272,7 @@ export function createCacheBus(opts: Options = {}) {
   return {
     origin,
 
-    onInvalidate(kind: Kind, clear: () => void) {
+    onInvalidate(kind: Kind, clear: (remote: boolean) => void) {
       const set = handlers.get(kind) ?? new Set();
       set.add(clear);
       handlers.set(kind, set);
@@ -283,7 +284,7 @@ export function createCacheBus(opts: Options = {}) {
       if (target()) void publish(kind);
     },
 
-    onPagePurge(purge: (path: string | null) => void) {
+    onPagePurge(purge: (path: string | null, remote: boolean) => void) {
       pageHandlers.add(purge);
     },
 
@@ -337,7 +338,7 @@ export type CacheBus = ReturnType<typeof createCacheBus>;
 const g = globalThis as unknown as { __cacheBus?: CacheBus };
 const bus = (g.__cacheBus ??= createCacheBus());
 
-export function onInvalidate(kind: Kind, clear: () => void) {
+export function onInvalidate(kind: Kind, clear: (remote: boolean) => void) {
   bus.onInvalidate(kind, clear);
 }
 
@@ -346,7 +347,7 @@ export function broadcastInvalidate(kind: Kind) {
 }
 
 /** Registers what drops a cached page (page-cache.ts). */
-export function onPagePurge(purge: (path: string | null) => void) {
+export function onPagePurge(purge: (path: string | null, remote: boolean) => void) {
   bus.onPagePurge(purge);
 }
 

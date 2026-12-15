@@ -24,7 +24,7 @@ describe("/api/ready (2026-12-15)", () => {
     const before = READY();
     expect(before.status).toBe(503);
     expect(before.headers.get("cache-control")).toBe("no-store");
-    expect(await before.json()).toEqual({ ready: false });
+    expect(await before.json()).toEqual({ ready: false, sharedCache: "not configured" });
     vi.stubEnv("PAGE_WARMUP", "false");
     expect(READY().status).toBe(200);
     expect(isHealthProbe("/api/ready")).toBe(true);
