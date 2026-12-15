@@ -3,6 +3,8 @@
  * validation and defaults stay in settings.ts; this only says how to group and explain it.
  */
 
+import { settingsHref } from "@/lib/settings-areas";
+
 export type SettingsTab = { id: string; label: string; sections: string[]; description: string };
 
 /**
@@ -111,6 +113,17 @@ export const FIELD_HELP: Record<string, string> = {
   "llm.dailyRequestLimit": "Requests per day for the optional explanation model; 0 = none.",
   "thresholds.cornerstoneStaleDays": "A cornerstone article whose last substantive update is older than this many days is a reminder in Recommendations and in the weekly and monthly briefings. 0 = no reminders.",
   "links.cornerstoneBonus": "Priority added to a cornerstone article as a link target (relevance is 0–1; a series part adds 0.15, an orphan 0.10). Only targets that already pass the relevance cut-off and every limit are reordered. Empty = no bonus.",
+};
+
+/**
+ * Fields with one editable home outside their area (owner spec, 15 Dec: every setting lives in exactly one place). The
+ * area shows them read only with a link (SettingsForm), and saving the area keeps their stored value (settings.ts):
+ * only their home, which saves them by their dotted path, changes them. Who receives the editorial emails is decided in
+ * Email & notifications; the Reports and AI & drafts areas only turn those emails on or off.
+ */
+export const MOVED_FIELDS: Record<string, { href: string; where: string }> = {
+  "reports.recipients": { href: settingsHref("email-sender", "notification-recipients"), where: "Settings → Email & notifications → Sender & notifications" },
+  "drafts.digest.recipients": { href: settingsHref("email-sender", "notification-recipients"), where: "Settings → Email & notifications → Sender & notifications" },
 };
 
 /** Number fields that may be left empty (null), each meaning what its help says ("empty = …"). */

@@ -30,7 +30,7 @@ editor, the draft is superseded on the next run because its "before" text no lon
   approve: each article is approved on its own page.
 - "Needs credentials" at the top means `ANTHROPIC_API_KEY` is not set; a red banner means the monthly budget is
   reached and drafting is paused (existing drafts can still be reviewed).
-- A weekly digest email lists what is waiting, once Settings → Drafts → digest recipients are set and email is
+- A weekly digest email lists what is waiting, once the draft digest recipients are set in Settings → Email & notifications and email is
   configured (Admin → Settings → Email).
 
 ## The diff view

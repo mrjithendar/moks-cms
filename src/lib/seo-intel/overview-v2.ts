@@ -6,6 +6,7 @@ import { contentOverview } from "./content";
 import { linkGraph, loadLinkCorpus } from "./internal-links";
 import type { Filters, Period, SourceStatus } from "./queries";
 import { getSeoSettings, submissionEnabled } from "./settings";
+import { MOVED_FIELDS } from "./settings-meta";
 import { llmConfig } from "../llm/client";
 import { addDays } from "./sqlutil";
 
@@ -102,7 +103,7 @@ export async function onboarding(db: Db, gsc: SourceStatus): Promise<Step[]> {
     { key: "sync", label: "Run the first sync", done: gsc.state === "ok" || gsc.state === "stale", href: "/admin/sync", hint: gsc.state === "never_synced" ? "Configured but not synced yet: start a backfill." : gsc.message },
     { key: "ga4", label: "Set the GA4 property (optional)", done: Boolean(s.google.ga4PropertyId), href: "/admin/settings/integrations?section=search-console", hint: "Numeric property id, not the G- measurement id." },
     { key: "litellm", label: "Connect LiteLLM (the LLM gateway)", done: llmConfig() !== null, href: "/admin/settings/integrations?section=llm", hint: "LITELLM_BASE_URL and LITELLM_API_KEY in the jithendar-com-env Secret (docs/LLM_GATEWAY.md). Without them nothing is drafted. Models and budgets are set in LiteLLM." },
-    { key: "digest", label: "Choose who gets the review digest", done: s.drafts.digest.recipients.length > 0, href: "/admin/settings/editorial?section=ai", hint: "Settings → Drafts → digest recipients." },
+    { key: "digest", label: "Choose who gets the review digest", done: s.drafts.digest.recipients.length > 0, href: MOVED_FIELDS["drafts.digest.recipients"]!.href, hint: "Settings → Email & notifications → Sender & notifications → Draft digest recipients." },
     { key: "submit", label: "Search-engine submission", done: submissionEnabled(), href: "/admin/settings/ai-seo?section=content", hint: "On in production by default; SEO_SUBMISSION_ENABLED=false turns it off." },
     { key: "draft", label: "First draft generated", done: Number(dr?.n ?? 0) > 0, href: "/admin/calendar?vshow=articles#review-queue", hint: "Approve a recommendation for drafting, or wait for the weekly run." },
   ];

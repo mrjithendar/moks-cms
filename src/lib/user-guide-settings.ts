@@ -2,7 +2,7 @@ import "server-only";
 import { SCOPES } from "./mcp-oauth/oauth";
 import { DEFAULT_SETTINGS as PRACTICE } from "./practice/settings";
 import { GROUPS } from "./runtime-settings";
-import { FIELD_HELP, leafPaths, SECTION_LABELS, SETTINGS_TABS, tabOf, type Json } from "./seo-intel/settings-meta";
+import { FIELD_HELP, leafPaths, MOVED_FIELDS, SECTION_LABELS, SETTINGS_TABS, tabOf, type Json } from "./seo-intel/settings-meta";
 import { DEFAULT_SEO_SETTINGS } from "./seo-intel/settings";
 import { settingsCategory, settingsCategoryHref, settingsHref, settingsSection } from "./settings-areas";
 
@@ -49,7 +49,7 @@ function seoGroups(): SettingsGroup[] {
       rows: leafPaths(getPath(doc, section) ?? {}, [section]).map((path) => ({
         name: path.split(".").slice(1).map(humanize).join(" › "),
         key: path,
-        help: FIELD_HELP[path],
+        help: MOVED_FIELDS[path] ? `${FIELD_HELP[path] ?? ""} Shown here read only; changed in ${MOVED_FIELDS[path]!.where}.`.trim() : FIELD_HELP[path],
         default: fmt(getPath(doc, path)),
       })),
     }));
@@ -361,7 +361,7 @@ const INTEGRATIONS: SettingsGroup[] = [
     href: settingsHref("stuck-alerts"),
     rows: [
       r("Stuck after (hours)", "An item counts as stuck after this long in a failed step (research, writing, images, validation, publishing) or a waiting step (researching and writing, images, checks, waiting for review or for the publishing policy, a pending publish request, a scheduled post past its time). 1–720.", "empty (off)"),
-      r("Also email the editorial alert recipients", "Once for each item that becomes stuck, one message listing the new ones, to the draft digest and report recipients, through the email provider. Needs a number above.", "off"),
+      r("Also email the editorial alert recipients", "Once for each item that becomes stuck, one message listing the new ones, to the draft digest and report recipients (Settings → Email & notifications), through the email provider. Needs a number above.", "off"),
     ],
   },
   {
@@ -486,6 +486,18 @@ const INTEGRATIONS: SettingsGroup[] = [
       r("Bucket / Access key ID / Secret access key", "R2: an API token scoped to this bucket (Object Read & Write). S3: an IAM user's key limited to this bucket. Leave the secret empty to keep it."),
       r("Public media URL (optional)", "A custom domain (R2) or a CloudFront distribution (S3) in front of the bucket; empty serves everything through the site."),
       r("API endpoint override (optional)", "Only for an R2 EU/FedRAMP jurisdiction bucket, or an S3-compatible service such as MinIO."),
+    ],
+  },
+  {
+    id: "email-recipients",
+    area: areaOf("email-sender"),
+    title: "Sender & notifications: who receives the editorial emails",
+    description: "The one place the recipient lists are changed; Editorial Settings only turns each email on or off. Up to 10 addresses each.",
+    href: settingsHref("email-sender", "notification-recipients"),
+    rows: [
+      r("Report recipients", "The weekly and monthly briefings go to them, and they are offered when a report is emailed (on or off in Editorial Notifications → Reports).", "none"),
+      r("Draft digest recipients", "The weekly digest of drafts waiting for review (on or off in Content Writing → AI & drafts).", "none"),
+      r("Alerts", "Stuck items and failed checks after publishing go to both lists."),
     ],
   },
   {

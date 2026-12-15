@@ -60,7 +60,7 @@ Admin → SEO intelligence → Settings (which then win).
   daily limit. Check the provider's pricing first; nothing is enabled by default.
 - **URL Inspection**: Settings → Google → URL inspection enabled + daily limit (≤ 2,000/day per property; Full permission).
 - **PageSpeed**: Settings → Google → PageSpeed enabled (needs `PAGESPEED_API_KEY`).
-- **Report emails**: Admin → Settings → Email must be configured; then Editorial → Settings → Reports & history → Reports: enable and add recipients.
+- **Report emails**: Admin → Settings → Email must be configured; then Editorial → Settings → Reports & history → Reports: enable, and add the recipients in Settings → Email & notifications → Sender & notifications.
 - **Alerts**: copy `docs/seo/prometheus-alerts.yml` into the miniKube repo (OPERATIONS.md#alerts).
 - **Dashboard**: sync the `grafana` Argo CD app after merge.
 
@@ -107,7 +107,7 @@ Console) to see IndexNow submissions and crawl reports there — the app does no
 submissions (each event is still logged as `skipped`).
 
 ## 12. Digest recipients
-Settings → Drafts → digest → recipients (requires email in Admin → Settings → Email). Until a recipient is set, nothing
+Settings → Email & notifications → Sender & notifications → Draft digest recipients (requires email in Admin → Settings → Email). Until a recipient is set, nothing
 is emailed.
 
 # agents (CrewAI Flows and Crews, pgvector)
