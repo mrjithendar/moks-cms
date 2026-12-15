@@ -11,8 +11,10 @@ Readers can follow the site two ways, from a **Get new posts** box at the end of
   Firefox, Apple for Safari) carries an encrypted message it cannot read.
 
 When a blog or news post goes live for the first time, a background job (`post_announce`) prepares the Mailchimp
-campaign and sends the browser notification. Each part has its own switch, and everything is off until an admin turns
-it on.
+campaign and sends the browser notification. Each part has its own switch. Both are on by default (since 2026-12-15):
+browser notifications work at once with the site's own keys, and the signup form and campaigns start by themselves once
+the Mailchimp key and audience ID are saved. Until then readers see only the notification button, and nothing calls
+Mailchimp.
 
 ## Setup (requires manual configuration)
 
@@ -22,21 +24,21 @@ it on.
 2. **Admin → Settings → Integrations → Mailchimp:** paste the API key and the audience ID and save. The page shows the
    audience's name and member count when they work.
 3. **Admin → Settings → Email & notifications → Newsletter:**
-   - *Show the newsletter signup after articles and on the homepage*: on. The signup uses the same Turnstile human check as the contact
+   - *Show the newsletter signup after articles and on the homepage*: on by default. The signup uses the same Turnstile human check as the contact
      form, so Turnstile must be set up (it is on jithendar.com).
    - *When a new post goes live*: **Prepare a draft campaign** (default: you review and press Send in Mailchimp),
      **Send the campaign to all subscribers at once**, or **Do nothing in Mailchimp**.
    - *Reply-to address*: required for campaigns; an address on the domain you verified. *From name*: empty = the site's
      name.
-4. **Admin → Settings → Email & notifications → Browser notifications:** turn it on. Optional: *Contact for push
+4. **Admin → Settings → Email & notifications → Browser notifications:** on by default. Optional: *Contact for push
    services* (`mailto:` or `https:`; empty = `mailto:` the newsletter reply-to). The VAPID keys are made and stored
    (sealed) automatically; to use your own pair, set `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` in the deployment.
 5. **Deploy** the release that has migration `0084_newsletter_web_push.sql` (two new tables). Nothing else changes in
    Kubernetes.
 
 Instead of the admin, every value can come from the deployment (for jithendar.com, the `jithendar-com-env` Secret):
-`MAILCHIMP_API_KEY`, `MAILCHIMP_AUDIENCE_ID`, `NEWSLETTER_SIGNUP_ENABLED=true`, `NEWSLETTER_CAMPAIGNS=draft|send|off`,
-`NEWSLETTER_FROM_NAME`, `NEWSLETTER_REPLY_TO`, `WEB_PUSH_ENABLED=true`, `WEB_PUSH_SUBJECT`, `VAPID_PUBLIC_KEY`,
+`MAILCHIMP_API_KEY`, `MAILCHIMP_AUDIENCE_ID`, `NEWSLETTER_SIGNUP_DISABLED=true` (to switch it off), `NEWSLETTER_CAMPAIGNS=draft|send|off`,
+`NEWSLETTER_FROM_NAME`, `NEWSLETTER_REPLY_TO`, `WEB_PUSH_DISABLED=true` (to switch it off), `WEB_PUSH_SUBJECT`, `VAPID_PUBLIC_KEY`,
 `VAPID_PRIVATE_KEY`. A value saved in the admin wins (the VAPID keys can only come from the deployment). To generate a VAPID pair yourself:
 
 ```sh
