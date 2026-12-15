@@ -583,11 +583,22 @@ def test_the_cache_counts_what_it_serves_for_prometheus(cache_server) -> None:
     assert "made-up-tool" not in text and "lab_tool_cache_skipped_files 0" in text
 
 
+PROXY_VARS = ("https_proxy", "HTTPS_PROXY", "http_proxy", "HTTP_PROXY", "all_proxy", "ALL_PROXY")
+
+
+def _no_proxy(monkeypatch: pytest.MonkeyPatch) -> None:
+    """urllib reads the proxy from the environment: a developer or CI shell with HTTPS_PROXY set must not change
+    which connect path a test exercises (it did: this test failed on any machine behind a proxy)."""
+    for name in PROXY_VARS:
+        monkeypatch.delenv(name, raising=False)
+
+
 def test_each_download_try_goes_to_the_next_address_with_a_short_handshake_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
     import socket
 
     import app.execution.lab_tools as lt
 
+    _no_proxy(monkeypatch)
     addrs = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, 443)) for ip in ("192.0.2.1", "192.0.2.2", "192.0.2.1")]
     tries: list[tuple[str, float]] = []
 
@@ -603,6 +614,28 @@ def test_each_download_try_goes_to_the_next_address_with_a_short_handshake_timeo
         lt._download_to("https://cdn.example.test/tool.tgz", io.BytesIO(), attempts=3)
     assert [ip for ip, _ in tries] == ["192.0.2.1", "192.0.2.2", "192.0.2.1"]  # duplicates dropped, then round robin
     assert all(t == 15.0 for _, t in tries)
+
+
+def test_through_a_proxy_every_try_goes_to_the_proxy_and_the_address_rotation_is_skipped(monkeypatch: pytest.MonkeyPatch) -> None:
+    import app.execution.lab_tools as lt
+
+    _no_proxy(monkeypatch)
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.example.test:3128")
+    tries: list[tuple[str, int]] = []
+
+    def fake_connect(address, timeout=None, source_address=None):  # type: ignore[no-untyped-def]
+        tries.append((address[0], address[1]))
+        raise TimeoutError("proxy stalled")
+
+    def no_lookup(*a, **k):  # type: ignore[no-untyped-def]
+        raise AssertionError("the proxy resolves the host, so the Lab must not")
+
+    monkeypatch.setattr(lt.socket, "getaddrinfo", no_lookup)
+    monkeypatch.setattr(lt.socket, "create_connection", fake_connect)
+    monkeypatch.setattr(lt.time, "sleep", lambda s: None)
+    with pytest.raises(RuntimeError, match="after 2 attempts"):
+        lt._download_to("https://cdn.example.test/tool.tgz", io.BytesIO(), attempts=2)
+    assert tries == [("proxy.example.test", 3128)] * 2
 
 
 def test_a_download_retries_up_to_the_attempts_setting_with_a_short_pause(monkeypatch: pytest.MonkeyPatch) -> None:
