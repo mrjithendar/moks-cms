@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from app.execution import lab_pool
-from app.execution.lab import LabValidationError, missing_commands, redact_terminal_output, validate_k3s_ro_command
+from app.execution.lab import LabValidationError, cap_log_text, missing_commands, redact_terminal_output, validate_k3s_ro_command
 from app.execution.lab_session import Session, is_session, split_blocks
 from app.execution.lab_tools import CacheSkipped, Catalogue, InstallClock, LabTool, commands_in, fetch_from_cache, load, use_fallback
 from app.lab_packages import Packages, brew_installs_in, imports_in, mirror_env, missing_modules, npm_modules_in
@@ -61,11 +61,12 @@ class RunLog:
         self.t0 = time.monotonic()
 
     def emit(self, event: str, msg: str, level: str = "info", **fields: Any) -> None:
-        line: dict[str, Any] = {"ts": datetime.now(UTC).isoformat(timespec="milliseconds"), "level": level, "event": event, "msg": msg}
+        # KAN-136: msg and purpose at most LOG_TEXT_MAX characters each, the same cap as seo-agent's own lab lines.
+        line: dict[str, Any] = {"ts": datetime.now(UTC).isoformat(timespec="milliseconds"), "level": level, "event": event, "msg": cap_log_text(msg)}
         for k, v in (("lab_run_id", self.run_id), ("pod", self.pod), ("trace_id", self.trace_id), ("span_id", self.span_id)):
             if v:
                 line[k] = v
-        line.update({k: v for k, v in fields.items() if v is not None and v != "" and v != [] and v != {}})
+        line.update({k: cap_log_text(v) if k == "purpose" else v for k, v in fields.items() if v is not None and v != "" and v != [] and v != {}})
         try:
             print(json.dumps(line, ensure_ascii=False, default=str), file=self.out or sys.stdout, flush=True)
         except (OSError, ValueError):  # a log line must never fail the run

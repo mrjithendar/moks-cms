@@ -17,7 +17,7 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from app import lab_runner
-from app.execution.lab import LabManager, build_lab_job, record_steps
+from app.execution.lab import LOG_TEXT_MARK, LOG_TEXT_MAX, LabManager, _ev, build_lab_job, record_steps
 from app.logs import configure_logging
 
 TRACE = "4bf92f3577b34da6a3ce929d0e0e4736"
@@ -51,6 +51,25 @@ def test_every_pod_line_has_the_run_id_and_trace_id() -> None:
     line = _lines(out.getvalue())[0]
     assert line["lab_run_id"] == "abc123" and line["trace_id"] == TRACE and line["span_id"] == PARENT and line["pod"] == "seo-lab-x-abc"
     assert line["msg"] == "lab run started" and "empty" not in line
+
+
+def test_pod_msg_and_purpose_are_capped_with_a_mark() -> None:
+    out = io.StringIO()
+    lab_runner.RunLog({}, out=out).emit("lab_run_started", "m" * 900, purpose="p" * 900, command="c" * 900)
+    line = _lines(out.getvalue())[0]
+    assert len(line["msg"]) == LOG_TEXT_MAX and line["msg"].endswith(LOG_TEXT_MARK)
+    assert len(line["purpose"]) == LOG_TEXT_MAX and line["purpose"].endswith(LOG_TEXT_MARK)
+    assert line["command"] == "c" * 900  # only msg and purpose are capped here
+
+
+def test_agent_lab_lines_cap_msg_and_purpose(caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level(logging.INFO, logger="seo_agent.lab"):
+        _ev(logging.INFO, "lab_run_started", "x" * 600, purpose="y" * 600)
+        _ev(logging.INFO, "lab_run_started", "short", purpose="short purpose")
+    long, short = caplog.records[-2:]
+    assert len(long.getMessage()) == LOG_TEXT_MAX and long.getMessage().endswith(LOG_TEXT_MARK)
+    assert len(long.purpose) == LOG_TEXT_MAX  # type: ignore[attr-defined]
+    assert short.getMessage() == "short" and short.purpose == "short purpose"  # type: ignore[attr-defined]
 
 
 def test_a_bad_traceparent_is_left_out() -> None:
