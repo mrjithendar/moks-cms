@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import PageCacheHandler, { pageCacheState } from "../cache-handler.mjs";
 import { broadcastInvalidate } from "@/lib/cache-bus";
 import { clearPageCache, onPageCacheCleared, pageCacheStats } from "@/lib/page-cache";
-import { compileBodies, sitemapPaths, warmPages } from "@/lib/warm";
+import { compileBodies, fastStartupWarmup, sitemapPaths, warmPages } from "@/lib/warm";
 import { recordPageWarmup, renderPageCache } from "@/lib/metrics";
 
 const page = (html: string) => ({ kind: "APP_PAGE", html, rscData: Buffer.from(html), headers: {}, status: 200 });
@@ -121,6 +121,39 @@ describe("page warm-up (lib/warm.ts)", () => {
     expect(rests).toBe(7); // one page at a time, with a rest after each (2026-12-15)
     expect(seen.slice(1).sort()).toEqual(["/", "/blog", "/broken", "/feed.xml", "/gone", "/news/feed.xml", "/search-index.json"]);
     expect(r).toMatchObject({ pages: 7, failed: 1 });
+  });
+
+  it("runs two pages at a time when asked (the gated start-up pass)", async () => {
+    let inFlight = 0;
+    let most = 0;
+    const sitemap = `<loc>https://jithendar.com/a</loc><loc>https://jithendar.com/b</loc><loc>https://jithendar.com/c</loc>`;
+    const r = await warmPages(
+      async (p) => {
+        if (p === "/sitemap.xml") return { status: 200, body: sitemap };
+        inFlight++;
+        most = Math.max(most, inFlight);
+        await new Promise((res) => setTimeout(res, 5));
+        inFlight--;
+        return { status: 200, body: "" };
+      },
+      async () => {},
+      2,
+    );
+    expect(most).toBe(2);
+    expect(r).toMatchObject({ pages: 7, failed: 0 });
+  });
+
+  it("warms flat out at start only when the readiness probe waits for it", () => {
+    const before = process.env.PAGE_WARMUP_READY_GATE;
+    try {
+      delete process.env.PAGE_WARMUP_READY_GATE;
+      expect(fastStartupWarmup()).toBe(false);
+      process.env.PAGE_WARMUP_READY_GATE = "true";
+      expect(fastStartupWarmup()).toBe(true);
+    } finally {
+      if (before === undefined) delete process.env.PAGE_WARMUP_READY_GATE;
+      else process.env.PAGE_WARMUP_READY_GATE = before;
+    }
   });
 
   it("fails when the sitemap does not answer", async () => {

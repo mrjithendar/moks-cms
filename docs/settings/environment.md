@@ -75,6 +75,7 @@ library or a build script reads (AWS_*, SITE, SITE_DIR) = 157 rows.
 | CACHE_BUS_REDIS_URL | Pub/sub-only Valkey for cross-replica cache invalidation | falls back to REDIS_URL, else local-only (TTL convergence) | None | src/lib/cache-bus.ts:59 | yaml:111 secretKeyRef `redis-site-cachebus-credentials/uri` (optional) | startup |
 | PAGE_CACHE_MAX_MB | Memory cap of the ISR page cache (MB) | 256 | None | cache-handler.mjs:20 (display copy: src/lib/cache-admin.ts:107) | not set | startup |
 | PAGE_WARMUP | `false` turns off rendering every public page after start | on | None | src/lib/warm.ts:118, 129 | not set | startup |
+| PAGE_WARMUP_READY_GATE | `true` = the readiness probe is /api/ready, so the start-up warm-up runs 2 pages at a time with no rest | off (gentle: 1 page, then a rest) | None | src/lib/warm.ts (fastStartupWarmup) | yaml: web container only | startup |
 | AUDIT_LOG_RETENTION_DAYS | Delete audit entries older than N days (values < 30 ignored) | keep forever | None | src/lib/retention.ts:22 | not set | restart (read at each daily prune) |
 
 ## Storage & media (23)
