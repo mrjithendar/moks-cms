@@ -148,7 +148,7 @@ export function decayRule(d: AnalysisData, s: SeoSettings): Candidate[] {
         url: page,
         query: null,
         problem: `The click trend (weekly${(ev as { periods?: number[] }).periods?.includes(365) ? " and yearly" : ""} seasonality removed) has fallen for ${ev.falling_days ?? "21+"} days in a row, ${fmtPct(sig.dropPct ?? 0)} below where it was, beyond what this page's own week-to-week variation explains.`,
-        proposedAction: "Check what changed: queries lost (Search performance → filter by this page), newer competing content, outdated versions or screenshots. Refresh facts and examples, then set a new update date only for substantive changes.",
+        proposedAction: "Check what changed: queries lost (Keywords → Lost / declining), newer competing content, outdated versions or screenshots. Refresh facts and examples, then set a new update date only for substantive changes.",
         evidence: [
           { metric: "decay_method", period: "current", value: null, valueText: ml!.decision.label, source: "model" },
           { metric: "trend_drop", period: `${sig.evidence.dates?.[0] ?? ""}..${sig.evidence.dates?.at(-1) ?? ""}`, value: -(sig.dropPct ?? 0), source: "model", detail: { z: ev.z, fallingDays: ev.falling_days } },
@@ -188,7 +188,7 @@ export function decayRule(d: AnalysisData, s: SeoSettings): Candidate[] {
       url: page,
       query: null,
       problem: `Clicks fell ${fmtPct(drop)} (${Math.round(m.prev.clicks)} → ${Math.round(m.cur.clicks)}) versus the previous 28 days${yoyDrop !== null ? ` and ${fmtPct(yoyDrop)} year over year` : "; no year-over-year history yet, so seasonality is not ruled out"}.`,
-      proposedAction: "Check what changed: queries lost (Search performance → filter by this page), newer competing content, outdated versions or screenshots. Refresh facts and examples, then set a new update date only for substantive changes.",
+      proposedAction: "Check what changed: queries lost (Keywords → Lost / declining), newer competing content, outdated versions or screenshots. Refresh facts and examples, then set a new update date only for substantive changes.",
       evidence: ev,
       inputs: { searchOpportunity: logNorm(m.prev.clicks, maxPrev), trend: clamp01(drop), relevance: a ? 1 : 0.5, effort: 0.4 },
       confidence: yoyDrop !== null ? "high" : "low",

@@ -55,7 +55,7 @@ const guides: GuideEntry[] = [
       "The main menu has five groups of direct links: Overview, Editorial, SEO intelligence, AI & automation and Administration. A group heading opens and closes its links, one group at a time, and the group of the page you are on opens by itself. A link's own pages are drawn indented right under it (for example Calendar's Plan and Discovery, or System health's Audit logs and Cache). The arrow button beside such a link shows or hides its pages, and the menu remembers your choice; they show by themselves while you are on the link's page or one of them. A link's pages can have pages of their own, drawn one step further in (Calendar → Promotion → its views, Media → History → Images and Videos). No page has a row of tabs or a second list beside it: a page's views (Posts' statuses, Pages' trash, the filters of Comments, Messages and Bookings, Promotion's views) are links under it in the menu, and where a page has other views or sections that are not pages of their own, you choose them from a select at the top of the page.",
       "- Overview: Dashboard, with Search & traffic under it (admins), and User manual (this manual's guides), with FAQs and Settings reference (admins) under it.",
       "- Editorial: Calendar, with Plan, Discovery, Review, Results and Promotion under it (Promotion with Strategies, Posts to review, Opportunities, Posted and Content ideas under it); Posts, with Published, Drafts, All, In review, Scheduled, Archived, Trash and Bulk SEO; Pages, with Trash; Media, with Alt text review, Generate and History (History with Images and Videos under it); Categories; Tags; Comments, with Pending, Reported, Approved, Hidden, Removed, All and Discussions; Messages, with All, New, Read, Archived and Enquiries; Bookings, with Upcoming, Past, Cancelled and All; and Settings (Editorial settings, admins), with Discovery, Writing, Publishing and, while the SEO agent is set up, Sources, Categories, Writing profiles and Image profiles under it. Editorial settings holds General and Content Types; each of its pages has a search box that also finds the sections on the other pages.",
-      "- SEO intelligence (while the SEO agent is set up), each entry with its sub-entries drawn under it: Keywords (its views, such as Striking distance and Cannibalization, are a select on the page) with Rank tracking; Content opportunities with Content gaps; Backlinks; Site audit with Content audit and Page insights; Internal links with Broken links, Keyword links and Link suggestions; AI visibility; Reports with Search performance, Visitor analytics and Content analytics; and Redirects with Site folder rules.",
+      "- SEO intelligence (while the SEO agent is set up), each entry with its sub-entries drawn under it: Keywords (its views, such as Striking distance and Cannibalization, are a select on the page) with Rank tracking; Content opportunities with Content gaps; Backlinks; Site audit with Content audit and Page insights; Internal links with Broken links, Keyword links and Link suggestions; AI visibility; Reports with Visitor analytics and Content analytics; and Redirects with Site folder rules.",
       "- AI & automation (while the SEO agent is set up), with each entry's sub-items drawn indented under it: Overview (the CrewAI console; under it Configuration), Flows (under it Editorial workflows and Schedules), Crews (under it Categories), Agents, Skills (under it Your skills), Executions, and AI settings (under it SEO rules, Search engines, ML & retrieval, ML models and Article index).",
       "- Administration: Appearance; Users & access, with Profile, API keys and Privacy under it; Payments, with Invoices; Backup & restore, with Export & import; System health, with Audit logs, Cache, Sync and Database; Python practice, with Problems and Roles & topics; and Settings, with Integrations, Notifications and Security. The other groups of Admin settings are chosen from the select at the top of Settings. Nothing there creates or edits content.",
       "Filter menu, at the top, finds a page by name: type a few letters and press Enter to open the first match.",
@@ -91,7 +91,7 @@ const guides: GuideEntry[] = [
     body: [
       "A demo account shows the CMS exactly as the site owner uses it. Open any page, use filters, date ranges and search, open articles in the editor and read reports.",
       "Anything that would change something (Save, Publish, Delete, Send, Sync, Generate, Approve) is refused with a read-only notice and nothing is stored. AI and paid external calls are never made, so exploring costs nothing.",
-      "Good places to start: Dashboard, Posts (open one in the editor), Search performance, Content audit, Review queue, Appearance (look at the previews), Settings, System status and this guide's FAQ.",
+      "Good places to start: Dashboard, Posts (open one in the editor), Search & traffic, Content audit, Review queue, Appearance (look at the previews), Settings, System status and this guide's FAQ.",
     ],
   },
   {
@@ -552,10 +552,10 @@ const guides: GuideEntry[] = [
     kind: "guide",
     section: "Insights",
     title: "Search & traffic",
-    summary: "Search Console and GA4 at a glance: key metrics, trends, top movers and what to set up.",
+    summary: "Search Console and GA4 in one place: key metrics, trends, where clicks come from, pages gaining and losing clicks, and visitors.",
     href: "/admin/traffic",
     adminOnly: true,
-    keywords: ["dashboard", "overview", "seo overview", "search console", "ga4", "traffic", "clicks", "impressions", "trends", "period", "compare", "health score", "top movers"],
+    keywords: ["dashboard", "overview", "seo overview", "search console", "ga4", "traffic", "clicks", "impressions", "trends", "period", "compare", "health score", "top movers", "search performance", "gsc", "position", "device", "country", "gaining", "losing", "visitors", "sessions", "channels", "landing pages"],
     body: [
       "Search & traffic (Overview → Dashboard → Search & traffic) shows Search Console and Google Analytics 4 for the site at a glance. It used to be the end of the Dashboard.",
       "- The bar at the top chooses the period (last 7, 28 or 90 days) and Compare to previous, shows the Search Console property and the sync status (it opens Data sync), and Jump to… (⌘K) opens any page, setting, article or keyword. The address keeps the period, so a view can be bookmarked or shared.",
@@ -563,20 +563,10 @@ const guides: GuideEntry[] = [
       "- Health score, the review queue's drafts waiting for you, and the pages whose clicks moved most.",
       "- Key metrics: each figure with its source, period, last sync and change against the previous period. Search Console clicks and GA4 sessions are different measurements and are never added together.",
       "- Trends: organic clicks, impressions, CTR and average position per day, with the previous period dashed when you compare.",
-    ],
-  },
-  {
-    id: "search-performance",
-    kind: "guide",
-    section: "Insights",
-    title: "Search performance",
-    summary: "Google Search Console clicks, impressions, CTR and position.",
-    href: "/admin/search",
-    adminOnly: true,
-    keywords: ["google", "search console", "gsc", "seo", "clicks", "impressions", "ctr", "position", "queries"],
-    body: [
-      "Search performance shows Google Search Console data for a period, compared with the previous one. Change the date range and search type to explore.",
-      "Data arrives through Data sync; if numbers look stale, check the latest run there.",
+      "- Where search clicks come from: Search Console clicks by device and by country (with impressions on hover).",
+      "- Pages gaining and losing clicks: the ten pages that gained and the ten that lost the most clicks against the previous period, with their position. Every page, sortable, is Page insights; top queries, Striking distance and Low CTR are views of Keywords.",
+      "- Visitors: Google Analytics 4 sessions (all channels and organic search), sessions per day, channels, devices, countries, new vs returning and the top ten landing pages, for the same period. GA4 sessions are visits measured on the site and are never added to Search Console clicks. Until GA4 has synced it says Not measured yet, and a figure GA4 did not report shows as —. Visitor analytics (Reports → Visitor analytics) has the same data with its own filters and every landing page.",
+      "Search performance (SEO intelligence → Reports → Search performance, /admin/search) is now part of this page: its old address opens Search & traffic for good, with the period kept, and it is no longer in the menu.",
     ],
   },
   {
@@ -589,7 +579,7 @@ const guides: GuideEntry[] = [
     adminOnly: true,
     keywords: ["ga4", "google analytics", "traffic", "visitors", "sessions", "landing pages", "audience"],
     body: [
-      "Visitor analytics shows Google Analytics 4 data for the chosen period.",
+      "Visitor analytics shows Google Analytics 4 data for the chosen period, with filters (page, category, device, country) and every landing page with its views and engagement time. Search & traffic's Visitors section shows the same data at a glance.",
       "Page insights lists every page with Search Console data, joined with its GA4 landing-page sessions and the CMS article, so you can see which articles bring search visitors.",
     ],
   },
@@ -702,7 +692,7 @@ const guides: GuideEntry[] = [
     adminOnly: true,
     keywords: ["report", "reports", "weekly", "monthly", "csv", "pdf", "export", "print", "email", "send", "recipients", "attachment", "delivery", "history"],
     body: [
-      "Reports lists the weekly (last full Monday–Sunday) and monthly SEO briefings and every report made with New report, newest first, 25 to a page (Newer and Older): its status, dates and type, who made it and when, how long it took and its LLM cost, its files and Email…. Search by title and filter by Category, Status, Type and the dates it was made (Made from, Made until); Clear shows them all again. The other reports of the site, Search performance, Visitor analytics and Content analytics, are its sub-entries, drawn under it in the menu. A briefing compares with the previous period and can be opened, printed, exported as CSV or downloaded as a PDF once the Report crew has made one. Weekly briefing and Monthly briefing make one now.",
+      "Reports lists the weekly (last full Monday–Sunday) and monthly SEO briefings and every report made with New report, newest first, 25 to a page (Newer and Older): its status, dates and type, who made it and when, how long it took and its LLM cost, its files and Email…. Search by title and filter by Category, Status, Type and the dates it was made (Made from, Made until); Clear shows them all again. The other reports of the site, Visitor analytics and Content analytics, are its sub-entries (Search performance is now part of Search & traffic), drawn under it in the menu. A briefing compares with the previous period and can be opened, printed, exported as CSV or downloaded as a PDF once the Report crew has made one. Weekly briefing and Monthly briefing make one now.",
       "- Generate and email opens the report form with Email ticked: choose the dates and what to cover, the recipients and whether to attach the PDF. The emails go out when the report is ready.",
       "- Email… on a finished report: tick the configured recipients and add others, choose Attach the PDF when it fits, and open Preview to see the email exactly as it will be sent (title, period, executive summary, key findings, critical recommendations and the download link). Send queues one email per recipient.",
       "- A PDF that is too large for the email provider (Settings → Reports: largest PDF, 0 = the provider's own limit) is never attached: the email carries a signed download link instead, valid for the hours set in Settings → Reports (0 = 7 days, the most Cloudflare R2 allows). Every email also links to the report in the admin, which needs an admin sign-in.",

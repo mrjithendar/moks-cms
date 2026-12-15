@@ -16,7 +16,8 @@ vi.mock("@/lib/session", () => ({ getSessionUser: async () => admin, requireRole
 type PageFn = (p: { searchParams: Promise<Record<string, string | undefined>> }) => Promise<React.ReactElement>;
 const PAGES: [string, () => Promise<{ default: unknown }>][] = [
   ["overview", () => import("@/components/seo/merged/SeoOverview").then((m) => ({ default: ({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) => searchParams.then((sp) => m.SeoOverview({ sp })) }))],
-  ["search", () => import("@/app/admin/(growth)/search/page")],
+  // Search performance's own parts and the Visitors section, on Search & traffic since D-334.
+  ["traffic-sections", () => import("@/components/seo/merged/TrafficSections").then((m) => ({ default: async ({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) => { const { parseFilters } = await import("@/lib/seo-intel/queries"); const f = parseFilters(await searchParams); return <>{await m.SearchDetail({ f })}{await m.VisitorsSection({ f })}</>; } }))],
   ["analytics", () => import("@/app/admin/(growth)/analytics/page")],
   ["pages", () => import("@/app/admin/(growth)/page-insights/page")],
   ["keywords", () => import("@/app/admin/(growth)/keywords/page")],
@@ -50,7 +51,12 @@ describe("search, analytics and calendar admin pages", () => {
   it.each(PAGES)("%s renders the disconnected / empty state without credentials", async (name, load) => {
     const html = await render(load);
     expect(html.length).toBeGreaterThan(200);
-    if (["overview", "search", "analytics"].includes(name)) expect(html).toContain("Disconnected");
+    if (["overview", "analytics"].includes(name)) expect(html).toContain("Disconnected");
+    // No invented numbers before a sync: the sections say so instead.
+    if (name === "traffic-sections") {
+      expect(html).toContain("Not measured yet. Clicks by device and country");
+      expect(html).toContain("Not measured yet. Visitor data");
+    }
   });
 
   it("renders fixture data after a mocked sync (demo data, not real traffic)", async () => {
@@ -65,9 +71,13 @@ describe("search, analytics and calendar admin pages", () => {
     expect(overview).toContain("Organic clicks");
     expect(overview).toMatch(/Source: <\/dt><dd[^>]*>Search Console/);
     expect(overview).toMatch(/vs previous period|no comparison/);
-    const search = await render(PAGES[1]![1], { range: "28" });
-    expect(search).toContain("/blog/argo-cd-gitops");
-    expect(search).toContain("partial coverage");
+    const traffic = await render(PAGES[1]![1], { range: "28" });
+    expect(traffic).toContain("Where search clicks come from");
+    expect(traffic).toContain('aria-label="Search clicks by device"');
+    expect(traffic).toContain('id="visitors-h"');
+    expect(traffic).toContain('aria-label="Sessions by channel"');
+    expect(traffic).toContain("/blog/argo-cd-gitops");
+    expect(traffic).not.toContain("Not measured yet");
     const sync = await render(PAGES[6]![1]);
     expect(sync).toContain("gsc_backfill");
     for (const [, load] of PAGES) expect(await render(load, { range: "28" })).not.toMatch(/PRIVATE KEY|fixture-token/);
