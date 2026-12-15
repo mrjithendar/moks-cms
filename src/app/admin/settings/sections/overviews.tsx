@@ -3,6 +3,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { SectionHeading } from "@/components/admin/SettingsParts";
 import { Card } from "@/components/admin/ui";
+import { NotificationRecipientsForm } from "@/components/seo/NotificationRecipientsForm";
 import { buttonClass } from "@/components/ui/form";
 import { allowedTypes, collectionLabels, collections, contentTypes } from "@/config/taxonomy";
 import { getDb, schema } from "@/db";
@@ -19,7 +20,8 @@ import { getPublishedConfig } from "@/lib/site-config/store";
  * Sections that bring together what is decided elsewhere (D-154): the values in the Appearance draft (comments, title
  * templates, reader sign-up: edited with a preview, then published), what is fixed in code (post defaults), the records
  * pages (categories, tags, users, history) and the connections in Integrations. Each shows the values in effect, read
- * only, and links to the one place each is changed; none of them is a second form for a setting.
+ * only, and links to the one place each is changed; none of them is a second form for a setting. The one exception is
+ * Sender & notifications, which is itself the one home of who receives the editorial emails (MOVED_FIELDS).
  */
 
 const APPEARANCE = (section: string) => `/admin/appearance?section=${section}`;
@@ -254,7 +256,7 @@ export async function SignInSection() {
 
 // --- Email & notifications ----------------------------------------------------------------------------------------
 
-/** Settings → Email & notifications → Sender & notifications. */
+/** Settings → Email & notifications → Sender & notifications, and the one form for who receives the editorial emails. */
 export async function EmailSenderSection() {
   const db = await getDb();
   const [e, seo, admins] = await Promise.all([
@@ -295,13 +297,24 @@ export async function EmailSenderSection() {
           </Row>
           <Row label="To clients">Invoices and receipts, from Billing → Invoices.</Row>
           <Row label="SEO-AI reports">
-            {seo.reports.emailEnabled ? `On, ${list(seo.reports.recipients)}` : "Off"} · <Link className="link" href={settingsHref("reports")}>Editorial → Editorial Settings → Editorial Notifications → Reports</Link>
+            {seo.reports.emailEnabled ? `On, ${list(seo.reports.recipients)}` : "Off"} · turned on or off in <Link className="link" href={settingsHref("reports")}>Editorial → Editorial Settings → Editorial Notifications → Reports</Link>
           </Row>
           <Row label="Draft digest">
-            {seo.drafts.digest.enabled ? `On, ${list(seo.drafts.digest.recipients)}` : "Off"} · <Link className="link" href={settingsHref("ai")}>Editorial → Editorial Settings → Content Writing → AI &amp; drafts</Link>
+            {seo.drafts.digest.enabled ? `On, ${list(seo.drafts.digest.recipients)}` : "Off"} · turned on or off in <Link className="link" href={settingsHref("ai")}>Editorial → Editorial Settings → Content Writing → AI &amp; drafts</Link>
           </Row>
         </Rows>
-        <p className="mt-3 text-xs text-fg-subtle">Nothing is sent while delivery is off. The reports and the digest are sent only to the addresses listed in their settings.</p>
+        <p className="mt-3 text-xs text-fg-subtle">Nothing is sent while delivery is off. The reports and the digest are sent only to the addresses below.</p>
+      </Card>
+      <Card>
+        <div id="notification-recipients" className="scroll-mt-24">
+          <h3 className="font-semibold text-fg">Who receives the editorial emails</h3>
+          <p className="mt-1 text-sm text-fg-muted">
+            The one place these lists are changed. Editorial Settings only turns each email on or off; alerts about stuck items and failed checks after publishing go to both lists.
+          </p>
+          <div className="mt-4">
+            <NotificationRecipientsForm initial={{ "reports.recipients": seo.reports.recipients, "drafts.digest.recipients": seo.drafts.digest.recipients }} />
+          </div>
+        </div>
       </Card>
     </section>
   );

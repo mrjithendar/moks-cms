@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, schema } from "@/db";
+import { getIn, type Json, MOVED_FIELDS } from "./settings-meta";
 
 /**
  * Settings of the SEO intelligence platform: one JSON document in the `setting` table (key "seo"), validated
@@ -411,20 +412,35 @@ export class SettingsError extends Error {
   }
 }
 
+/** `obj` with the value at a dotted path replaced (new objects along the path; the rest shared). */
+function withPath(obj: Record<string, unknown>, path: string[], value: unknown): Record<string, unknown> {
+  const [head, ...rest] = path;
+  if (!rest.length) return { ...obj, [head!]: value };
+  const inner = obj[head!];
+  return { ...obj, [head!]: withPath(inner && typeof inner === "object" && !Array.isArray(inner) ? (inner as Record<string, unknown>) : {}, rest, value) };
+}
+
 /**
- * The document a save validates. A body with `only: [section, …]` (one area of AI & SEO settings saving on its own)
- * is those sections laid over the stored document, which is what the whole-document form would have sent had it
- * been loaded just now; any other body is the whole document, as before.
+ * The document a save validates. A body with `only: [name, …]` (one area of AI & SEO settings saving on its own) is
+ * those parts laid over the stored document, which is what the whole-document form would have sent had it been loaded
+ * just now; any other body is the whole document, as before. A name is a section ("reports") or a dotted path to one
+ * field ("reports.recipients"), sent under that same name. A field with its one home elsewhere (MOVED_FIELDS) keeps
+ * its stored value when its whole section is saved: only a save that names it changes it.
  */
 async function documentToSave(raw: unknown): Promise<SeoSettingsInput> {
   const body = (raw ?? {}) as Record<string, unknown>;
   if (!Array.isArray(body.only)) return body as SeoSettingsInput;
   const stored = { ...(publicSettings(await getSeoSettings()) as unknown as Record<string, unknown>) };
-  const names = body.only.filter((s): s is string => typeof s === "string" && s in stored);
+  const names = body.only.filter((s): s is string => typeof s === "string" && getIn(stored as Json, s) !== undefined);
   if (names.length === 0 || names.length !== body.only.length) throw new SettingsError("The settings are not valid.", ["only: name the sections to save"]);
   const missing = names.filter((n) => body[n] === undefined || body[n] === null);
   if (missing.length) throw new SettingsError("The settings are not valid.", missing.map((n) => `${n}: send the section named in only`));
-  return { ...stored, ...Object.fromEntries(names.map((n) => [n, body[n]])) } as unknown as SeoSettingsInput;
+  let doc = stored;
+  for (const n of names) doc = withPath(doc, n.split("."), body[n]);
+  for (const path of Object.keys(MOVED_FIELDS)) {
+    if (!names.includes(path) && names.some((n) => path.startsWith(`${n}.`))) doc = withPath(doc, path.split("."), getIn(stored as Json, path));
+  }
+  return doc as unknown as SeoSettingsInput;
 }
 
 /** Validate and save. Returns the before/after (without secrets) for the audit log. */

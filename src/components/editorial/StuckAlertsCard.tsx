@@ -53,7 +53,7 @@ export function StuckAlertsCard({ initial, recipients }: { initial: StuckSetting
             <span>
               Also email the editorial alert recipients
               <span className="block text-fg-muted">
-                Once for each item that becomes stuck, one message listing the new ones, to the draft digest and report recipients (AI &amp; drafts, Reports){recipients ? ` (${recipients} now)` : " (none set yet)"}, through the email provider (Settings → Integrations → Email delivery). Needs a number above.
+                Once for each item that becomes stuck, one message listing the new ones, to the draft digest and report recipients (Settings → Email &amp; notifications){recipients ? ` (${recipients} now)` : " (none set yet)"}, through the email provider (Settings → Integrations → Email delivery). Needs a number above.
               </span>
             </span>
           </label>

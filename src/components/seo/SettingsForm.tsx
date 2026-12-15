@@ -1,12 +1,13 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useUnsavedChanges } from "@/components/admin/SettingsSections";
 import { Card } from "@/components/admin/ui";
 import { Alert, Button } from "@/components/ui/form";
 import type { PublicSeoSettings } from "@/lib/seo-intel/settings";
-import { changedPaths, FIELD_HELP, getIn, issuesByPath, type Json, OPTIONAL_NUMBERS, SECTION_LABELS, SETTINGS_TABS, tabOf } from "@/lib/seo-intel/settings-meta";
+import { changedPaths, FIELD_HELP, getIn, issuesByPath, type Json, MOVED_FIELDS, OPTIONAL_NUMBERS, SECTION_LABELS, SETTINGS_TABS, tabOf } from "@/lib/seo-intel/settings-meta";
 
 /**
  * Settings editor generated from the settings document, grouped into tabs (settings-meta.ts): booleans → checkboxes,
@@ -74,6 +75,21 @@ function Field({ path, value, ctx }: { path: string[]; value: Json; ctx: Ctx }) 
   const changed = ctx.changed.has(dotted);
   const input = `min-h-9 w-full rounded-md border bg-surface px-2 text-sm text-fg ${invalid ? "border-red-500" : changed ? "border-amber-500" : "border-line-strong"}`;
   const aria = { "aria-invalid": invalid || undefined, "aria-describedby": invalid ? `${id}-err` : undefined };
+  // Edited in one other place (MOVED_FIELDS): shown here read only, with the way there.
+  const moved = MOVED_FIELDS[dotted];
+  if (moved)
+    return (
+      <div className="grid gap-1 text-xs text-fg-subtle" data-moved-field={dotted}>
+        <span>{human(key)}</span>
+        <span className="text-sm text-fg [overflow-wrap:anywhere]">{show(value)}</span>
+        <span>
+          Changed in{" "}
+          <Link className="link" href={moved.href}>
+            {moved.where}
+          </Link>
+        </span>
+      </div>
+    );
   if (typeof value === "boolean")
     return (
       <div className="grid gap-0.5">
