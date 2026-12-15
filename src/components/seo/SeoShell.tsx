@@ -4,7 +4,8 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CalendarViewPicker } from "@/components/editorial/CalendarViewPicker";
-import { SEO_GROUPS, type SectionIcon } from "./sections";
+import { useAdminMenu } from "@/components/admin/AdminMenuContext";
+import { filterPalette, paletteItems, type PaletteItem } from "@/lib/admin-palette";
 
 /**
  * SEO pages are ordinary CMS admin pages (navigation is the main admin sidebar). This keeps the ⌘K / Ctrl+K command
@@ -14,31 +15,6 @@ import { SEO_GROUPS, type SectionIcon } from "./sections";
  */
 export type SyncPill = { state: "ok" | "stale" | "error" | "disconnected" | "never_synced"; label: string; detail: string };
 
-const ICON: Record<SectionIcon, string> = {
-  home: "M3 11 12 4l9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z",
-  chart: "M4 19V5M4 19h16M8 15l3-4 3 2 5-6",
-  users: "M16 19v-1a4 4 0 0 0-8 0v1M12 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6M20 19v-1a3 3 0 0 0-2-2.8M4 19v-1a3 3 0 0 1 2-2.8",
-  file: "M6 3h8l4 4v14H6zM14 3v4h4M9 13h6M9 17h6",
-  inbox: "M4 13l2-8h12l2 8v6H4zM4 13h5l1 2h4l1-2h5",
-  bulb: "M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.5.4.5 1 .5 1.6h6c0-.6 0-1.2.5-1.6A6 6 0 0 0 12 3",
-  key: "M14 10a4 4 0 1 1-4 4M14 10l7-7M18 6l2 2M10 14l-6 6",
-  doc: "M7 4h10v16H7zM10 8h4M10 12h4M10 16h2",
-  link: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",
-  wrench: "M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z",
-  calendar: "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4",
-  report: "M5 3h14v18H5zM9 15v3M12 11v7M15 8v10",
-  plug: "M9 3v5M15 3v5M7 8h10v3a5 5 0 0 1-10 0zM12 16v5",
-  sync: "M20 11a8 8 0 0 0-14.3-4.9L4 8M4 4v4h4M4 13a8 8 0 0 0 14.3 4.9L20 16M20 20v-4h-4",
-  cog: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1",
-};
-export function SeoIcon({ name, className = "h-4 w-4" }: { name: SectionIcon; className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d={ICON[name]} />
-    </svg>
-  );
-}
-
 const PILL: Record<SyncPill["state"], string> = {
   ok: "bg-success-soft text-success-strong ring-emerald-600/20",
   stale: "bg-warning-soft text-warning-strong ring-amber-600/25",
@@ -47,8 +23,6 @@ const PILL: Record<SyncPill["state"], string> = {
   never_synced: "bg-surface-muted text-fg-muted ring-line-strong",
 };
 
-type PaletteItem = { label: string; hint: string; href: string; group: string };
-
 function Palette({ open, onClose }: { open: boolean; onClose: () => void }) {
   const router = useRouter();
   const [q, setQ] = useState("");
@@ -56,13 +30,9 @@ function Palette({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [active, setActive] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   const opener = useRef<HTMLElement | null>(null);
-  const local = useMemo<PaletteItem[]>(
-    () => [
-      ...SEO_GROUPS.flatMap((g) => g.items.map((i) => ({ label: i.label, hint: i.hint, href: i.href, group: "Sections" }))),
-      ...([["Drafts & Claude budget", "/admin/settings/editorial?section=ai"], ["Internal linking limits", "/admin/settings/ai-seo?section=content"], ["Submission", "/admin/settings/ai-seo?section=content"], ["Keywords", "/admin/settings/editorial?section=topics"], ["Schedules", "/admin/settings/ai-seo?section=schedules"], ["Thresholds", "/admin/settings/ai-seo?section=scoring"]] as const).map(([l, href]) => ({ label: `Settings: ${l}`, hint: "Settings", href, group: "Settings" })),
-    ],
-    [],
-  );
+  // The menu this person sees and the settings sections (lib/admin-palette.ts): no page list of its own.
+  const menu = useAdminMenu();
+  const local = useMemo(() => paletteItems(menu.items, { seoAgent: menu.seoAgent }), [menu]);
   useEffect(() => {
     if (!open) return;
     opener.current = document.activeElement as HTMLElement | null;
@@ -87,8 +57,8 @@ function Palette({ open, onClose }: { open: boolean; onClose: () => void }) {
     };
   }, [q, open]);
   if (!open) return null;
-  const needle = q.trim().toLowerCase();
-  const items = [...local.filter((i) => !needle || `${i.label} ${i.hint}`.toLowerCase().includes(needle)), ...(needle.length >= 2 ? remote : [])].slice(0, 30);
+  const needle = q.trim();
+  const items = [...filterPalette(local, needle), ...(needle.length >= 2 ? remote : [])].slice(0, 30);
   const go = (i: PaletteItem | undefined) => {
     if (!i) return;
     onClose();

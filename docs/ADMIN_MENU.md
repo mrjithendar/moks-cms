@@ -31,6 +31,9 @@ sections further down describe the menu before D-305 and are kept as history.
   **Calendar view** select above those pages (`src/lib/calendar-views.ts`, `components/editorial/CalendarViewPicker.tsx`,
   drawn by `components/seo/SeoShell.tsx`). The review badge is on Calendar. Spec phases 3–4 bring them into one
   Calendar workspace; until then every page keeps its address, so no redirect was needed in this phase.
+- **The ⌘K / Ctrl+K palette lists the menu.** Its pages are the menu this person sees, by the menu's names and groups,
+  and its settings are every settings section at its one home (`src/lib/admin-palette.ts`, fed by the admin layout through
+  `components/admin/AdminMenuContext.tsx`); it has no page list of its own (`SEO_GROUPS` removed in the Phase 8 clean-up).
 - **Editorial settings is one link** to one page of expandable sections with a search box (D-310, below); until D-310
   its ten areas were a **Settings area** select above the area.
 - **Where a page's own sections were a side list** (Admin settings' groups and their sections, the SEO pages' views,

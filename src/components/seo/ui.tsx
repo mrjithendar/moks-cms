@@ -11,7 +11,6 @@ export const fmtPos = (v: number | null) => (v === null ? "—" : v.toFixed(1));
 /** A timestamp in the viewer's local time zone (LocalTime); "never" when empty. Use in JSX, not inside template strings. */
 export const fmtWhen = (iso: string | null): ReactNode => (iso ? <LocalTime iso={iso} /> : "never");
 
-export { SEO_SECTIONS } from "./sections";
 
 function Change({ kpi }: { kpi: Kpi }) {
   if (kpi.change === null) return <span className="text-fg-subtle">no comparison</span>;
