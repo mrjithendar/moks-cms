@@ -30,4 +30,17 @@ describe("/api/ready (2026-12-15)", () => {
     expect(isHealthProbe("/api/ready")).toBe(true);
     expect(isHealthProbe("/api/readiness")).toBe(false);
   });
+
+  it("sees a warm-up that another copy of lib/warm finished (instrumentation and routes are separate bundles)", () => {
+    vi.unstubAllEnvs();
+    const state = (globalThis as unknown as Record<symbol, { warmedUp: boolean } | undefined>)[Symbol.for("jithendar.warmup")];
+    expect(state).toBeDefined();
+    expect(READY().status).toBe(503);
+    state!.warmedUp = true; // what runWarmup in the instrumentation bundle's copy does when it ends
+    try {
+      expect(READY().status).toBe(200);
+    } finally {
+      state!.warmedUp = false;
+    }
+  });
 });
