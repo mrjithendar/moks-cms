@@ -5,6 +5,7 @@ import { rowsOf } from "@/db/rows";
 import { log } from "../log";
 import { recordEditorialImage } from "../metrics";
 import { sectionsOf, type Section, type SectionTarget } from "../media-gen/plan";
+import { visualNeed } from "./visual-need";
 import type { Actor } from "../posts";
 
 /**
@@ -65,17 +66,30 @@ export type PipelineImage = {
 const targetOf = (s: Section): SectionTarget => ({ heading: s.heading, level: s.level, ordinal: s.ordinal, index: s.index });
 
 /**
- * Which sections get images (pure): only headed sections without a visual. Infographics go to the sections richest in
- * figures, dates and system terms (what an infographic can show exactly); article images to the longest of the rest.
- * Never two images in one section.
+ * Which sections get images (pure): only headed sections without a visual, and only where a visual helps the reader
+ * (visual-need.ts, D-348): the owner's numbers are a maximum. Diagrams go to the sections that relate the most terms,
+ * figures, dates or steps; illustrations to the longest of the rest that explain how or why something works. Never two
+ * images in one section, never a framing section (introduction, conclusion, FAQ…). `reasons` says why each was chosen.
  */
-export function chooseSections(body: string, settings: ImagesSettings): { article: SectionTarget[]; infographic: SectionTarget[] } {
-  const open = sectionsOf(body).filter((s) => s.level > 0 && s.heading && s.visuals === 0 && s.words > 0);
-  const data = (s: Section) => s.figures + s.dates + s.terms.length;
-  const infographic = settings.infographics ? [...open].filter((s) => data(s) > 0).sort((a, b) => data(b) - data(a) || b.words - a.words).slice(0, settings.infographics) : [];
-  const taken = new Set(infographic.map((s) => s.index));
-  const article = settings.articleImages ? [...open].filter((s) => !taken.has(s.index)).sort((a, b) => b.words - a.words).slice(0, settings.articleImages) : [];
-  return { article: article.map(targetOf), infographic: infographic.map(targetOf) };
+export function chooseSections(body: string, settings: ImagesSettings): { article: SectionTarget[]; infographic: SectionTarget[]; reasons: Map<number, string> } {
+  const needs = sectionsOf(body).map((s) => ({ s, need: visualNeed(s) }));
+  const infographic = settings.infographics
+    ? needs
+        .filter((n) => n.need.diagramScore > 0)
+        .sort((a, b) => b.need.diagramScore - a.need.diagramScore)
+        .slice(0, settings.infographics)
+    : [];
+  const taken = new Set(infographic.map((n) => n.s.index));
+  const article = settings.articleImages
+    ? needs
+        .filter((n) => !taken.has(n.s.index) && n.need.illustrationScore > 0)
+        .sort((a, b) => b.need.illustrationScore - a.need.illustrationScore)
+        .slice(0, settings.articleImages)
+    : [];
+  const reasons = new Map<number, string>();
+  for (const n of infographic) reasons.set(n.s.index, n.need.reason);
+  for (const n of article) reasons.set(n.s.index, n.need.kind === "illustration" ? n.need.reason : `${n.s.words} words explaining the section's idea: one picture can show it.`);
+  return { article: article.map((n) => targetOf(n.s)), infographic: infographic.map((n) => targetOf(n.s)), reasons };
 }
 
 /** The sections' text (heading and body) by target, for prompts and infographic drafts. */
