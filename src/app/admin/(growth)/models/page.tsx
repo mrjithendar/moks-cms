@@ -42,7 +42,7 @@ function Comparison({ m }: { m: ModelRow }) {
       ["Implemented recommendations with a 28-day outcome", `${x.n ?? 0} / 50`, ""],
     ],
     related: [
-      ["A/B: related_click rate (even ids = model, odd = rule)", "experiment running", ""],
+      ["A/B: related_click rate (even ids = model, odd = rule)", "Not measured yet", ""],
       ["Reader co-visitation data (GA4 page pairs)", x.with_covisit ? "yes" : "no", ""],
       ["Days into the experiment (needs ≥ 28)", String(x.experiment_days ?? 0), ""],
     ],

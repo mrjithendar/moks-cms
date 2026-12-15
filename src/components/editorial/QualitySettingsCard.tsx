@@ -3,7 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Card } from "@/components/admin/ui";
-import { Alert, Button, Field, Input } from "@/components/ui/form";
+import { SaveBar } from "@/components/admin/SaveBar";
+import { Alert, Field, Input } from "@/components/ui/form";
 
 type Settings = { enabled: boolean; images: { minWidth: number | null; minHeight: number | null; maxBytes: number | null }; duplicateSimilarity: number | null };
 
@@ -94,9 +95,7 @@ export function QualitySettingsCard({ initial }: { initial: Settings }) {
           ) : null}
         </Alert>
       )}
-      <Button type="submit" disabled={busy}>
-        {busy ? "Saving…" : "Save quality review"}
-      </Button>
+      <SaveBar label={busy ? "Saving…" : "Save quality review"} what="quality review" busy={busy} />
     </form>
   );
 }

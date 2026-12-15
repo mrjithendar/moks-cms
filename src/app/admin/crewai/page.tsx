@@ -1,5 +1,5 @@
 import Link from "@/components/admin/AdminLink";
-import { AdminHeader, Card, Table, td, th } from "@/components/admin/ui";
+import { AdminHeader, Card, Stat, Table, td, th } from "@/components/admin/ui";
 import { Ago } from "@/components/crewai/Ago";
 import { AutoRefresh } from "@/components/crewai/AutoRefresh";
 import { ConfigStatus } from "@/components/crewai/config/ConfigStatus";
@@ -117,19 +117,24 @@ export default async function CrewaiOverviewPage() {
       <AutoRefresh active={o.active.length > 0} seconds={10} />
       <AdminHeader
         title="CrewAI console"
-        description="Every run of the SEO agent's flows and crews: what is running now, what failed and why, cost and health per flow. Open a run for its steps and full log."
+        description="Every run of the SEO agent's flows and crews: what is running, what failed and why, and what it cost."
+        about={
+          <>
+            <p>Open a run for its steps and full log. Each flow&apos;s health is over its finished runs of the last 7 days.</p>
+            <p>
+              These totals and Runs per day leave out {BACKGROUND_FLOWS.map((f) => flowInfo(f).label).join(", ")}, which ticks on a short fixed schedule
+              {o.background7d > 0 ? ` (${o.background7d} runs in 7 days)` : ""}; it is listed under Flows.
+            </p>
+          </>
+        }
         actions={<Link href="/admin/crewai/runs" className={buttonClass("primary", "sm")}>All runs</Link>}
       />
-      <div className="mb-2 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Stat label="Runs, last 24 hours" value={o.day.runs} hint={`${o.day.succeeded} succeeded · ${o.day.failed} failed · ${o.day.active} running`} />
         <Stat label="Success rate, 7 days" value={percent(o.week.succeeded, finished7)} hint={`of ${finished7} finished runs`} />
         <Stat label="Median run time, 7 days" value={formatDuration(o.week.p50Ms)} hint={`95th percentile ${formatDuration(o.week.p95Ms)}`} />
         <Stat label="Model cost, 7 days" value={formatUsd(o.week.costUsd)} hint={`${formatTokens(o.week.tokens)} tokens`} />
       </div>
-      <p className="mb-6 text-xs text-fg-subtle">
-        These totals and Runs per day leave out {BACKGROUND_FLOWS.map((f) => flowInfo(f).label).join(", ")}, which ticks on a short fixed schedule
-        {o.background7d > 0 ? ` (${o.background7d} runs in 7 days)` : ""}; it is listed under Flows.
-      </p>
       {config && (
         <Card className="mb-8">
           <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
@@ -192,15 +197,5 @@ export default async function CrewaiOverviewPage() {
         )}
       </section>
     </>
-  );
-}
-
-function Stat({ label, value, hint }: { label: string; value: string | number; hint: string }) {
-  return (
-    <Card className="!p-4">
-      <p className="text-xs font-medium text-fg-subtle">{label}</p>
-      <p className="mt-1 text-2xl font-semibold tracking-tight text-fg tabular-nums">{value}</p>
-      <p className="mt-1 text-xs text-fg-subtle">{hint}</p>
-    </Card>
   );
 }

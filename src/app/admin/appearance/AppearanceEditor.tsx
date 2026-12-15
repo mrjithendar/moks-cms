@@ -224,12 +224,13 @@ export function AppearanceEditor({
 
   return (
     <EditorContext.Provider value={api}>
-      <div className="space-y-6">
-        {/* Title and lifecycle actions */}
-        <div className="sticky top-chrome z-20 -mx-4 border-b border-line bg-canvas/95 px-4 py-3 shadow-xs backdrop-blur-md sm:mx-0 sm:rounded-xl sm:border">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+      <div className="space-y-6 pb-28 sm:pb-0">
+        <h1 className="text-xl font-semibold tracking-tight text-fg">Appearance</h1>
+        {/* The draft's state and its actions: a bar fixed to the bottom of the screen on a phone, where a thumb reaches it
+            and it hides no field (D-332), sticky under the admin chrome from sm. */}
+        <div data-save-bar className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-canvas/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-lg backdrop-blur-md sm:sticky sm:inset-x-auto sm:bottom-auto sm:top-chrome sm:z-20 sm:rounded-xl sm:border sm:pb-3 sm:shadow-xs">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
             <div className="min-w-0 flex-1">
-              <h1 className="text-xl font-semibold tracking-tight text-fg">Appearance</h1>
               <SaveStatus state={state} issues={issues.length} changes={changes.length} />
             </div>
             <div className="flex flex-wrap gap-2">

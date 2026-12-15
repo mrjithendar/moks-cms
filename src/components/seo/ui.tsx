@@ -27,8 +27,8 @@ function Change({ kpi }: { kpi: Kpi }) {
 export function KpiCard({ kpi }: { kpi: Kpi }) {
   const value = kpi.format === "pct" ? fmtPct(kpi.value) : kpi.format === "pos" ? fmtPos(kpi.value) : fmtInt(kpi.value);
   return (
-    <Card className="!p-4">
-      <p className="text-sm text-fg-subtle">{kpi.label}</p>
+    <Card data-stat className="!p-3.5 sm:!p-4">
+      <p className="text-sm text-fg-muted">{kpi.label}</p>
       <p className="mt-1 text-2xl font-semibold tracking-tight text-fg tabular-nums">{value}</p>
       <p className="mt-1 text-xs"><Change kpi={kpi} /></p>
       <dl className="mt-2 space-y-0.5 text-xs text-fg-subtle">

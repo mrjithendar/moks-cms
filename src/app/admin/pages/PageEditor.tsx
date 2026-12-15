@@ -11,7 +11,7 @@ import type { GenerateOptions } from "@/components/admin/media-gen/generate-opti
 import { sectionHeadings } from "@/components/admin/media-gen/enhancement";
 import { autoHideClass, editorBarOffset, Panel, PreviewDialog, RevisionsPanel, SaveIndicator, SearchPreview, useAutoHideBar, type SaveState } from "@/components/admin/editor/EditorChrome";
 import { SeoSuggest } from "@/components/admin/editor/SeoSuggest";
-import { Alert, Button, Field, Input, Textarea } from "@/components/ui/form";
+import { Alert, Button, buttonClass, Field, Input, Textarea } from "@/components/ui/form";
 import type { PageFormValue } from "@/lib/site-pages";
 import { autosavePageAction, discardPageAutosaveAction, listPageRevisionsAction, loadPageRevisionAction, savePageAction, trashPageAction } from "./actions";
 
@@ -58,7 +58,6 @@ export function PageEditor({
   const [conflict, setConflict] = useState<{ version: number; savedAt: string } | null>(null);
   const [recovery, setRecovery] = useState(autosaved && !same(autosaved.value, initial) ? autosaved : null);
   const [preview, setPreview] = useState(false);
-  const [sidebar, setSidebar] = useState(false);
   const [editorKey, setEditorKey] = useState(0);
   const dirty = !same(v, committed);
   const barHidden = useAutoHideBar();
@@ -130,7 +129,7 @@ export function PageEditor({
         <div className="ml-auto flex flex-wrap gap-2">
           <Button type="button" variant="secondary" onClick={() => setPreview(true)}>Preview</Button>
           <Button type="button" onClick={() => save()} disabled={state.kind === "saving"}>{originalSlug ? "Update" : "Publish page"}</Button>
-          <Button type="button" variant="ghost" className="xl:hidden" onClick={() => setSidebar((s) => !s)} aria-expanded={sidebar} aria-controls="page-settings">Settings</Button>
+          <a href="#page-settings" className={`${buttonClass("ghost")} xl:hidden`}>Settings ↓</a>
         </div>
       </div>
 
@@ -175,11 +174,9 @@ export function PageEditor({
           <BlockEditor key={editorKey} value={v.body} onChange={(md) => set("body", md)} mediaContext={`pages/${v.slug || "draft"}`} generate={{ ...imageGeneration, pageSlug: originalSlug, title: v.title, summary: v.description, sections: sectionHeadings(v.body), body: v.body }} />
         </div>
 
-        <aside id="page-settings" aria-label="Page settings" className={`${sidebar ? "fixed inset-0 z-50 overflow-y-auto bg-white p-4 dark:bg-surface-dark" : "hidden"} space-y-3 xl:static xl:block xl:bg-transparent xl:p-0`}>
-          <div className="flex items-center justify-between xl:hidden">
-            <h2 className="font-semibold text-fg">Page settings</h2>
-            <Button type="button" variant="ghost" onClick={() => setSidebar(false)} aria-label="Close settings">✕</Button>
-          </div>
+        {/* Below xl the settings follow the body in the page (an overlay until D-332). */}
+        <aside id="page-settings" aria-label="Page settings" className="space-y-3">
+          <h2 className="pt-2 text-lg font-semibold text-fg xl:sr-only">Page settings</h2>
           <Panel title="Summary" open>
             <Field label="Description" htmlFor="description" hint={`${v.description.length}/160 (at least 50). Used as the meta description and in the header.`}>
               <Textarea id="description" rows={3} maxLength={160} value={v.description} onChange={(e) => set("description", e.target.value)} />

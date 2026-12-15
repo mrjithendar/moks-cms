@@ -1,9 +1,10 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
-import { Dialog } from "@/components/admin/Dialog";
+import { type ReactNode, type RefObject, useId, useMemo, useRef, useState } from "react";
+import { InlinePanel } from "@/components/admin/InlinePanel";
 import { SiteTimeZone } from "@/components/admin/SiteTimeZone";
+import { td } from "@/components/admin/ui";
 import { Button, Field, Input, Select, Textarea } from "@/components/ui/form";
 import { cronError, nextFire } from "@/lib/news/cron";
 import type { JsonSchema } from "@/lib/seo-agent/client";
@@ -43,7 +44,11 @@ function Preview({ cron, timezone }: { cron: string; timezone: string }) {
   return <span>Next: {next.map((d) => fmt.format(d)).join(" · ") || "none within a year"} (your time)</span>;
 }
 
-function ScheduleDialog({ open, onClose, flows, current, site }: { open: boolean; onClose: () => void; flows: FlowOption[]; current: ScheduleView | null; site: string }) {
+/**
+ * A schedule's form, opened in place (D-332; a dialog before): New schedule under its button, Edit in a row right under
+ * the schedule's own row.
+ */
+function ScheduleForm({ id, open, onClose, flows, current, site }: { id: string; open: boolean; onClose: () => void; flows: FlowOption[]; current: ScheduleView | null; site: string }) {
   const router = useRouter();
   const [name, setName] = useState(current?.name ?? "");
   const [flow, setFlow] = useState(current?.flow ?? flows[0]?.name ?? "");
@@ -82,13 +87,14 @@ function ScheduleDialog({ open, onClose, flows, current, site }: { open: boolean
   };
 
   return (
-    <Dialog
+    <InlinePanel
+      id={id}
       open={open}
       onClose={onClose}
       title={current ? `Edit ${current.name}` : "New schedule"}
       footer={
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="ghost" onClick={onClose}>Close</Button>
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
           <Button type="button" loading={busy} onClick={() => void save()}>{current ? "Save" : "Create schedule"}</Button>
         </div>
       }
@@ -134,25 +140,61 @@ function ScheduleDialog({ open, onClose, flows, current, site }: { open: boolean
         <p className="text-xs text-fg-subtle">Saving a new time, time zone or switch never starts a run for a time that has already passed: the first run is the next time due.</p>
         {error && <p role="alert" className="text-sm text-danger">{error}</p>}
       </div>
-    </Dialog>
+    </InlinePanel>
   );
 }
 
 export function NewScheduleButton({ flows, site }: { flows: FlowOption[]; site: string }) {
   const [open, setOpen] = useState(false);
   const [key, setKey] = useState(0);
+  const id = useId();
+  const opener = useRef<HTMLButtonElement>(null);
+  const close = () => {
+    setOpen(false);
+    opener.current?.focus();
+  };
   return (
     <>
-      <Button type="button" size="sm" onClick={() => { setKey((k) => k + 1); setOpen(true); }}>New schedule</Button>
-      {open && <ScheduleDialog key={key} open={open} onClose={() => setOpen(false)} flows={flows} current={null} site={site} />}
+      <Button ref={opener} type="button" size="sm" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => { if (!open) setKey((k) => k + 1); setOpen(!open); }}>New schedule</Button>
+      {open && <ScheduleForm key={key} id={id} open={open} onClose={close} flows={flows} current={null} site={site} />}
     </>
   );
 }
 
-/** Edit, Pause / Resume, Run now, Reset (built-in) and Delete (an admin's own) for one schedule. */
-export function ScheduleRowActions({ schedule, flows, agentOn, site }: { schedule: ScheduleView; flows: FlowOption[]; agentOn: boolean; site: string }) {
-  const router = useRouter();
+/**
+ * One schedule's table row (its cells come from the server as `children`) with its actions, and, while Edit is open,
+ * a second row right under it that holds the form across the whole table.
+ */
+export function ScheduleRow({ schedule, flows, agentOn, site, className, children }: { schedule: ScheduleView; flows: FlowOption[]; agentOn: boolean; site: string; className?: string; children: ReactNode }) {
   const [editing, setEditing] = useState(false);
+  const id = useId();
+  const opener = useRef<HTMLButtonElement>(null);
+  const close = () => {
+    setEditing(false);
+    opener.current?.focus();
+  };
+  return (
+    <>
+      <tr className={className}>
+        {children}
+        <td className={`${td} w-px text-right`}>
+          <ScheduleRowActions schedule={schedule} agentOn={agentOn} editing={editing} panelId={id} opener={opener} onEdit={() => setEditing((e) => !e)} />
+        </td>
+      </tr>
+      {editing && (
+        <tr>
+          <td colSpan={5} className="px-4 py-3">
+            <ScheduleForm id={id} open onClose={close} flows={flows} current={schedule} site={site} />
+          </td>
+        </tr>
+      )}
+    </>
+  );
+}
+
+/** Edit (opens the form under the row), Pause / Resume, Run now, Reset (built-in) and Delete (an admin's own) for one schedule. */
+function ScheduleRowActions({ schedule, agentOn, editing, panelId, opener, onEdit }: { schedule: ScheduleView; agentOn: boolean; editing: boolean; panelId: string; opener: RefObject<HTMLButtonElement | null>; onEdit: () => void }) {
+  const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const act = async (what: string, run: () => Promise<{ ok: boolean; data: ApiError & Record<string, unknown> }>, confirmText?: string) => {
@@ -173,10 +215,10 @@ export function ScheduleRowActions({ schedule, flows, agentOn, site }: { schedul
   };
   const url = `/api/admin/crewai/schedules/${schedule.id}`;
   return (
-    <div className="flex flex-col items-end gap-1">
-      {/* One row; -mt-2 lines the button labels up with the first line of text in the other cells. */}
-      <div className="-mt-2 flex justify-end gap-1 whitespace-nowrap">
-        <Button type="button" size="sm" variant="ghost" onClick={() => setEditing(true)}>Edit</Button>
+    <div className="flex flex-col items-start gap-1 sm:items-end">
+      {/* One row from sm (wrapping on a phone); -mt-2 lines the button labels up with the first line of text in the other cells. */}
+      <div className="flex flex-wrap gap-1 sm:-mt-2 sm:flex-nowrap sm:justify-end sm:whitespace-nowrap">
+        <Button ref={opener} type="button" size="sm" variant="ghost" aria-expanded={editing} aria-controls={editing ? panelId : undefined} onClick={onEdit}>Edit</Button>
         <Button type="button" size="sm" variant="ghost" loading={busy === "toggle"} onClick={() => void act("toggle", () => send(url, "PATCH", { enabled: !schedule.enabled }))}>{schedule.enabled ? "Pause" : "Resume"}</Button>
         <Button type="button" size="sm" variant="ghost" disabled={!agentOn} title={agentOn ? undefined : "The SEO agent is off."} loading={busy === "run"} onClick={() => void act("run", () => send(url, "POST", { action: "run" }), `Start ${schedule.flow} now with this schedule's inputs?`)}>Run now</Button>
         {schedule.builtin && schedule.defaults && (schedule.defaults.cron !== schedule.cron || schedule.defaults.timezone !== schedule.timezone) && (
@@ -186,8 +228,7 @@ export function ScheduleRowActions({ schedule, flows, agentOn, site }: { schedul
           <Button type="button" size="sm" variant="ghost" className="text-danger" loading={busy === "delete"} onClick={() => void act("delete", () => send(url, "DELETE"), `Delete the schedule ${schedule.name}? Runs it started stay in the history.`)}>Delete</Button>
         )}
       </div>
-      {note && <p role="status" className={`max-w-xs text-right text-xs ${note.ok ? "text-emerald-700 dark:text-emerald-300" : "text-red-700 dark:text-red-300"}`}>{note.text}</p>}
-      {editing && <ScheduleDialog open={editing} onClose={() => setEditing(false)} flows={flows} current={schedule} site={site} />}
+      {note && <p role="status" className={`max-w-xs text-xs sm:text-right ${note.ok ? "text-emerald-700 dark:text-emerald-300" : "text-red-700 dark:text-red-300"}`}>{note.text}</p>}
     </div>
   );
 }

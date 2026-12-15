@@ -1,4 +1,5 @@
 import { Flash, type FlashParams } from "@/components/admin/Flash";
+import { ConfirmForm } from "@/components/admin/ConfirmForm";
 import { AdminHeader, Table, td, th } from "@/components/admin/ui";
 import { Button, Input } from "@/components/ui/form";
 import { staffActor } from "@/lib/admin";
@@ -48,10 +49,10 @@ export default async function TagsPage({ searchParams }: { searchParams: FlashPa
               </form>
             </td>
             <td className={td}>
-              <form action={remove}>
+              <ConfirmForm action={remove} confirm={`Remove #${t.tag} from every post?`}>
                 <input type="hidden" name="tag" value={t.tag} />
                 <Button type="submit" variant="ghost">Remove</Button>
-              </form>
+              </ConfirmForm>
             </td>
           </tr>
         ))}

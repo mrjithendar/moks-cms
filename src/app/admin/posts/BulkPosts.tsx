@@ -4,6 +4,7 @@ import Link from "@/components/admin/AdminLink";
 import type { ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
+import { RowActions } from "@/components/admin/RowActions";
 import { StatusPill, td, th } from "@/components/admin/ui";
 import { Alert, Button } from "@/components/ui/form";
 import { bulkPosts, duplicatePostAction, previewPostAction } from "./actions";
@@ -145,25 +146,22 @@ export function BulkPosts({ rows, trash = false }: { rows: PostRowView[]; trash?
                     </Link>
                   )}
                   {r.cornerstone && <span className="mt-1 inline-block rounded-full border border-line px-2 py-0.5 text-xs font-medium text-fg-muted">Cornerstone</span>}
-                  <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs">
-                    {trash ? (
-                      <>
-                        <button type="button" className="font-semibold text-accent-text underline" onClick={() => act("restore", [r.id])}>Restore</button>
-                        <button type="button" className="font-semibold text-red-600 underline" onClick={() => act("delete", [r.id])}>Delete permanently</button>
-                      </>
-                    ) : (
-                      <>
-                        <Link prefetch={false} href={`/admin/posts/${r.id}`} className="font-semibold underline">Edit</Link>
-                        {r.status === "published" ? (
-                          <a href={`/${r.collection}/${r.slug}`} target="_blank" rel="noopener" className="font-semibold underline">View ↗</a>
-                        ) : (
-                          <button type="button" className="font-semibold underline" onClick={() => preview(r.id)}>Preview ↗</button>
-                        )}
-                        <button type="button" className="font-semibold underline" onClick={() => duplicate(r.id)}>Duplicate</button>
-                        <button type="button" className="font-semibold text-red-600 underline" onClick={() => act("trash", [r.id])}>Trash</button>
-                      </>
-                    )}
-                  </div>
+                  <RowActions
+                    name={r.title}
+                    actions={
+                      trash
+                        ? [
+                            { label: "Restore", onClick: () => act("restore", [r.id]) },
+                            { label: "Delete permanently", danger: true, onClick: () => act("delete", [r.id]) },
+                          ]
+                        : [
+                            { label: "Edit", href: `/admin/posts/${r.id}` },
+                            r.status === "published" ? { label: "View ↗", href: `/${r.collection}/${r.slug}`, external: true } : { label: "Preview ↗", onClick: () => void preview(r.id) },
+                            { label: "Duplicate", onClick: () => duplicate(r.id) },
+                            { label: "Trash", danger: true, onClick: () => act("trash", [r.id]) },
+                          ]
+                    }
+                  />
                 </td>
                 <td className={td}>
                   <StatusPill status={trash ? "trash" : r.status} />

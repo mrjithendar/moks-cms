@@ -1,5 +1,6 @@
 import { and, count, desc, eq, gte, ilike, inArray, lt, or, sql, type SQL } from "drizzle-orm";
 import Link from "@/components/admin/AdminLink";
+import { FilterFold } from "@/components/admin/FilterFold";
 import { Flash, type FlashParams } from "@/components/admin/Flash";
 import { AdminHeader, Card } from "@/components/admin/ui";
 import { Alert, Button, Input, Select } from "@/components/ui/form";
@@ -174,39 +175,50 @@ export default async function MediaPage({ searchParams }: { searchParams: FlashP
         <AltTextBulk initial={altStatus} isAdmin={viewer.role === "admin"} />
       </div>
 
-      <form className="mb-6 flex flex-wrap items-end gap-2 rounded-xl border border-line bg-surface p-3" role="search" aria-label="Filter media">
-        {view === "list" && <input type="hidden" name="view" value="list" />}
-        <label className="sr-only" htmlFor="f-kind">Type</label>
-        <div className="w-full min-[420px]:w-44">
-          <Select id="f-kind" name="kind" defaultValue={kind ?? ""}>
-            <option value="">All media items</option>
-            {MEDIA_KINDS.map((k) => <option key={k} value={k}>{k[0]!.toUpperCase() + k.slice(1)}</option>)}
-          </Select>
-        </div>
-        <label className="sr-only" htmlFor="f-month">Month</label>
-        <div className="w-full min-[420px]:w-52">
-          <Select id="f-month" name="month" defaultValue={month ?? ""}>
-            <option value="">All dates</option>
-            {months.map((x) => <option key={x.ym} value={x.ym}>{monthLabel(x.ym)} ({x.n})</option>)}
-          </Select>
-        </div>
-        <label className="sr-only" htmlFor="f-usage">Usage</label>
-        <div className="w-full min-[420px]:w-44">
-          <Select id="f-usage" name="usage" defaultValue={usageFilter ?? ""}>
-            <option value="">Used or not</option>
-            <option value="unused">Unused</option>
-            <option value="used">In use</option>
-          </Select>
-        </div>
-        <label className="flex min-h-10 items-center gap-2 px-2 text-sm text-fg-muted">
-          <input type="checkbox" name="alt" value="missing" defaultChecked={missingAlt} /> Missing alt text
-        </label>
-        <div className="ml-auto flex min-w-0 flex-1 gap-2 sm:max-w-xs">
-          <label className="sr-only" htmlFor="f-q">Search media</label>
-          <Input id="f-q" name="q" type="search" defaultValue={q} placeholder="Search media…" />
-          <Button type="submit" variant="secondary">Filter</Button>
-        </div>
-      </form>
+      <FilterFold
+        clearHref={params({ kind: undefined, month: undefined, q: undefined, alt: undefined, usage: undefined })}
+        active={[
+          ...(kind ? [{ label: `Type: ${kind[0]!.toUpperCase() + kind.slice(1)}`, href: params({ kind: undefined }) }] : []),
+          ...(month ? [{ label: monthLabel(month), href: params({ month: undefined }) }] : []),
+          ...(usageFilter ? [{ label: usageFilter === "unused" ? "Unused" : "In use", href: params({ usage: undefined }) }] : []),
+          ...(missingAlt ? [{ label: "Missing alt text", href: params({ alt: undefined }) }] : []),
+          ...(q ? [{ label: `Contains “${q}”`, href: params({ q: undefined }) }] : []),
+        ]}
+      >
+        <form className="flex flex-wrap items-end gap-2 rounded-xl border border-line bg-surface p-3" role="search" aria-label="Filter media">
+          {view === "list" && <input type="hidden" name="view" value="list" />}
+          <label className="sr-only" htmlFor="f-kind">Type</label>
+          <div className="w-full min-[420px]:w-44">
+            <Select id="f-kind" name="kind" defaultValue={kind ?? ""}>
+              <option value="">All media items</option>
+              {MEDIA_KINDS.map((k) => <option key={k} value={k}>{k[0]!.toUpperCase() + k.slice(1)}</option>)}
+            </Select>
+          </div>
+          <label className="sr-only" htmlFor="f-month">Month</label>
+          <div className="w-full min-[420px]:w-52">
+            <Select id="f-month" name="month" defaultValue={month ?? ""}>
+              <option value="">All dates</option>
+              {months.map((x) => <option key={x.ym} value={x.ym}>{monthLabel(x.ym)} ({x.n})</option>)}
+            </Select>
+          </div>
+          <label className="sr-only" htmlFor="f-usage">Usage</label>
+          <div className="w-full min-[420px]:w-44">
+            <Select id="f-usage" name="usage" defaultValue={usageFilter ?? ""}>
+              <option value="">Used or not</option>
+              <option value="unused">Unused</option>
+              <option value="used">In use</option>
+            </Select>
+          </div>
+          <label className="flex min-h-10 items-center gap-2 px-2 text-sm text-fg-muted">
+            <input type="checkbox" name="alt" value="missing" defaultChecked={missingAlt} /> Missing alt text
+          </label>
+          <div className="ml-auto flex min-w-0 flex-1 gap-2 sm:max-w-xs">
+            <label className="sr-only" htmlFor="f-q">Search media</label>
+            <Input id="f-q" name="q" type="search" defaultValue={q} placeholder="Search media…" />
+            <Button type="submit" variant="secondary">Filter</Button>
+          </div>
+        </form>
+      </FilterFold>
 
       <MediaLibrary
         items={items}

@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { FilterFold } from "@/components/admin/FilterFold";
 import { FilterChips, SavedViews } from "@/components/seo/table-kit";
 import { INTENTS, type KwParams } from "@/lib/seo-intel/keywords";
 
@@ -25,10 +26,13 @@ export function KeywordFilters({ p, sp, view, exportQuery, clusters, views }: {
   clusters: { id: number; parent: string; n: number }[];
   views: { name: string; params: Record<string, string> }[];
 }) {
-  const input = "min-h-11 rounded-md border border-line-strong bg-surface px-2 text-sm text-fg md:min-h-9";
+  const input = "min-h-11 rounded-md border border-line-strong bg-surface px-2 text-sm text-fg md:min-h-10";
+  // On a phone the form folds behind "Filters (n active)" (D-332); the chips below stay in view.
+  const labels = chipLabels(sp);
   return (
     <>
-      <form method="get" aria-label="Filters" className="mb-3 flex flex-wrap items-end gap-2 rounded-xl border border-line bg-surface p-3">
+      <FilterFold count={Object.keys(labels).length} className="mb-3">
+      <form method="get" aria-label="Filters" className="flex flex-wrap items-end gap-2 rounded-xl border border-line bg-surface p-3">
         {view && <input type="hidden" name="view" value={view} />}
         <label className="grid gap-1 text-xs text-fg-subtle">Period<select name="days" defaultValue={String(p.days)} className={input}><option value="7">7 days</option><option value="28">28 days</option><option value="90">90 days</option></select></label>
         <label className="grid gap-1 text-xs text-fg-subtle">Contains<input name="q" defaultValue={p.q ?? ""} className={`${input} w-40`} /></label>
@@ -39,13 +43,14 @@ export function KeywordFilters({ p, sp, view, exportQuery, clusters, views }: {
         <label className="grid gap-1 text-xs text-fg-subtle">Device<select name="device" defaultValue={p.device ?? ""} className={input}><option value="">All</option><option value="desktop">Desktop</option><option value="mobile">Mobile</option><option value="tablet">Tablet</option></select></label>
         <label className="grid gap-1 text-xs text-fg-subtle">Country<input name="country" defaultValue={p.country ?? ""} placeholder="ind" maxLength={3} className={`${input} w-16`} /></label>
         <label className="grid gap-1 text-xs text-fg-subtle">Brand<select name="brand" defaultValue={p.brand} className={input}><option value="all">All</option><option value="non_brand">Non-brand</option><option value="brand">Brand</option></select></label>
-        <button className="min-h-11 rounded-md bg-accent px-3 text-sm font-semibold text-on-accent md:min-h-9">Apply</button>
+        <button className="min-h-11 rounded-md bg-accent px-3 text-sm font-semibold text-on-accent md:min-h-10">Apply</button>
         <div className="ml-auto flex flex-wrap gap-2">
           <Suspense><SavedViews page="keywords" views={views} /></Suspense>
-          <a href={`/api/admin/seo/keywords/export?${exportQuery}`} className="inline-flex min-h-9 items-center rounded-md border border-line-strong px-3 text-sm">Export CSV</a>
+          <a href={`/api/admin/seo/keywords/export?${exportQuery}`} className="inline-flex min-h-10 items-center rounded-md border border-line-strong px-3 text-sm">Export CSV</a>
         </div>
       </form>
-      <Suspense><FilterChips labels={chipLabels(sp)} /></Suspense>
+      </FilterFold>
+      <Suspense><FilterChips labels={labels} /></Suspense>
     </>
   );
 }

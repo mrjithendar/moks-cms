@@ -1,4 +1,5 @@
 import { Flash, type FlashParams } from "@/components/admin/Flash";
+import { ConfirmForm } from "@/components/admin/ConfirmForm";
 import { SettingsElsewhere } from "@/components/admin/SettingsParts";
 import { AdminHeader, Card, StatusPill, Table, td, th } from "@/components/admin/ui";
 import { Button, Field, Input, Select } from "@/components/ui/form";
@@ -129,7 +130,7 @@ export default async function UsersPage({ searchParams }: { searchParams: FlashP
                 {u.id !== me.id && <Button type="submit" variant="secondary" className="px-3 py-1.5">Save</Button>}
               </form>
             </td>
-            <td className={td}><StatusPill status={u.banned ? "spam" : u.emailVerified ? "approved" : "pending"} /> <span className="text-xs text-slate-500">{u.banned ? "banned" : u.emailVerified ? "verified" : "unverified"}</span></td>
+            <td className={td}><StatusPill status={u.banned ? "spam" : u.emailVerified ? "approved" : "pending"} label={u.banned ? "Banned" : u.emailVerified ? "Verified" : "Unverified"} /></td>
             <td className={`${td} whitespace-nowrap`}>{formatDate(u.createdAt.toISOString())}</td>
             <td className={td}>
               {u.id !== me.id && (
@@ -145,10 +146,10 @@ export default async function UsersPage({ searchParams }: { searchParams: FlashP
                     <input type="hidden" name="banned" value={u.banned ? "false" : "true"} />
                     <Button type="submit" variant="secondary" className="px-3 py-1.5">{u.banned ? "Unban" : "Ban"}</Button>
                   </form>
-                  <form action={remove}>
+                  <ConfirmForm action={remove} confirm={`Delete the account ${u.email}? This can't be undone.`}>
                     <input type="hidden" name="id" value={u.id} />
                     <Button type="submit" variant="ghost" className="px-3 py-1.5">Delete</Button>
-                  </form>
+                  </ConfirmForm>
                 </div>
               )}
             </td>

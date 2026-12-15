@@ -1,8 +1,9 @@
 import { saveRuntimeSettings } from "@/app/admin/_actions/runtime-settings";
+import { SaveBar } from "@/components/admin/SaveBar";
 import { Card, StatusPill } from "@/components/admin/ui";
 import { AliasField } from "@/components/seo/AliasPicker";
 import { PasswordInput } from "@/components/ui/PasswordInput";
-import { Button, Field, Input, Select, Textarea } from "@/components/ui/form";
+import { Field, Input, Select, Textarea } from "@/components/ui/form";
 import { GROUPS, runtimeSummary, type Field as SettingField, type FieldState } from "@/lib/runtime-settings";
 import { toShown } from "@/lib/setting-units";
 import { groupStatus, source } from "./runtime-status";
@@ -28,7 +29,7 @@ export async function RuntimeSettings({ ids, layout = "card", fold = false }: { 
           <form action={saveRuntimeSettings} className="grid gap-4 sm:grid-cols-2">
             <input type="hidden" name="group" value={g.id} />
             {g.fields.map((f) => <Control key={f.env} f={f} s={state[f.env]!} />)}
-            <div className="sm:col-span-2"><Button type="submit">Save</Button></div>
+            <SaveBar label="Save" what={g.title} className="sm:col-span-2" />
           </form>
         );
         const st = groupStatus(g, state);

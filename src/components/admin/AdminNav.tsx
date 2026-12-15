@@ -9,7 +9,7 @@ import { MenuGlyph } from "./menu-icons";
 
 export type { NavItem };
 
-const ROW = "flex min-h-10 w-full items-center gap-3 rounded-md px-3 py-2 text-left text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
+const ROW = "flex min-h-11 md:min-h-10 w-full items-center gap-3 rounded-md px-3 py-2 text-left text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
 const IDLE = "text-fg-muted hover:bg-surface-sunken hover:text-fg";
 const ACTIVE = "bg-accent-soft font-semibold text-accent-text";
 
@@ -150,7 +150,7 @@ export function AdminSidebar({ items, role, account, prefs }: { items: NavItem[]
       <div className="group flex items-center gap-1">
         <Link href={item.href} data-nav-row data-nav-sub={sub ? "" : undefined} data-nav-under={sub ? item.parent : undefined} data-nav-parent={fold ? item.href : undefined}
           aria-expanded={fold ? shown : undefined} onClick={() => setOpen(false)} aria-current={item === current ? "page" : undefined}
-          className={`${ROW} min-w-0 ${sub ? `min-h-9 py-1.5 ${deep ? "pl-11" : "pl-7"} text-[13px]` : ""} ${item === current ? ACTIVE : IDLE}`}>
+          className={`${ROW} min-w-0 ${sub ? `md:min-h-9 md:py-1.5 ${deep ? "pl-11" : "pl-7"} md:text-[13px]` : ""} ${item === current ? ACTIVE : IDLE}`}>
           {icon && <MenuGlyph name={icon} className="h-5 w-5 shrink-0" />}
           <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{label}</span>
           <Badge value={item.badge} />
@@ -158,14 +158,14 @@ export function AdminSidebar({ items, role, account, prefs }: { items: NavItem[]
         {fold && (
           <button type="button" data-nav-fold={item.href} onClick={() => toggleSubs(item.href)} aria-expanded={shown}
             aria-label={`${shown ? "Hide" : "Show"} the pages under ${item.title}`}
-            className="shrink-0 rounded-md p-2 text-fg-subtle hover:bg-surface-sunken focus-visible:outline-accent">
+            className="shrink-0 rounded-md p-3 text-fg-muted hover:bg-surface-sunken focus-visible:outline-accent md:p-2">
             <ChevronDown className={`h-4 w-4 ${shown ? "rotate-180" : ""}`} />
           </button>
         )}
         {pin && (
           <button type="button" onClick={() => togglePin(item.href)} aria-pressed={pins.includes(item.href)}
             aria-label={`${pins.includes(item.href) ? "Unpin" : "Pin"} ${item.label}`}
-            className="shrink-0 rounded-md p-2 text-fg-subtle hover:bg-surface-sunken focus-visible:outline-accent">
+            className="hidden shrink-0 rounded-md p-2 text-fg-subtle hover:bg-surface-sunken focus-visible:outline-accent md:inline-flex">
             <MenuGlyph name="pin" filled={pins.includes(item.href)} className="h-4 w-4" />
           </button>
         )}
@@ -174,9 +174,11 @@ export function AdminSidebar({ items, role, account, prefs }: { items: NavItem[]
   };
 
   return (
-    <aside className="border-b border-line bg-canvas md:sticky md:top-chrome md:h-[calc(100dvh-var(--spacing-chrome))] md:w-64 md:overflow-y-auto md:border-b-0 md:border-r">
-      <button ref={menuButton} type="button" aria-expanded={open} aria-controls="admin-nav" onClick={() => setOpen(true)} className={`${ROW} md:hidden`}>
-        <MenuIcon className="h-5 w-5" /> Menu
+    <aside className="sticky top-chrome z-40 border-b border-line bg-canvas md:z-auto md:h-[calc(100dvh-var(--spacing-chrome))] md:w-64 md:overflow-y-auto md:border-b-0 md:border-r">
+      {/* Phones (UI plan phase 1, D-331): the Menu bar stays at the top while the page scrolls and names the page open. */}
+      <button ref={menuButton} type="button" aria-expanded={open} aria-controls="admin-nav" onClick={() => setOpen(true)} className={`${ROW} rounded-none md:hidden`}>
+        <MenuIcon className="h-5 w-5 shrink-0" /> <span className="shrink-0">Menu</span>
+        {current && <span className="min-w-0 truncate font-normal text-fg-muted"><span aria-hidden="true">· </span><span className="sr-only">, now on </span>{current.title}</span>}
       </button>
       <nav id="admin-nav" aria-label="Admin" onKeyDown={(event) => {
           onArrow(event);

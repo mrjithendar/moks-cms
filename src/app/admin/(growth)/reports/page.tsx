@@ -48,7 +48,8 @@ export default async function ReportsPage({ searchParams }: { searchParams?: Pro
     <>
       <AdminHeader
         title="Reports"
-        description="Every report of the site, and its email. The weekly (last full Monday–Sunday) and monthly briefings compare with the previous period; a new report covers any dates and parts of the site, with the AI analysis, costs and an action plan. All are stored in R2 and downloaded through short-lived links."
+        description="Every report of the site, and the briefings it emails."
+        about="The weekly (last full Monday–Sunday) and monthly briefings compare with the previous period; a new report covers any dates and parts of the site, with the AI analysis, costs and an action plan. All are stored in R2 and downloaded through short-lived links."
         actions={<>
           <Link className={buttonClass("primary", "sm")} href="/admin/crewai/reports/new?email=1">Generate and email</Link>
           <Link className={buttonClass("secondary", "sm")} href="/admin/crewai/reports/new">New report</Link>

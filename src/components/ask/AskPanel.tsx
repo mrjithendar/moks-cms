@@ -20,7 +20,7 @@ export type PanelProps = {
 
 const NO_TURNS: Turn[] = [];
 const CITE = /\[(\d{1,2}(?:\s*[,;]\s*\d{1,2})*)\]/g;
-const iconBtn = "inline-flex h-8 w-8 items-center justify-center rounded-lg text-fg-muted transition-colors hover:bg-surface-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-accent";
+const iconBtn = "inline-flex h-10 w-10 items-center justify-center rounded-lg text-fg-muted transition-colors hover:bg-surface-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-accent";
 
 function Svg({ d, filled = false }: { d: string; filled?: boolean }) {
   return (
@@ -129,7 +129,7 @@ function TurnView({ turn, conversation, onNavigate }: { turn: Turn; conversation
           </div>
         )}
         {answered && (
-          <div className="-ml-1.5 flex items-center gap-0.5">
+          <div className="-ml-2.5 flex items-center gap-0.5">
             <button type="button" onClick={copy} className={iconBtn} aria-label={copied ? "Copied" : "Copy answer"} title={copied ? "Copied" : "Copy answer"}>
               <Svg d={ICONS.copy} />
             </button>
@@ -234,7 +234,7 @@ export function AskPanel({ copy, maxQuestion, conversation, context, onClose, va
               <ul aria-label="Example questions" className="flex flex-wrap gap-1.5">
                 {copy.examples.map((x) => (
                   <li key={x}>
-                    <button type="button" onClick={() => send(x)} className="rounded-full border border-line bg-surface px-3 py-1.5 text-left text-[0.8rem] text-fg-muted transition-colors hover:bg-surface-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-accent">
+                    <button type="button" onClick={() => send(x)} className="inline-flex min-h-10 items-center rounded-full border border-line bg-surface px-3 py-1.5 text-left text-[0.8125rem] text-fg-muted transition-colors hover:bg-surface-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-accent">
                       {x}
                     </button>
                   </li>
@@ -278,14 +278,14 @@ export function AskPanel({ copy, maxQuestion, conversation, context, onClose, va
               }
             }}
             placeholder={placeholder}
-            className="min-w-0 flex-1 resize-none bg-transparent py-1 text-[0.875rem] leading-snug text-fg placeholder:text-fg-subtle focus:outline-none"
+            className="min-w-0 flex-1 resize-none bg-transparent py-2 text-base leading-snug text-fg placeholder:text-fg-subtle focus:outline-none"
           />
           {busy ? (
-            <button type="button" onClick={() => thread.stop()} className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-fg text-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent" aria-label="Stop answering">
+            <button type="button" onClick={() => thread.stop()} className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-fg text-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent" aria-label="Stop answering">
               <Svg d={ICONS.stop} filled />
             </button>
           ) : (
-            <button type="submit" disabled={!q.trim()} className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent text-on-accent transition-colors hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50" aria-label="Ask">
+            <button type="submit" disabled={!q.trim()} className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-accent text-on-accent transition-colors hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50" aria-label="Ask">
               <Svg d={ICONS.send} />
             </button>
           )}

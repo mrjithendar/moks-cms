@@ -2,7 +2,7 @@
 
 import Link from "@/components/admin/AdminLink";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useUnsavedChanges } from "@/components/admin/SettingsSections";
 import { Card } from "@/components/admin/ui";
 import { AliasPicker } from "@/components/seo/AliasPicker";
@@ -11,16 +11,13 @@ import type { PublicSeoSettings } from "@/lib/seo-intel/settings";
 import { ALIAS_FIELDS, changedPaths, FIELD_HELP, getIn, issuesByPath, type Json, MOVED_FIELDS, OPTIONAL_NUMBERS, SECTION_LABELS, SETTINGS_TABS, tabOf } from "@/lib/seo-intel/settings-meta";
 
 /**
- * Settings editor generated from the settings document, grouped into tabs (settings-meta.ts): booleans → checkboxes,
+ * Settings editor generated from the settings document, grouped into areas (settings-meta.ts; tabs until D-332, now
+ * stacked one after the other when the whole document is shown): booleans → checkboxes,
  * numbers → number inputs (empty → null where the default is null), strings → text, string lists → comma-separated
  * text (search types → checkboxes).
  * Every field shows when it differs from the saved value ("changed") and from the default; validation issues from the
- * server land on their field and on their tab. The server validates everything.
+ * server land on their field. The server validates everything.
  */
-function subscribeHash(cb: () => void) {
-  window.addEventListener("hashchange", cb);
-  return () => window.removeEventListener("hashchange", cb);
-}
 
 const SEARCH_TYPES = ["web", "image", "video", "news", "discover", "googleNews"];
 
@@ -198,8 +195,8 @@ function Field({ path, value, ctx }: { path: string[]; value: Json; ctx: Ctx }) 
 }
 
 /**
- * `only`: one area (a tab id from settings-meta.ts) on its own, as a section of AI & SEO settings. It shows that area
- * without the tab strip and saves just that area's sections: the server lays them over the stored document, so two
+ * `only`: one area (an area id from settings-meta.ts) on its own, as a section of AI & SEO settings (how every page
+ * uses it). It shows that area and saves just that area's sections: the server lays them over the stored document, so two
  * admins working in different areas do not overwrite each other.
  */
 export function SettingsForm({ initial, defaults, only }: { initial: PublicSeoSettings; defaults?: PublicSeoSettings; only?: string }) {
@@ -216,11 +213,6 @@ export function SettingsForm({ initial, defaults, only }: { initial: PublicSeoSe
     const all = other.length ? [...known, { id: "other", label: "Other", sections: other, description: "" }] : known;
     return only ? all.filter((t) => t.id === only) : all;
   }, [sections, only]);
-  // The open tab: the one clicked, else #tab-<id> from the URL (shareable link), else the first.
-  const hashTab = useSyncExternalStore(subscribeHash, () => window.location.hash.replace(/^#tab-/, ""), () => "");
-  const [picked, setPicked] = useState<string | null>(null);
-  const tab = only ?? picked ?? (tabs.some((t) => t.id === hashTab) ? hashTab : (tabs[0]?.id ?? "data"));
-
   const changed = useMemo(() => new Set(changedPaths(saved, value)), [saved, value]);
   const dirty = changed.size > 0;
   useUnsavedChanges(dirty);
@@ -236,11 +228,6 @@ export function SettingsForm({ initial, defaults, only }: { initial: PublicSeoSe
   }, [dirty]);
 
   const ctx: Ctx = { changed, defaults: defaultsJson, issues, onChange: (path, v) => setValue((cur) => setIn(cur, path, v)) };
-  const choose = (id: string) => {
-    setPicked(id);
-    window.history.replaceState(null, "", `#tab-${id}`);
-  };
-  const active = tabs.find((t) => t.id === tab) ?? tabs[0];
 
   return (
     <form
@@ -259,45 +246,26 @@ export function SettingsForm({ initial, defaults, only }: { initial: PublicSeoSe
           router.refresh();
         } else {
           setResult({ ok: false, text: data?.error ?? "Could not save.", issues: data?.issues });
-          const first = (data?.issues ?? []).map((i) => i.split(".")[0]!).find((s) => sections.includes(s));
-          if (first && !only) choose(tabOf(first) === "other" ? "other" : tabOf(first));
         }
       }}
     >
-      {!only && (
-        <div role="tablist" aria-label="Settings sections" className="flex flex-wrap gap-1 border-b border-line">
-          {tabs.map((t) => {
-            const nChanged = countIn(t, changed);
-            const nIssues = countIn(t, Object.keys(issues));
-            return (
-              <button
-                key={t.id}
-                type="button"
-                role="tab"
-                id={`tab-${t.id}`}
-                aria-selected={t.id === active?.id}
-                aria-controls={`panel-${t.id}`}
-                onClick={() => choose(t.id)}
-                className={`-mb-px rounded-t-md border-b-2 px-3 py-2 text-sm ${t.id === active?.id ? "border-accent font-semibold text-fg" : "border-transparent text-fg-muted hover:text-fg"}`}
-              >
-                {t.label}
-                {nIssues > 0 && <span className="ml-1.5 rounded-full bg-red-600 px-1.5 text-[10px] font-semibold text-white">{nIssues}</span>}
-                {nIssues === 0 && nChanged > 0 && <span className="ml-1.5 rounded-full bg-amber-500 px-1.5 text-[10px] font-semibold text-white" aria-label={`${nChanged} unsaved`}>{nChanged}</span>}
-              </button>
-            );
-          })}
-        </div>
-      )}
-
-      {active && (
-        <div role={only ? undefined : "tabpanel"} id={`panel-${active.id}`} aria-labelledby={only ? undefined : `tab-${active.id}`} className="space-y-4">
-          {active.description && <p className="text-sm text-fg-muted">{active.description}</p>}
-          {active.sections.map((section) => (
+      {/* Every area one after the other (no tabs in Admin, D-332); with `only`, the one area. */}
+      {tabs.map((area) => (
+        <section key={area.id} id={`area-${area.id}`} aria-label={only ? undefined : area.label} className="space-y-4">
+          {!only && (
+            <h2 className="flex flex-wrap items-center gap-2 text-lg font-semibold text-fg">
+              {area.label}
+              {countIn(area, Object.keys(issues)) > 0 && <span className="rounded-full bg-danger-soft px-2 text-xs font-semibold text-danger">{countIn(area, Object.keys(issues))} to fix</span>}
+              {countIn(area, Object.keys(issues)) === 0 && countIn(area, changed) > 0 && <span className="rounded-full bg-warning-soft px-2 text-xs font-semibold text-warning">{countIn(area, changed)} unsaved</span>}
+            </h2>
+          )}
+          {area.description && <p className="text-sm text-fg-muted">{area.description}</p>}
+          {area.sections.map((section) => (
             <Card key={section}>
               <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-                <h2 className="font-semibold text-fg">{SECTION_LABELS[section] ?? human(section)}</h2>
+                <h3 className="font-semibold text-fg">{SECTION_LABELS[section] ?? human(section)}</h3>
                 {countIn({ sections: [section] }, changed) > 0 && (
-                  <button type="button" className="text-xs text-accent-text underline" onClick={() => setValue((cur) => setIn(cur, [section], (saved as Record<string, Json>)[section] ?? null))}>
+                  <button type="button" className="min-h-10 text-xs text-accent-text underline" onClick={() => setValue((cur) => setIn(cur, [section], (saved as Record<string, Json>)[section] ?? null))}>
                     Undo changes in this section
                   </button>
                 )}
@@ -309,8 +277,8 @@ export function SettingsForm({ initial, defaults, only }: { initial: PublicSeoSe
               </div>
             </Card>
           ))}
-        </div>
-      )}
+        </section>
+      ))}
 
       {result && (
         <Alert tone={result.ok ? "success" : "error"}>

@@ -3,6 +3,7 @@ import { notFound, permanentRedirect } from "next/navigation";
 import { ArticleList } from "@/components/ArticleList";
 import { Container } from "@/components/Container";
 import { JsonLd } from "@/components/JsonLd";
+import { PageHeader } from "@/components/PageHeader";
 import { pageHref, Pagination } from "@/components/Pagination";
 import { absoluteUrl, site } from "@/config/site";
 import { paginate, parsePageParam, type Article, type Paged } from "@/lib/content";
@@ -81,15 +82,18 @@ export function ListingPage({ listing, paged }: { listing: Listing; paged: Paged
   return (
     <>
       <JsonLd data={breadcrumbLd(crumbs)} />
-      {/* Description-only band: the visible title, breadcrumbs, count and topic chips were dropped on purpose.
-          The h1 stays for screen readers and search engines; breadcrumbs stay in the JSON-LD. */}
-      <div className="border-b border-line bg-surface-muted">
-        <Container className="py-8 sm:py-10">
-          <h1 className="sr-only">{paged.page > 1 ? `${listing.title} (page ${paged.page})` : listing.title}</h1>
-          <p className="max-w-3xl text-[1.0625rem] leading-relaxed text-fg-muted text-pretty sm:text-lg">{listing.description}</p>
-        </Container>
-      </div>
-      <Container className="pt-10 sm:pt-12">
+      {/* One compact visible header (D-333): the title (a topic page shows the topic's name) and its intro. The
+          breadcrumbs stay in the JSON-LD only. */}
+      <PageHeader
+        compact
+        title={
+          <>
+            {listing.title}
+            {paged.page > 1 && <span className="sr-only">{` (page ${paged.page})`}</span>}
+          </>
+        }
+        description={listing.description} eyebrow={paged.page > 1 ? `Page ${paged.page} of ${paged.totalPages}` : undefined} />
+      <Container className="pt-6 sm:pt-10">
         {paged.page === 1 && listing.featured && listing.featured.length > 0 && (
           <section aria-labelledby="hub-featured" className="mb-12">
             <h2 id="hub-featured" className="text-heading font-semibold text-fg">Start here</h2>

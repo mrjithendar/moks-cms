@@ -94,12 +94,13 @@ describe("the SEO agent's sections of Settings (AI & SEO → Settings until 2026
     expect(google).not.toContain("Sync and retention");
   });
 
-  it("the form on its own still has the tab strip and every area", async () => {
+  it("the form on its own shows every area one after the other, with no tabs (D-332)", async () => {
     const { SettingsForm } = await import("@/components/seo/SettingsForm");
     const html = renderToStaticMarkup(<SettingsForm initial={publicSettings(DEFAULT_SEO_SETTINGS)} />);
-    expect(html).toContain('role="tablist"');
+    expect(html).not.toContain('role="tab');
     for (const t of meta.SETTINGS_TABS) expect(html).toContain(`>${t.label.replace("&", "&amp;")}`);
-    expect(html).toContain("Google properties"); // first tab open
+    expect(html).toContain("Google properties");
+    expect(html).toContain("Sync and retention"); // another area, drawn too
   });
 
   it("every section has its own file, the SEO areas are the settings tabs, and each is a section of Settings owned by the agent", async () => {

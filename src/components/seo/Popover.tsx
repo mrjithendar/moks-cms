@@ -11,6 +11,9 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
  * - click / tap / Enter / Space open it as a dialog (`role="dialog"`, `aria-expanded`): focus moves inside and Tab is
  *   trapped until it is closed;
  * - Esc closes either and returns focus to the trigger; clicking outside closes the dialog form.
+ * - On a phone (below 640px) a tap opens the details in place, under the number, as part of the page (D-332): nothing
+ *   floats over the table, focus is not trapped, and scrolling (a touch outside) does not close it; tap the number
+ *   again or press Esc.
  * Never relies on hover alone: everything shown on hover is reachable by tap and keyboard.
  */
 type Mode = "hover" | "focus" | "click";
@@ -18,6 +21,8 @@ type Mode = "hover" | "focus" | "click";
 export function Popover({ trigger, label, children, onOpen, className = "" }: { trigger: ReactNode; label: string; children: (mode: Mode) => ReactNode; onOpen?: () => void; className?: string }) {
   const [mode, setMode] = useState<Mode | null>(null);
   const [alignRight, setAlignRight] = useState(false);
+  // Opened by a tap on a phone: drawn in place in the page instead of floating (D-332).
+  const [inline, setInline] = useState(false);
   const id = useId();
   const wrap = useRef<HTMLSpanElement>(null);
   const btn = useRef<HTMLButtonElement>(null);
@@ -32,6 +37,7 @@ export function Popover({ trigger, label, children, onOpen, className = "" }: { 
     clear();
     const r = btn.current?.getBoundingClientRect();
     setAlignRight(Boolean(r && r.left > window.innerWidth / 2));
+    if (m === "click") setInline(typeof window.matchMedia === "function" && !window.matchMedia("(min-width: 640px)").matches);
     setMode((cur) => (cur === "click" && m !== "click" ? cur : m));
     onOpen?.();
   };
@@ -46,9 +52,14 @@ export function Popover({ trigger, label, children, onOpen, className = "" }: { 
     closeRef.current = close;
   });
 
-  // Click-opened: move focus in, trap Tab, close on Esc / outside click.
+  // Click-opened: move focus in, trap Tab, close on Esc / outside click. In place on a phone: only Esc closes it.
   useEffect(() => {
     if (mode !== "click") return;
+    if (inline) {
+      const onEsc = (e: KeyboardEvent) => e.key === "Escape" && closeRef.current(true);
+      document.addEventListener("keydown", onEsc);
+      return () => document.removeEventListener("keydown", onEsc);
+    }
     const focusables = () => [...(panel.current?.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])') ?? [])];
     (focusables()[0] ?? panel.current)?.focus();
     const onKey = (e: KeyboardEvent) => {
@@ -78,7 +89,7 @@ export function Popover({ trigger, label, children, onOpen, className = "" }: { 
       document.removeEventListener("keydown", onKey);
       document.removeEventListener("pointerdown", onDown);
     };
-  }, [mode]);
+  }, [mode, inline]);
 
   // Hover/focus tooltips also close on Esc (WCAG 1.4.13: dismissible without moving the pointer or focus).
   useEffect(() => {
@@ -91,8 +102,9 @@ export function Popover({ trigger, label, children, onOpen, className = "" }: { 
   useEffect(() => clear, []);
 
   const tooltip = mode === "hover" || mode === "focus";
+  const inPlace = mode === "click" && inline;
   return (
-    <span ref={wrap} className={`relative inline-block ${className}`} onPointerLeave={(e) => e.pointerType === "mouse" && mode === "hover" && (timer.current = setTimeout(() => close(), 180))} onPointerEnter={(e) => e.pointerType === "mouse" && mode === "hover" && clear()}>
+    <span ref={wrap} className={`relative ${inPlace ? "block w-full" : "inline-block"} ${className}`} onPointerLeave={(e) => e.pointerType === "mouse" && mode === "hover" && (timer.current = setTimeout(() => close(), 180))} onPointerEnter={(e) => e.pointerType === "mouse" && mode === "hover" && clear()}>
       <button
         ref={btn}
         type="button"
@@ -100,7 +112,7 @@ export function Popover({ trigger, label, children, onOpen, className = "" }: { 
         aria-expanded={mode === "click"}
         aria-controls={mode ? id : undefined}
         aria-describedby={tooltip ? id : undefined}
-        aria-haspopup="dialog"
+        aria-haspopup={inline ? undefined : "dialog"}
         onPointerEnter={(e) => {
           if (e.pointerType !== "mouse" || mode === "click") return;
           clear();
@@ -111,7 +123,7 @@ export function Popover({ trigger, label, children, onOpen, className = "" }: { 
           if (mode === "focus" && !panel.current?.contains(e.relatedTarget as Node)) close();
         }}
         onClick={() => (mode === "click" ? close(true) : open("click"))}
-        className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-md px-1.5 tabular-nums underline decoration-dotted decoration-fg-subtle underline-offset-4 hover:bg-surface-sunken focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-md px-1.5 tabular-nums underline decoration-dotted decoration-fg-subtle underline-offset-4 hover:bg-surface-sunken focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
       >
         {trigger}
       </button>
@@ -119,11 +131,15 @@ export function Popover({ trigger, label, children, onOpen, className = "" }: { 
         <div
           ref={panel}
           id={id}
-          role={tooltip ? "tooltip" : "dialog"}
+          role={tooltip ? "tooltip" : inPlace ? "region" : "dialog"}
           aria-label={tooltip ? undefined : label}
-          aria-modal={tooltip ? undefined : false}
+          aria-modal={tooltip || inPlace ? undefined : false}
           tabIndex={-1}
-          className={`absolute top-full z-40 mt-1 w-[min(22rem,calc(100vw-2rem))] rounded-xl border border-line bg-surface p-3 text-left text-sm shadow-lg outline-none ${alignRight ? "right-0" : "left-0"}`}
+          className={
+            inPlace
+              ? "mt-1 w-full rounded-xl border border-line bg-surface-muted p-3 text-left text-sm font-normal outline-none"
+              : `absolute top-full z-40 mt-1 w-[min(22rem,calc(100vw-2rem))] rounded-xl border border-line bg-surface p-3 text-left text-sm shadow-lg outline-none ${alignRight ? "right-0" : "left-0"}`
+          }
         >
           {children(mode)}
           {tooltip && <p className="mt-2 text-[0.7rem] text-fg-subtle">Press Enter or tap for actions · Esc to close</p>}

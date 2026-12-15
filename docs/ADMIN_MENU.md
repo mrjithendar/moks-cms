@@ -70,7 +70,7 @@ sections further down describe the menu before D-305 and are kept as history.
 |---|---|
 | Overview | Dashboard (with Search & traffic under it), User manual (with FAQs and Settings reference under it) |
 | Editorial | Calendar, Posts, Pages, Media, Categories, Tags, Comments, Messages, Bookings, Editorial settings (sub-items: D-315, D-319) |
-| SEO intelligence (SEO agent module) | Keywords (▸ Rank tracking), Content opportunities (▸ Content gaps), Backlinks, Site audit (▸ Content audit, Page insights), Internal links (▸ Broken links, Keyword links, Link suggestions), AI visibility, Reports (▸ Search performance, Visitor analytics, Content analytics), Redirects (▸ Site folder rules) |
+| SEO intelligence (SEO agent module) | Keywords (▸ Rank tracking), Content opportunities (▸ Content gaps), Backlinks, Site audit (▸ Content audit, Page insights), Internal links (▸ Broken links, Keyword links, Link suggestions), AI visibility, Reports (▸ Visitor analytics, Content analytics), Redirects (▸ Site folder rules) |
 | AI & automation (SEO agent module) | Overview (CrewAI console), Flows, Crews, Agents, Skills, Executions, AI settings; sub-items below (D-317) |
 | Administration | Appearance; Users & access (Profile, API keys, Privacy under it); Payments (Invoices); Backup & restore (Export & import); System health (Audit logs, Cache, Sync, Database); Python practice (Problems, Roles & topics); Settings (Integrations, Notifications, Security) |
 
@@ -156,7 +156,7 @@ lists them for admins). Each sub-page marks itself current.
 | Site audit (`/admin/technical`) | Content audit (`/admin/content-audit`), Page insights (`/admin/page-insights`) |
 | Internal links (`/admin/links`: counts, link graph, related-article candidates) | Broken links (`/admin/links/broken`), Keyword links (`/admin/links/keywords`), Link suggestions (`/admin/links/suggestions`: pending suggestions, orphans, over-linked) |
 | AI visibility | — |
-| Reports (`/admin/reports`) | Search performance (`/admin/search`), Visitor analytics (`/admin/analytics`), Content analytics (`/admin/content/analytics`) |
+| Reports (`/admin/reports`) | Visitor analytics (`/admin/analytics`), Content analytics (`/admin/content/analytics`). Search performance (`/admin/search`) is part of Search & traffic since D-334 and redirects there (308) |
 | Redirects (`/admin/redirects`: totals, add / edit, the database rows) | Site folder rules (`/admin/redirects/site-folder`: config/redirects.json and config/gone.json, read-only) |
 
 - The Content opportunities, Site audit and Reports selects are gone (`src/lib/page-views.ts` keeps only Keywords,

@@ -1,6 +1,7 @@
 import { and, count, desc, eq, ilike, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { LocalTime } from "@/components/LocalTime";
 import Link from "@/components/admin/AdminLink";
+import { FilterFold } from "@/components/admin/FilterFold";
 import { AdminHeader } from "@/components/admin/ui";
 import { Input, Select } from "@/components/ui/form";
 import { getDb, schema } from "@/db";
@@ -15,6 +16,7 @@ export const metadata = { title: "Posts" };
 
 type Search = { q?: string; status?: string; collection?: string; cornerstone?: string; page?: string; error?: string };
 const PAGE_SIZE = 25;
+const SECTION_NAMES: Record<string, string> = { blog: "Articles", news: "News", projects: "Projects" };
 
 const like = (q: string) => `%${q.replace(/[%_\\]/g, "\\$&")}%`;
 
@@ -85,21 +87,30 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
           <Link className="underline" href="/admin/calendar?status=in_progress&source=git">editorial calendar</Link>. {fromGit === 1 ? "It shows" : "They show"} here once ready for review.
         </p>
       )}
-      <form className="mb-6 grid gap-3 sm:grid-cols-[1fr_180px_180px_auto]">
-        {(status || view === "all") && <input type="hidden" name="status" value={status || "all"} />}
-        <Input name="q" defaultValue={q} placeholder="Search title or slug" aria-label="Search posts" />
-        <Select name="collection" defaultValue={collection} aria-label="Section">
-          <option value="">All sections</option>
-          <option value="blog">Articles</option>
-          <option value="news">News</option>
-          <option value="projects">Projects</option>
-        </Select>
-        <Select name="cornerstone" defaultValue={cornerstone} aria-label="Cornerstone">
-          <option value="">All posts</option>
-          <option value="1">Cornerstone only</option>
-        </Select>
-        <button type="submit" className="min-h-11 rounded-xl border border-line-strong px-4 text-sm font-semibold">Search</button>
-      </form>
+      <FilterFold
+        clearHref={href({ q: "", collection: "", cornerstone: "", page: "" })}
+        active={[
+          ...(q.trim() ? [{ label: `Contains “${q.trim()}”`, href: href({ q: "", page: "" }) }] : []),
+          ...(collection ? [{ label: `Section: ${SECTION_NAMES[collection] ?? collection}`, href: href({ collection: "", page: "" }) }] : []),
+          ...(cornerstone ? [{ label: "Cornerstone only", href: href({ cornerstone: "", page: "" }) }] : []),
+        ]}
+      >
+        <form className="grid gap-3 sm:grid-cols-[1fr_180px_180px_auto]">
+          {(status || view === "all") && <input type="hidden" name="status" value={status || "all"} />}
+          <Input name="q" defaultValue={q} placeholder="Search title or slug" aria-label="Search posts" />
+          <Select name="collection" defaultValue={collection} aria-label="Section">
+            <option value="">All sections</option>
+            <option value="blog">Articles</option>
+            <option value="news">News</option>
+            <option value="projects">Projects</option>
+          </Select>
+          <Select name="cornerstone" defaultValue={cornerstone} aria-label="Cornerstone">
+            <option value="">All posts</option>
+            <option value="1">Cornerstone only</option>
+          </Select>
+          <button type="submit" className="min-h-11 rounded-xl border border-line-strong px-4 text-sm font-semibold">Search</button>
+        </form>
+      </FilterFold>
       <BulkPosts
         trash={status === "trash"}
         rows={rows.map(({ post, author }) => ({

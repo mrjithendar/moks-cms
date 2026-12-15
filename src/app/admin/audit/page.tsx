@@ -1,5 +1,6 @@
 import Link from "@/components/admin/AdminLink";
 import { LocalTime } from "@/components/LocalTime";
+import { FilterFold } from "@/components/admin/FilterFold";
 import { AdminHeader, Card, Stat, StatusPill, Table, td, th } from "@/components/admin/ui";
 import { Button, buttonClass, Input, Select } from "@/components/ui/form";
 import { SEVERITIES } from "@/lib/audit";
@@ -104,40 +105,51 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
       </section>
 
       <h2 className="mb-3 text-lg font-semibold text-fg">Entries</h2>
-      <form className="mb-4 grid gap-2 rounded-xl border border-line bg-surface p-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_repeat(3,minmax(0,1fr))_minmax(0,1fr)_auto]" role="search" aria-label="Filter audit log">
-        <div>
-          <label className="sr-only" htmlFor="a-q">Search</label>
-          <Input id="a-q" name="q" type="search" defaultValue={filter.q} placeholder="Action, actor, target or IP" />
-        </div>
-        <div>
-          <label className="sr-only" htmlFor="a-cat">Category</label>
-          <Select id="a-cat" name="category" defaultValue={filter.category}>
-            <option value="">All categories</option>
-            {Object.entries(AUDIT_CATEGORIES).map(([k, c]) => <option key={k} value={k}>{c.label}</option>)}
-          </Select>
-        </div>
-        <div>
-          <label className="sr-only" htmlFor="a-sev">Severity</label>
-          <Select id="a-sev" name="severity" defaultValue={filter.severity}>
-            <option value="">Any severity</option>
-            {SEVERITIES.map((s) => <option key={s} value={s}>{s[0]!.toUpperCase() + s.slice(1)} and above</option>)}
-          </Select>
-        </div>
-        <div>
-          <label className="sr-only" htmlFor="a-days">Period</label>
-          <Select id="a-days" name="days" defaultValue={filter.days}>
-            {Object.entries(AUDIT_PERIODS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-          </Select>
-        </div>
-        <div>
-          <label className="sr-only" htmlFor="a-ip">IP address</label>
-          <Input id="a-ip" name="ip" defaultValue={filter.ip} placeholder="IP address" spellCheck={false} />
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button type="submit" variant="secondary">Filter</Button>
-          <Link href="/admin/audit" className={buttonClass("ghost")}>Reset</Link>
-        </div>
-      </form>
+      <FilterFold
+        clearHref="/admin/audit"
+        active={[
+          ...(filter.q ? [{ label: `Contains “${filter.q}”`, href: `/admin/audit${qs(filter, { q: "", page: "" })}` }] : []),
+          ...(filter.category ? [{ label: AUDIT_CATEGORIES[filter.category].label, href: `/admin/audit${qs(filter, { category: "", page: "" })}` }] : []),
+          ...(filter.severity ? [{ label: `${filter.severity[0]!.toUpperCase() + filter.severity.slice(1)} and above`, href: `/admin/audit${qs(filter, { severity: "", page: "" })}` }] : []),
+          ...(filter.days !== "30" ? [{ label: AUDIT_PERIODS[filter.days], href: `/admin/audit${qs(filter, { days: "", page: "" })}` }] : []),
+          ...(filter.ip ? [{ label: `IP ${filter.ip}`, href: `/admin/audit${qs(filter, { ip: "", page: "" })}` }] : []),
+        ]}
+      >
+        <form className="grid gap-2 rounded-xl border border-line bg-surface p-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_repeat(3,minmax(0,1fr))_minmax(0,1fr)_auto]" role="search" aria-label="Filter audit log">
+          <div>
+            <label className="sr-only" htmlFor="a-q">Search</label>
+            <Input id="a-q" name="q" type="search" defaultValue={filter.q} placeholder="Action, actor, target or IP" />
+          </div>
+          <div>
+            <label className="sr-only" htmlFor="a-cat">Category</label>
+            <Select id="a-cat" name="category" defaultValue={filter.category}>
+              <option value="">All categories</option>
+              {Object.entries(AUDIT_CATEGORIES).map(([k, c]) => <option key={k} value={k}>{c.label}</option>)}
+            </Select>
+          </div>
+          <div>
+            <label className="sr-only" htmlFor="a-sev">Severity</label>
+            <Select id="a-sev" name="severity" defaultValue={filter.severity}>
+              <option value="">Any severity</option>
+              {SEVERITIES.map((s) => <option key={s} value={s}>{s[0]!.toUpperCase() + s.slice(1)} and above</option>)}
+            </Select>
+          </div>
+          <div>
+            <label className="sr-only" htmlFor="a-days">Period</label>
+            <Select id="a-days" name="days" defaultValue={filter.days}>
+              {Object.entries(AUDIT_PERIODS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            </Select>
+          </div>
+          <div>
+            <label className="sr-only" htmlFor="a-ip">IP address</label>
+            <Input id="a-ip" name="ip" defaultValue={filter.ip} placeholder="IP address" spellCheck={false} />
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" variant="secondary">Filter</Button>
+            <Link href="/admin/audit" className={buttonClass("ghost")}>Reset</Link>
+          </div>
+        </form>
+      </FilterFold>
       <p className="mb-3 text-sm text-fg-subtle">{total} matching entr{total === 1 ? "y" : "ies"}. Times are local; the CSV uses UTC.</p>
 
       <Table head={<tr><th className={th}>When</th><th className={th}>Severity</th><th className={th}>Actor</th><th className={th}>Action</th><th className={th}>Target</th><th className={th}>IP / client</th><th className={th}>Details</th></tr>}>

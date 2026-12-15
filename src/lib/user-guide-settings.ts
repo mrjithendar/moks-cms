@@ -150,7 +150,7 @@ const APPEARANCE: Omit<SettingsGroup, "area" | "href">[] = [
     id: "appearance-navigation",
     title: "Navigation",
     rows: [
-      r("Menus", "Up to 8 menus; choose which one is the header menu (1–8 top-level items)."),
+      r("Menus", "Up to 8 menus, chosen from the Menu to edit select; choose which one is the header menu (1–8 top-level items)."),
       r("Menu items", "Link to pages, topics, sections, authors or https URLs; one level of sub-items; reorder with arrow buttons or drag-and-drop; indent/outdent; open in a new tab."),
       r("Previews", "Desktop and phone previews of the header menu."),
     ],
@@ -283,6 +283,11 @@ const APPEARANCE: Omit<SettingsGroup, "area" | "href">[] = [
       r("Price from (0 = on request) / Per", "The offer's starting price and unit."),
       r("Booking link for this offer (optional)"),
       r("Show it", "The call to action under articles, with its Text."),
+      r(
+        "Hire me box: show on these categories",
+        "Category slugs, separated by commas (as in /category/<slug>), whose articles show the box. Empty: no article shows it.",
+        "aws-cloud, kubernetes, devops-sre, ai-engineering, ai-agents",
+      ),
     ],
   },
   {

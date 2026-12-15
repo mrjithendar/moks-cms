@@ -3,7 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Card } from "@/components/admin/ui";
-import { Alert, Button, Field, Input } from "@/components/ui/form";
+import { SaveBar } from "@/components/admin/SaveBar";
+import { Alert, Field, Input } from "@/components/ui/form";
 
 const numOrNull = (v: string) => (v.trim() === "" ? null : Number(v));
 
@@ -67,9 +68,7 @@ export function DraftImagesCard({ initial }: { initial: { articleImages: number 
           ) : null}
         </Alert>
       )}
-      <Button type="submit" disabled={busy}>
-        {busy ? "Saving…" : "Save images in drafts"}
-      </Button>
+      <SaveBar label={busy ? "Saving…" : "Save images in drafts"} what="images in drafts" busy={busy} />
     </form>
   );
 }
