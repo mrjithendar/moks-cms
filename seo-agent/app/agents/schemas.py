@@ -284,6 +284,15 @@ class WriterInput(_In):
     feedback: str = ""
     # D-203: the documentation sites whose pages count as official sources (the docs allowlist).
     official_docs: list[str] = Field(default_factory=list)
+    # D-346 (Phase 08): how the article is written (app/flows/writing.py WRITING_FORMATS), the author's own first-hand
+    # notes (the only basis for first-person experience), the examples and diagrams the brief asks for, and, to rewrite
+    # only some sections of current_draft, their headings (the writer then returns those sections and nothing else).
+    format: str = ""
+    format_guide: str = ""
+    author_notes: str = ""
+    code_examples: list[str] = Field(default_factory=list)
+    diagrams: list[str] = Field(default_factory=list)
+    sections_to_rewrite: list[str] = Field(default_factory=list)
 
 
 FACT_CHECK_KINDS = ("unsupported", "not_run", "author_confirm", "editor_note")
@@ -301,6 +310,31 @@ class FactCheckItem(_Out):
     @classmethod
     def _kind(cls, v: Any) -> str:
         return _one_of(v, FACT_CHECK_KINDS, "unsupported")
+
+
+IMAGE_PURPOSES = ("cover", "diagram", "screenshot", "illustration")
+
+
+class ImageRequirement(_Out):
+    """An image the article needs (D-346): what it shows, where (`section` is an H2 of the article, empty for the cover)
+    and its alt text. The editor and the image flow read these; nothing is generated from them here."""
+
+    purpose: str = "illustration"
+    section: str = ""
+    description: str = ""
+    alt_text: str = ""
+
+    @field_validator("purpose", mode="before")
+    @classmethod
+    def _purpose(cls, v: Any) -> str:
+        return _one_of(v, IMAGE_PURPOSES, "illustration")
+
+
+class SectionText(_Out):
+    """One rewritten section (D-346): its H2 heading as it stands in current_draft, and its new body (no H2)."""
+
+    heading: str = ""
+    body_mdx: str = ""
 
 
 class WriterOutput(_Out):
@@ -322,6 +356,8 @@ class WriterOutput(_Out):
     category: str = ""
     tags: list[str] = Field(default_factory=list)
     source_references: list[SourceReference] = Field(default_factory=list)
+    image_requirements: list[ImageRequirement] = Field(default_factory=list)  # D-346
+    sections: list[SectionText] = Field(default_factory=list)  # D-346: only when sections_to_rewrite was given
 
     @field_validator("needs_fact_check", mode="before")
     @classmethod

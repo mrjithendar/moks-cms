@@ -59,6 +59,10 @@ TASK_KINDS: frozenset[str] = frozenset(
         "quality-review",
         "performance-analysis",
         "reporting",
+        # D-346: the writer's content formats (app/flows/writing.py) tag the parts they need.
+        "architecture",
+        "examples",
+        "troubleshooting",
     }
 )
 SEMVER_RE = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")

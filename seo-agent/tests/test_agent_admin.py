@@ -144,10 +144,9 @@ async def test_assignments_keep_dependencies_and_per_agent_limits() -> None:
         await reg.set_assignment("content-quality-review", VA, True, "owner")
     with pytest.raises(registry_mod.AssignmentError, match="technical-diagram-review requires image-seo"):
         await reg.set_assignment("image-seo", VA, False, "owner")
-    await reg.set_assignment("content-research", WRITER, True, "owner")
-    await reg.set_assignment("fact-checking", WRITER, True, "owner")
+    # The writer already has six skills (D-346): a seventh is refused.
     with pytest.raises(registry_mod.AssignmentError, match="at most 6"):
-        await reg.set_assignment("content-quality-review", WRITER, True, "owner")
+        await reg.set_assignment("content-research", WRITER, True, "owner")
     with pytest.raises(registry_mod.AssignmentError, match="unknown agent"):
         await reg.set_assignment("fact-checking", "editorial_intelligence.ghost", True, "owner")
     with pytest.raises(registry_mod.UnknownSkill):

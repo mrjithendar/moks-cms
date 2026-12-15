@@ -235,6 +235,66 @@ async function startDrafting(calendarId: string, postId: string, actor: Actor, o
   return { orchestrator: "crewai" as const, draftId: d.id, runId: r.run_id, flow };
 }
 
+/**
+ * D-346, Calendar "Rewrite sections": draft_topic_flow rewrites only the picked H2 sections of the item's written draft,
+ * from the item's latest research brief, and the web app splices each one into the post as it is when the run saves
+ * (editorial/sections.ts), so the person's edits elsewhere stay. A section edited while the crew writes is not replaced.
+ * The post must be a draft or in review: a scheduled post is unscheduled by the person first, as the rewrite is new
+ * text to review.
+ */
+export async function startSectionRewrite(calendarId: string, headings: string[], actor: Actor, instructions: string | null, deps: AgentDeps = {}) {
+  await refuseGitItem(calendarId);
+  if ((await orchestrator(deps)) === "legacy") throw new CalendarError("Rewriting sections needs the SEO agent, and it is disabled (Settings → Integrations → SEO agent).", 409);
+  const { SECTIONS_MAX, findSection, sectionHash, splitSections } = await import("../editorial/sections");
+  const picked = [...new Map(headings.map((h) => [h.trim().toLowerCase(), h.trim()])).values()].filter(Boolean);
+  if (!picked.length || picked.length > SECTIONS_MAX) throw new CalendarError(`Pick 1 to ${SECTIONS_MAX} sections to rewrite.`, 400);
+  const item = await getItem(calendarId);
+  if (!item) throw new CalendarError("Calendar item not found.", 404);
+  if (item.draft === "writing") throw new CalendarError("The SEO agent is already writing this draft.", 409);
+  if (item.draft === "scheduled") throw new CalendarError("This post is scheduled. Unschedule it before rewriting sections, then review the new text and schedule it again.", 409);
+  if (item.draft !== "ready" || !item.postId) throw new CalendarError("Only a written draft has sections to rewrite. Generate the draft first.", 409);
+  const db = await getDb();
+  const [post] = rowsOf<{ body: string | null; status: string }>(await db.execute(sql`select body, status from post where id = ${item.postId} and deleted_at is null`));
+  if (!post || !["draft", "review"].includes(post.status)) throw new CalendarError("Only a draft or in-review post can have sections rewritten.", 409);
+  const { CURRENT_DRAFT_CHARS } = await import("./callbacks");
+  const body = String(post.body ?? "");
+  // The writer reads the current draft for context; past what it can read it would write sections blind.
+  if (body.length > CURRENT_DRAFT_CHARS) throw new CalendarError(`This draft is longer than the ${CURRENT_DRAFT_CHARS.toLocaleString("en-US")} characters the writer can read. Edit it by hand.`, 409);
+  const sections = splitSections(body);
+  const targets = picked.map((h) => {
+    const s = findSection(sections, h);
+    if (!s) throw new CalendarError(`The draft has no single section headed “${h.slice(0, 120)}”.`, 409);
+    return { heading: s.heading, base_hash: sectionHash(s.text) };
+  });
+  const open = await openDraft(db, item.postId);
+  if (open?.status === "generating") throw new CalendarError("The SEO agent is already writing this draft.", 409);
+  if (open && ["scheduled", "publishing"].includes(open.status)) throw new CalendarError("This draft is approved and waiting to publish.", 409);
+  if (open) await db.execute(sql`update seo_drafts set status = 'superseded', failure_reason = 'Replaced by a new run (Rewrite sections).', updated_at = now() where id = ${open.id}`);
+  const base = await loadBase(db, item.postId);
+  const d = await reserveDraft(db, item.postId, base, "sections", { kind: "new_article", threadManaged: true, calendarId });
+  // The item's notes stay as they were while the sections are written, and if the rewrite fails (handoff.ts
+  // crewNotesForPost and the Calendar read the newest draft row); the save then keeps those still about the post.
+  await db.execute(sql`
+    update seo_drafts d set flags = prev.flags, document = prev.document
+    from (select flags, document from seo_drafts where calendar_id = ${calendarId} and kind = 'new_article' and id <> ${d.id} order by created_at desc limit 1) prev
+    where d.id = ${d.id}`);
+  const inputs: Record<string, unknown> = { calendar_id: calendarId, draft_id: d.id, article_id: item.postId, sections: targets };
+  const asked = instructions?.trim().slice(0, 1500);
+  if (asked) inputs.feedback = `Rewrite only the sections listed in sections_to_rewrite. The editor asks: ${asked}`.slice(0, FEEDBACK_MAX);
+  let r: Awaited<ReturnType<typeof kickoff>>;
+  try {
+    r = await kickoff(SECTIONS_FLOW, inputs, { actor: actor.label }, deps);
+  } catch (e) {
+    const why = `The SEO agent did not start rewriting: ${e instanceof Error ? e.message : String(e)}`.slice(0, 1000);
+    await db.execute(sql`update seo_drafts set status = 'generation_failed', failure_reason = ${why}, updated_at = now() where id = ${d.id} and status = 'generating'`);
+    throw e;
+  }
+  return { orchestrator: "crewai" as const, draftId: d.id, runId: r.run_id, flow: SECTIONS_FLOW, sections: targets.map((t) => t.heading) };
+}
+
+/** The flow a section rewrite runs (D-346): the writer only, from the item's latest research brief. */
+export const SECTIONS_FLOW = "draft_topic_flow" as const;
+
 /** The flow every calendar draft and Improve starts with (D-197: research first is the only path). */
 export const DRAFTING_FLOW = "content_research_agent_flow" as const;
 

@@ -26,7 +26,7 @@ profiles:
   content_writer:
     title: Content Writer
     bind: [editorial_intelligence.writer]
-    skills: [editorial-writing, seo-content-optimization, internal-linking, image-seo]
+    skills: [editorial-writing, technical-accuracy, technical-formats, seo-content-optimization, internal-linking, image-seo]
 
   seo_strategist:
     title: SEO Strategist
@@ -52,4 +52,4 @@ profiles:
   editorial_quality_reviewer:
     title: Editorial Quality Reviewer
     bind: [editorial_intelligence.quality_reviewer]
-    skills: [fact-checking, content-quality-review, seo-content-optimization]
+    skills: [fact-checking, content-quality-review, technical-accuracy, seo-content-optimization]

@@ -33,12 +33,13 @@ crews have no code execution, so `scripts/` and `assets/` are refused). At most 
 references, and no `<skill>` tags.
 
 Task kinds: `research`, `fact-check`, `strategy`, `planning`, `writing`, `revision`, `seo`, `internal-linking`,
-`image`, `diagram`, `visual-audit`, `quality-review`, `performance-analysis`, `reporting`.
+`image`, `diagram`, `visual-audit`, `quality-review`, `performance-analysis`, `reporting`, and (D-346) `architecture`,
+`examples`, `troubleshooting`, which draft_topic_flow adds from the article's writing format.
 
 The skills are in `app/` because the runner image (`seo-agent/Dockerfile`) copies only `app/`; flow runs execute in
 their own pods (D-114).
 
-## The ten skills and who gets them
+## The twelve skills and who gets them
 
 `seo-agent/app/data/skill_assignments.yaml` binds profiles to crew agents (`<crew>.<agent>` or `<crew>.*`, matched as
 D-96 matches skills). The agents are Phase 3's (D-175, `app/agents/`):
@@ -47,15 +48,18 @@ D-96 matches skills). The agents are Phase 3's (D-175, `app/agents/`):
 |---|---|---|
 | Editorial Researcher | `editorial_intelligence.researcher` | content-research, fact-checking |
 | Editorial Strategist | `editorial_intelligence.strategist` | content-research, seo-content-optimization |
-| Content Writer | `editorial_intelligence.writer` | editorial-writing, seo-content-optimization, internal-linking, image-seo |
+| Content Writer | `editorial_intelligence.writer` | editorial-writing, technical-accuracy, technical-formats, seo-content-optimization, internal-linking, image-seo |
 | SEO Strategist | `editorial_intelligence.seo_strategist` | seo-content-optimization, seo-performance-analysis, internal-linking |
 | Visual Auditor | `visual_quality.visual_auditor` | image-seo, technical-diagram-review |
 | Content Performance Analyst | `performance_intelligence.performance_analyst` | content-performance-analysis, seo-performance-analysis |
-| Editorial Quality Reviewer | `editorial_intelligence.quality_reviewer` | fact-checking, content-quality-review, seo-content-optimization |
+| Editorial Quality Reviewer | `editorial_intelligence.quality_reviewer` | fact-checking, content-quality-review, technical-accuracy, seo-content-optimization |
 | Diagram Writer (D-209) | `visual.diagram_writer` | image-seo, technical-diagram-review |
 
 Dependencies: internal-linking requires seo-content-optimization; technical-diagram-review requires image-seo;
-content-quality-review requires fact-checking. The older crews (editorial, optimization, news, report, promotion) get
+content-quality-review requires fact-checking. technical-accuracy (accuracy, research synthesis, evidence-backed
+conclusions) and technical-formats (architecture descriptions, practical examples, troubleshooting) came with D-346; with
+six registry skills the writer is at the per-agent limit, so an admin skill bound to it may not fit (the run log says
+which was left out, `crew_skill_skipped`). The older crews (editorial, optimization, news, report, promotion) get
 no registry skills until a profile binds them.
 
 A skill can be pinned in a profile: `fact-checking@1` (any 1.x.y), `@1.2` (1.2.z) or `@1.2.3`. An installed version
@@ -98,11 +102,11 @@ kinds load which skills:
 |---|---|
 | Editorial Researcher | content-research: `research` `strategy` `planning`; fact-checking: `fact-check` `research` `quality-review` |
 | Editorial Strategist | content-research: as above; seo-content-optimization: `seo` `strategy` `planning` `writing` `revision` `quality-review` |
-| Content Writer | editorial-writing: `writing` `revision`; seo-content-optimization: as above; internal-linking: `internal-linking` `writing` `revision` `seo`; image-seo: `image` `visual-audit` `writing` |
+| Content Writer | editorial-writing: `writing` `revision`; technical-accuracy: `writing` `revision` `fact-check` `quality-review`; technical-formats: `architecture` `examples` `troubleshooting`; seo-content-optimization: as above; internal-linking: `internal-linking` `writing` `revision` `seo`; image-seo: `image` `visual-audit` `writing` |
 | SEO Strategist | seo-content-optimization, internal-linking: as above; seo-performance-analysis: `performance-analysis` `seo` `reporting` |
 | Visual Auditor | image-seo: as above; technical-diagram-review: `diagram` `visual-audit` |
 | Content Performance Analyst | content-performance-analysis: `performance-analysis` `reporting` `planning`; seo-performance-analysis: as above |
-| Editorial Quality Reviewer | fact-checking, seo-content-optimization: as above; content-quality-review: `quality-review` `revision` |
+| Editorial Quality Reviewer | fact-checking, technical-accuracy, seo-content-optimization: as above; content-quality-review: `quality-review` `revision` |
 | Diagram Writer | technical-diagram-review (and image-seo, which it requires): its runs are tagged `task:diagram` |
 
 A skill that requires another brings it along (internal-linking → seo-content-optimization, technical-diagram-review

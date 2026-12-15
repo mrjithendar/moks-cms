@@ -119,7 +119,7 @@ async def test_skills_reach_the_agent_by_its_crew_key_only() -> None:
     llm.queue("crew", final(decision_json([NEWS])))
     r = await run_agent("strategist", strategist_input(), deps(llm, web)[0])
     # The skill registry's skills for the Editorial Strategist (D-177) first, then the admin's (D-96).
-    assert r.metadata.skills == sorted(["content-research@1.0.0", "seo-content-optimization@1.0.0", "freshness-rule@v1", "query-rule@v1"])
+    assert r.metadata.skills == sorted(["content-research@1.0.0", "seo-content-optimization@1.1.0", "freshness-rule@v1", "query-rule@v1"])
     system = "\n".join(llm.calls[0].cached_system)
     assert "Judge freshness from first_seen." in system and "OLD CREW ONLY." not in system
     assert '<skill name="content-research">' in system and '<skill name="seo-content-optimization">' in system

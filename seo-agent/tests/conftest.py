@@ -68,6 +68,8 @@ class FakeWebApp:
     custom_flow_rows: list[dict[str, Any]] = field(default_factory=list)
     custom_drafts: list[dict[str, Any]] = field(default_factory=list)
     rejected: list[tuple[str, str | None]] = field(default_factory=list)
+    # D-346 Rewrite sections: answers POST /calendar/{id}/sections gives in order (then the default: a clean dry run, a save).
+    sections_answers: list[dict[str, Any]] = field(default_factory=list)
     notes: list[tuple[str, str]] = field(default_factory=list)
     reports: dict[str, dict[str, Any]] = field(default_factory=dict)
     pdfs: dict[str, bytes] = field(default_factory=dict)
@@ -190,6 +192,15 @@ class FakeWebApp:
         out = body.get("output") or {"changes": []}
         changes = [{"id": f"c{i + 1}", "type": c["type"], "before": c["before"], "after": c["after"], "decision": "pending", "flags": []} for i, c in enumerate(out.get("changes", []))]
         return {"errors": errs, "flags": [], "changes": changes}
+
+    async def save_sections(self, calendar_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        self.calls.append(("save_sections", body))
+        if self.sections_answers:
+            return self.sections_answers.pop(0)
+        if body.get("dryRun"):
+            return {"ok": False, "dryRun": True, "errors": [], "flags": [], "conflicts": []}
+        self.drafts[body["draftId"]] = {"status": "superseded", "document": body.get("document")}
+        return {"ok": True, "version": 7, "replaced": [x["heading"] for x in body.get("sections") or []]}
 
     async def save_draft(self, draft_id: str, body: dict[str, Any]) -> dict[str, Any]:
         self.calls.append(("save", draft_id))
