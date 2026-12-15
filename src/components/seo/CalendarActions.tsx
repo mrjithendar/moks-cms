@@ -107,8 +107,8 @@ export function CalendarActions({ item, linkablePosts = [], today }: { item: Cal
         {item.postId && !published && <Link className={buttonClass("secondary", "sm")} href={`/admin/posts/${item.postId}`}>Open draft</Link>}
         {published && item.postPath && <Link className={buttonClass("secondary", "sm")} href={item.postPath} target="_blank" rel="noopener">View post</Link>}
         {published && item.postId && <Link className={buttonClass("ghost", "sm")} href={`/admin/posts/${item.postId}`}>Edit post</Link>}
-        {published && <Link className={buttonClass("ghost", "sm")} href="/admin/promotion">Promote</Link>}
-        {published && <Link className={buttonClass("ghost", "sm")} href="/admin/review">Review / optimize</Link>}
+        {published && <Link className={buttonClass("ghost", "sm")} href="/admin/calendar?pshow=strategies#promotion">Promote</Link>}
+        {published && <Link className={buttonClass("ghost", "sm")} href="/admin/calendar?vshow=unreviewed#review-queue">Review / optimize</Link>}
         {item.draft === "writing" && (
           <span className="text-sm text-violet-700 dark:text-violet-300">
             The SEO agent is writing the draft{item.agentRunStep ? ` (${STEP_LABEL[item.agentRunStep] ?? item.agentRunStep})` : ""}. This page refreshes automatically when it finishes.

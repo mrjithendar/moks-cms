@@ -51,7 +51,7 @@ describe("the Settings area's sections", () => {
     ];
     for (const [file, section] of pages) expect(read(file), file).toContain(`<SettingsElsewhere href={settingsHref("${section}")}>`);
     expect(read("src/app/admin/cache/page.tsx")).toContain('settingsHref("cloudflare")');
-    expect(read("src/app/admin/(growth)/promotion/page.tsx")).toContain('if (sp.tab === "settings") redirect(settingsHref("promotion"));');
+    expect(read("src/app/admin/(growth)/promotion/page.tsx")).toContain('=== "settings") redirect(settingsHref("promotion"));');
     expect(read("src/app/admin/crewai/config/page.tsx")).toContain('if (sp.tab === "settings") redirect(settingsHref("crewai-repository"));');
   });
 });

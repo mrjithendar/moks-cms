@@ -15,6 +15,9 @@ import { FAILED_STATES, STATE_LABELS, type PipelineState } from "@/lib/editorial
 import { FIELD_LABELS, LIFECYCLE_FIELDS, LIFECYCLE_LABELS } from "@/lib/editorial/lifecycle";
 import { pipelineRows, type PipelineRow } from "@/lib/editorial/overview";
 import { PublicationPanel } from "@/components/editorial/PublicationPanel";
+import { QualityPanel } from "@/components/editorial/QualityPanel";
+import { getQualityReport, type QualityReport } from "@/lib/editorial/quality/report";
+import { QualityError } from "@/lib/editorial/quality/service";
 import { ApiButton } from "@/components/seo/ApiButton";
 import { buttonClass } from "@/components/ui/form";
 import { readTopics, type TopicRow } from "@/lib/editorial/topic-lifecycle";
@@ -159,6 +162,27 @@ function TopicBrief({ brief }: { brief: Record<string, unknown> }) {
 const QUALITY_STATES: ReadonlySet<PipelineState> = new Set(["images_generated", "ready_for_review", "validation_failed", "content_validated", "scheduled"]);
 
 /**
+ * The item's quality report (D-180; was its own page, /admin/calendar/pipeline/{id}, until D-314): the gates, the visual
+ * audit, and Approve / Check again, with the same checks as before.
+ */
+function QualityPart({ id, report, postId, open }: { id: string; report: QualityReport; postId: string | null; open: boolean }) {
+  return (
+    <section id={`quality-${id}`} className="scroll-mt-24">
+      <Part title="Quality checks and approval" open={open}>
+        {postId && (
+          <p className="mb-2">
+            <Link className="underline" href={`/admin/posts/${postId}`}>
+              Preview / edit the article
+            </Link>
+          </p>
+        )}
+        <QualityPanel report={report} />
+      </Part>
+    </section>
+  );
+}
+
+/**
  * Where the item is in the pipeline (what Editorial → Pipeline showed per item before D-313): its state and since
  * when, the five lifecycle fields, images and cover, the quality report or review, the writing run, and the
  * publication panel (loaded when opened).
@@ -184,9 +208,9 @@ function PipelinePart({ r, tz }: { r: PipelineRow; tz: string }) {
       </p>
       <div className="mt-2 flex flex-wrap gap-2">
         {r.postId && QUALITY_STATES.has(r.state) && (
-          <Link className={buttonClass(r.state === "ready_for_review" ? "primary" : "secondary", "sm")} href={`/admin/calendar/pipeline/${r.id}`}>
+          <a className={buttonClass(r.state === "ready_for_review" ? "primary" : "secondary", "sm")} href={`#quality-${r.id}`}>
             {r.state === "ready_for_review" ? "Review" : "Quality report"}
-          </Link>
+          </a>
         )}
         {r.state === "image_generation_failed" && <ApiButton url={`/api/admin/editorial/items/${r.id}`} body={{ action: "retry_images" }} label="Retry images" />}
         {running && r.runId && <ApiButton url={`/api/admin/crewai/runs/${r.runId}`} body={{ action: "cancel" }} label="Cancel writing run" variant="ghost" confirm="Stop this writing run? The draft is marked failed; you can generate it again." />}
@@ -214,7 +238,7 @@ function pendingNote(i: CalendarItem): string | null {
 }
 
 type Option = { slug: string; label: string };
-type CalendarData = { item: CalendarItem; pipeline: PipelineRow | null; categories: Option[]; owners: { id: string; name: string }[]; linkablePosts: LinkablePostOption[]; published: { id: string; title: string; path: string | null }[] };
+type CalendarData = { item: CalendarItem; pipeline: PipelineRow | null; quality: QualityReport | null; categories: Option[]; owners: { id: string; name: string }[]; linkablePosts: LinkablePostOption[]; published: { id: string; title: string; path: string | null }[] };
 
 function CalendarRecord({ data, tz, today }: { data: CalendarData; tz: string; today: string }) {
   const { item, categories, owners, linkablePosts, published } = data;
@@ -299,6 +323,7 @@ function CalendarRecord({ data, tz, today }: { data: CalendarData; tz: string; t
         </Part>
       )}
       {data.pipeline && <PipelinePart r={data.pipeline} tz={tz} />}
+      {data.pipeline && data.quality && <QualityPart id={data.pipeline.id} report={data.quality} postId={data.pipeline.postId} open={data.pipeline.state === "ready_for_review"} />}
       {item.postId && (
         <Part title={item.phase === "published" ? "Publication and performance" : "Publication"}>
           <p>
@@ -348,7 +373,15 @@ export async function loadRecordDetails(row: WorkspaceRow): Promise<RecordDetail
             .then((r) => rowsOf<CalendarData["published"][number]>(r)),
       pipelineRows(db, { id: item.id }).then((r) => r[0] ?? null),
     ]);
-    calendar = { item, pipeline, categories, owners, linkablePosts, published };
+    // The quality report only where the old Pipeline page offered it (a post in a state that has gates to show).
+    const quality =
+      pipeline?.postId && QUALITY_STATES.has(pipeline.state)
+        ? await getQualityReport(item.id).catch((e) => {
+            if (e instanceof QualityError && e.status === 404) return null;
+            throw e;
+          })
+        : null;
+    calendar = { item, pipeline, quality, categories, owners, linkablePosts, published };
   }
   return { calendar, topic, categories, stages: summarizeStages(records.runs, records.events) };
 }

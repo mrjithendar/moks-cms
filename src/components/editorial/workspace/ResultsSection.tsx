@@ -43,11 +43,12 @@ const date = (iso: string, tz: string) => new Date(iso).toLocaleDateString("en-G
 const dayLabel = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-GB", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" });
 
 const DEFAULTS: ResultsQuery = { period: "all", source: "", category: "", collection: "", metric: "clicks", sort: "published", dir: "desc" };
-/** The section's address with some values changed: the Calendar's other keys are kept; defaults are left out. */
+/** The section's address with some values changed: the Calendar's other keys are kept; defaults other than the period are left out. */
 function hrefOf(q: ResultsQuery, patch: Partial<ResultsQuery>, keep: Record<string, string>) {
   const next = { ...q, ...patch };
   const params = new URLSearchParams(keep);
-  for (const [k, v] of Object.entries(next)) if (v && v !== DEFAULTS[k as keyof ResultsQuery]) params.set(RESULTS_KEYS[k as keyof ResultsQuery], v);
+  // The period is always set, so a link inside the section keeps it open (its keys are what opens it).
+  for (const [k, v] of Object.entries(next)) if (v && (k === "period" || v !== DEFAULTS[k as keyof ResultsQuery])) params.set(RESULTS_KEYS[k as keyof ResultsQuery], v);
   const s = params.toString();
   return `/admin/calendar${s ? `?${s}` : ""}#results`;
 }
