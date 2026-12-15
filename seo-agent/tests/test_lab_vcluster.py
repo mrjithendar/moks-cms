@@ -1,4 +1,4 @@
-"""A throwaway vCluster per lab run (D-302, D-324, KAN-130): how a run asks, the slot namespace it takes, the objects
+"""A throwaway vCluster per lab run (D-302, D-325, KAN-130): how a run asks, the slot namespace it takes, the objects
 made there and their owner, the kubeconfig the pod gets, the wait, the delete after the run and of leftovers, the runner and the flow."""
 
 from __future__ import annotations

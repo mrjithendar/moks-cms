@@ -42,5 +42,5 @@
   control plane's certificate covers (`.svc` is not in it).
 - **Writer.** While both settings are set, the lab note says how to ask, that KUBECONFIG is set, the cluster is empty,
   starts in about a minute, has no internet and takes a run slot, and to ask only when a block needs a cluster.
-- **Since D-324 (2026-12-15).** Each cluster runs in a slot namespace of its own, `moks-lab-1`..`moks-lab-4`
+- **Since D-325 (2026-12-15).** Each cluster runs in a slot namespace of its own, `moks-lab-1`..`moks-lab-4`
   (`SEO_LAB_VCLUSTER_NAMESPACES`): vCluster refuses a second cluster in one namespace.

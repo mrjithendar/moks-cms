@@ -1,4 +1,4 @@
-## Lab: one slot namespace per vCluster (D-324, KAN-130, 2026-12-15)
+## Lab: one slot namespace per vCluster (D-325, KAN-130, 2026-12-15)
 
 - `seo-agent/app/execution/lab_vcluster.py`: `parse_namespaces`, `slot_in_use`, the template's namespace in the
   kubeconfig server replaced by the slot.

@@ -656,7 +656,7 @@ class LabManager:
         self.research_timeout_s = research_timeout_s
         self._research: dict[str, Any] = {}  # job_id → app.lab_research.ResearchJob while the run is open
         # D-302 (KAN-130): a throwaway vCluster per run that asks for one, each in a slot namespace of its own
-        # (moks-lab-1..4, D-324: vCluster refuses two clusters in one namespace). Both set = on; either empty = a run
+        # (moks-lab-1..4, D-325: vCluster refuses two clusters in one namespace). Both set = on; either empty = a run
         # that asks does not start ("the lab has no vCluster set up").
         self.vcluster_namespaces = (
             parse_namespaces(vcluster_namespaces) if isinstance(vcluster_namespaces, str) else tuple(dict.fromkeys(n.strip() for n in vcluster_namespaces if n.strip()))
@@ -745,7 +745,7 @@ class LabManager:
         if self.vcluster_template is None:
             return []
         found: list[tuple[str, dict[str, Any]]] = []
-        for ns in self.vcluster_namespaces:  # every slot namespace (D-324)
+        for ns in self.vcluster_namespaces:  # every slot namespace (D-325)
             try:
                 found += [(ns, svc) for svc in await self.kube.list_objects("/api/v1", "services", ns, f"{MANAGED_BY}={MANAGER},{VCLUSTER_LABEL}")]
             except Exception as e:
@@ -991,7 +991,7 @@ class LabManager:
         labels = {MANAGED_BY: MANAGER, **({LAB_STARTER_LABEL: self.starter} if self.starter else {})}
         loop = asyncio.get_running_loop()
         began = loop.time()
-        # D-324: one slot namespace per cluster. Waiting for a free one shares the cluster's start time.
+        # D-325: one slot namespace per cluster. Waiting for a free one shares the cluster's start time.
         slot = await self._take_vcluster_slot(began + self.start_timeout_s)
         if slot is None:
             _ev(logging.WARNING, "lab_vcluster_no_slot", f"no vCluster slot free for {self.start_timeout_s} s (SEO_LAB_VCLUSTER_NAMESPACES); the run does not start", vcluster=name)
@@ -1029,7 +1029,7 @@ class LabManager:
             self._vcluster_held.discard(slot)
 
     async def _take_vcluster_slot(self, deadline: float, poll_s: float = 2.0) -> str | None:
-        """D-324: a free slot namespace, marked held by this process, or None when none was free by `deadline` (loop
+        """D-325: a free slot namespace, marked held by this process, or None when none was free by `deadline` (loop
         time). Free = not held here and slot_in_use says no; a namespace that cannot be read counts as busy."""
         loop = asyncio.get_running_loop()
         waited = False

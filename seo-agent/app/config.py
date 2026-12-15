@@ -318,7 +318,7 @@ class Settings:
     lab_large_cpu: str = LAB_LARGE_CPU
     lab_large_memory: str = LAB_LARGE_MEMORY
     # D-302 (KAN-130): a throwaway vCluster per run that asks for one (cluster="vcluster"), made from this template in
-    # one of these slot namespaces (D-324, owner 2026-12-14: moks-lab-1..4, one cluster per namespace, as many as
+    # one of these slot namespaces (D-325, owner 2026-12-14: moks-lab-1..4, one cluster per namespace, as many as
     # SEO_LAB_EMULATOR_MAX_RUNS). SEO_LAB_VCLUSTER_NAMESPACES (comma-separated); the older SEO_LAB_VCLUSTER_NAMESPACE
     # (one namespace) is read when it is unset. Both set = on; no code defaults.
     lab_vcluster_template: str = ""

@@ -1,4 +1,4 @@
-"""A throwaway Kubernetes cluster per lab run: one vCluster in a slot namespace of its own (D-302, D-324, KAN-130).
+"""A throwaway Kubernetes cluster per lab run: one vCluster in a slot namespace of its own (D-302, D-325, KAN-130).
 
 A sandbox run asks with the fence attribute `cluster="vcluster"` or `lab:cluster=vcluster` in the command (a shell
 comment is fine), the tag style of `lab:size=large` (D-288). Before the run's Job the manager makes one vCluster

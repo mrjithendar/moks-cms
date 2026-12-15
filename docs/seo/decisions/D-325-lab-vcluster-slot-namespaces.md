@@ -1,4 +1,4 @@
-## D-324 Lab: one slot namespace per vCluster, moks-lab-1..moks-lab-4 (KAN-130, 2026-12-15)
+## D-325 Lab: one slot namespace per vCluster, moks-lab-1..moks-lab-4 (KAN-130, 2026-12-15)
 
 - **Why.** Owner decision 2026-12-14, after two concurrent cluster runs both crash-looped: vCluster 0.38 refuses a second
   virtual cluster in one namespace ("there is already a virtual cluster in namespace moks-lab; creating multiple
