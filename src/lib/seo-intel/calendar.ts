@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { z } from "zod";
+import { WRITING_FORMAT_KEYS } from "../editorial/writing";
 import { getDb, type Db } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { site } from "@/config/site";
@@ -110,6 +111,8 @@ export const briefPatch = z
     primaryKeyword: text(120),
     /** The author's own first-hand material for the writer (what was built, real commands, results, opinions). */
     authorNotes: text(6000),
+    /** D-346: the content format the writer uses (lib/editorial/writing.ts); empty: the writer infers it. */
+    format: z.union([z.enum(WRITING_FORMAT_KEYS), z.literal("")]),
   })
   .partial()
   .strict();

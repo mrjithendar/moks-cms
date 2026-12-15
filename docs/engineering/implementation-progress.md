@@ -35,7 +35,7 @@ Last updated: 2026-12-15 20:45 UTC.
 | 05 | Topic validation and ranking | In progress | None yet |
 | 06 | Intelligent editorial scheduling | Not started | None |
 | 07 | Evidence-driven content research | In progress | #583; moks-rag #49 |
-| 08 | Engineering-grade content writing | In progress | None yet |
+| 08 | Engineering-grade content writing | In progress | #584 |
 | 09 | Content-aware visual generation | In progress | None yet |
 | 10 | Engineering Lab verification | Not started | None |
 | 11 | Content quality and factual accuracy | Not started | None |
@@ -269,18 +269,33 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 
 - **Phase name:** Engineering-grade content writing
 - **Status:** In progress
-- **Original requirements:** Writing that meets engineering standards; focus keyword and source-reference failures
-  seen live become pre-save checks the writer can fix (Phase 01 row 20).
-- **Completed requirements:** None merged yet.
-- **Outstanding requirements:** All.
-- **Related PR numbers:** None yet
-- **Commit SHA:** None
-- **Tests executed:** None recorded
-- **CI status:** None
-- **Deployment status:** None
+- **Original requirements:** Writing that meets engineering standards for a global technical audience; ten
+  configurable content formats; reusable writing skills; no generic intros, filler, keyword stuffing, invented
+  first-hand experience, unsourced numbers or production claims; metadata and image requirements generated and
+  validated; editors can regenerate chosen sections without losing manual edits; writing preferences and skills in
+  one place; evaluation on a representative sample with human-reviewed criteria. Focus keyword and source-reference
+  failures seen live become pre-save checks the writer can fix (Phase 01 row 20).
+- **Completed requirements:** In #584 (D-346): ten writing formats (`seo-agent/app/flows/writing.py`), chosen in the
+  Calendar item's Brief or inferred; deterministic writing checks before save (evidence, SEO and style issues; serious
+  ones go back to the writer once); skills `technical-accuracy` and `technical-formats` added and `editorial-writing`
+  2.0.0, `seo-content-optimization` 1.1.0 updated, assigned to the writer and reviewer; image requirements in the
+  writer output; Calendar "Rewrite sections" (up to five sections, base-hash conflict check, the rest of the post
+  untouched, no image run); eval of the checks on the 136 published articles (1 flagged, $0). The focus keyword and
+  source-reference pre-save checks already existed in `draft_topic_flow` before this phase and are not counted here.
+- **Outstanding requirements:** Human-reviewed scoring of AI-written drafts (needs live runs that spend LiteLLM
+  budget; checklist in `docs/engineering/content-writing.md`); the image planner does not yet use the writer's image
+  requirements.
+- **Related PR numbers:** #584
+- **Commit SHA:** Recorded after merge
+- **Tests executed:** seo-agent ruff, mypy (184 files), pytest 1864 passed / 25 skipped, skill registry validate
+  (12 skills); web lint, typecheck, vitest 3148 passed / 1 skipped, build. New: `seo-agent/tests/test_writing.py`,
+  `seo-agent/tests/test_section_rewrite.py`, `tests/editorial-sections.test.ts`.
+- **CI status:** All required jobs passed on the PR head before merge; merged-change run recorded after merge
+- **Deployment status:** None yet
 - **Production verification:** None
-- **Remaining risks:** None recorded
-- **Owner decisions required:** None recorded
+- **Remaining risks:** The writer is at the six-skill limit, so an admin-added skill for it is skipped (logged as
+  `crew_skill_skipped`); first-person checks flag articles without author notes (59 of 136 published ones would).
+- **Owner decisions required:** Whether to spend LiteLLM budget on scoring the first ten AI-written drafts.
 
 ## Phase 09: Content-aware visual generation
 

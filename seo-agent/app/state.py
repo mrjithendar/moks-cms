@@ -92,11 +92,21 @@ class ContentResearchInput(ResearchDraftInput):
     notes: str | None = Field(default=None, max_length=2000)
 
 
+class SectionTarget(_In):
+    """D-346: one H2 section of a post to rewrite, by its heading and the hash of its text when it was picked
+    (src/lib/editorial/sections.ts sectionHash): the web app applies the rewrite only while the section is unchanged."""
+
+    heading: str = Field(min_length=1, max_length=200)
+    base_hash: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
 class DraftTopicInput(ContentResearchInput):
     """draft_topic_flow (D-179): the brief to write from (empty: the item's latest), and the feedback of the run that
-    researched it (D-197)."""
+    researched it (D-197). With `sections` (D-346, the Calendar's Rewrite sections) only those sections of the post are
+    rewritten, from the item's latest brief, and spliced into the post as it is when they are saved."""
 
     research_id: str | None = Field(default=None, pattern=UUID)
+    sections: list[SectionTarget] = Field(default_factory=list, max_length=5)
 
 
 class PublishInput(_In):
@@ -253,6 +263,8 @@ class DraftTopicState(RunState):
     unsupported: list[str] = Field(default_factory=list)  # D-205: the last draft's unsupported claims
     gap_checked: bool = False  # D-205: the gap check ran (once per run)
     gap_rewrites: int = 0  # D-205: rewrites after a gap check, not counted in MAX_ATTEMPTS
+    sections: list[dict[str, Any]] = Field(default_factory=list)  # D-346: the sections to rewrite ({heading, base_hash})
+    stale: bool = False  # D-346: a section changed in the post since it was picked; another attempt cannot help
 
 
 class DraftImagesState(RunState):

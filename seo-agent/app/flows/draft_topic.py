@@ -54,6 +54,7 @@ from .base import SeoFlow, log_validation
 from .content_research import RESEARCH_TAGS, evidence_assessment, researcher_spec, run_tags, seed_retrievals
 from .gap_research import gap_researcher_input, merge_gap_facts, unsupported_claims
 from .lab_verify import LabVerification, lab_tag_note
+from .writing import WRITING_FORMATS, content_types_for, format_guide, format_tags, infer_format, issue_flags, support_text, writing_issues
 
 log = logging.getLogger("seo_agent.flows.draft_topic")
 
@@ -72,6 +73,8 @@ FOCUS_MAX = 100
 SLUG_MAX = 80
 SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 H2_RE = re.compile(r"^##\s+(.+?)\s*$", re.MULTILINE)
+TOP_HEADING_RE = re.compile(r"^#{1,2}\s", re.MULTILINE)
+ALT_MAX = 125
 
 
 def one_line(v: Any, limit: int | None = None) -> str:
@@ -100,10 +103,12 @@ def writer_input(
     current_draft: str = "",
     style_guide: str = "",
     official_docs: tuple[str, ...] | list[str] = (),
+    sections: tuple[str, ...] | list[str] = (),
 ) -> a.WriterInput:
     """The Content Writer's input: the calendar brief's plan and only the research brief's verified claims and sources;
     for a revision (D-197) the person's feedback and the current draft; the site's style guide and the documentation
-    sites that count as official (D-203)."""
+    sites that count as official (D-203); the article's format, the author's notes and the examples and diagrams the
+    brief asks for, and for a section rewrite the headings of the sections to rewrite (D-346)."""
     sources = [x for x in research.get("sources") or [] if isinstance(x, dict) and x.get("url")]
     by_id = {str(x.get("id")): x for x in sources}
     facts: list[a.ResearchFact] = []
@@ -139,6 +144,8 @@ def writer_input(
     links = [a.InternalLink(target_path=str(x.get("path")), anchor=one_line(x.get("anchor"), 120), reason=one_line(x.get("reason"), 300)) for x in research.get("internalLinks") or [] if isinstance(x, dict) and str(x.get("path") or "").startswith("/")]
     outline = [one_line(h, 200) for h in (research.get("outline") or brief.get("outline") or []) if isinstance(h, str) and h.strip()]
     keywords = [one_line(k, 100) for k in (brief.get("secondaryKeywords") or brief.get("supportingQueries") or []) if isinstance(k, str) and k.strip()]
+    fmt = WRITING_FORMATS[infer_format(brief)[0]]
+    revising = bool(feedback) or bool(sections)
     return a.WriterInput(
         title=one_line(brief.get("title"), 300) or "untitled",
         angle=one_line(research.get("scope") or brief.get("angle") or brief.get("gap"), 1000),
@@ -153,13 +160,103 @@ def writer_input(
         search_intent=one_line(research.get("searchIntent") or brief.get("intent"), 40),
         sources=[a.SourceInput(url=str(x["url"]), title=one_line(x.get("title"), 300), publisher=one_line(x.get("publisher"), 200)) for x in sources[:60]],
         collection=collection,
-        content_types=list(ALLOWED_TYPES.get(collection, ALLOWED_TYPES["blog"])),
+        content_types=content_types_for(fmt, ALLOWED_TYPES.get(collection, ALLOWED_TYPES["blog"])),
         categories=[str(brief["category"])] if brief.get("category") else [],
-        current_draft=current_draft[:CURRENT_DRAFT_CHARS] if feedback else "",
+        current_draft=current_draft[:CURRENT_DRAFT_CHARS] if revising else "",
         feedback=str(feedback or "").strip()[:2000],
         style_guide=style_guide,
         official_docs=list(dict.fromkeys(str(h).strip().lower() for h in official_docs if str(h).strip())),
+        format=fmt.key,
+        format_guide=format_guide(fmt),
+        author_notes=str(brief.get("authorNotes") or "").strip()[:6000],
+        code_examples=[one_line(x, 300) for x in brief.get("codeExamples") or [] if isinstance(x, str) and x.strip()][:20],
+        diagrams=[one_line(x, 300) for x in brief.get("diagrams") or [] if isinstance(x, str) and x.strip()][:20],
+        sections_to_rewrite=[one_line(h, 200) for h in sections if str(h).strip()][:5],
     )
+
+
+def writer_tags(brief: dict[str, Any], feedback: str | None) -> tuple[str, ...]:
+    """The writer's skill tags (D-284), with its format's task kinds and `format:<key>` (D-346)."""
+    extra = format_tags(infer_format(brief)[0])
+    base = (*WRITER_TAGS, *(t for t in extra if t.startswith("task:") and t not in WRITER_TAGS))
+    return (*run_tags(base, brief, feedback), *(t for t in extra if not t.startswith("task:")))
+
+
+def _heading_key(h: str) -> str:
+    return " ".join(str(h or "").lower().split())
+
+
+def image_requirements(out: a.WriterOutput, body: str, focus: str) -> list[dict[str, str]]:
+    """The writer's image requirements, kept only where they fit the article (D-346): an image belongs under one of its
+    H2s (or is the cover), alt text is at most ALT_MAX characters, cut at a word, and never a list of the keyword."""
+    h2 = {_heading_key(h): one_line(h, 200) for h in H2_RE.findall(body)}
+    out_list: list[dict[str, str]] = []
+    for r in out.image_requirements:
+        section = h2.get(_heading_key(r.section), "") if r.section.strip() else ""
+        if r.section.strip() and not section:
+            continue  # a section the article does not have
+        if r.purpose == "cover":
+            section = ""
+        alt = one_line(r.alt_text)
+        if len(alt) > ALT_MAX:
+            alt = alt[: alt.rfind(" ", 0, ALT_MAX)].rstrip(",;:") if " " in alt[:ALT_MAX] else alt[:ALT_MAX]
+        if focus and alt.lower().count(focus.lower()) > 1:
+            alt = ""  # keyword stuffing: the image flow writes alt text from the finished image instead
+        out_list.append({"purpose": r.purpose, "section": section, "description": one_line(r.description, 500), "alt_text": alt})
+    return out_list[:12]
+
+
+def source_refs(out: a.WriterOutput, research: dict[str, Any], site_url: str) -> list[dict[str, str]]:
+    """References only to the brief's own sources (the agent was given only those; this also catches an edited brief).
+    The site's own articles reach the brief as paths ("/blog/x"); an article's sources must be full http(s) URLs, or the
+    CMS refuses the whole draft ("sources.0.url: Invalid URL"), so a path becomes this site's URL."""
+    known = {str(x.get("url")).rstrip("/") for x in research.get("sources") or [] if isinstance(x, dict) and x.get("url")}
+
+    def absolute(url: str) -> str:
+        return f"{site_url.rstrip('/')}{url}" if url.startswith("/") and not url.startswith("//") else url
+
+    return [{"title": one_line(r.title, 300) or r.url, "url": absolute(r.url), "publisher": one_line(r.publisher, 200)} for r in out.source_references if r.url.rstrip("/") in known]
+
+
+def format_of(brief: dict[str, Any]) -> dict[str, str]:
+    key, source = infer_format(brief)
+    return {"key": key, "label": WRITING_FORMATS[key].label, "source": source}
+
+
+def check_sections(out: a.WriterOutput, targets: list[dict[str, Any]], brief: dict[str, Any], research: dict[str, Any], *, site_url: str, research_id: str | None) -> tuple[dict[str, Any], list[str]]:
+    """D-346: the rewritten sections' document and the problems that block it. Every section asked for must come back,
+    non-empty and without an H1 or H2 of its own (the web app splices each one under its heading)."""
+    got = {_heading_key(x.heading): x for x in out.sections}
+    problems: list[str] = []
+    sections: list[dict[str, str]] = []
+    for t in targets:
+        heading = str(t.get("heading") or "")
+        x = got.get(_heading_key(heading))
+        body = str(x.body_mdx if x else "").strip()
+        if not body:
+            problems.append(f"sections: “{heading}” was not returned; return it in sections with its heading exactly as given")
+            continue
+        if TOP_HEADING_RE.search(body):
+            problems.append(f"sections: “{heading}” contains an H1 or H2; a section's sub-headings are H3")
+            continue
+        sections.append({"heading": heading, "base_hash": str(t.get("base_hash") or ""), "body_mdx": body})
+    refs = source_refs(out, research, site_url)
+    joined = "\n\n".join(f"## {x['heading']}\n\n{x['body_mdx']}" for x in sections)
+    focus = one_line(brief.get("targetKeyword") or brief.get("primaryKeyword"))
+    doc: dict[str, Any] = {
+        "flow": "draft_topic_flow",
+        "mode": "sections",
+        "research_id": research_id,
+        "format": format_of(brief),
+        "sections": sections,
+        "body_mdx": joined,  # what the lab, the link check and the output check read
+        "source_references": refs,
+        "sources": refs,
+        "image_requirements": image_requirements(out, joined, focus),
+        "fact_check_flags": fact_check_flags(out.needs_fact_check),
+        "summary": one_line(out.summary, 2000),
+    }
+    return doc, problems
 
 
 # D-203: what the editor reads for each kind of item the writer could not settle.
@@ -257,14 +354,7 @@ def check_document(out: a.WriterOutput, brief: dict[str, Any], research: dict[st
     content_type = out.content_type if out.content_type in allowed else ""
     if not content_type:
         problems.append(f"content_type: “{out.content_type}” is not one of {', '.join(allowed)}")
-    # References only to the brief's own sources (the agent was given only those; this also catches an edited brief).
-    known = {str(x.get("url")).rstrip("/") for x in research.get("sources") or [] if isinstance(x, dict) and x.get("url")}
-    # The site's own articles reach the brief as paths ("/blog/x"); an article's sources must be full http(s) URLs, or
-    # the CMS refuses the whole draft ("sources.0.url: Invalid URL"), so a path becomes this site's URL.
-    def absolute(url: str) -> str:
-        return f"{site_url.rstrip('/')}{url}" if url.startswith("/") and not url.startswith("//") else url
-
-    refs = [{"title": one_line(r.title, 300) or r.url, "url": absolute(r.url), "publisher": one_line(r.publisher, 200)} for r in out.source_references if r.url.rstrip("/") in known]
+    refs = source_refs(out, research, site_url)
     if content_type in NEEDS_SOURCES and not refs:
         problems.append(f"source_references: a {content_type} article needs at least one source from the research")
     og_title = one_line(out.og_title) or seo_title
@@ -292,6 +382,8 @@ def check_document(out: a.WriterOutput, brief: dict[str, Any], research: dict[st
         "tags": out.tags,
         "source_references": refs,
         "sources": refs,  # the web app's validator: an external link not among these is flagged
+        "format": format_of(brief),  # D-346
+        "image_requirements": image_requirements(out, body, focus),  # D-346
         "fact_check_flags": ([suggested_title_flag(suggested)] if suggested else []) + ([switched_keyword_flag(switched, focus)] if switched else []) + fact_check_flags(out.needs_fact_check),
         "topic": {
             "original": original,
@@ -326,7 +418,7 @@ class DraftTopicFlow(LabVerification, SeoFlow[DraftTopicState]):
             s.article_id = b.get("postId") or s.article_id
             # A revision (Improve, Regenerate): the writer revises the post as the editor left it. Without feedback the
             # article is written from the research brief, whatever the post holds.
-            s.current_draft = str(b.get("currentDraft") or "")[:CURRENT_DRAFT_CHARS] if s.feedback else ""
+            s.current_draft = str(b.get("currentDraft") or "")[:CURRENT_DRAFT_CHARS] if (s.feedback or s.sections) else ""
             try:
                 r = await self.retry(lambda: web.latest_research(s.calendar_id, s.research_id))
             except WebAppError as e:
@@ -335,12 +427,17 @@ class DraftTopicFlow(LabVerification, SeoFlow[DraftTopicState]):
                 r = {}  # no brief for this item (or not the one asked for): nothing is written
             s.research, s.research_id = r, str(r.get("id") or "") or None
             verified = sum(1 for c in r.get("claims") or [] if isinstance(c, dict) and c.get("verified"))
-            rec.detail.update({"research_id": s.research_id, "research_status": r.get("status"), "verified_claims": verified, "sources": len(r.get("sources") or []), "revision": bool(s.feedback), "current_draft_chars": len(s.current_draft)})
+            fmt = format_of(s.brief)
+            rec.detail.update({"research_id": s.research_id, "research_status": r.get("status"), "verified_claims": verified, "sources": len(r.get("sources") or []), "revision": bool(s.feedback), "current_draft_chars": len(s.current_draft), "format": fmt, "sections": [x.get("heading") for x in s.sections]})
             log.info(f"Writing “{one_line(b.get('title'), 200)}” from research brief {s.research_id} ({r.get('status')}): {count(verified, 'verified claim')}, {count(len(r.get('sources') or []), 'source')}", extra={"event": "draft_topic_loaded", "research_id": s.research_id})
 
     @router(load)
     def after_load(self) -> str:
-        return "to_write" if self.state.research.get("status") == "complete" else "to_no_research"
+        s = self.state
+        if s.sections and not s.current_draft.strip():
+            s.problems = ["the post has no text to rewrite sections of"]
+            return "to_fail"
+        return "to_write" if s.research.get("status") == "complete" else "to_no_research"
 
     @listen(or_("to_write", "to_retry"))
     async def write(self) -> None:
@@ -356,15 +453,19 @@ class DraftTopicFlow(LabVerification, SeoFlow[DraftTopicState]):
                 current_draft=s.current_draft,
                 style_guide=s.style_guide,
                 official_docs=d.settings.docs_allowlist,
+                sections=[str(x.get("heading") or "") for x in s.sections],
             )
             runner = d.extra.get("run_agent") or run_agent
-            what = "revises the current draft with the person's feedback" if s.current_draft else "writes the article and its metadata" + (" with the person's feedback" if s.feedback else "")
+            if s.sections:
+                what = f"rewrites {count(len(s.sections), 'section')} of the current draft ({', '.join(inp.sections_to_rewrite)})"
+            else:
+                what = "revises the current draft with the person's feedback" if s.current_draft else "writes the article and its metadata" + (" with the person's feedback" if s.feedback else "")
             log.info(f"Attempt {s.attempts} of {MAX_ATTEMPTS}: the Content Writer {what}" + (" (fixing the last attempt's problems)" if s.problems else ""), extra={"event": "draft_topic_attempt", "attempt": s.attempts})
             # D-202: the writer records real output with capture_output; its recordings are kept across attempts.
             sink = list(s.evidence)
             t_sink, t_lab = EVIDENCE_SINK.set(sink), LAB_CAPTURE.set(self._lab_capture if self._lab_ready() else None)
             try:
-                r = await runner("writer", inp, AgentDeps(d.settings, d.llm, d.web, d.retriever), tags=run_tags(WRITER_TAGS, s.brief, s.feedback))
+                r = await runner("writer", inp, AgentDeps(d.settings, d.llm, d.web, d.retriever), tags=writer_tags(s.brief, s.feedback))
             except AgentBudgetExceeded as e:
                 s.add_cost(e.metadata.cost_usd, e.metadata.total_tokens)
                 s.outcome = "paused_budget"
@@ -388,10 +489,41 @@ class DraftTopicFlow(LabVerification, SeoFlow[DraftTopicState]):
                 rec.detail.update({"status": "failed", "code": code})
                 log.warning(f"The writer did not finish ({code})", extra={"event": "draft_topic_agent_failed"})
                 return
-            s.document, s.problems = check_document(out, s.brief, s.research, site_url=d.settings.site_url, research_id=s.research_id)
+            if s.sections:
+                s.document, s.problems = check_sections(out, s.sections, s.brief, s.research, site_url=d.settings.site_url, research_id=s.research_id)
+            else:
+                s.document, s.problems = check_document(out, s.brief, s.research, site_url=d.settings.site_url, research_id=s.research_id)
             s.unsupported = unsupported_claims(out.needs_fact_check)
             s.document["lab_evidence"] = list(s.evidence)
+            self._check_writing(s.document, rec)
             rec.detail.update({"words": len(str(s.document.get("body_mdx") or "").split()), "problems": len(s.problems), "sources": len(s.document.get("source_references") or [])})
+
+    def _check_writing(self, doc: dict[str, Any], rec: Any) -> None:
+        """D-346: the writing rules, checked without a model. While the writer has an attempt left, what is worth one
+        goes back to it as problems; the rest (and everything on the last attempt) becomes warnings for the editor."""
+        s = self.state
+        issues = writing_issues(
+            str(doc.get("body_mdx") or ""),
+            support=support_text(s.research, s.evidence),
+            author_notes=str(s.brief.get("authorNotes") or ""),
+            focus_keyword="" if s.sections else str(doc.get("focus_keyword") or ""),
+            exempt=s.current_draft,
+            recorded=bool(s.evidence),
+            section=bool(s.sections),
+        )
+        if not issues:
+            rec.detail["writing_issues"] = 0
+            return
+        last = s.attempts - s.gap_rewrites >= MAX_ATTEMPTS
+        again = [i for i in issues if i.retry and not last]
+        doc["fact_check_flags"] = list(doc.get("fact_check_flags") or []) + issue_flags([i for i in issues if i not in again])
+        s.problems += [f"writing: {i.message}" for i in again]
+        rec.detail["writing_issues"] = {"total": len(issues), "sent_back": len(again), "codes": sorted({i.code for i in issues})}
+        log.info(
+            f"Writing check: {count(len(issues), 'issue')} ({', '.join(sorted({i.code for i in issues}))})"
+            + (f"; {count(len(again), 'issue')} go back to the writer" if again else "; noted for the editor"),
+            extra={"event": "draft_topic_writing_check", "issues": len(issues), "sent_back": len(again)},
+        )
 
     @router(write)
     def after_write(self) -> str:
@@ -408,7 +540,7 @@ class DraftTopicFlow(LabVerification, SeoFlow[DraftTopicState]):
 
     def _again(self) -> str:
         s = self.state
-        return "to_retry" if s.attempts - s.gap_rewrites < MAX_ATTEMPTS else "to_fail"
+        return "to_retry" if not s.stale and s.attempts - s.gap_rewrites < MAX_ATTEMPTS else "to_fail"
 
     @listen("to_gap")
     async def gap_research(self) -> None:
@@ -498,11 +630,33 @@ class DraftTopicFlow(LabVerification, SeoFlow[DraftTopicState]):
             extra={"event": "output_provenance", **counts},
         )
 
+    def _sections_body(self, *, dry_run: bool) -> dict[str, Any]:
+        """D-346: what the web app splices into the post (POST /calendar/{id}/sections)."""
+        s = self.state
+        doc = s.document or {}
+        model = str((s.agent.get("models") or [None])[0] or s.agent.get("model_alias") or self.deps.settings.llm_model)[:80]
+        return {"draftId": s.draft_id, "runId": s.id, "researchId": s.research_id, "dryRun": dry_run, "sections": doc.get("sections") or [], "document": doc, "model": model, "promptVersion": str(s.agent.get("prompt_version") or "")[:40] or None}
+
+    def _sections_report(self, report: dict[str, Any]) -> None:
+        s = self.state
+        s.validation_report = report
+        conflicts = [str(c) for c in report.get("conflicts") or []]
+        if conflicts:
+            s.stale = True  # the person changed it since: writing again cannot help
+            s.problems = [f"“{c}” changed in the post since it was picked for rewriting; pick it again" for c in conflicts]
+        else:
+            s.problems = [str(e) for e in report.get("errors") or []]
+        log_validation(log, report, retry=bool(s.problems) and not s.stale and s.attempts < MAX_ATTEMPTS)
+
     @listen(verify)
     async def validate_draft(self) -> None:
         async with self.step("validate"):
             s = self.state
             doc = s.document or {}
+            if s.sections:
+                # The web app splices the sections into the post as it is now and checks the whole article; nothing is saved.
+                self._sections_report(await self.retry(lambda: self.deps.web.save_sections(s.calendar_id, self._sections_body(dry_run=True))))
+                return
             report = await self.retry(lambda: self.deps.web.validate(str(s.article_id), {"draftId": s.draft_id, "kind": "new_article", "document": doc}))
             s.validation_report = report
             s.problems = [str(e) for e in report.get("errors") or []]
@@ -517,6 +671,9 @@ class DraftTopicFlow(LabVerification, SeoFlow[DraftTopicState]):
         async with self.step("save"):
             s = self.state
             doc = s.document or {}
+            if s.sections:
+                await self._save_sections(doc)
+                return
             r = s.validation_report
             model = str((s.agent.get("models") or [None])[0] or s.agent.get("model_alias") or self.deps.settings.llm_model)[:80]
             await self.retry(
@@ -529,6 +686,25 @@ class DraftTopicFlow(LabVerification, SeoFlow[DraftTopicState]):
             s.outcome = "draft_ready"
             s.result = {"research_id": s.research_id, "title": doc.get("title"), "slug": doc.get("slug"), "content_type": doc.get("content_type"), "schema_type": doc.get("schema_type"), "sources": len(doc.get("source_references") or []), "attempts": s.attempts}
             log.info(f"Saved: draft {s.draft_id} “{doc.get('title', '')}” goes into its post; add_images_to_draft_flow makes its images", extra={"event": "draft_topic_saved", "draft_id": s.draft_id, RUN_ONLY: {"seo_title": doc.get("seo_title"), "meta_description": doc.get("meta_description"), "slug": doc.get("slug")}})
+
+    async def _save_sections(self, doc: dict[str, Any]) -> None:
+        """D-346: the web app splices the rewritten sections into the post (a new revision, so an approval of the old
+        text no longer holds) and closes the draft. A section changed since the check stops it: nothing is written."""
+        s = self.state
+        report = await self.retry(lambda: self.deps.web.save_sections(s.calendar_id, self._sections_body(dry_run=False)))
+        if not report.get("ok"):
+            self._sections_report(report)
+            reason = f"The sections were not saved: {'; '.join(s.problems[:5]) or 'the web app refused them'}"[:1000]
+            await self.retry(lambda: self.deps.web.set_draft_status(s.draft_id, "generation_failed", reason))
+            s.errors.append(reason)
+            s.outcome = "generation_failed"
+            log.warning(reason, extra={"event": "draft_topic_sections_refused"})
+            return
+        headings = [str(x.get("heading")) for x in doc.get("sections") or []]
+        s.problems = []
+        s.outcome = "sections_saved"
+        s.result = {"research_id": s.research_id, "sections": headings, "version": report.get("version"), "attempts": s.attempts}
+        log.info(f"Saved: {count(len(headings), 'section')} rewritten in the post ({', '.join(headings)}), post version {report.get('version')}", extra={"event": "draft_topic_sections_saved", "draft_id": s.draft_id})
 
     @listen("to_fail")
     async def failed(self) -> None:

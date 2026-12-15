@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { TITLE_MAX, titleTooLong } from "@/lib/editorial/titles";
+import { WRITING_FORMATS } from "@/lib/editorial/writing";
 import { Button } from "@/components/ui/form";
 
 export type CalendarBrief = {
@@ -18,6 +19,8 @@ export type CalendarBrief = {
   readingTimeMinutes?: number | null;
   notes?: string;
   authorNotes?: string;
+  /** D-346: the content format (lib/editorial/writing.ts); empty or missing: the writer infers it. */
+  format?: string;
 };
 type Owner = { id: string; name: string };
 type CategoryOption = { slug: string; label: string };
@@ -208,6 +211,15 @@ export function CalendarItemFields({
         <dl className="mt-3 grid grid-cols-1 items-start gap-x-4 gap-y-2 sm:grid-cols-[9rem_minmax(0,1fr)] [&>dt]:pt-1.5">
           <dt className={label}>Target keyword</dt><dd><Line name="Target keyword" value={brief.primaryKeyword ?? ""} placeholder="The search query it should rank for" onSave={b("primaryKeyword")} /></dd>
           <dt className={label}>Gap</dt><dd><Lines name="Gap" value={brief.gap ? [brief.gap] : []} placeholder="Why this article" onSave={(v) => b("gap")(v.join(" "))} /></dd>
+          <dt className={label}>Format</dt>
+          <dd>
+            <select aria-label="Format" className={`${field} min-h-9`} value={brief.format ?? ""} onChange={(e) => b("format")(e.target.value)}>
+              <option value="">Automatic (from the title and queries)</option>
+              {WRITING_FORMATS.map((f) => (
+                <option key={f.key} value={f.key} title={f.hint}>{f.label}</option>
+              ))}
+            </select>
+          </dd>
           <dt className={label}>Audience</dt><dd><Line name="Audience" value={brief.audience ?? ""} placeholder="Who it's for" onSave={b("audience")} /></dd>
           <dt className={label}>Intent</dt><dd><Line name="Intent" value={brief.intent ?? ""} placeholder="informational, how-to…" onSave={b("intent")} /></dd>
           <dt className={label}>Queries</dt><dd><Line name="Queries" value={(brief.supportingQueries ?? []).join(", ")} placeholder="comma-separated" onSave={(v) => b("supportingQueries")(v.split(",").map((x) => x.trim()).filter(Boolean))} /></dd>

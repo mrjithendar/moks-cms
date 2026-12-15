@@ -345,7 +345,7 @@ def test_the_writer_gets_the_style_guide_through_its_tool_and_the_official_docs_
     assert w.style_guide == "Write plainly." and w.official_docs == ["kubernetes.io", "developer.hashicorp.com"]
     text = task_text(AGENTS["writer"], w)
     assert "Write plainly." not in text and "developer.hashicorp.com" in text  # the tool serves the guide, not the input block
-    assert "author_confirm" in AGENTS["writer"].instructions and AGENTS["writer"].prompt_version == "agents-v6"
+    assert "author_confirm" in AGENTS["writer"].instructions and AGENTS["writer"].prompt_version == "agents-v7"
     assert "never fold" in AGENTS["writer"].instructions  # KAN-58: each removed claim is an unsupported item
 
 
@@ -466,7 +466,7 @@ async def test_research_then_draft_then_images_each_started_by_the_one_before() 
     assert saved["topic"]["original"]["targetKeyword"] == "cert-manager renew" and saved["topic"]["improved"]["focus_keyword"] == "cert-manager renew"
     # The agents got their skills' task tags and only what the research established.
     (r_agent, r_inp, r_tags), (_w_agent, w_inp, w_tags) = agents.calls
-    assert (r_agent, r_tags) == ("researcher", ("task:research", "task:fact-check")) and w_tags == ("task:writing", "task:seo", "task:internal-linking", "task:image")
+    assert (r_agent, r_tags) == ("researcher", ("task:research", "task:fact-check")) and w_tags == ("task:writing", "task:seo", "task:internal-linking", "task:image", "task:architecture", "task:examples", "format:deep_dive")
     assert {g.url for g in r_inp.given_sources} >= {NEWS, "/blog/cert-manager-lets-encrypt"} and "Readers search" in r_inp.search_data
     assert [f.claim for f in w_inp.facts] == ["cert-manager renews at two thirds of the duration by default", "Version 1.16 changed renewal logging"]
     # D-203: the brief's style guide reaches the writer (its style_guide tool), with the official documentation sites.
@@ -519,7 +519,8 @@ async def test_the_researcher_and_writer_get_the_brief_s_editorial_skill_tags_an
         await settle_all(c, 3)
         (_r, _ri, r_tags), (_w, _wi, w_tags) = agents.calls
         assert r_tags == ("task:research", "task:fact-check", *sorted((*EDITORIAL, *revise)))
-        assert w_tags == ("task:writing", "task:seo", "task:internal-linking", "task:image", *sorted((*EDITORIAL, *revise)))
+        # D-346: the brief's intent makes it a troubleshooting guide: that format's skill kinds and its format tag.
+        assert w_tags == ("task:writing", "task:seo", "task:internal-linking", "task:image", "task:troubleshooting", "task:examples", *sorted((*EDITORIAL, *revise)), "format:troubleshooting")
 
 
 async def test_without_feedback_the_writer_gets_no_current_draft() -> None:
