@@ -43,7 +43,7 @@ const BODY = [
 
 describe("which sections get images (pure)", () => {
   it("picks nothing without settings, the data-richest section for an infographic and the longest other for an article image", () => {
-    expect(images.chooseSections(BODY, { articleImages: null, infographics: null })).toEqual({ article: [], infographic: [] });
+    expect(images.chooseSections(BODY, { articleImages: null, infographics: null })).toMatchObject({ article: [], infographic: [] });
     const c = images.chooseSections(BODY, { articleImages: 2, infographics: 1 });
     expect(c.infographic.map((t) => t.heading)).toEqual(["Why storage changes"]);
     expect(c.article.map((t) => t.heading)).toEqual(["How the migration works"]); // never a section with a visual, never twice

@@ -8,6 +8,7 @@ import { sectionsOf, type SectionTarget } from "../media-gen/plan";
 import type { Actor } from "../posts";
 import { CallbackError } from "../seo-agent/callbacks";
 import { GIT_DRAFT_KIND } from "./git-import";
+import { evidenceImageIssue } from "../media-gen/evidence";
 import { chooseSections, getImagesSettings, type ImagesSettings } from "./images";
 import { automationActor } from "./pipeline";
 
@@ -96,7 +97,7 @@ export function altTextIssues(alt: string | null | undefined, keywords: readonly
   return issues;
 }
 
-export type PlannedImage = { assetType: AssetType; placement: "featured" | "inline"; position: number; section: SectionTarget | null; src?: string };
+export type PlannedImage = { assetType: AssetType; placement: "featured" | "inline"; position: number; section: SectionTarget | null; src?: string; /** Why this section gets a visual (D-348). */ reason?: string };
 
 const MEDIA_IMG = /!\[([^\]]*)\]\((\/media\/([0-9a-f-]{36})\/[^)\s]+)\)/g;
 
@@ -147,13 +148,13 @@ export function planImages(body: string, settings: ImagesSettings, coverSrc: str
   // D-228: an article pushed from Git that brings any image of its own gets no new diagrams or illustrations (only a
   // cover when it has none); one with no images gets them as every other article does.
   const own = bodyImages(body);
-  const chosen = opts.onlyWhenNone && own.length > 0 ? { infographic: [], article: [] } : chooseSections(body, settings);
+  const chosen = opts.onlyWhenNone && own.length > 0 ? { infographic: [], article: [], reasons: new Map<number, string>() } : chooseSections(body, settings);
   const inline: (Omit<PlannedImage, "position"> & { order: number })[] = [
     ...own.map((i, n) => ({ assetType: "inline_image" as const, placement: "inline" as const, section: i.section, src: i.src, order: (i.section?.index ?? 0) * 1000 + n })),
-    ...chosen.infographic.map((t) => ({ assetType: "technical_diagram" as const, placement: "inline" as const, section: t, order: t.index * 1000 + 500 })),
-    ...chosen.article.map((t) => ({ assetType: "supporting_illustration" as const, placement: "inline" as const, section: t, order: t.index * 1000 + 500 })),
+    ...chosen.infographic.map((t) => ({ assetType: "technical_diagram" as const, placement: "inline" as const, section: t, reason: chosen.reasons.get(t.index), order: t.index * 1000 + 500 })),
+    ...chosen.article.map((t) => ({ assetType: "supporting_illustration" as const, placement: "inline" as const, section: t, reason: chosen.reasons.get(t.index), order: t.index * 1000 + 500 })),
   ].sort((a, b) => a.order - b.order);
-  inline.forEach((i, n) => plan.push({ assetType: i.assetType, placement: i.placement, section: i.section, ...(i.src ? { src: i.src } : {}), position: n + 1 }));
+  inline.forEach((i, n) => plan.push({ assetType: i.assetType, placement: i.placement, section: i.section, ...(i.src ? { src: i.src } : {}), ...(i.reason ? { reason: i.reason } : {}), position: n + 1 }));
   return plan;
 }
 
@@ -223,31 +224,83 @@ const keywordsOf = (doc: Record<string, unknown> | null) => [doc?.focus_keyword,
 
 const mediaIdOf = (src: string | null | undefined) => /^\/media\/([0-9a-f-]{36})\//.exec(src ?? "")?.[1] ?? null;
 
-/** Fill a row's metadata from its media library image (and the generation that made it, if any). */
-async function record(db: Db, rowId: string, mediaId: string, extra: { status: ImageStatus; jobId?: string | null; diagramSource?: unknown; credit?: string; note?: string | null }, keywords: string[]) {
-  const [m] = rowsOf<{ id: string; filename: string; alt: string; title: string; caption: string; description: string; content_type: string; width: number | null; height: number | null; size_bytes: number; ai_generated: boolean }>(
-    await db.execute(sql`select id, filename, alt, title, caption, description, content_type, width, height, size_bytes, ai_generated from media where id = ${mediaId}`),
+/** Keys of a row's `generation` that outlive one job: the plan's reason, earlier versions, what a regeneration replaces. */
+const KEPT_GENERATION_KEYS = ["plan", "history", "replaces", "coverAtPlan", "personChose"] as const;
+
+/** Where an image came from, for the review page and the publication record (D-348). Pure. */
+export function provenanceOf(m: { ai_generated: boolean; context: string | null; description?: string | null }, g: { model?: string | null; jobId?: string | null; flowRunId?: string | null } | null, diagramFormat: string | null) {
+  if ((m.context ?? "").startsWith("seo/captures") || /^Verified terminal output\b/.test(m.description ?? "")) return { origin: "lab_capture" as const, disclosure: null, detail: "Recorded from a real run in the Lab, not drawn by a model." };
+  if (diagramFormat) return { origin: "site_drawn" as const, disclosure: null, detail: `Drawn by the site from ${diagramFormat === "drawio" ? "a draw.io file" : "an infographic spec"} whose labels come from the article.` };
+  if (m.ai_generated) return { origin: "ai_model" as const, disclosure: "AI-generated", detail: `Made by an image model${g?.model ? ` (${g.model})` : ""} through LiteLLM${g?.jobId ? `, job ${g.jobId}` : ""}.` };
+  return { origin: "media_library" as const, disclosure: null, detail: "From the media library." };
+}
+
+/**
+ * Fill a row's metadata from its media library image (and the generation that made it, if any): cost, duration and
+ * provenance included (D-348). `expectJobId` (D-348): only while the row still waits on that job, so a stale job that
+ * finishes after a regeneration never overwrites the newer request. Returns false when nothing was written.
+ */
+async function record(db: Db, rowId: string, mediaId: string, extra: { status: ImageStatus; jobId?: string | null; diagramSource?: unknown; credit?: string; note?: string | null; fingerprint?: string | null; expectJobId?: string | null; personChose?: boolean }, keywords: string[]) {
+  const [m] = rowsOf<{ id: string; filename: string; alt: string; title: string; caption: string; description: string; content_type: string; width: number | null; height: number | null; size_bytes: number; ai_generated: boolean; context: string | null }>(
+    await db.execute(sql`select id, filename, alt, title, caption, description, content_type, width, height, size_bytes, ai_generated, context from media where id = ${mediaId}`),
   );
   if (!m) return false;
   const [g] = extra.jobId
-    ? rowsOf<{ model: string | null; prompt: string | null; details: unknown; review: unknown; image_size: string | null; aspect_ratio: string | null; job_prompt: string; final_prompt: string | null; backend: unknown; run_id: string | null; purpose: string; flow: string | null; completed_at: string | null }>(
+    ? rowsOf<{ model: string | null; prompt: string | null; details: unknown; review: unknown; image_size: string | null; aspect_ratio: string | null; job_prompt: string; final_prompt: string | null; backend: unknown; run_id: string | null; purpose: string; flow: string | null; completed_at: string | null; usage: unknown; attempts: number | null; duration_ms: number | null }>(
         await db.execute(sql`
-          select g.model, g.prompt, g.details, g.review, g.image_size, g.aspect_ratio, j.prompt as job_prompt, j.final_prompt, j.backend, j.run_id, j.purpose, j.flow, j.completed_at::text
+          select g.model, g.prompt, g.details, g.review, g.image_size, g.aspect_ratio, j.prompt as job_prompt, j.final_prompt, j.backend, j.run_id, j.purpose, j.flow, j.completed_at::text, j.usage, j.attempts,
+            (extract(epoch from (coalesce(j.completed_at, now()) - coalesce(j.started_at, j.created_at))) * 1000)::bigint as duration_ms
           from media_generation_job j left join image_generation g on g.job_id = j.id and g.media_id = ${mediaId} where j.id = ${extra.jobId} limit 1`),
       )
     : [];
-  const generation = g
-    ? { jobId: extra.jobId, flow: g.flow, flowRunId: g.run_id, purpose: g.purpose, model: g.model ?? (obj(g.backend)?.model as string | undefined) ?? null, backend: obj(g.backend), prompt: g.prompt ?? g.final_prompt ?? g.job_prompt, size: g.image_size, aspectRatio: g.aspect_ratio, details: obj(g.details), review: obj(g.review), completedAt: g.completed_at }
-    : {};
+  const [cur] = rowsOf<{ generation: unknown }>(await db.execute(sql`select generation from seo_draft_images where id = ${rowId}`));
+  const before = obj(cur?.generation) ?? {};
+  const kept = Object.fromEntries(KEPT_GENERATION_KEYS.filter((k) => before[k] !== undefined).map((k) => [k, before[k]]));
+  const usage = obj(g?.usage) ?? {};
+  const costUsd = typeof usage.costUsd === "number" ? usage.costUsd : null;
+  const model = g ? (g.model ?? (obj(g.backend)?.model as string | undefined) ?? null) : null;
+  const generation = {
+    ...kept,
+    ...(g
+      ? {
+          jobId: extra.jobId,
+          flow: g.flow,
+          flowRunId: g.run_id,
+          purpose: g.purpose,
+          model,
+          backend: obj(g.backend),
+          prompt: g.prompt ?? g.final_prompt ?? g.job_prompt,
+          size: g.image_size,
+          aspectRatio: g.aspect_ratio,
+          details: obj(g.details),
+          review: obj(g.review),
+          completedAt: g.completed_at,
+          // D-348: what this image cost and how long it took (LiteLLM's reported cost; null when it did not say).
+          costUsd,
+          requests: typeof usage.requests === "number" ? usage.requests : null,
+          attempts: g.attempts === null ? null : Number(g.attempts),
+          durationMs: g.duration_ms === null ? null : Number(g.duration_ms),
+        }
+      : {}),
+    ...(extra.fingerprint ? { fingerprint: extra.fingerprint } : before.fingerprint && before.mediaId === m.id ? { fingerprint: before.fingerprint } : {}),
+    ...(extra.personChose ? { personChose: true } : {}),
+    mediaId: m.id,
+    provenance: provenanceOf(m, g ? { model, jobId: extra.jobId ?? null, flowRunId: g.run_id } : null, (obj(extra.diagramSource as Record<string, unknown> | null)?.format as string | undefined) ?? null),
+  };
   const { mediaSrc } = await import("../media");
-  const credit = extra.credit ?? (m.ai_generated ? `AI-generated${g?.model ? ` (${g.model})` : ""}` : "Media library");
-  await db.execute(sql`
+  const credit = extra.credit ?? (m.ai_generated ? `AI-generated${model ? ` (${model})` : ""}` : (m.context ?? "").startsWith("seo/captures") ? "Recorded in the Lab" : "Media library");
+  const evidence = evidenceImageIssue({ alt: m.alt, title: m.title, aiGenerated: m.ai_generated, labCapture: (m.context ?? "").startsWith("seo/captures") });
+  const issues = [...altTextIssues(m.alt, keywords), ...(evidence ? [evidence] : [])];
+  const expect = extra.expectJobId ?? null;
+  const written = rowsOf<{ id: string }>(
+    await db.execute(sql`
     update seo_draft_images set status = ${extra.status}, media_id = ${m.id}, src = ${mediaSrc(m)}, filename = ${m.filename}, alt = ${m.alt}, title = ${m.title}, caption = ${m.caption}, description = ${m.description},
       mime = ${m.content_type}, width = ${m.width}, height = ${m.height}, bytes = ${m.size_bytes}, credit = ${credit}, generation = ${JSON.stringify(generation)}::jsonb,
-      diagram_source = coalesce(${extra.diagramSource === undefined ? null : JSON.stringify(extra.diagramSource)}::jsonb, diagram_source), alt_issues = ${JSON.stringify(altTextIssues(m.alt, keywords))}::jsonb,
+      diagram_source = coalesce(${extra.diagramSource === undefined ? null : JSON.stringify(extra.diagramSource)}::jsonb, diagram_source), alt_issues = ${JSON.stringify(issues)}::jsonb,
       note = ${extra.note ?? null}, updated_at = now()
-    where id = ${rowId}`);
-  return true;
+    where id = ${rowId} and (${expect}::uuid is null or job_id = ${expect}::uuid) returning id`),
+  );
+  return written.length > 0;
 }
 
 /**
@@ -271,10 +324,12 @@ export async function planDraftImages(calendarId: string, opts: { draftId?: stri
     const out: { id: string; p: PlannedImage }[] = [];
     for (const p of plan) {
       const status: ImageStatus = p.src ? "inserted" : "requested";
+      // D-348: why the section gets a visual, and (a Git article's cover) the cover it may replace, nothing a person chose later.
+      const generation = { ...(p.reason ? { plan: { reason: p.reason } } : {}), ...(p.assetType === "featured_image" && !p.src && item.featured_image?.src ? { coverAtPlan: item.featured_image.src } : {}) };
       const [r] = rowsOf<{ id: string }>(
         await tx.execute(sql`
-          insert into seo_draft_images (calendar_id, post_id, draft_id, run_id, asset_type, placement, position, section, status, src)
-          values (${calendarId}, ${item.post_id}, ${item.draft_id}, ${opts.runId ?? null}, ${p.assetType}, ${p.placement}, ${p.position}, ${p.section ? JSON.stringify(p.section) : null}::jsonb, ${status}, ${p.src ?? null})
+          insert into seo_draft_images (calendar_id, post_id, draft_id, run_id, asset_type, placement, position, section, status, src, generation)
+          values (${calendarId}, ${item.post_id}, ${item.draft_id}, ${opts.runId ?? null}, ${p.assetType}, ${p.placement}, ${p.position}, ${p.section ? JSON.stringify(p.section) : null}::jsonb, ${status}, ${p.src ?? null}, ${JSON.stringify(generation)}::jsonb)
           on conflict (draft_id, position) do nothing returning id`),
       );
       if (r) out.push({ id: r.id, p });
@@ -341,6 +396,8 @@ export async function retryDraftImages(calendarId: string, opts: { draftId?: str
   let requested = 0;
   for (const img of await listDraftImages(calendarId, item.draft_id, db)) {
     if (img.status !== "failed" || img.assetType === "inline_image") continue;
+    // D-348: a person's choice made this image unwanted (they put their own there): Retry images leaves it alone.
+    if (img.generation.personChose === true) continue;
     if (img.assetType === "featured_image" && item.featured_image && item.draft_kind !== GIT_DRAFT_KIND) continue;
     if (img.assetType !== "featured_image" && !img.section) continue;
     if ((await requestImage(db, item, img.id, img.assetType, img.section, actor)) !== "failed") requested++;
@@ -365,68 +422,195 @@ async function flagDraft(db: Db, draftId: string, flag: { code: string; severity
 
 const imageMarkdown = (alt: string, src: string) => `![${alt.replace(/[[\]\n]/g, " ").trim()}](${src})`;
 
-/** Put a stored image at the end of its section in the post (a draft): false when the section is gone. */
-async function insertImage(db: Db, postId: string, target: SectionTarget, alt: string, src: string, actor: Actor): Promise<boolean> {
+/**
+ * Why a stored image could not take its place in the draft:
+ * - gone: its section is no longer in the draft;
+ * - occupied: a person put another image in that section meanwhile (their choice is kept, D-348);
+ * - changed: a regenerated image's old one is no longer in the draft (a person replaced or removed it, D-348);
+ * - closed: the post is no longer a draft.
+ */
+type Placed = "placed" | "gone" | "occupied" | "changed" | "closed";
+
+const PLACE_NOTES: Record<Exclude<Placed, "placed">, string> = {
+  gone: "Its section is no longer in the draft.",
+  occupied: "A person added another image to this section meanwhile; theirs is kept and this one stays in the media library.",
+  changed: "A person replaced or removed the earlier image meanwhile; their choice is kept and this one stays in the media library.",
+  closed: "The post is no longer a draft; this image stays in the media library.",
+};
+
+/**
+ * Put a stored image in its place in the post (a draft). A new image goes at the end of its section, unless a person put
+ * an image there meanwhile. A regenerated image (`replaces`: the earlier image's address) swaps the earlier one where
+ * it still stands, and otherwise is not placed: a person's change since the request wins (D-348).
+ */
+async function placeInline(db: Db, postId: string, target: SectionTarget, alt: string, src: string, actor: Actor, replaces: string | null = null): Promise<Placed> {
   const { insertAtSectionEnd } = await import("../media-gen/plan");
   const { updatePost } = await import("../posts");
   const [post] = rowsOf<{ body: string; version: number; status: string }>(await db.execute(sql`select body, version, status from post where id = ${postId} and deleted_at is null`));
-  if (!post || !["draft", "review"].includes(post.status)) return false;
-  if (post.body.includes(src)) return true;
+  if (!post || !["draft", "review"].includes(post.status)) return "closed";
+  if (post.body.includes(`](${src})`)) return "placed";
+  if (replaces) {
+    const old = `](${replaces})`;
+    if (!post.body.includes(old)) return "changed";
+    await updatePost(actor, postId, { body: post.body.split(old).join(`](${src})`) }, { baseVersion: Number(post.version), reason: "ai-image-regenerated", incompleteDrafts: true, notifySearchEngines: false });
+    return "placed";
+  }
+  const sections = sectionsOf(post.body);
+  const section = sections.find((x) => x.level === target.level && x.heading.trim() === target.heading.trim() && x.ordinal === target.ordinal);
+  if (!section) return "gone";
+  if (section.visuals > 0) return "occupied";
   const next = insertAtSectionEnd(post.body, target, imageMarkdown(alt, src));
-  if (!next) return false;
+  if (!next) return "gone";
   await updatePost(actor, postId, { body: next }, { baseVersion: Number(post.version), reason: "ai-image", incompleteDrafts: true, notifySearchEngines: false });
-  return true;
+  return "placed";
 }
 
-/** Make a stored image the cover of a post (a draft) that has none: false when the post has one or is not a draft. */
-async function setCover(db: Db, postId: string, mediaId: string, actor: Actor, opts: { replace?: boolean } = {}): Promise<boolean> {
+/** Make a stored image the cover of a post (a draft): false when the post is not a draft or the image has no size. */
+async function setCover(db: Db, postId: string, mediaId: string, actor: Actor): Promise<boolean> {
   const { mediaSrc } = await import("../media");
   const { updatePost } = await import("../posts");
   const [m] = rowsOf<{ id: string; filename: string; alt: string; width: number | null; height: number | null }>(await db.execute(sql`select id, filename, alt, width, height from media where id = ${mediaId}`));
-  const [post] = rowsOf<{ version: number; status: string; featured_image: unknown }>(await db.execute(sql`select version, status, featured_image from post where id = ${postId} and deleted_at is null`));
-  if (!m || !post || (post.featured_image && !opts.replace) || !["draft", "review"].includes(post.status) || !m.width || !m.height) return false;
+  const [post] = rowsOf<{ version: number; status: string }>(await db.execute(sql`select version, status from post where id = ${postId} and deleted_at is null`));
+  if (!m || !post || !["draft", "review"].includes(post.status) || !m.width || !m.height) return false;
   await updatePost(actor, postId, { featuredImage: { src: mediaSrc(m), alt: m.alt, width: m.width, height: m.height } }, { baseVersion: Number(post.version), reason: "ai-image", incompleteDrafts: true, notifySearchEngines: false });
   return true;
 }
 
 /**
- * Follow the draft's image jobs: record each finished image, put it in place (the cover is set on the post by the job
- * itself), mark failures with the reason. A post edited at the same moment is tried again on the next call. Returns the
- * rows and how many are still being made. `start: false` (D-184 pause): images waiting to start are not asked for again
- * (`waiting` counts them); what finishes is still recorded and placed.
+ * Whether a finished cover may become the post's cover (pure, D-348). It may when it already is, or when the post's
+ * cover is still the one this request expected to replace: none (an ordinary draft), the cover the Git file named when
+ * the images were planned (D-228), or the earlier image a regeneration replaces. A cover a person chose meanwhile is
+ * never replaced.
+ */
+export function coverDecision(current: string | null | undefined, ours: string, opts: { git: boolean; coverAtPlan: string | null; replaces: string | null }): "ours" | "set" | "kept" {
+  const cur = current || null;
+  if (cur && mediaIdOf(cur) === ours) return "ours";
+  if (opts.replaces) return cur === opts.replaces || !cur ? "set" : "kept";
+  if (!cur) return "set";
+  if (opts.git && cur === opts.coverAtPlan) return "set";
+  return "kept";
+}
+
+/** Did the reviewer turn every image down, so the job kept the closest one anyway (G-QC-3, D-348)? Pure. */
+export function keptWithoutAcceptance(review: unknown): boolean {
+  const r = review && typeof review === "object" ? (review as Record<string, unknown>) : null;
+  return Boolean(r && r.checked === true && r.accept === false);
+}
+
+/**
+ * Another article's image that looks the same as this one (D-348): the same file (checksum) or a near-identical picture
+ * (fingerprint.ts). Compared with the images of other posts' drafts, the newest first, bounded. Null when none.
+ */
+async function duplicateElsewhere(db: Db, postId: string, mediaId: string, fingerprint: string | null): Promise<{ title: string; distance: number } | null> {
+  const [same] = rowsOf<{ title: string }>(
+    await db.execute(sql`
+      select p.title from media m join media o on o.checksum_sha256 = m.checksum_sha256 and o.id <> m.id
+      join seo_draft_images i on i.media_id = o.id and i.post_id <> ${postId} join post p on p.id = i.post_id and p.deleted_at is null
+      where m.id = ${mediaId} and m.checksum_sha256 is not null limit 1`),
+  );
+  if (same) return { title: same.title, distance: 0 };
+  if (!fingerprint) return null;
+  const others = rowsOf<{ fingerprint: string; title: string }>(
+    await db.execute(sql`
+      select i.generation->>'fingerprint' as fingerprint, p.title from seo_draft_images i join post p on p.id = i.post_id and p.deleted_at is null
+      where i.post_id <> ${postId} and i.generation ? 'fingerprint' and i.media_id is not null and i.media_id <> ${mediaId}
+      order by i.updated_at desc limit ${DUPLICATE_SCAN_LIMIT}`),
+  );
+  const { nearestDuplicate } = await import("../media-gen/fingerprint");
+  const hit = nearestDuplicate(fingerprint, others);
+  return hit ? { title: hit.title, distance: hit.distance } : null;
+}
+
+/** How many other drafts' images a new one is compared with (newest first): enough for a year of articles. */
+const DUPLICATE_SCAN_LIMIT = 5000;
+
+async function fingerprintOf(db: Db, mediaId: string): Promise<string | null> {
+  const [m] = rowsOf<{ storage_key: string; content_type: string }>(await db.execute(sql`select storage_key, content_type from media where id = ${mediaId}`));
+  if (!m || !m.content_type.startsWith("image/") || m.content_type === "image/svg+xml") return null;
+  try {
+    const [{ getObject }, { imageFingerprint }, { MAX_IMAGE_BYTES }] = await Promise.all([import("../storage"), import("../media-gen/fingerprint"), import("../media")]);
+    const res = await getObject(m.storage_key);
+    if (!res?.Body || Number(res.ContentLength ?? 0) > MAX_IMAGE_BYTES) return null;
+    return await imageFingerprint(Buffer.from(await res.Body.transformToByteArray()));
+  } catch (err) {
+    log.warn("image fingerprint skipped", { operation: "draft_images", err });
+    return null;
+  }
+}
+
+const duplicateNote = (d: { title: string; distance: number }) =>
+  `${d.distance === 0 ? "The same image is" : "An almost identical image is"} already in "${d.title.slice(0, 120)}". Regenerate it for a picture of its own.`;
+
+/**
+ * Follow the draft's image jobs: record each finished image, put it in place, mark failures with the reason. A post
+ * edited at the same moment is tried again on the next call. Returns the rows and how many are still being made.
+ * `start: false` (D-184 pause): images waiting to start are not asked for again (`waiting` counts them); what finishes
+ * is still recorded and placed.
+ *
+ * D-348: only the job a row waits on now is read (a regeneration's earlier job is ignored, and every write checks the
+ * row still waits on it); a person's choice since the request (another image in the section, another cover, the old
+ * image replaced) is kept; an image the reviewer turned down, or one that looks the same as another article's, is not
+ * put in the draft; the row keeps the plan's reason, the cost, the duration and the image's provenance.
  */
 export async function settleDraftImages(calendarId: string, opts: { draftId?: string | null; db?: Db; start?: boolean } = {}) {
   const db = opts.db ?? (await getDb());
   const start = opts.start ?? true;
   const item = await itemFor(db, calendarId, opts.draftId ?? null);
   const keywords = keywordsOf(item.document);
-  // D-228: a Git article's generated cover replaces the one its file names.
+  // D-228: a Git article's generated cover replaces the one its file named (and only that one, D-348).
   const git = item.draft_kind === GIT_DRAFT_KIND;
   let actorCache: Actor | null = null;
   const actor = async () => (actorCache ??= await automationActor(db, [item.owner_id, item.author_id]));
   for (const img of await listDraftImages(calendarId, item.draft_id, db)) {
     if (img.status === "inserted" || img.status === "failed") continue;
-    const fail = async (note: string) => {
-      await db.execute(sql`update seo_draft_images set status = 'failed', note = ${note.slice(0, 500)}, updated_at = now() where id = ${img.id}`);
-      recordEditorialImage(img.assetType === "technical_diagram" ? "infographic" : "article", "failed");
+    const replaces = typeof img.generation.replaces === "string" ? img.generation.replaces : null;
+    const coverAtPlan = typeof img.generation.coverAtPlan === "string" ? img.generation.coverAtPlan : null;
+    const kind = img.assetType === "technical_diagram" ? "infographic" : "article";
+    /** Set the row's status only while it still waits on the job this pass read (D-348). */
+    /** `note` undefined keeps the row's note (e.g. why a diagram was drawn from its spec). */
+    const setStatus = async (status: ImageStatus, note: string | null | undefined, extra: { personChose?: boolean } = {}) => {
+      const done = rowsOf<{ id: string }>(
+        await db.execute(sql`
+          update seo_draft_images set status = ${status}, note = case when ${note === undefined} then note else ${note === undefined || note === null ? null : note.slice(0, 500)} end,
+            generation = case when ${extra.personChose ?? false} then generation || '{"personChose": true}'::jsonb else generation end, updated_at = now()
+          where id = ${img.id} and job_id is not distinct from ${img.jobId}::uuid returning id`),
+      );
+      return done.length > 0;
+    };
+    const fail = async (note: string, extra: { personChose?: boolean } = {}) => {
+      if (await setStatus("failed", note, extra)) recordEditorialImage(kind, "failed");
+    };
+    /** Put an inline image in place and mark the row by what happened. */
+    const place = async (alt: string, src: string) => {
+      const r = await placeInline(db, item.post_id, img.section!, alt, src, await actor(), replaces);
+      if (r === "placed") {
+        if (await setStatus("inserted", undefined)) recordEditorialImage(kind, "inserted");
+      } else await fail(PLACE_NOTES[r], { personChose: r === "occupied" || r === "changed" });
+    };
+    /** Make a finished image the cover when that is still wanted; a cover a person chose is kept. */
+    const placeCover = async (mediaId: string): Promise<"placed" | "kept" | "closed"> => {
+      const [p] = rowsOf<{ featured_image: { src?: string } | null }>(await db.execute(sql`select featured_image from post where id = ${item.post_id}`));
+      const decision = coverDecision(obj(p?.featured_image)?.src as string | undefined, mediaId, { git, coverAtPlan, replaces });
+      if (decision === "ours") return "placed";
+      if (decision === "kept") return "kept";
+      return (await setCover(db, item.post_id, mediaId, await actor())) ? "placed" : "closed";
     };
     try {
       if (img.status === "generated" && img.mediaId && img.src) {
         // Made and stored, but not yet in place (the post was being edited): place it now.
         if (img.assetType === "featured_image") {
-          const [p] = rowsOf<{ featured_image: { src?: string } | null }>(await db.execute(sql`select featured_image from post where id = ${item.post_id}`));
-          const current = obj(p?.featured_image)?.src as string | undefined;
-          const placed = git ? mediaIdOf(current) === img.mediaId || (await setCover(db, item.post_id, img.mediaId, await actor(), { replace: true })) : Boolean(current) || (await setCover(db, item.post_id, img.mediaId, await actor()));
-          if (placed) await db.execute(sql`update seo_draft_images set status = 'inserted', updated_at = now() where id = ${img.id}`);
+          const r = await placeCover(img.mediaId);
+          if (r === "placed") await setStatus("inserted", img.note);
+          else if (r === "kept") await (replaces ? fail(PLACE_NOTES.changed, { personChose: true }) : setStatus("inserted", "The post got another cover before this one was made; this image stays in the media library."));
+          else await fail(PLACE_NOTES.closed);
           continue;
         }
-        if (await insertImage(db, item.post_id, img.section!, img.alt ?? "", img.src, await actor())) await db.execute(sql`update seo_draft_images set status = 'inserted', note = null, updated_at = now() where id = ${img.id}`);
-        else await fail("Its section is no longer in the draft.");
+        await place(img.alt ?? "", img.src);
         continue;
       }
       if (!img.jobId) {
         // Waiting for the owner's limit on generations at once, or never requested: ask again, once per pause.
-        if (img.assetType === "featured_image" && item.featured_image?.src && !git) {
+        if (img.assetType === "featured_image" && item.featured_image?.src && !git && !replaces) {
           const mediaId = mediaIdOf(item.featured_image.src);
           if (!mediaId || !(await record(db, img.id, mediaId, { status: "inserted", note: "The post got a cover before this one was made." }, keywords))) await db.execute(sql`update seo_draft_images set status = 'inserted', note = ${"The post got a cover before this one was made."}, updated_at = now() where id = ${img.id}`);
           continue;
@@ -449,12 +633,16 @@ export async function settleDraftImages(calendarId: string, opts: { draftId?: st
       if (img.assetType === "technical_diagram") {
         const brief = obj(job.brief) as { spec?: unknown; format?: string; drawio?: { xml?: string; title?: string; labels?: string[]; cells?: number }; drawioRefused?: string[] } | null;
         let saved: { mediaId: string; src: string; alt: string };
+        let recorded: boolean;
         if (brief?.format === "drawio" && typeof brief.drawio?.xml === "string") {
           // D-209: the crew's draw.io file (checked when the job completed) is stored and the image drawn from it.
           const { checkedModel, saveDrawioDiagram } = await import("../diagrams/service");
-          const d = await saveDrawioDiagram(await actor(), { model: checkedModel(brief.drawio.xml), title: brief.drawio.title, context: `posts/${item.post_id}` });
+          const { drawioToMermaid } = await import("../diagrams/mermaid");
+          const model = checkedModel(brief.drawio.xml);
+          const d = await saveDrawioDiagram(await actor(), { model, title: brief.drawio.title, context: `posts/${item.post_id}` });
           saved = d;
-          await record(db, img.id, d.mediaId, { status: "generated", jobId: img.jobId, diagramSource: { format: "drawio", title: d.title, drawio: d.drawio, cells: d.cells, labels: brief.drawio.labels ?? [] }, credit: DRAWIO_CREDIT }, keywords);
+          // D-348: the same diagram as Mermaid text, written from the checked model (no new labels), kept as a second editable source.
+          recorded = await record(db, img.id, d.mediaId, { status: "generated", jobId: img.jobId, expectJobId: img.jobId, diagramSource: { format: "drawio", title: d.title, drawio: d.drawio, cells: d.cells, labels: brief.drawio.labels ?? [], mermaid: drawioToMermaid(model) }, credit: DRAWIO_CREDIT }, keywords);
         } else {
           const spec = brief?.spec;
           if (!spec) {
@@ -464,45 +652,68 @@ export async function settleDraftImages(calendarId: string, opts: { draftId?: st
           const refused = Array.isArray(brief?.drawioRefused) ? brief.drawioRefused.map(String) : [];
           const note = refused.length ? drawioFallbackNote(refused) : null;
           const { saveInfographic } = await import("../infographics/service");
+          const { specToMermaid } = await import("../diagrams/mermaid");
           saved = await saveInfographic(await actor(), { spec, context: `posts/${item.post_id}` });
-          await record(db, img.id, saved.mediaId, { status: "generated", jobId: img.jobId, diagramSource: { format: "infographic-spec", spec, ...(refused.length ? { drawioRefused: refused } : {}) }, credit: "Drawn by the site from the article's own text (infographic); not drawn by an image model", note }, keywords);
-          if (note) await flagDraft(db, item.draft_id, { code: "diagram_drawio_refused", severity: "warning", message: `${img.section ? `Diagram for "${img.section.heading}": ` : ""}${note}` });
+          const mermaid = specToMermaid(spec as Parameters<typeof specToMermaid>[0]);
+          recorded = await record(db, img.id, saved.mediaId, { status: "generated", jobId: img.jobId, expectJobId: img.jobId, diagramSource: { format: "infographic-spec", spec, ...(mermaid ? { mermaid } : {}), ...(refused.length ? { drawioRefused: refused } : {}) }, credit: "Drawn by the site from the article's own text (infographic); not drawn by an image model", note }, keywords);
+          if (note && recorded) await flagDraft(db, item.draft_id, { code: "diagram_drawio_refused", severity: "warning", message: `${img.section ? `Diagram for "${img.section.heading}": ` : ""}${note}` });
         }
-        const ok = await insertImage(db, item.post_id, img.section!, saved.alt, saved.src, await actor());
-        if (ok) await db.execute(sql`update seo_draft_images set status = 'inserted', updated_at = now() where id = ${img.id}`);
-        else await fail("Its section is no longer in the draft.");
-        if (ok) recordEditorialImage("infographic", "inserted");
+        if (!recorded) continue; // regenerated meanwhile: this job's diagram stays in the media library
+        const dup = await duplicateElsewhere(db, item.post_id, saved.mediaId, null);
+        if (dup) {
+          await fail(duplicateNote(dup));
+          await flagDraft(db, item.draft_id, { code: "visual_duplicate", severity: "warning", message: `${img.section ? `Diagram for "${img.section.heading}": ` : ""}${duplicateNote(dup)}` });
+          continue;
+        }
+        await place(saved.alt, saved.src);
         continue;
       }
-      const [m] = rowsOf<{ id: string; alt: string }>(
-        await db.execute(sql`select m.id, m.alt from image_generation g join media m on m.id = g.media_id where g.job_id = ${img.jobId} and m.status = 'ready' order by g.attempt desc, g.variant limit 1`),
+      const [m] = rowsOf<{ id: string; alt: string; filename: string; review: unknown }>(
+        await db.execute(sql`select m.id, m.alt, m.filename, g.review from image_generation g join media m on m.id = g.media_id where g.job_id = ${img.jobId} and m.status = 'ready' order by g.attempt desc, g.variant limit 1`),
       );
       if (!m) {
         await fail("The job kept no image.");
         continue;
       }
+      const label = img.assetType === "featured_image" ? "Cover" : img.section ? `Image for "${img.section.heading}"` : "Image";
+      // G-QC-3: the reviewer turned every image down and the job kept the closest one: a hold, never a silent keep.
+      if (keptWithoutAcceptance(m.review)) {
+        const note = "The image reviewer accepted none of the images; the closest one stays in the media library and is not put in the draft. Regenerate it or choose one.";
+        if (await record(db, img.id, m.id, { status: "failed", jobId: img.jobId, expectJobId: img.jobId, note }, keywords)) {
+          recordEditorialImage(kind, "failed");
+          await flagDraft(db, item.draft_id, { code: "visual_review_rejected", severity: "warning", message: `${label}: ${note}` });
+        }
+        continue;
+      }
+      const fingerprint = await fingerprintOf(db, m.id);
+      const dup = await duplicateElsewhere(db, item.post_id, m.id, fingerprint);
       if (img.assetType === "featured_image") {
-        const [p] = rowsOf<{ featured_image: { src?: string } | null }>(await db.execute(sql`select featured_image from post where id = ${item.post_id}`));
-        const cover = obj(p?.featured_image)?.src as string | undefined;
-        const ours = mediaIdOf(cover) === m.id;
-        // The job sets the cover itself on a post without one; if it did not (the post was saved at that moment), set it here.
-        const placed = ours || (cover && !git) ? true : await setCover(db, item.post_id, m.id, await actor(), { replace: git });
-        await record(db, img.id, m.id, { status: placed ? "inserted" : "generated", jobId: img.jobId, note: cover && !ours && !git ? "The post already had another cover when this one finished; this image stays in the media library." : null }, keywords);
-        if (placed) recordEditorialImage("article", "inserted");
+        if (!(await record(db, img.id, m.id, { status: "generated", jobId: img.jobId, expectJobId: img.jobId, fingerprint, note: dup ? duplicateNote(dup) : null }, keywords))) continue;
+        if (dup) await flagDraft(db, item.draft_id, { code: "visual_duplicate", severity: "warning", message: `${label}: ${duplicateNote(dup)}` });
+        // The job sets the cover itself on a post without one; otherwise it is set here when still wanted.
+        const r = await placeCover(m.id);
+        if (r === "placed") {
+          if (await setStatus("inserted", dup ? duplicateNote(dup) : null)) recordEditorialImage("article", "inserted");
+        } else if (r === "kept") {
+          if (replaces) await fail(PLACE_NOTES.changed, { personChose: true });
+          else await setStatus("inserted", "The post already had another cover when this one finished; this image stays in the media library.");
+        } else await fail(PLACE_NOTES.closed);
         continue;
       }
       if (!m.alt.trim()) {
-        await record(db, img.id, m.id, { status: "failed", jobId: img.jobId, note: "The image has no alt text, so it was not put in the draft." }, keywords);
-        recordEditorialImage("article", "failed");
+        if (await record(db, img.id, m.id, { status: "failed", jobId: img.jobId, expectJobId: img.jobId, fingerprint, note: "The image has no alt text, so it was not put in the draft." }, keywords)) recordEditorialImage("article", "failed");
         continue;
       }
-      await record(db, img.id, m.id, { status: "generated", jobId: img.jobId }, keywords);
+      if (dup) {
+        if (await record(db, img.id, m.id, { status: "failed", jobId: img.jobId, expectJobId: img.jobId, fingerprint, note: duplicateNote(dup) }, keywords)) {
+          recordEditorialImage("article", "failed");
+          await flagDraft(db, item.draft_id, { code: "visual_duplicate", severity: "warning", message: `${label}: ${duplicateNote(dup)}` });
+        }
+        continue;
+      }
+      if (!(await record(db, img.id, m.id, { status: "generated", jobId: img.jobId, expectJobId: img.jobId, fingerprint }, keywords))) continue;
       const { mediaSrc } = await import("../media");
-      const [mm] = rowsOf<{ id: string; filename: string }>(await db.execute(sql`select id, filename from media where id = ${m.id}`));
-      if (await insertImage(db, item.post_id, img.section!, m.alt, mediaSrc(mm!), await actor())) {
-        await db.execute(sql`update seo_draft_images set status = 'inserted', updated_at = now() where id = ${img.id}`);
-        recordEditorialImage("article", "inserted");
-      } else await fail("Its section is no longer in the draft.");
+      await place(m.alt, mediaSrc(m));
     } catch (err) {
       if ((err as { status?: number }).status === 409) continue; // the post was being edited: next call
       await fail(`${err instanceof Error ? err.message : String(err)}`);
@@ -519,6 +730,51 @@ export async function settleDraftImages(calendarId: string, opts: { draftId?: st
     failed: images.filter((i) => i.status === "failed").length,
     held: !start,
   };
+}
+
+/** Versions of a draft image kept in its history (newest last). */
+const HISTORY_MAX = 10;
+
+/**
+ * Regenerate one of a draft's images (D-348, the review page's Regenerate): a new job of the same kind for the same
+ * place. The earlier version is kept in the row's history and stays in the media library; when the new one is made it
+ * takes the earlier one's place only if that is still where it was (a person's change meanwhile wins). Only one
+ * regeneration at a time per image: a second request while one is being made is refused (409), and a job from an
+ * earlier request never writes over a later one (settleDraftImages reads only the row's current job).
+ */
+export async function regenerateDraftImage(actor: Actor, imageId: string, opts: { db?: Db } = {}): Promise<{ image: DraftImage }> {
+  const db = opts.db ?? (await getDb());
+  if (!UUID.test(imageId)) throw new CallbackError("Image not found.", 404, "not_found");
+  const [r] = rowsOf<Row>(await db.execute(sql`select * from seo_draft_images where id = ${imageId}`));
+  if (!r) throw new CallbackError("Image not found.", 404, "not_found");
+  const img = toImage(r);
+  if (img.assetType === "inline_image") throw new CallbackError("This image was not made by the pipeline (a Lab capture or a person's upload): change it in the editor.", 409, "conflict");
+  if (img.assetType !== "featured_image" && !img.section) throw new CallbackError("This image has no section to be made for.", 409, "conflict");
+  if (img.status === "requested" || img.status === "generated") throw new CallbackError("This image is already being made: wait for it to finish.", 409, "conflict");
+  const [post] = rowsOf<{ status: string; featured_image: unknown }>(await db.execute(sql`select status, featured_image from post where id = ${img.postId} and deleted_at is null`));
+  if (!post || !["draft", "review"].includes(post.status)) throw new CallbackError("The post is no longer a draft: change its images in the editor.", 409, "conflict");
+  // An approved draft is not changed under its approval (D-340 would make that approval stale and refuse the publish).
+  const [draft] = rowsOf<{ status: string }>(await db.execute(sql`select status from seo_drafts where id = ${img.draftId}`));
+  if (draft && ["scheduled", "publishing", "published"].includes(draft.status)) throw new CallbackError("This draft is approved: reopen it before changing its images, so the change is reviewed.", 409, "conflict");
+  // What the new image replaces: the earlier one where it stands (the cover: the post's current cover if it is ours).
+  const cover = (obj(post.featured_image)?.src as string | undefined) ?? null;
+  const replaces = img.assetType === "featured_image" ? (img.mediaId && mediaIdOf(cover) === img.mediaId ? cover : null) : img.status === "inserted" ? img.src : null;
+  const history = [...(Array.isArray(img.generation.history) ? (img.generation.history as unknown[]) : []), { jobId: img.jobId, mediaId: img.mediaId, src: img.src, status: img.status, note: img.note, costUsd: img.generation.costUsd ?? null, replacedAt: new Date().toISOString(), by: actor.label }].slice(-HISTORY_MAX);
+  // Claim: only a row that is not being made, and only the version this request read (two clicks start one job).
+  const claimed = rowsOf<{ id: string }>(
+    await db.execute(sql`
+      update seo_draft_images set status = 'requested', job_id = null, note = ${"Regenerating."},
+        generation = (generation - 'replaces' - 'personChose') || ${JSON.stringify({ history, ...(replaces ? { replaces } : {}) })}::jsonb, updated_at = now()
+      where id = ${imageId} and status in ('inserted', 'failed') and job_id is not distinct from ${img.jobId}::uuid returning id`),
+  );
+  if (!claimed.length) throw new CallbackError("This image changed meanwhile (another regeneration started): reload and try again.", 409, "conflict");
+  const item = await itemFor(db, img.calendarId, img.draftId);
+  const outcome = await requestImage(db, item, imageId, img.assetType, img.section, actor);
+  const { audit } = await import("../audit");
+  await audit(actor, "editorial.image.regenerate", imageId, { draftId: img.draftId, assetType: img.assetType, previous: img.mediaId, outcome });
+  log.info("draft image regeneration requested", { operation: "draft_images", outcome });
+  const [now] = rowsOf<Row>(await db.execute(sql`select * from seo_draft_images where id = ${imageId}`));
+  return { image: toImage(now!) };
 }
 
 /**
@@ -547,15 +803,16 @@ export async function replaceDiagramFromDrawio(actor: Actor, imageId: string, xm
   const old = img.src ? `](${img.src})` : null;
   if (old && post.body.includes(old)) {
     await updatePost(actor, img.postId, { body: post.body.split(old).join(`](${saved.src})`) }, { baseVersion: Number(post.version), reason: "diagram-edit", incompleteDrafts: true, notifySearchEngines: false });
-  } else if (!img.section || !(await insertImage(db, img.postId, img.section, saved.alt, saved.src, actor))) {
+  } else if (!img.section || (await placeInline(db, img.postId, img.section, saved.alt, saved.src, actor)) !== "placed") {
     throw new CallbackError("The diagram's place in the draft is gone (its section was removed): add the image in the editor.", 409, "conflict");
   }
   const previous = { mediaId: img.mediaId, src: img.src, format: (img.diagramSource?.format as string | undefined) ?? null };
+  const { drawioToMermaid } = await import("../diagrams/mermaid");
   await record(
     db,
     img.id,
     saved.mediaId,
-    { status: "inserted", jobId: img.jobId, diagramSource: { format: "drawio", title: saved.title, drawio: saved.drawio, cells: saved.cells, labels: drawioLabels(model), editedBy: actor.label, editedAt: new Date().toISOString(), previous }, credit: `Drawn by the site from a draw.io file edited by ${actor.label}; not drawn by an image model`, note: `Replaced from an edited .drawio file by ${actor.label}.` },
+    { status: "inserted", jobId: img.jobId, diagramSource: { format: "drawio", title: saved.title, drawio: saved.drawio, cells: saved.cells, labels: drawioLabels(model), mermaid: drawioToMermaid(model), editedBy: actor.label, editedAt: new Date().toISOString(), previous }, credit: `Drawn by the site from a draw.io file edited by ${actor.label}; not drawn by an image model`, note: `Replaced from an edited .drawio file by ${actor.label}.` },
     keywordsOf(item.document),
   );
   const { audit } = await import("../audit");
