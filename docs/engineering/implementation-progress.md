@@ -22,7 +22,7 @@ Blocked.
 builds images, publishes and rolls out to the k3s cluster (jobs `publish` and `rollout`). Production checks: the
 read-only MCP tools (`list_flow_runs`, `get_flow_run`, `get_llm_usage`, `get_settings`).
 
-Last updated: 2026-12-15 20:45 UTC.
+Last updated: 2026-12-15 21:05 UTC.
 
 ## Summary
 
@@ -88,18 +88,18 @@ Last updated: 2026-12-15 20:45 UTC.
   - This tracker and the Phase 01 reconciliation (#581, docs only).
   - LiteLLM spend alert, read only (#585, D-345): every 15 minutes the worker reads the budgets and emails the
     editorial alert recipients at 80, 90, 95 and 100% of a maximum; `moks_llm_budget_*` gauges and three rules.
+  - Backlog row 6 (G-RUN-4): a state move and its history row, and each lifecycle change and its event row, commit
+    together; an item closed while the automation schedules it gets its post put back to a draft (this PR).
 - **Outstanding requirements:**
   - Backlog row 5 (G-RUN-1, G-OBS-3): verified still present on 2026-12-15: only discovery and scheduling are
     retryable and `FLOW_RETRY_ATTEMPTS` defaults to 0; no notice on a final failure.
-  - Row 6 (G-RUN-4): verified still present in part: `moveTo` updates the state with a compare-and-set but writes the
-    history row in a second statement; `scheduleAutomatically` publishes before its compare-and-set move.
   - Row 7 (G-RUN-6): partly fixed by #574 (publication claims carry the run id; approval, eligibility and publish run
     in one transaction); `stuckAlertTick` and `startDueDrafts` still have no claim across worker pods.
   - Row 8 (G-RUN-7, G-RUN-3): no alert when the agent is unreachable; stuck items are notified, never recovered.
   - Row 9 (G-RUN-8, G-RUN-9): no idempotency keys on the job relay, news dispatch, fan-out or custom-flow children.
   - Row 10 (G-RUN-11): the Dec 14 database pool exhaustion is not investigated yet.
 - **Related PR numbers:** #574, #577, #578, #581, #585
-- **Commit SHA:** 043be1b7 (#574), 320d92bc (#577), a0d3d47a (#578), 3c691039 (#581); #585 open
+- **Commit SHA:** 043be1b7 (#574), 320d92bc (#577), a0d3d47a (#578), 3c691039 (#581), 4ffec5ef (#585)
 - **Tests executed:** #574: vitest full suite (3120 passed; 2 failures in `tests/admin-nav.test.tsx` that failed on
   master too and passed after rebase), `tsc`, eslint, `docs:check`, `next build`; seo-agent ruff, mypy, pytest (1809
   passed, 25 skipped, 1 failed: the Lab tool-cache test, fixed in #577). #577: the Lab test file, 52 passed with and
@@ -108,12 +108,15 @@ Last updated: 2026-12-15 20:45 UTC.
   `build-alerts.py --check`.
   Postgres-backed tests run only in CI (no pgvector locally).
 - **CI status:** #574 passed (run 49580757308). #577 passed (run 49632900316). #578 passed (runs 49632975858 and
-  49632975987 on the PR). #581 passed. #585: running.
+  49632975987 on the PR). #581 passed. #585 passed (runs 49639936989, 49639936979 on the PR).
 - **Deployment status:** #574 deployed (run 49580757308: `publish` and `rollout` succeeded). #577 changed only a
   test: nothing to deploy. #578 deployed (run 49634604797: `publish` and `rollout` succeeded, rollout finished
-  20:14 UTC).
+  20:14 UTC). #585 deployed (run 49640966612: `publish` and `rollout` succeeded, rollout finished 20:42 UTC).
 - **Production verification:** Not done beyond the rollouts. On 2026-12-15 around 19:55 UTC `list_flow_runs` showed
-  no run in `queued`; at 20:20 UTC no run had started on the #578 build yet.
+  no run in `queued`; at 20:20 UTC no run had started on the #578 build yet. #585: no alert email had reached the owner's Gmail by
+  20:50 UTC, and no email from the site (weekly SEO reports included) reached it in the previous 60 days, so the
+  report recipient is another address or the site's email is not set up; the site's logs and metrics port are not
+  readable from here, so whether the check ran is unconfirmed.
 - **Remaining risks:** A DataForSEO budget hold of a dead holder can keep part of the budget for about 5 minutes
   (stops early, never overspends). Rows 5 to 10 above. The LiteLLM budget below.
 - **Owner decisions required:** LiteLLM budget and reset period (below). Automatic retries for research, drafting
@@ -286,13 +289,16 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   budget; checklist in `docs/engineering/content-writing.md`); the image planner does not yet use the writer's image
   requirements.
 - **Related PR numbers:** #584
-- **Commit SHA:** Recorded after merge
+- **Commit SHA:** 9eeb7f589aee6945873a9d15787755c0ae66f462 (#584, squash-merged 2026-12-15 20:39 UTC)
 - **Tests executed:** seo-agent ruff, mypy (184 files), pytest 1864 passed / 25 skipped, skill registry validate
   (12 skills); web lint, typecheck, vitest 3148 passed / 1 skipped, build. New: `seo-agent/tests/test_writing.py`,
   `seo-agent/tests/test_section_rewrite.py`, `tests/editorial-sections.test.ts`.
-- **CI status:** All required jobs passed on the PR head before merge; merged-change run recorded after merge
-- **Deployment status:** None yet
-- **Production verification:** None
+- **CI status:** Every required job passed on the PR head 63c90e01 (test 1-4/4, seo-agent, check, hygiene, pr-changes,
+  image builds); the merge run `moks-cms` 49642142179 passed
+- **Deployment status:** Deployed: run 49642142179 released website and crews images, `publish` and `rollout`
+  succeeded at 2026-12-15 20:47 UTC
+- **Production verification:** None yet: no `draft_topic_flow` run has started since the rollout (last run 14:04 UTC,
+  read with `list_flow_runs`)
 - **Remaining risks:** The writer is at the six-skill limit, so an admin-added skill for it is skipped (logged as
   `crew_skill_skipped`); first-person checks flag articles without author notes (59 of 136 published ones would).
 - **Owner decisions required:** Whether to spend LiteLLM budget on scoring the first ten AI-written drafts.
