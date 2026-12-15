@@ -175,6 +175,17 @@ describe("fetch callback", () => {
     const id2 = await source("https://flaky.example.org/feed.xml");
     expect((await callbacks.newsFetch({ url: "https://flaky.example.org/feed.xml", sourceId: id2, purpose: "feed" }, { fetcher: fakeFetcher({ "https://flaky.example.org/robots.txt": { status: 429 } }), now: 3 })).robots).toBe("disallowed");
   });
+
+  it("Phase 04: a rate-limited 403 for robots.txt is a temporary refusal, not 'no restrictions'; a plain 403 or 404 still allows", async () => {
+    const limited = await source("https://api.limited.example.org/repos/a/releases");
+    const robots403 = { "https://api.limited.example.org/robots.txt": { status: 403, headers: { "x-ratelimit-remaining": "0" } }, "https://api.limited.example.org/repos/a/releases": { status: 200, body: "[]" } };
+    expect((await callbacks.newsFetch({ url: "https://api.limited.example.org/repos/a/releases", sourceId: limited, purpose: "feed" }, { fetcher: fakeFetcher(robots403), now: 10 })).robots).toBe("disallowed");
+    const retry = await source("https://retry.example.org/feed.xml");
+    expect((await callbacks.newsFetch({ url: "https://retry.example.org/feed.xml", sourceId: retry, purpose: "feed" }, { fetcher: fakeFetcher({ "https://retry.example.org/robots.txt": { status: 403, headers: { "retry-after": "60" } } }), now: 10 })).robots).toBe("disallowed");
+    const plain = await source("https://plain403.example.org/feed.xml");
+    const ok = await callbacks.newsFetch({ url: "https://plain403.example.org/feed.xml", sourceId: plain, purpose: "feed" }, { fetcher: fakeFetcher({ "https://plain403.example.org/robots.txt": { status: 403 }, "https://plain403.example.org/feed.xml": { status: 304 } }), now: 10 });
+    expect(ok).toMatchObject({ status: 304, notModified: true });
+  });
 });
 
 const NEWS_DOC = {

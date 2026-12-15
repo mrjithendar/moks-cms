@@ -127,6 +127,8 @@ async def fetch_sources(d: DeskDeps, rec: RunRecorder, sources: list[dict[str, A
         except (FeedError, ValueError) as e:  # ValueError: a malformed link must not stop every other source
             metrics.NEWS_SOURCE_ERRORS.labels(source_type=label).inc()
             rec.count("source_errors")
+            if r.get("robots") == "disallowed":  # refused by the site's robots.txt (never fetched): counted apart
+                rec.count("sources_robots_blocked")
             rec.log("warning", f"source {s['name']} failed: {str(e)[:200]}", source_id=str(s["id"]), outcome="source_error")
             await d.store.update_source(str(s["id"]), **health, last_status=f"error: {str(e)[:200]}", error_count=int(s.get("error_count") or 0) + 1, consecutive_errors=int(s.get("consecutive_errors") or 0) + 1)
             continue

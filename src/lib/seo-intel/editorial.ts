@@ -127,11 +127,44 @@ export function titleSimilarity(a: string, b: string): number {
   return Math.max(jaccard, containment);
 }
 
-/** Returns the first existing title that is near-duplicate of `candidate`, or null. */
-export function isNearDuplicateTitle(candidate: string, existingTitles: Iterable<string>, threshold = 0.65): string | null {
+// A version number in a title: "1.35", "v1.35.0", "3.13", "v3", "2.0-rc.1" (the core numbers only). A bare number
+// without a dot or a "v" (a year, "10 tips") is not a version.
+const VERSION = /(?:^|[^a-z0-9.])v?(\d+(?:\.\d+){1,3})(?![\d.]*\d)|(?:^|[^a-z0-9.])v(\d{1,3})(?![\w.])/gi;
+
+/** The version numbers a title names, as their numeric parts ("Kubernetes v1.35.0" → [[1, 35, 0]]). Pure. */
+export function titleVersions(title: string): number[][] {
+  const out: number[][] = [];
+  for (const m of title.matchAll(VERSION)) {
+    const v = (m[1] ?? m[2] ?? "").split(".").map(Number);
+    if (v.length && v.every((n) => Number.isFinite(n)) && !out.some((o) => o.join(".") === v.join("."))) out.push(v);
+  }
+  return out;
+}
+
+/**
+ * Whether two titles name different versions of something (Phase 04): both name at least one version and none of one
+ * title's versions equals, or is a prefix of, one of the other's ("1.35" and "1.35.0" are the same release; "1.35" and
+ * "1.34" are not). Such titles are different topics however many other words they share, so near-duplicate checks
+ * leave them apart. Pure.
+ */
+export function versionsDiffer(a: string, b: string): boolean {
+  const va = titleVersions(a);
+  const vb = titleVersions(b);
+  if (!va.length || !vb.length) return false;
+  const prefix = (x: number[], y: number[]) => x.every((n, i) => y[i] === n);
+  return !va.some((x) => vb.some((y) => prefix(x, y) || prefix(y, x)));
+}
+
+/**
+ * Returns the first existing title that is near-duplicate of `candidate`, or null. With `distinctVersions`, a title
+ * that names a different version (versionsDiffer) is never its duplicate: "Kubernetes 1.35 release notes" is a new
+ * topic next to "Kubernetes 1.34 release notes".
+ */
+export function isNearDuplicateTitle(candidate: string, existingTitles: Iterable<string>, threshold = 0.65, opts: { distinctVersions?: boolean } = {}): string | null {
   const ca = titleTokens(candidate);
   if (ca.size < 2) return null;
   for (const existing of existingTitles) {
+    if (opts.distinctVersions && versionsDiffer(candidate, existing)) continue;
     const eb = titleTokens(existing);
     if (eb.size < 2) continue;
     let shared = 0;

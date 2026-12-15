@@ -526,3 +526,19 @@ describe("idempotent ingestion and duplicate prevention", () => {
     expect(rowsOf<{ seen_count: number; status: string }>(await db.execute(sql`select seen_count, status from seo_topic_candidates where title = 'Terraform state locking with DynamoDB'`))[0]).toMatchObject({ seen_count: 2, status: "rejected" });
   });
 });
+
+describe("new technology versions are new topics (pure, Phase 04)", () => {
+  it("reads versions in titles and keeps two releases apart while true duplicates still match", async () => {
+    const { titleVersions, versionsDiffer, isNearDuplicateTitle } = await import("@/lib/seo-intel/editorial");
+    expect(titleVersions("Kubernetes v1.35.0 released")).toEqual([[1, 35, 0]]);
+    expect(titleVersions("Python 3.13 in 2026: 10 changes")).toEqual([[3, 13]]);
+    expect(versionsDiffer("Kubernetes 1.35 release notes", "Kubernetes 1.34 release notes")).toBe(true);
+    expect(versionsDiffer("Kubernetes v1.35", "Kubernetes 1.35.0 is out")).toBe(false);
+    expect(versionsDiffer("Kubernetes 1.35 release", "Kubernetes networking explained")).toBe(false);
+    const a = "Kubernetes 1.35 release highlights and upgrade notes";
+    const b = "Kubernetes 1.34 release highlights and upgrade notes";
+    expect(isNearDuplicateTitle(a, [b])).not.toBeNull(); // the default (and every other caller) is unchanged
+    expect(isNearDuplicateTitle(a, [b], undefined, { distinctVersions: true })).toBeNull();
+    expect(isNearDuplicateTitle(a, [a.toLowerCase()], undefined, { distinctVersions: true })).not.toBeNull();
+  });
+});

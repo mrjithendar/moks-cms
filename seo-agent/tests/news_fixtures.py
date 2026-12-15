@@ -58,6 +58,7 @@ class NewsWeb(FakeWebApp):
     news_notes: list[dict[str, Any]] = field(default_factory=list)
     gemini: list[bytes] = field(default_factory=list)
     save_errors: list[str] = field(default_factory=list)
+    robots_refused: set[str] = field(default_factory=set)  # feeds the web app refuses by robots.txt (Phase 04)
     image_updates: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
     ideas: list[dict[str, Any]] = field(default_factory=list)  # what POST /jobs/ideas picks (content ideas intake)
     idea_calls: list[dict[str, Any]] = field(default_factory=list)
@@ -92,6 +93,8 @@ class NewsWeb(FakeWebApp):
         u = body["url"]
         if u in self.failing:
             return {"status": 503, "error": "upstream 503"}
+        if u in self.robots_refused:
+            return {"status": 0, "error": f"robots.txt of {u.split('/')[2]} does not allow fetching this path.", "robots": "disallowed"}
         if u in self.feeds:
             return {"status": 200, "finalUrl": u, "headers": {"etag": '"v1"'}, "body": self.feeds[u]}
         return {"status": 404, "error": "not found"}
