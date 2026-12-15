@@ -41,7 +41,6 @@ pages that replace it are on master, and the rule for each. Nothing here is remo
 |---|---|---|
 | `/admin/review/[draftId]` (one draft's review and approval page) | Stays its own page: the spec allows a focused page for one operation, and the MCP `review_url` and notifications link to it (D-314) | Not planned |
 | Tab-style navigation: Review queue tabs, Promotion tabs, the side lists in Admin settings, the SEO workspace and Appearance (`WorkspaceNav`, `SettingsSections` side lists) | Expandable sections and dropdown filters (Phases 2, 4, 6 and 7) | Each page's own phase merged |
-| The duplicate settings still left (the three ways into Appearance: the menu entry, Settings → Appearance and its links; all open the one Appearance editor) | One home each (Phase 1 plan, "Duplicate settings found") | The phase that moves each one merged; the old field is then removed, not hidden |
 | Tests that pin the old menu: `admin-nav`, `user-guide`, `content-settings`, `settings-reorg`, `seo-workspace`, `e2e/news-desk.spec.ts` (out of date) | Updated alongside each phase | Each phase |
 | `CalendarWritingPoller` step labels (out of date; its link now opens the item with `?open=`, #530) | Phase 4's stage map | Phase 4 merged |
 
@@ -52,3 +51,6 @@ pages that replace it are on master, and the rule for each. Nothing here is remo
   duplicates in the Phase 1 plan: each already had one editable home (Appearance → General, Appearance → SEO, Settings →
   Integrations → Search Console & GA4, Settings → AI & SEO → Hybrid RAG); the other places are read-only overviews or
   status pages. `tests/settings-one-home-checked.test.tsx` keeps it that way.
+- The ways into Appearance (the Administration menu entry, Settings → Appearance and its links to each section): every
+  one opens the one Appearance editor, so no setting is edited in two places; Settings → Appearance is a directory of
+  links, kept so the Settings search finds those sections.
