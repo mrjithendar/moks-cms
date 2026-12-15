@@ -348,19 +348,69 @@ describe("calendar filters and workspace navigation", () => {
   });
 });
 
-describe("Topic discovery page (D-304)", () => {
-  it("shows each run's funnel, where its topics went, and the stages with no source yet", async () => {
+describe("Discovery funnel section of the Calendar page (D-304, D-314)", () => {
+  it("shows each run's funnel, where its topics went, and the stages with no source yet; the old address opens it", async () => {
     await discovery.saveCandidates({ runId: "run-f", candidates: [{ title: "Kubernetes in-place pod resize in production", sources: [{ kind: "news", ref: "c1" }], signals: {} }] });
     await discovery.discoveryFinish({ runId: "run-f", status: "succeeded", topics: 1, created: 1, sources: { news: { status: "succeeded", found: 3 } }, funnel: { raw: 3, exactDuplicates: 1, alreadyCovered: 1, created: 1, stored: 2, drops: [{ title: "An old post", reason: "repeats a published article" }] } });
-    const Discovery = (await import("@/app/admin/(growth)/calendar/discovery/page")).default as unknown as (p: { searchParams: Promise<Record<string, string>> }) => Promise<React.ReactElement>;
-    const html = renderToStaticMarkup(await Discovery({ searchParams: Promise.resolve({ days: "7", run: "run-f" }) }));
-    expect(html).toContain("Topic discovery");
+    const { DiscoverySection, loadDiscoverySection } = await import("@/components/editorial/workspace/DiscoverySection");
+    const raw = { ddays: "7", drun: "run-f", status: "all" };
+    const html = renderToStaticMarkup(DiscoverySection({ data: await loadDiscoverySection(raw), raw, timeZone: "UTC" }));
+    expect(html).toContain('<details id="discovery" open=""');
+    expect(html).toContain("Discovery funnel");
     expect(html).toContain("Exact duplicates");
     expect(html).toContain("Waiting for validation");
     expect(html).toContain("An old post");
     expect(html).toContain("Competitor intelligence");
-    expect(html).toContain('href="/admin/calendar/discovery?run=run-f#run"');
-    const bad = renderToStaticMarkup(await Discovery({ searchParams: Promise.resolve({ days: "999", run: "<script>" }) }));
+    expect(html).toContain('href="/admin/calendar?status=all&amp;ddays=7&amp;drun=run-f#run"');
+    const badRaw = { ddays: "999", drun: "<script>" };
+    const bad = renderToStaticMarkup(DiscoverySection({ data: await loadDiscoverySection(badRaw), raw: badRaw, timeZone: "UTC" }));
     expect(bad).not.toContain("<script>");
+    // Closed unless the address asks for it.
+    expect(renderToStaticMarkup(DiscoverySection({ data: await loadDiscoverySection({}), raw: {}, timeZone: "UTC" }))).not.toContain('<details id="discovery" open=""');
+    const Old = (await import("@/app/admin/(growth)/calendar/discovery/page")).default as unknown as (p: { searchParams: Promise<Record<string, string>> }) => Promise<unknown>;
+    await expect(Old({ searchParams: Promise.resolve({ days: "30", run: "run-f" }) })).rejects.toMatchObject({ digest: "NEXT_REDIRECT;replace;/admin/calendar?ddays=30&drun=run-f#run;307;" });
+  });
+});
+
+describe("Review queue, Promotion and quality report are part of the Calendar page (D-314)", () => {
+  const redirectOf = async (load: () => Promise<{ default: unknown }>, sp: Record<string, string>) => {
+    const Page = (await load()).default as (p: { searchParams: Promise<Record<string, string>> }) => Promise<unknown>;
+    return Page({ searchParams: Promise.resolve(sp) }).then(
+      () => null,
+      (e: { digest?: string }) => e.digest,
+    );
+  };
+
+  it("sends the old review queue, Promotion and quality report addresses to their place on the Calendar page", async () => {
+    const review = () => import("@/app/admin/(growth)/review/page");
+    const promotion = () => import("@/app/admin/(growth)/promotion/page");
+    expect(await redirectOf(review, {})).toBe("NEXT_REDIRECT;replace;/admin/calendar?vshow=articles#review-queue;307;");
+    expect(await redirectOf(review, { tab: "news", q: "k8s", sort: "date" })).toBe("NEXT_REDIRECT;replace;/admin/calendar?vshow=news&vq=k8s&vsort=date#review-queue;307;");
+    expect(await redirectOf(review, { tab: "<script>" })).toBe("NEXT_REDIRECT;replace;/admin/calendar?vshow=articles#review-queue;307;");
+    expect(await redirectOf(promotion, {})).toBe("NEXT_REDIRECT;replace;/admin/calendar?pshow=strategies#promotion;307;");
+    expect(await redirectOf(promotion, { tab: "ideas", show: "dismissed" })).toBe("NEXT_REDIRECT;replace;/admin/calendar?pshow=ideas&pideas=dismissed#promotion;307;");
+    expect(await redirectOf(promotion, { tab: "settings" })).toMatch(/^NEXT_REDIRECT;replace;\/admin\/calendar\/settings\?section=promotion/);
+    const Quality = (await import("@/app/admin/(growth)/calendar/pipeline/[id]/page")).default as unknown as (p: { params: Promise<{ id: string }> }) => Promise<unknown>;
+    const id = "4878b96b-c485-4654-93a3-76761d68c8aa";
+    await expect(Quality({ params: Promise.resolve({ id }) })).rejects.toMatchObject({ digest: `NEXT_REDIRECT;replace;/admin/calendar?open=c:${id}#row-c-${id};307;` });
+  });
+
+  it("draws the Review and Promotion sections, closed unless the address asks for them, with a Show filter and no tabs", async () => {
+    const { ReviewSection, loadReview } = await import("@/components/editorial/workspace/ReviewSection");
+    const { PromotionSection, loadPromotion } = await import("@/components/editorial/workspace/PromotionSection");
+    const closed = renderToStaticMarkup(ReviewSection({ data: await loadReview({}), raw: {} }));
+    expect(closed).toContain('<details id="review-queue"');
+    expect(closed).not.toContain('<details id="review-queue" open=""');
+    const raw = { vshow: "unreviewed", status: "all" };
+    const open = renderToStaticMarkup(ReviewSection({ data: await loadReview(raw), raw }));
+    expect(open).toContain('<details id="review-queue" open=""');
+    expect(open).toMatch(/<select name="vshow"[^>]*>/);
+    expect(open).toContain('<input type="hidden" name="status" value="all"/>');
+    expect(open).not.toContain('role="tab"');
+    const promo = renderToStaticMarkup(PromotionSection({ data: await loadPromotion({ pshow: "ideas" }), raw: { pshow: "ideas" } }));
+    expect(promo).toContain('<details id="promotion" open=""');
+    expect(promo).toMatch(/<select name="pshow"[^>]*>/);
+    expect(promo).not.toContain('role="tab"');
+    expect(renderToStaticMarkup(PromotionSection({ data: await loadPromotion({}), raw: {} }))).not.toContain('<details id="promotion" open=""');
   });
 });

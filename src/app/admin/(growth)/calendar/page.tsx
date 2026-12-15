@@ -46,6 +46,9 @@ import {
 import { addLocalDays } from "@/lib/editorial/zoned";
 import { DiscoveryActivityView, loadDiscoveryActivity } from "@/components/editorial/DiscoveryActivity";
 import { loadResults, ResultsSection } from "@/components/editorial/workspace/ResultsSection";
+import { DiscoverySection, loadDiscoverySection } from "@/components/editorial/workspace/DiscoverySection";
+import { loadReview, ReviewSection } from "@/components/editorial/workspace/ReviewSection";
+import { loadPromotion, PromotionSection } from "@/components/editorial/workspace/PromotionSection";
 
 export const metadata = { title: "Editorial Calendar" };
 
@@ -121,7 +124,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
   // The open row's details: loaded only for that one row.
   const openTarget = (open && page.rows.find((r) => r.key === open)) || openRow;
   const details = openTarget ? await loadRecordDetails(openTarget) : null;
-  const [activity, results] = await Promise.all([loadDiscoveryActivity(raw), loadResults(raw)]);
+  const [activity, results, discovery, review, promotion] = await Promise.all([loadDiscoveryActivity(raw), loadResults(raw), loadDiscoverySection(raw), loadReview(raw), loadPromotion(raw)]);
 
   // Addresses: the list's filters, the planner's week and view, and the open row are kept apart so each control
   // changes only its own part.
@@ -252,6 +255,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
       />
 
       <DiscoveryActivityView data={activity} query={raw} basePath="/admin/calendar" timeZone={tz} />
+      <DiscoverySection data={discovery} raw={raw} timeZone={tz} />
 
       <WeeklyPlanner view={view} days={range.days} items={plannerList} title={range.title} query={plannerBase} prev={range.prev} next={range.next} today={today} timeZone={tz} rules={rulesText} connection={<ConnectedCalendarSummary connection={connection} />} />
 
@@ -526,7 +530,9 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
         </section>
       )}
 
+      <ReviewSection data={review} raw={raw} />
       <ResultsSection data={results} raw={raw} timeZone={tz} />
+      <PromotionSection data={promotion} raw={raw} />
 
       <details id="add-item" open={!!raw.keyword} className="mb-8 rounded-xl border border-line bg-surface p-4 shadow-sm">
         <summary className="cursor-pointer text-base font-semibold text-fg">Add Topic</summary>

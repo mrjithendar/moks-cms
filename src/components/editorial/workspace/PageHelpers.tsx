@@ -41,9 +41,10 @@ export function LegacyItemHash() {
       }
       return;
     }
-    // The Results section, from its old address: open it.
-    if (window.location.hash === "#results") {
-      const el = document.getElementById("results");
+    // A section from its old page's address (Results, D-313; Discovery, Review, Promotion, D-314) or a link: open it.
+    const section = window.location.hash.slice(1);
+    if (["results", "discovery", "run", "review-queue", "promotion"].includes(section)) {
+      const el = document.getElementById(section === "run" ? "discovery" : section);
       if (el instanceof HTMLDetailsElement) el.open = true;
       return;
     }

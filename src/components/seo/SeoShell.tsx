@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { CalendarViewPicker } from "@/components/editorial/CalendarViewPicker";
 import { useAdminMenu } from "@/components/admin/AdminMenuContext";
 import { filterPalette, paletteItems, type PaletteItem } from "@/lib/admin-palette";
 
@@ -119,7 +118,6 @@ export function SeoShell({ children }: { children: ReactNode }) {
   }, []);
   return (
     <div className="min-w-0">
-      <CalendarViewPicker />
       {children}
       <Palette open={palette} onClose={() => setPalette(false)} />
     </div>

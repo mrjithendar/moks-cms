@@ -66,7 +66,7 @@ export async function SeoOverview({ sp, controls }: { sp: Record<string, string 
           <p className="text-sm text-fg-subtle">Review queue</p>
           <p className="mt-1 text-4xl font-semibold tabular-nums text-fg">{x.queue.ready}</p>
           <p className="mt-1 text-sm text-fg-muted">draft{x.queue.ready === 1 ? "" : "s"} ready for review{x.queue.scheduled ? ` · ${x.queue.scheduled} scheduled` : ""}{x.queue.failed ? ` · ${x.queue.failed} failed` : ""}</p>
-          <Link href="/admin/review" className="mt-3 inline-flex min-h-9 items-center rounded-md bg-accent px-3 text-sm font-semibold text-on-accent hover:bg-accent-hover">Open the queue</Link>
+          <Link href="/admin/calendar?vshow=articles#review-queue" className="mt-3 inline-flex min-h-9 items-center rounded-md bg-accent px-3 text-sm font-semibold text-on-accent hover:bg-accent-hover">Open the queue</Link>
         </Card>
         <Card className="!p-5">
           <p className="text-sm text-fg-subtle">Top movers (clicks)</p>

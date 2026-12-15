@@ -172,7 +172,7 @@ describe("calendar article outcomes (D-156)", () => {
       const impressions = renderToStaticMarkup(await Page({ searchParams: Promise.resolve({ rmetric: "impressions", rsource: "manual", status: "published" }) }));
       // Asked for by its keys, the section opens, and its links keep the list's filter.
       expect(impressions).toContain('<details id="results" open=""');
-      expect(impressions).toContain('href="/admin/calendar?status=published&amp;rsource=manual#results"');
+      expect(impressions).toContain('href="/admin/calendar?status=published&amp;rperiod=all&amp;rsource=manual#results"');
       expect(impressions).toContain('<input type="hidden" name="status" value="published"/>');
       expect(impressions).toContain(">1,400<");
       expect(impressions).toContain("Article two about manual work");

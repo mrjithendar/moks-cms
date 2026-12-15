@@ -1,4 +1,4 @@
-import { RESULTS_KEYS } from "@/lib/editorial/calendar-address-keys";
+import { calendarSectionHref, DISCOVERY_KEYS, PROMOTION_KEYS, RESULTS_KEYS, REVIEW_KEYS } from "@/lib/editorial/calendar-address-keys";
 import { topicFilter, type TopicFilterId } from "@/lib/editorial/topic-lifecycle";
 
 /**
@@ -69,3 +69,35 @@ export function resultsAddress(raw: Raw): string {
   if (![...q.keys()].length) q.set(RESULTS_KEYS.period, "all");
   return address(q, "#results");
 }
+
+/**
+ * Topic discovery (D-314): its period and run become the Discovery funnel's own keys; Discovery Activity's keys (it was
+ * on both pages) carry over as they are.
+ */
+export function discoveryAddress(raw: Raw): string {
+  const keep: Record<string, string> = {};
+  for (const k of ["activity", "activityFrom", "activityTo"]) if (first(raw[k])) keep[k] = first(raw[k]);
+  const days = first(raw.days);
+  const run = first(raw.run);
+  return calendarSectionHref(run ? "run" : "discovery", keep, { [DISCOVERY_KEYS.days]: days || (run ? null : "7"), [DISCOVERY_KEYS.run]: run || null });
+}
+
+/** The review queue (D-314): its tab becomes the Review section's Show filter, and its filters that section's keys. */
+export function reviewAddress(raw: Raw): string {
+  const tab = first(raw.tab);
+  const own: Record<string, string | null> = { [REVIEW_KEYS.show]: tab === "news" || tab === "unreviewed" || tab === "done" ? tab : "articles" };
+  for (const k of ["q", "status", "kind", "type", "priority", "age", "sort"] as const) own[REVIEW_KEYS[k]] = first(raw[k]) || null;
+  return calendarSectionHref("review-queue", {}, own);
+}
+
+/** Promotion (D-314): its tab becomes the Promotion section's Show filter. (Its old Settings tab is handled by the page.) */
+export function promotionAddress(raw: Raw): string {
+  const tab = first(raw.tab);
+  const show = ["strategies", "drafts", "opportunities", "posted", "ideas"].includes(tab) ? tab : "strategies";
+  const status = first(raw.status) === "dismissed" ? "dismissed" : null;
+  const ideas = first(raw.show) === "dismissed" || first(raw.show) === "sent" ? first(raw.show) : null;
+  return calendarSectionHref("promotion", {}, { [PROMOTION_KEYS.show]: show, [PROMOTION_KEYS.status]: status, [PROMOTION_KEYS.ideas]: ideas });
+}
+
+/** One item's quality report (D-314): its Calendar row, opened, where the report is now part of the row's details. */
+export const qualityAddress = (id: string) => `${CALENDAR}?open=c:${id}#row-c-${id}`;
