@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { AdminHeader, Card, PILL_TONES, Stat, Table, td, th } from "@/components/admin/ui";
 import { calendarSettingsHref } from "@/components/editorial/CalendarViews";
-import { DiscoveryActivity } from "@/components/editorial/DiscoveryActivity";
+import { DiscoveryActivityView, loadDiscoveryActivity } from "@/components/editorial/DiscoveryActivity";
 import { ApiButton } from "@/components/seo/ApiButton";
 import { Empty } from "@/components/seo/ui";
 import { DISCOVERY_PERIODS, discoveryDashboard, type DiscoveryPeriod, type FunnelRun } from "@/lib/editorial/discovery-funnel";
@@ -194,6 +194,7 @@ export default async function DiscoveryPage({ searchParams }: { searchParams: Pr
   const runId = sp.run && RUN_ID.test(sp.run) ? sp.run : null;
   const tz = editorialTimeZone();
   const d = await discoveryDashboard({ days: Number(period), runId });
+  const activity = await loadDiscoveryActivity(sp);
   const periodLabel = DISCOVERY_PERIODS[period];
 
   return (
@@ -294,7 +295,7 @@ export default async function DiscoveryPage({ searchParams }: { searchParams: Pr
         </Card>
       )}
 
-      <DiscoveryActivity query={sp} basePath="/admin/calendar/discovery" timeZone={tz} />
+      <DiscoveryActivityView data={activity} query={sp} basePath="/admin/calendar/discovery" timeZone={tz} />
 
       <section className="mb-6" aria-labelledby="runs-h">
         <h2 id="runs-h" className="mb-3 text-base font-semibold text-fg">

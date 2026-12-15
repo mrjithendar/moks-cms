@@ -10,6 +10,11 @@ import { ACTIVITY_PERIODS, parseActivityPeriod, sourceName, type ActivityPeriodK
  * every other key in its links, so it never clashes with the page's own filters.
  *
  *   <DiscoveryActivity query={await searchParams} basePath="/admin/calendar" timeZone={editorialTimeZone()} />
+ *
+ * A page rendered synchronously (as the page tests do) loads first and renders the view instead:
+ *
+ *   const activity = await loadDiscoveryActivity(sp);
+ *   <DiscoveryActivityView data={activity} query={sp} basePath="/admin/calendar" timeZone={tz} />
  */
 
 export const ACTIVITY_QUERY = { period: "activity", from: "activityFrom", to: "activityTo" } as const;
@@ -124,10 +129,22 @@ function Execution({ e, tz }: { e: ActivityExecution; tz: string }) {
   );
 }
 
-/** The section: period picker, the period's recorded numbers, when a source is next due, and the run history. */
-export async function DiscoveryActivity({ query, basePath, timeZone, now = new Date() }: { query: Record<string, string | undefined>; basePath: string; timeZone: string; now?: Date }) {
+export type DiscoveryActivityData = { period: ReturnType<typeof parseActivityPeriod>; activity: Awaited<ReturnType<typeof discoveryActivity>> };
+
+/** Reads the section's period from the page's query and loads its records. Pages await this, then render the view. */
+export async function loadDiscoveryActivity(query: Record<string, string | undefined>, now = new Date()): Promise<DiscoveryActivityData> {
   const period = parseActivityPeriod({ period: query[ACTIVITY_QUERY.period], from: query[ACTIVITY_QUERY.from], to: query[ACTIVITY_QUERY.to] }, now);
-  const a = await discoveryActivity({ from: period.from, to: period.to, now });
+  return { period, activity: await discoveryActivity({ from: period.from, to: period.to, now }) };
+}
+
+/** Loads and renders the section in one step, for a page that mounts it as an async server component. */
+export async function DiscoveryActivity({ query, basePath, timeZone, now = new Date() }: { query: Record<string, string | undefined>; basePath: string; timeZone: string; now?: Date }) {
+  return <DiscoveryActivityView data={await loadDiscoveryActivity(query, now)} query={query} basePath={basePath} timeZone={timeZone} />;
+}
+
+/** The section: period picker, the period's recorded numbers, when a source is next due, and the run history. */
+export function DiscoveryActivityView({ data, query, basePath, timeZone }: { data: DiscoveryActivityData; query: Record<string, string | undefined>; basePath: string; timeZone: string }) {
+  const { period, activity: a } = data;
   const t = a.totals;
   const keep = Object.entries(query).filter(([k, v]) => typeof v === "string" && !(Object.values(ACTIVITY_QUERY) as string[]).includes(k));
 
