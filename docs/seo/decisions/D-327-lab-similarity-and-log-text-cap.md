@@ -1,4 +1,4 @@
-## D-325 Lab expected-output similarity 0.9 and lab log text capped at 500 characters (owner, 2026-12-15)
+## D-327 Lab expected-output similarity 0.9 and lab log text capped at 500 characters (owner, 2026-12-15)
 
 - **Why.** Two numbers the owner left open: the similarity at which a block's output still matches its expected output
   (D-290, KAN-125; also the weekly re-verify's golden output drift, D-299, KAN-134), and whether the lab's plain-English
