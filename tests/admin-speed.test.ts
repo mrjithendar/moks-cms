@@ -147,3 +147,41 @@ describe("Discovery lists the newest runs first and the rest on request", () => 
     expect(funnel).toContain("Show all {n(all.length)} runs");
   });
 });
+
+describe("server load (2026-12-15, round 3)", () => {
+  it("keeps the whole public site in the page cache by default", () => {
+    // 64 MB held 72 of ~280 pages on the live site (38% served from the cache); the warm-up evicted its own work.
+    expect(read("cache-handler.mjs")).toContain("process.env.PAGE_CACHE_MAX_MB || 256)");
+    expect(read("src/lib/cache-admin.ts")).toContain("process.env.PAGE_CACHE_MAX_MB || 256)");
+  });
+
+  it("names the pod, not the listen address", async () => {
+    const { podName } = await import("@/lib/pod-name");
+    const { hostname } = await import("node:os");
+    vi.stubEnv("HOSTNAME", "0.0.0.0");
+    expect(podName()).toBe(hostname() || "local");
+    vi.stubEnv("HOSTNAME", "jithendar-com-abc");
+    expect(podName()).toBe("jithendar-com-abc");
+    vi.unstubAllEnvs();
+  });
+
+  it("does not wait for the agent or rewrite the catalogue on every visit to Flows", () => {
+    const page = read("src/app/admin/crewai/flows/page.tsx");
+    expect(page).toContain("syncAgentFlows(");
+    expect(page).not.toContain("syncFromAgent(");
+    const lib = read("src/lib/crewai/catalogue.ts");
+    expect(lib).toContain("FRESH_MS = 60_000");
+  });
+
+  it("knows which post rows reach public pages", async () => {
+    const { readerRelevant } = await import("@/lib/posts");
+    type Row = Parameters<typeof readerRelevant>[0];
+    const row = (status: string) => ({ status }) as unknown as Row;
+    expect(readerRelevant(row("draft"))).toBe(false);
+    expect(readerRelevant(row("review"))).toBe(false);
+    expect(readerRelevant(row("archived"))).toBe(false);
+    expect(readerRelevant(row("published"))).toBe(true);
+    expect(readerRelevant(row("scheduled"))).toBe(true);
+    expect(readerRelevant(null)).toBe(false);
+  });
+});

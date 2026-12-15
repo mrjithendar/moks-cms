@@ -17,7 +17,7 @@
  */
 
 const KEY = Symbol.for("jithendar.pageCache");
-const MAX_BYTES = Math.max(1, Number(process.env.PAGE_CACHE_MAX_MB || 64)) * 1024 * 1024;
+const MAX_BYTES = Math.max(1, Number(process.env.PAGE_CACHE_MAX_MB || 256)) * 1024 * 1024;
 
 /**
  * @typedef {{ value: any, lastModified: number, generation: number, cacheControl: any, bytes: number }} Entry

@@ -2,6 +2,7 @@ import path from "node:path";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { schema, setDbForTests, type Db } from "@/db";
+import { onInvalidate } from "@/lib/cache-bus";
 import { invalidateContent } from "@/lib/content";
 import { importFromFiles } from "@/lib/content/import";
 import { createPost, deletePostPermanently, PostError, trashPost, updatePost, type Actor } from "@/lib/posts";
@@ -42,6 +43,22 @@ beforeEach(async () => {
 afterEach(() => {
   vi.unstubAllEnvs();
   setDbForTests(undefined);
+});
+
+describe("post saves and the public caches (2026-12-15)", () => {
+  it("clears the content and page caches only for changes readers can be shown", async () => {
+    let clears = 0;
+    onInvalidate("content", () => clears++);
+    const created = await createPost(admin, valid);
+    await updatePost(admin, created.id, { title: "A fresh post written in the admin, edited" });
+    await trashPost(admin, created.id);
+    expect(clears).toBe(0); // a draft's life never touches the public site
+    const other = await createPost(admin, { ...valid, slug: "a-second-post" });
+    await updatePost(admin, other.id, { status: "published", publishedAt: "2026-10-27T18:00:00+05:30" });
+    expect(clears).toBe(1);
+    await updatePost(admin, other.id, { status: "draft" });
+    expect(clears).toBe(2); // unpublishing clears too
+  });
 });
 
 describe("post service", () => {

@@ -1,5 +1,6 @@
 import { and, desc, eq, ilike, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
+import { isContentPreview } from "@/config/site";
 import { collections, type Collection } from "@/config/taxonomy";
 import { getDb, schema, type Db } from "@/db";
 import { audit } from "./audit";
@@ -310,6 +311,16 @@ function visiblePath(row: PostRow, now = Date.now()): string | null {
   return live ? `/${row.collection}/${row.slug}` : null;
 }
 
+/**
+ * Whether a post's row can reach public pages, now or later: published (also with a future date) or scheduled, and in
+ * a preview deployment the items in review (lib/content getPublishedContent). Drafts, review items and archived posts
+ * never do, so saving them leaves the content and page caches alone.
+ */
+export function readerRelevant(row: PostRow | null): boolean {
+  if (!row) return false;
+  return row.status === "published" || row.status === "scheduled" || (row.status === "review" && isContentPreview());
+}
+
 /** Fields readers or search engines can see. A save that changes none of them is not worth a search-engine ping. */
 const VISIBLE_FIELDS = ["collection", "slug", "title", "description", "body", "category", "tags", "contentType", "status", "publishedAt", "updatedAt", "canonicalUrl", "featuredImage", "sources", "corrections", "sponsored", "sponsor", "related", "seoTitle", "seoDescription", "socialTitle", "socialDescription", "socialImage", "noindex", "membersOnly", "previewPercent", "customJsonLd", "deletedAt"] as const;
 export function visibleChange(before: PostRow, after: PostRow): boolean {
@@ -322,7 +333,9 @@ export function visibleChange(before: PostRow, after: PostRow): boolean {
  * Never throws.
  */
 async function afterChange(before: PostRow | null, after: PostRow | null, opts: { notifySearchEngines?: boolean } = {}) {
-  invalidateContent();
+  // Only a change readers can be shown clears the content and page caches (every replica re-renders the whole site
+  // after a clear, lib/warm.ts). Draft saves by people and by the agents, many an hour, used to clear them every time.
+  if (readerRelevant(before) || readerRelevant(after)) invalidateContent();
   const visible = !(before && after && !visibleChange(before, after));
   // Cloudflare's copies of the post and the pages that list it (lib/cdn-purge.ts): when readers could see it before
   // or can now. In the background; a save never waits for Cloudflare. A pin (D-128) only reorders listings: it purges

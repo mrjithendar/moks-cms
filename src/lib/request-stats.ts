@@ -1,6 +1,6 @@
 import { monitorEventLoopDelay } from "node:perf_hooks";
-import { hostname } from "node:os";
 import { trace } from "@opentelemetry/api";
+import { podName } from "./pod-name";
 import { isHealthProbe, isProxyPass } from "./request-log";
 
 /**
@@ -146,7 +146,7 @@ export function requestLoad(minutes = 15, now = Date.now()) {
   routes.sort((x, y) => y.totalMs - x.totalMs);
   const busyMs = recent.reduce((x, r) => x + r.ms, 0);
   return {
-    pod: process.env.HOSTNAME || hostname(),
+    pod: podName(),
     minutes,
     requests: recent.length,
     queries: recent.reduce((x, r) => x + r.queries, 0),
