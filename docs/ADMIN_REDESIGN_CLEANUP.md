@@ -20,13 +20,13 @@ pages that replace it are on master, and the rule for each. Nothing here is remo
 | `src/components/editorial/TabRow.tsx` | Tab row; imported nowhere (the spec bans tabs) | this one |
 | `src/components/crewai/ConsoleNav.tsx` and its test | Console tabs; imported only by its test | this one |
 | `src/components/admin/openPreview.ts` | Preview helper; imported nowhere | this one |
+| The accordion's own `GROUPS` (`AdminNav.tsx`), `MENU_CHILDREN` and the third Settings level, the old `docs/ADMIN_MENU.md` | One five-group menu (D-305) | #524 |
 
 ## Waiting on another phase
 
 | What | Replaced by | Remove when |
 |---|---|---|
-| The four menu lists: the layout's item list (`src/app/admin/layout.tsx`), `MENU_PLACES` and `MENU_CHILDREN` (`src/lib/admin-menu.ts`), the accordion `GROUPS` (`src/components/admin/AdminNav.tsx`), the Ctrl+K list `SEO_GROUPS` (`src/components/seo/sections.ts`, has stale links) | One menu list in `src/lib/admin-menu.ts` (Phase 2, PR #524) | Phase 2 merged and the palette, top bar and docs read the one list |
-| `docs/ADMIN_MENU.md` describing the old menu | Phase 2's rewrite | Phase 2 merged |
+| The Ctrl+K palette's own page list `SEO_GROUPS` (`src/components/seo/sections.ts`, drawn by `SeoShell`; has stale links such as Review queue and Promotion) | The one menu in `src/lib/admin-menu.ts` | The Calendar workspace (Phases 3 and 4) has merged, so the palette can read the menu without losing pages |
 | Calendar child pages: `/admin/calendar/topics`, `/discovery`, `/pipeline`, `/pipeline/[id]`, `/results` | Sections of `/admin/calendar` (Phases 3 and 4) | Their content is on `/admin/calendar`: the page files become redirects keeping filters |
 | `/admin/review`, `/admin/review/[draftId]` (articles and news) and `/admin/promotion` | Awaiting Review filter, approval in row details, Promotion stage and row action (Phase 4) | Same: redirects with filters |
 | `/admin/calendar/settings`, `/admin/calendar/connect` | Editorial Settings (Phase 6) | Editorial Settings merged |
