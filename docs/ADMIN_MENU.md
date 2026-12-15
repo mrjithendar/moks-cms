@@ -26,8 +26,9 @@ parts, the entries with submenus, the third level and every second sidebar with 
 sections further down describe the menu before D-305 and are kept as history.
 
 - **One level.** A group heading opens and closes its links (one group open at a time; the group holding the current
-  page opens itself). Only Calendar has sub-items (D-315); no page has a row of tabs, and no page has a second list
-  beside it.
+  page opens itself). An entry's own pages are drawn indented under it, always shown, one level deep: Calendar's
+  (D-315) and every group's (D-316 to D-320, below). No page has a row of tabs, and no page has a second list beside
+  it.
 - **Calendar and its sub-items (D-315).** Calendar (the content list) is followed by Planner, Discovery, Review queue,
   Results and Promotion, drawn indented under it and always shown (`parent` in `src/lib/admin-menu.ts`). The review
   badge is on Review queue. (Until D-315 Calendar was one link: first with a Calendar view select, D-305, then one long
@@ -58,7 +59,7 @@ sections further down describe the menu before D-305 and are kept as history.
 | Editorial | Calendar, Posts, Pages, Media, Categories, Tags, Comments, Messages, Bookings, Content sources, Editorial settings |
 | SEO intelligence (SEO agent module) | Keywords, Content opportunities, Rank tracking, Backlinks, Site audit, Internal links, AI visibility, Reports, Redirects |
 | AI & automation (SEO agent module) | Overview (CrewAI console), Flows, Crews, Agents, Skills, Executions, AI settings |
-| Administration | Appearance, Users & access, Profile, API keys, Privacy requests, Integrations, Notifications, Security, Payments, Invoices, Backup & restore, Audit logs, System health, Cache, Data sync, Export & import, Database, Python practice, Settings |
+| Administration | Appearance; Users & access (Profile, API keys, Privacy under it); Payments (Invoices); Backup & restore (Export & import); System health (Audit logs, Cache, Sync, Database); Python practice (Problems, Roles & topics); Settings (Integrations, Notifications, Security) |
 
 Pages that left the menu and where they are now: New post, New page and Generate media from their list pages; the
 keyword views from the Keywords page's select; the Appearance sections (Menus, Homepage, Typography & colours, Hire me
@@ -66,6 +67,20 @@ page) from the Appearance editor's select; the other Admin settings groups from 
 Calendar views and Editorial settings areas as above. Messages and Bookings are in Editorial after Comments, Python
 practice in Administration, Payments and Invoices in Administration, Redirects in SEO intelligence, the user manual in
 Overview (owner's answers, 2026-12-15).
+
+### Administration sub-items (D-316)
+
+- **Users & access → Profile, API keys, Privacy; Payments → Invoices; Backup & restore → Export & import; System
+  health → Audit logs, Cache, Sync, Database; Settings → Integrations, Notifications, Security.** The same pages as
+  before, regrouped under the entry they belong to; no page moved and no address changed. Appearance has no sub-items:
+  its sections stay the editor's select.
+- **Python practice → Problems** (`/admin/practice/problems`) **and Roles & topics** (`/admin/practice/catalog`). Both
+  pages already existed and were reached only from links on Python practice; they are now menu entries for admins and
+  authors (the pages' own role check), in `src/app/admin/layout.tsx`.
+- An author sees Profile and API keys on their own (they cannot see Users & access) and Python practice with its two
+  pages under it; Administration is still called **Your account** for them.
+- Tests: `tests/admin-nav.test.tsx` (every parent exists, is in the same group and is one level deep; sub-entries
+  follow their parent directly).
 
 ## Before D-305: what a person saw (history)
 

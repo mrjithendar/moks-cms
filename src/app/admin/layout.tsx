@@ -114,6 +114,8 @@ export default async function AdminLayout({ children }: { children: ReactNode })
         ]
       : []),
     { href: "/admin/practice", label: "Python practice", section: "Administration" },
+    { href: "/admin/practice/problems", label: "Practice problems", section: "Administration" },
+    { href: "/admin/practice/catalog", label: "Practice roles & topics", section: "Administration" },
   ];
 
   const menuItems = menuForModules(items, modules);

@@ -8,9 +8,10 @@
  *
  * Since D-305 (the admin redesign, phase 2) the menu is five groups and nothing else: Overview, Editorial, SEO
  * intelligence, AI & automation and Administration. Only a group opens; every entry in it is a direct link to a page.
- * The one exception is the Calendar (D-315, the owner's request): its sub-pages (Planner, Discovery, Review queue,
- * Results, Promotion) are entries of their own, drawn indented under it (`parent`), always shown and never folded. No
- * horizontal tabs. Other pages' own views (the keyword views, the settings categories and areas) are chosen on the page.
+ * An entry's own pages are entries too (`parent`), drawn indented right under it, always shown and never folded, one
+ * level deep: the Calendar's first (D-315, the owner's request), then every group's (D-316 to D-320). A sub-entry
+ * whose parent this person cannot see stands on its own. No horizontal tabs. Views that are not pages of their own
+ * (the keyword views, Appearance's sections, the other settings categories) are chosen on the page.
  *
  * Pure and dependency-free: the layout (server), the menu (browser) and the tests all import it.
  */
@@ -77,7 +78,7 @@ export const SETTINGS_IN_MENU: readonly SettingsCategoryId[] = ["general", "inte
 type Place = {
   group: string;
   /** Name inside the group, when the page's own label is longer or older. */ title?: string;
-  /** The entry this one is drawn under, indented (D-315: the Calendar's sub-pages). */ parent?: string;
+  /** The entry this one is drawn under, indented (D-315 for the Calendar, D-316 to D-320 for the other groups). */ parent?: string;
 };
 
 /** The manual is in Overview (D-305; it was drawn at the foot of the menu before). */
@@ -126,26 +127,30 @@ export const MENU_PLACES: [href: string, place: Place][] = [
   ["/admin/crewai/runs", { group: "ai", title: "Executions" }],
   [settingsCategoryHref("ai-seo"), { group: "ai", title: "AI settings" }],
 
+  // Administration, each entry with its own pages drawn under it (D-316).
   ["/admin/appearance", { group: "admin", title: "Appearance" }],
   ["/admin/users", { group: "admin", title: "Users & access" }],
-  ["/admin/profile", { group: "admin", title: "Profile" }],
-  ["/admin/api-keys", { group: "admin" }],
-  ["/admin/privacy", { group: "admin" }],
-  [settingsCategoryHref("integrations"), { group: "admin", title: "Integrations" }],
-  [settingsCategoryHref("email"), { group: "admin", title: "Notifications" }],
-  [settingsCategoryHref("security"), { group: "admin", title: "Security" }],
-  ["/admin/payments", { group: "admin" }],
-  ["/admin/invoices", { group: "admin" }],
+  ["/admin/profile", { group: "admin", title: "Profile", parent: "/admin/users" }],
+  ["/admin/api-keys", { group: "admin", title: "API keys", parent: "/admin/users" }],
+  ["/admin/privacy", { group: "admin", title: "Privacy", parent: "/admin/users" }],
+  ["/admin/payments", { group: "admin", title: "Payments" }],
+  ["/admin/invoices", { group: "admin", title: "Invoices", parent: "/admin/payments" }],
   ["/admin/backups", { group: "admin", title: "Backup & restore" }],
-  ["/admin/audit", { group: "admin", title: "Audit logs" }],
+  ["/admin/export", { group: "admin", title: "Export & import", parent: "/admin/backups" }],
   ["/admin/system", { group: "admin", title: "System health" }],
-  ["/admin/cache", { group: "admin" }],
-  ["/admin/sync", { group: "admin" }],
-  ["/admin/export", { group: "admin", title: "Export & import" }],
-  ["/admin/database", { group: "admin" }],
+  ["/admin/audit", { group: "admin", title: "Audit logs", parent: "/admin/system" }],
+  ["/admin/cache", { group: "admin", title: "Cache", parent: "/admin/system" }],
+  ["/admin/sync", { group: "admin", title: "Sync", parent: "/admin/system" }],
+  ["/admin/database", { group: "admin", title: "Database", parent: "/admin/system" }],
   ["/admin/practice", { group: "admin", title: "Python practice" }],
-  // /admin/settings opens General (D-169); every other category is one choice away on that page.
+  ["/admin/practice/problems", { group: "admin", title: "Problems", parent: "/admin/practice" }],
+  ["/admin/practice/catalog", { group: "admin", title: "Roles & topics", parent: "/admin/practice" }],
+  // /admin/settings opens General (D-169); the categories with entries of their own are drawn under it, every other
+  // category is one choice away on that page.
   [settingsCategoryHref("general"), { group: "admin", title: "Settings" }],
+  [settingsCategoryHref("integrations"), { group: "admin", title: "Integrations", parent: settingsCategoryHref("general") }],
+  [settingsCategoryHref("email"), { group: "admin", title: "Notifications", parent: settingsCategoryHref("general") }],
+  [settingsCategoryHref("security"), { group: "admin", title: "Security", parent: settingsCategoryHref("general") }],
 ];
 
 /** A page as the menu shows it: `title` inside its group, `label` (its full name) where there is no group around it. */
