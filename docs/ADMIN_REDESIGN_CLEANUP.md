@@ -18,7 +18,7 @@ pages that replace it are on master, and the rule for each. Nothing here is remo
 | What | Why | Pull request |
 |---|---|---|
 | A time zone field of their own in the schedule and content flow forms (AI & automation → Flows) | Both read the site time zone, changed only in Appearance → General → Dates (`SiteTimeZone`); a schedule or flow saved in another zone keeps it, with a "Use the site's time zone" button, so no run moves by itself (`tests/site-time-zone-home.test.tsx`) | #541 |
-| Typed model names: the alt text vision model (`MEDIA_ALT_TEXT_MODEL`) and the four AI visibility aliases as text boxes | A pick from the aliases LiteLLM lists (`AliasPicker`), as every other model choice; a saved alias LiteLLM no longer lists is kept and marked; no model keys in moks-cms | this one |
+| Typed model names: the alt text vision model (`MEDIA_ALT_TEXT_MODEL`) and the four AI visibility aliases as text boxes | A pick from the aliases LiteLLM lists (`AliasPicker`), as every other model choice; a saved alias LiteLLM no longer lists is kept and marked; no model keys in moks-cms | #543 |
 | The two recipient lists (report recipients, draft digest recipients) as fields of Editorial Settings → Reports and AI & drafts | One form in Settings → Email & notifications → Sender & notifications; Editorial Settings shows them read only with a link and keeps the on/off switches, and saving an Editorial area keeps the stored lists (`MOVED_FIELDS`, `tests/notification-recipients-home.test.tsx`); saved lists unchanged | #540 |
 | Pointers to the old "Settings → Data sources" page (DataForSEO budget and switch, X topic spikes, PageSpeed) in page text, error messages and the user guide | Settings → Integrations → DataForSEO, Search Console & GA4, and Editorial Settings → X topic spikes; `tests/settings-pointers.test.ts` keeps them out | #539 |
 | Menu entries for pages that are views of one entry (D-312): Content audit, Page insights (Site audit); Search performance, Visitor analytics, Content analytics (Reports); Categories, Import & export, ML models, Article index (AI settings); and the merged Workflows and CrewAI reports | Each page is one select away on its entry, which the menu marks as current while it is open (`MENU_HOMES`); `/admin/crewai/workflows` redirects to Flows' Editorial workflows section and `/admin/crewai/reports` to Reports, query kept (`src/lib/legacy-ai-addresses.ts`) | #537 |
@@ -41,10 +41,13 @@ pages that replace it are on master, and the rule for each. Nothing here is remo
 |---|---|---|
 | `/admin/review/[draftId]` (one draft's review and approval page) | Stays its own page: the spec allows a focused page for one operation, and the MCP `review_url` and notifications link to it (D-314) | Not planned |
 | Tab-style navigation: Review queue tabs, Promotion tabs, the side lists in Admin settings, the SEO workspace and Appearance (`WorkspaceNav`, `SettingsSections` side lists) | Expandable sections and dropdown filters (Phases 2, 4, 6 and 7) | Each page's own phase merged |
-| The duplicate settings still left (Search Console and Analytics connection, comments settings, title templates, the three ways into Appearance, knowledge base and retrieval settings) | One home each (Phase 1 plan, "Duplicate settings found") | The phase that moves each one merged; the old field is then removed, not hidden |
+| The duplicate settings still left (Search Console and Analytics connection, the three ways into Appearance) | One home each (Phase 1 plan, "Duplicate settings found") | The phase that moves each one merged; the old field is then removed, not hidden |
 | Tests that pin the old menu: `admin-nav`, `user-guide`, `content-settings`, `settings-reorg`, `seo-workspace`, `e2e/news-desk.spec.ts` (out of date) | Updated alongside each phase | Each phase |
 | `CalendarWritingPoller` step labels (out of date; its link now opens the item with `?open=`, #530) | Phase 4's stage map | Phase 4 merged |
 
 ## Kept on purpose
 
 - `src/lib/content/links.ts`: used only by tests, on purpose (the broken-link check runs in `npm test`).
+- Comments settings, title templates and the knowledge base settings, listed as duplicates in the Phase 1 plan: each
+  already had one editable home (Appearance → General, Appearance → SEO, Settings → AI & SEO → Hybrid RAG); the other
+  places are read-only overviews or status pages. `tests/settings-one-home-checked.test.tsx` keeps it that way.
