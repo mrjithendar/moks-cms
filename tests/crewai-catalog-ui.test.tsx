@@ -195,7 +195,7 @@ describe("the SEO agent module", () => {
       { href: "/admin/posts", label: "Posts", section: "Content" },
       { href: "/admin/calendar", label: "Editorial calendar", section: "Editorial calendar" },
       { href: "/admin/crewai/flows", label: "Flows", section: "AI & automation" },
-      { href: "/admin/analytics", label: "Visitor analytics", section: "SEO" },
+      { href: "/admin/page-insights", label: "Page insights", section: "SEO" },
       { href: "/admin/keywords", label: "Keywords", section: "SEO" },
       { href: "/admin/crewai/config", label: "CrewAI import / export", section: "AI & automation" },
       // Settings stays: the agent's own categories are left out of it by lib/settings-areas.ts settingsMenuItems.

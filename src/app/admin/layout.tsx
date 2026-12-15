@@ -119,7 +119,6 @@ export default async function AdminLayout({ children }: { children: ReactNode })
           { href: "/admin/links/suggestions", label: "Link suggestions", section: "SEO" },
           { href: "/admin/ai-visibility", label: "AI visibility", section: "SEO" },
           { href: "/admin/reports", label: "SEO-AI reports", section: "SEO" },
-          { href: "/admin/analytics", label: "Visitor analytics", section: "SEO" },
           { href: "/admin/content/analytics", label: "Content analytics", section: "SEO" },
           { href: "/admin/redirects", label: "Redirects", section: "SEO" },
           { href: "/admin/redirects/site-folder", label: "Site folder rules", section: "SEO" },

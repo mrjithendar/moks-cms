@@ -156,7 +156,6 @@ export const MENU_PLACES: [href: string, place: Place][] = [
   ["/admin/links/suggestions", { group: "seo", title: "Link suggestions", parent: "/admin/links" }],
   ["/admin/ai-visibility", { group: "seo", title: "AI visibility" }],
   ["/admin/reports", { group: "seo", title: "Reports" }],
-  ["/admin/analytics", { group: "seo", title: "Visitor analytics", parent: "/admin/reports" }],
   ["/admin/content/analytics", { group: "seo", title: "Content analytics", parent: "/admin/reports" }],
   ["/admin/redirects", { group: "seo" }],
   ["/admin/redirects/site-folder", { group: "seo", title: "Site folder rules", parent: "/admin/redirects" }],

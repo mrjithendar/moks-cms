@@ -70,7 +70,7 @@ post** (a draft via the CMS) → Send to review → the item turns **published**
 | Section | Use it to |
 |---|---|
 | Overview (Search & traffic) | KPIs with source, period, last sync and change vs the previous period; trends; clicks by device and country; gaining/losing pages; Visitors (GA4). Search performance folded in here (D-334): its top queries, low CTR and positions 5–20 are Keywords views, its top pages Page insights |
-| Visitor analytics | GA4 sessions (all and organic), landing pages, engagement, channels, devices, countries, new vs returning |
+| Search & traffic → Visitors (was Visitor analytics, D-341) | GA4 sessions (all and organic), landing pages, engagement, channels, devices, countries, new vs returning |
 | Page intelligence | every page with GSC + GA4 + article + open recommendations, sortable |
 | Keyword opportunities | queries with flags (striking distance, low CTR, several pages ranking) |
 | Recommendations | review and track recommendations |

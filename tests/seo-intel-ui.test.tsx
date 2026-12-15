@@ -16,9 +16,9 @@ vi.mock("@/lib/session", () => ({ getSessionUser: async () => admin, requireRole
 type PageFn = (p: { searchParams: Promise<Record<string, string | undefined>> }) => Promise<React.ReactElement>;
 const PAGES: [string, () => Promise<{ default: unknown }>][] = [
   ["overview", () => import("@/components/seo/merged/SeoOverview").then((m) => ({ default: ({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) => searchParams.then((sp) => m.SeoOverview({ sp })) }))],
-  // Search performance's own parts and the Visitors section, on Search & traffic since D-334.
+  // Search performance's own parts and the Visitors section, on Search & traffic since D-334 (Visitor analytics folded
+  // into Visitors in D-341; its address redirects: tests/admin-merged-ai-seo-pages.test.ts).
   ["traffic-sections", () => import("@/components/seo/merged/TrafficSections").then((m) => ({ default: async ({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) => { const { parseFilters } = await import("@/lib/seo-intel/queries"); const f = parseFilters(await searchParams); return <>{await m.SearchDetail({ f })}{await m.VisitorsSection({ f })}</>; } }))],
-  ["analytics", () => import("@/app/admin/(growth)/analytics/page")],
   ["pages", () => import("@/app/admin/(growth)/page-insights/page")],
   ["keywords", () => import("@/app/admin/(growth)/keywords/page")],
   // Settings → Integrations → Search Console & GA4 and DataForSEO, Editorial calendar → X topic spikes (one page until D-154).
@@ -51,7 +51,7 @@ describe("search, analytics and calendar admin pages", () => {
   it.each(PAGES)("%s renders the disconnected / empty state without credentials", async (name, load) => {
     const html = await render(load);
     expect(html.length).toBeGreaterThan(200);
-    if (["overview", "analytics"].includes(name)) expect(html).toContain("Disconnected");
+    if (name === "overview") expect(html).toContain("Disconnected");
     // No invented numbers before a sync: the sections say so instead.
     if (name === "traffic-sections") {
       expect(html).toContain("Not measured yet. Clicks by device and country");
@@ -77,8 +77,12 @@ describe("search, analytics and calendar admin pages", () => {
     expect(traffic).toContain('id="visitors-h"');
     expect(traffic).toContain('aria-label="Sessions by channel"');
     expect(traffic).toContain("/blog/argo-cd-gitops");
+    // What was Visitor analytics' own (D-341): its filters, the organic trend, engagement time and views per landing page.
+    expect(traffic).toContain('aria-label="Visitor filters"');
+    expect(traffic).toContain("Organic search sessions per day");
+    expect(traffic).toContain("Engagement / session");
     expect(traffic).not.toContain("Not measured yet");
-    const sync = await render(PAGES[6]![1]);
+    const sync = await render(PAGES.find(([n]) => n === "sync")![1]);
     expect(sync).toContain("gsc_backfill");
     for (const [, load] of PAGES) expect(await render(load, { range: "28" })).not.toMatch(/PRIVATE KEY|fixture-token/);
     // Article panel against a real post row.

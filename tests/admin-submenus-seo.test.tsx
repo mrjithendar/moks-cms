@@ -54,7 +54,6 @@ const SEO_MENU: [string, string][] = [
   ["Link suggestions", "Internal links"],
   ["AI visibility", ""],
   ["Reports", ""],
-  ["Visitor analytics", "Reports"],
   ["Content analytics", "Reports"],
   ["Redirects", ""],
   ["Site folder rules", "Redirects"],
@@ -67,7 +66,6 @@ const SUB_PAGES = [
   "/admin/links/broken",
   "/admin/links/keywords",
   "/admin/links/suggestions",
-  "/admin/analytics",
   "/admin/content/analytics",
   "/admin/redirects/site-folder",
 ];

@@ -84,10 +84,11 @@ export function Section({ title, description, children, id }: { title: string; d
 }
 
 /** One row of filters above the views: GET form, so every view is a shareable URL and works without JS. */
-export function FilterBar({ f, show = ["range", "page", "category", "device", "country", "searchType"], categories = [], countries = [] }: { f: Filters; show?: string[]; categories?: { slug: string; label: string }[]; countries?: string[] }) {
+export function FilterBar({ f, show = ["range", "page", "category", "device", "country", "searchType"], categories = [], countries = [], keep = {}, action, label = "Filters" }: { f: Filters; show?: string[]; categories?: { slug: string; label: string }[]; countries?: string[]; /** Other URL params to carry through the form (hidden fields), e.g. the period set by another bar. */ keep?: Record<string, string | undefined>; action?: string; label?: string }) {
   const input = "min-h-9 rounded-md border border-line-strong bg-surface px-2 text-sm text-fg";
   return (
-    <form method="get" className="mb-6 flex flex-wrap items-end gap-3 rounded-xl border border-line bg-surface p-3" aria-label="Filters">
+    <form method="get" action={action} className="mb-6 flex flex-wrap items-end gap-3 rounded-xl border border-line bg-surface p-3" aria-label={label}>
+      {Object.entries(keep).map(([k, v]) => (v === undefined || v === "" ? null : <input key={k} type="hidden" name={k} value={v} />))}
       {show.includes("range") && (
         <label className="grid gap-1 text-xs text-fg-subtle">Period
           <select name="range" defaultValue={f.range} className={input}>
