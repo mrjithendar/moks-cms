@@ -34,7 +34,7 @@ function Row({ r, tz }: { r: PipelineRow; tz: string }) {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
           <p className="text-sm font-medium text-fg [overflow-wrap:anywhere]">
-            <Link className="hover:underline" href={`/admin/calendar?phase=all#item-${r.id}`}>
+            <Link className="hover:underline" href={`/admin/calendar?open=c:${r.id}`}>
               {r.title}
             </Link>
           </p>

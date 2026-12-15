@@ -381,7 +381,7 @@ describe("stuck-item alerts", () => {
     await stuck.saveStuckSettings({ afterHours: 24 }, "admin");
     const items = await stuck.stuckItems(await stuck.getStuckSettings(), NOW);
     expect(items.map((i) => i.id)).toEqual([failed, waiting]);
-    expect(items[0]).toMatchObject({ kind: "failed", step: "Research failed", hours: 30, reason: "Research insufficient: 1 independent source(s).", href: `/admin/calendar?phase=all#item-${failed}` });
+    expect(items[0]).toMatchObject({ kind: "failed", step: "Research failed", hours: 30, reason: "Research insufficient: 1 independent source(s).", href: `/admin/calendar?open=c:${failed}` });
     expect(items[1]).toMatchObject({ kind: "waiting", step: "Drafted, images pending" });
     expect((await overview.automationOverview(7, NOW)).stuckItems).toBe(2);
 

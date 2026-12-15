@@ -156,7 +156,7 @@ describe("calendar article outcomes (D-156)", () => {
       expect(html).toContain(">56<"); // 28-day clicks in the window column (metric: clicks)
       expect(html).toContain("Next measured on 27 Apr 2027"); // days 29–56 end 26 Apr
       expect(html).toContain("no model trained yet");
-      expect(html).toContain(`href="/admin/calendar?phase=all#item-${a.id}"`);
+      expect(html).toContain(`href="/admin/calendar?open=c:${a.id}"`);
       expect(html).toContain("/api/admin/editorial/results/export");
       // Two sources (manual and the topic's) and one category: the source breakdown is drawn, the category one is not.
       expect(html).toContain("By source");

@@ -133,35 +133,36 @@ describe("calendar filters and workspace navigation", () => {
     html.match(new RegExp(`<select[^>]*name="${name}"[^>]*>([\\s\\S]*?)</select>`))?.[1]
       ?.match(/<option value="([^"]+)" selected="">/)?.[1];
 
-  it("defaults to Scheduled and preserves the status filter in the URL", async () => {
+  it("lists every open item by default and keeps the status filter in the URL; old ?phase= links still work (D-306)", async () => {
     const dated = (await cal.createItemWithMeta({ title: "A dated article about etcd backups" }, { source: "manual" }))!;
     await db.execute(sql`update seo_editorial_calendar set target_date = (now() + interval '3 days')::date where id = ${dated}`);
     await cal.createItemWithMeta({ title: "An undated idea about Helm charts" }, { source: "manual" });
     const Calendar = (await import("@/app/admin/(growth)/calendar/page")).default as unknown as Page;
 
     const landing = renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({}) }));
-    expect(selectedOption(landing, "phase")).toBe("scheduled");
+    expect(selectedOption(landing, "status")).toBe("active");
     expect(landing).not.toContain('aria-label="Editorial calendar views"');
-    expect(landing).not.toContain('aria-label="Editorial calendar settings"');
-    expect(landing).not.toContain('aria-label="Phase"');
+    expect(landing).not.toContain('role="tab"');
     expect(landing).toContain("A dated article about etcd backups");
-    expect(landing).not.toContain("An undated idea about Helm charts");
+    expect(landing).toContain("An undated idea about Helm charts");
 
-    const all = renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({ phase: "all" }) }));
-    expect(selectedOption(all, "phase")).toBe("all");
-    expect(all).toContain("A dated article about etcd backups");
-    expect(all).toContain("An undated idea about Helm charts");
+    const scheduled = renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({ status: "scheduled" }) }));
+    expect(selectedOption(scheduled, "status")).toBe("scheduled");
+    expect(scheduled).toContain("A dated article about etcd backups");
+    expect(scheduled).not.toContain("An undated idea about Helm charts");
+    expect(scheduled).toMatch(/aria-current="page"[^>]*data-count="scheduled"/);
 
+    // Links from before the workspace: ?phase=unscheduled lists the undated items, ?phase=scheduled the dated ones.
     const undated = renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({ phase: "unscheduled" }) }));
-    expect(selectedOption(undated, "phase")).toBe("unscheduled");
+    expect(selectedOption(undated, "status")).toBe("validated");
     expect(undated).toContain("An undated idea about Helm charts");
-    expect(undated).not.toContain("Calendar · ");
+    expect(renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({ phase: "scheduled" }) }))).not.toContain("An undated idea about Helm charts");
 
     const Results = (await import("@/app/admin/(growth)/calendar/results/page")).default as unknown as Page;
     expect(renderToStaticMarkup(await Results({ searchParams: Promise.resolve({}) }))).not.toContain('aria-label="Editorial calendar views"');
   });
 
-  it("plans against a keyword: Keywords' query fills Add an item, the item keeps it as its target keyword and links back (D-164)", async () => {
+  it("plans against a keyword: Keywords' query fills Add Topic, the item keeps it as its target keyword and links back (D-164)", async () => {
     const id = (await cal.createItemWithMeta({ title: "Kubernetes ingress controllers compared", primaryKeyword: "ingress controller comparison" }, { source: "manual" }))!;
     const [row] = rowsOf<{ brief: { primaryKeyword?: string; source?: string } }>(await db.execute(sql`select brief from seo_editorial_calendar where id = ${id}`));
     expect(row!.brief).toMatchObject({ primaryKeyword: "ingress controller comparison", source: "manual" });
@@ -171,23 +172,22 @@ describe("calendar filters and workspace navigation", () => {
     await cal.createItemWithMeta({ title: "An idea without a keyword" }, { source: "manual" });
 
     const Calendar = (await import("@/app/admin/(growth)/calendar/page")).default as unknown as Page;
-    const html = renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({ phase: "all", keyword: "argo rollouts canary" }) }));
+    // The item's details (opened by its address) show its target keyword with a link to Keywords.
+    const html = renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({ status: "all", open: `c:${id}`, keyword: "argo rollouts canary" }) }));
     expect(html).toContain('href="/admin/keywords?q=ingress%20controller%20comparison"');
-    expect(html).toContain("keyword “ingress controller comparison”");
-    expect(html.match(/Target keyword: /g)).toHaveLength(1); // only the item that has one
-    // Plan in calendar (?keyword=) starts the form with the query as the target keyword and a title from it.
+    expect(html.match(/Target keyword: /g)).toHaveLength(1); // only the open item
+    // Plan in calendar (?keyword=) opens Add Topic with the query as the target keyword and a title from it.
+    expect(html).toMatch(/<details id="add-item" open=""/);
     expect(html).toContain('value="argo rollouts canary"');
     expect(html).toContain('value="Argo rollouts canary"');
     const plain = renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({}) }));
     expect(plain).not.toContain('value="argo rollouts canary"');
+    expect(plain).not.toMatch(/<details id="add-item" open=""/);
   });
 
-  it("has no month, week or day grid: a Calendar section says where the dates live (D-186)", async () => {
+  it("the planner says where the dates also live: the connected calendar, or how to connect one (D-186, D-306)", async () => {
     const Calendar = (await import("@/app/admin/(growth)/calendar/page")).default as unknown as Page;
-    const none = renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({ month: "2026-12", view: "day", day: "2026-12-10" }) }));
-    expect(none).not.toContain("in the day view");
-    expect(none).not.toContain(">Mon<");
-    expect(selectedOption(none, "view")).toBeUndefined();
+    const none = renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({}) }));
     expect(none).toContain('href="/admin/calendar/settings?group=calendar"');
     expect(none).toContain("No calendar is connected");
 
