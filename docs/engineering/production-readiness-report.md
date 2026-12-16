@@ -193,9 +193,10 @@ Open, by severity. Each has an owner phase; "rechecking" means a fix is in its p
 - Discovery starts a pod every hour even when nothing is due (G-PERF-2); news ingest runs twice (G-DUP-2, G-DUP-7).
 - Release pipeline: master has no branch protection, so PRs merged before their checks finished (#598, #602, #603,
   and #621, merged by another session 48 s before its last check passed; that check then passed);
-  the release gate does not wait for hygiene; `publish` moves `:latest` to whichever release finishes last, with no
-  check that it is the newest merge; a release waiting behind another can be cancelled (it happened to #615 at
-  02:37 UTC; the next release, #618, carried it).
+  the release gate does not wait for hygiene. Fixed since by #624 (D-362): only the newest master commit is
+  released, and `:latest` never moves back to an older commit. Before it, a release waiting behind another could be
+  cancelled (it happened to #615 at 02:37 UTC; the next release, #618, carried it), which is now how a newer merge
+  carries an older one by design.
 - Dependabot: 189 open alerts (1 critical, 106 high), all in the Lab's CLI tool lockfiles (`seo-agent/lab/npm/vercel`,
   `heroku`, `netlify`, `neonctl`) and in `services/seo-agent/uv.lock`, a path that no longer exists. The web app and
   the agent's production set have none open; pip-audit passes in CI.
@@ -244,7 +245,7 @@ k3s cluster. There is no push trigger and no manual deploy step in this review.
 
 **Recommended before calling it enterprise ready** (owner's actions, I changed none):
 1. Add a ruleset on master: require check, test 1 to 4, seo-agent and hygiene, and the branch up to date.
-2. Add hygiene to the release gate, and have `publish` refuse an image older than the one on `:latest`.
+2. Add hygiene to the release gate (the `:latest` ordering is fixed by #624).
 3. Avoid releases between 20:30 and 21:00 UTC, while the backup runs.
 4. Apply the generated rules in the cluster (k8s-deployments) with a delivery route, or keep email as the only
    route and say so.
