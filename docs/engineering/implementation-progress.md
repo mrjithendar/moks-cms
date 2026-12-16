@@ -106,7 +106,7 @@ Last updated: 2026-12-16 01:35 UTC.
   - G-RUN-3: stuck items are notified, never recovered automatically. The 2026-12-18 item at `research_failed`
     needs a new research run, which spends model budget, so it waits with row 5.
 - **Related PR numbers:** #574, #577, #578, #581, #585, #588, #589, #591, #593, #596
-- **Commit SHA:** 043be1b7 (#574), 320d92bc (#577), a0d3d47a (#578), 3c691039 (#581), 4ffec5ef (#585), 03a0ff2d (#588), 3d047271 (#589), cb3c0d67 (#591), 0f2e3455 (#593)
+- **Commit SHA:** 043be1b7 (#574), 320d92bc (#577), a0d3d47a (#578), 3c691039 (#581), 4ffec5ef (#585), 03a0ff2d (#588), 3d047271 (#589), cb3c0d67 (#591), 0f2e3455 (#593), 5b8f0a00 (#596)
 - **Tests executed:** #574: vitest full suite (3120 passed; 2 failures in `tests/admin-nav.test.tsx` that failed on
   master too and passed after rebase), `tsc`, eslint, `docs:check`, `next build`; seo-agent ruff, mypy, pytest (1809
   passed, 25 skipped, 1 failed: the Lab tool-cache test, fixed in #577). #577: the Lab test file, 52 passed with and
@@ -117,19 +117,20 @@ Last updated: 2026-12-16 01:35 UTC.
   Postgres-backed tests run only in CI (no pgvector locally).
 - **CI status:** #574 passed (run 49580757308). #577 passed (run 49632900316). #578 passed (runs 49632975858 and
   49632975987 on the PR). #581 passed. #585 passed (runs 49639936989, 49639936979 on the PR). #588 passed on the PR. #589 passed on the PR (test 1-4, seo-agent, check, website images). #591 passed on the PR
-  (run 49688065241). #593 passed on the PR.
+  (run 49688065241). #593 passed on the PR. #596 passed on the PR.
 - **Deployment status:** #574 deployed (run 49580757308: `publish` and `rollout` succeeded). #577 changed only a
   test: nothing to deploy. #578 deployed (run 49634604797: `publish` and `rollout` succeeded, rollout finished
   20:14 UTC). #585 deployed (run 49640966612: `publish` and `rollout` succeeded, rollout finished 20:42 UTC). #588 deployed (run 49645583181, rollout
   finished 21:07 UTC). #589 deployed (run 49687849575: `publish` and `rollout` succeeded, rollout finished
-  2026-12-16 01:08 UTC). #591 deployed (run 49690137706, rollout finished 01:18 UTC).
+  2026-12-16 01:08 UTC). #591 deployed (run 49690137706, rollout finished 01:18 UTC). #593 deployed
+  (run 49691715216, rollout finished 01:24 UTC). #596 deployed (run 49692731012, rollout finished 01:29 UTC).
 - **Production verification:** Not done beyond the rollouts. On 2026-12-15 around 19:55 UTC `list_flow_runs` showed
   no run in `queued`; at 20:20 UTC no run had started on the #578 build yet. #585: no alert email had reached the owner's Gmail by
   20:50 UTC, and no email from the site (weekly SEO reports included) reached it in the previous 60 days, so the
   report recipient is another address or the site's email is not set up; the site's logs and metrics port are not
   readable from here, so whether the check ran is unconfirmed.
 - **Remaining risks:** A DataForSEO budget hold of a dead holder can keep part of the budget for about 5 minutes
-  (stops early, never overspends). Rows 5 to 10 above. The LiteLLM budget below.
+  (stops early, never overspends). Row 5 and G-RUN-3 above, and the database connection limit for run pods until "Flow pods at once" is set (#596). The LiteLLM budget below.
 - **Owner decisions required:** LiteLLM budget and reset period (below). Automatic retries for research, drafting
   and images (row 5) spend model budget, so their bound needs the owner's agreement while the budget is nearly spent.
   "Flow pods at once" (`FLOW_MAX_CONCURRENT`) is a production setting; 2 or 3 is the estimated range that fits the
