@@ -33,12 +33,9 @@ export type ResearchStatus = (typeof RESEARCH_STATUSES)[number];
 export const RELIABILITY = ["high", "medium", "low"] as const;
 export const SOURCE_KINDS = ["site", "official_docs", "topic_source", "search_result", "other"] as const;
 
-/** Phase 07 (D-347): the priority order of evidence; a brief lists its sources in this order. */
-export const SOURCE_TIERS = ["official_docs", "release_notes", "original_research", "publication", "internal_knowledge", "site_article", "other"] as const;
-export type SourceTier = (typeof SOURCE_TIERS)[number];
-/** Phase 07: whether the text a research run retrieved supports a claim (seo-agent app/research_evidence.py). */
-export const CLAIM_SUPPORT = ["supported", "partial", "unsupported", "not_retrieved", "no_source"] as const;
-export type ClaimSupport = (typeof CLAIM_SUPPORT)[number];
+// Phase 07 (D-347): source priority and claim support live in research-vocabulary.ts, which client code can import.
+import { CLAIM_SUPPORT, SOURCE_TIERS, type ClaimSupport, type SourceTier } from "./research-vocabulary";
+export { CLAIM_SUPPORT, SOURCE_TIERS, type ClaimSupport, type SourceTier };
 /** Phase 07 fields (tier … stale) are absent on briefs stored before D-347. */
 export type ResearchSource = {
   id: string;
