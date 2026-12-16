@@ -138,6 +138,16 @@ GROUP = Group(
             max=25,
         ),
         Field(
+            "SEO_PERFORMANCE_DEEP_MAX",
+            "performance_deep_max",
+            "Articles analysed in depth per performance audit",
+            "When a performance audit run names no limit, at most this many flagged articles (the most-seen first) get the in-depth analysis on the primary model. 0 keeps labels only.",
+            "integer",
+            unit="articles",
+            min=0,
+            max=200,
+        ),
+        Field(
             "SCHEDULE_CATCHUP_MINUTES",
             "schedule_catchup_min",
             "Run a missed schedule up to",

@@ -406,6 +406,46 @@ export async function gscQueries(q: URLSearchParams) {
   return { queries: rows.filter((r) => keep.has(r.query)).map((r) => ({ query: r.query, impressions: Number(r.impressions), clicks: Number(r.clicks), position: r.position === null ? null : Number(Number(r.position).toFixed(1)) })) };
 }
 
+/**
+ * Phase 01 row 29 (G-PERF-4): the same 28-day Search Console queries as gscQueries, for up to 100 articles in one
+ * call. internal_linking used to ask once per article and once per similar article (about 650 calls a run). Each
+ * article gets at most `limit` queries; an unknown id gets an empty list.
+ */
+export async function gscQueriesForArticles(body: unknown) {
+  const b = (body ?? {}) as { articleIds?: unknown; limit?: unknown };
+  const ids = [...new Set(Array.isArray(b.articleIds) ? b.articleIds.map(String) : [])];
+  if (ids.length > 100) throw new CallbackError("At most 100 article ids.", 400, "invalid");
+  for (const id of ids) uuid(id, "article id");
+  const limit = Math.min(50, Math.max(1, Number(b.limit ?? 20) || 20));
+  const byArticle: Record<string, { query: string; impressions: number; clicks: number; position: number | null }[]> = Object.fromEntries(ids.map((id) => [id, []]));
+  if (!ids.length) return { byArticle };
+  const db = await getDb();
+  const origin = siteOrigin().origin;
+  const posts = rowsOf<{ id: string; path: string }>(await db.execute(sql`select id::text as id, '/' || collection || '/' || slug as path from post where id in (${sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `)})`));
+  if (!posts.length) return { byArticle };
+  const pageOf = new Map(posts.map((p) => [`${origin}${p.path}`, p.id]));
+  const rows = rowsOf<{ page: string; query: string; impressions: number; clicks: number; position: number | null }>(
+    await db.execute(sql`
+      select page, query, impressions, clicks, position from (
+        select page, query, sum(impressions)::float8 as impressions, sum(clicks)::float8 as clicks,
+          sum(position * impressions) filter (where position is not null) / nullif(sum(impressions) filter (where position is not null), 0) as position,
+          row_number() over (partition by page order by sum(impressions) desc, query) as rn
+        from seo_gsc_query_daily
+        where search_type = 'web' and page in (${sql.join([...pageOf.keys()].map((p) => sql`${p}`), sql`, `)})
+          and date > (select max(date) - 28 from seo_gsc_query_daily)
+        group by page, query) q
+      where rn <= ${limit}
+      order by page, impressions desc, query`),
+  );
+  const keep = new Set(safeQueries(rows.map((r) => r.query)));
+  for (const r of rows) {
+    const id = pageOf.get(r.page);
+    if (!id || !keep.has(r.query)) continue;
+    byArticle[id]!.push({ query: r.query, impressions: Number(r.impressions), clicks: Number(r.clicks), position: r.position === null ? null : Number(Number(r.position).toFixed(1)) });
+  }
+  return { byArticle };
+}
+
 /** The agent gets at most this much HTML per page. */
 export const DOCS_BODY_CHARS = 300_000;
 

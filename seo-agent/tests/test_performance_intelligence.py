@@ -193,13 +193,13 @@ def test_registered_schedulable_and_not_for_mcp() -> None:
     assert target({"window_days": 7}) != target({"window_days": 90})
 
 
-def test_the_audit_takes_7_30_60_or_90_days_and_no_preset_deep_cap() -> None:
+def test_the_audit_takes_7_30_60_or_90_days_and_the_deep_cap_defaults_to_the_setting() -> None:
     for days in (7, 30, 60, 90):
         assert PerformanceAuditInput(window_days=days).window_days == days  # type: ignore[arg-type]
     for bad in (0, 14, 28, 365):
         with pytest.raises(ValidationError):
             PerformanceAuditInput(window_days=bad)  # type: ignore[arg-type]
-    assert PerformanceAuditInput(window_days=30).deep_max is None  # empty = every flagged article; the owner sets a cap
+    assert PerformanceAuditInput(window_days=30).deep_max is None  # empty = the agent's performance_deep_max (G-AI-5)
     with pytest.raises(ValidationError):
         PerformanceAuditInput(window_days=30, deep_max=-1)
 
@@ -481,6 +481,18 @@ async def test_audit_deep_max_picks_the_flagged_articles_with_most_impressions(l
     await kickoff(memory_container(settings(**TIERS), llm=llm, web=web), "content_performance_audit_flow", {"window_days": 30, "deep_max": 1})
     body = web.stored[0][1]
     assert [a["articleId"] for a in body["articles"] if a["deep"]] == ["a1"] and body["analysis"]["attention"] == ["/blog/cert-manager"]
+
+
+async def test_audit_without_deep_max_uses_the_settings_cap_not_every_flagged_article(llm: FakeLlm) -> None:
+    # G-AI-5 (Phase 01 row 29): a run that names no deep_max used to analyse every flagged article on cms-primary.
+    data = audit_data()
+    data["articles"][1]["signals"] = [{"key": "decay", "detail": "clicks fell"}]  # a1 and a2 flagged
+    web = PerfWeb(audit=data)
+    llm.queue("crew", crew(classify_answer()), crew(deep_answer()))
+    await kickoff(memory_container(settings(**TIERS, performance_deep_max=1), llm=llm, web=web), "content_performance_audit_flow", {"window_days": 30})
+    body = web.stored[0][1]
+    assert [c.model for c in llm.calls] == ["cms-fast", "cms-primary"]  # one in-depth call, not two
+    assert [a["articleId"] for a in body["articles"] if a["deep"]] == ["a1"] and body["summary"]["deep_max"] == 1
 
 
 async def test_audit_budget_refusal_stores_a_partial_report_with_the_measurements(llm: FakeLlm) -> None:

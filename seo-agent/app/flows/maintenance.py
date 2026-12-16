@@ -19,12 +19,14 @@ from functools import partial
 from typing import Any, ClassVar
 
 from crewai.flow import listen, persist, start
+from pydantic import PrivateAttr
 
 from ..logs import log_fields
 from ..narrate import count, facts
 from ..runs import INSTANCE_ONLY
 from ..state import AskGapsState, LinkingState, ReindexState
 from ..tools import safe_queries
+from ..webapp import WebAppError
 from .base import SeoFlow
 
 log = logging.getLogger("seo_agent.flows.maintenance")
@@ -58,6 +60,7 @@ def combine(similar: list[tuple[str, str, float]], source_queries: set[str], tar
 @persist(INSTANCE_ONLY)
 class InternalLinkingFlow(SeoFlow[LinkingState]):
     FLOW: ClassVar[str] = "internal_linking_flow"
+    _per_article_gsc: bool = PrivateAttr(default=False)
 
     @start()
     async def candidates(self) -> None:
@@ -72,13 +75,15 @@ class InternalLinkingFlow(SeoFlow[LinkingState]):
             if not s.article_ids:
                 log.info("Nothing to do: no article has an open draft", extra={"event": "linking_nothing"})
             out: dict[str, list[dict[str, Any]]] = {}
+            # Phase 01 row 29 (G-PERF-4): each article's Search Console queries are fetched once per run, in batches
+            # (one call per source article and its similar articles, skipping any already fetched), not one call per
+            # article and per similar article (about 650 calls a weekly run).
+            known: dict[str, set[str]] = {}
             for aid in s.article_ids:
                 similar = await ret.similar_articles(aid, k=12)
-                src_q = set(safe_queries([r["query"] for r in await self.retry(partial(web.gsc_queries, article_id=aid, limit=50))]))
-                tq: dict[str, set[str]] = {}
-                for tid, path, _ in similar:
-                    rows = await self.retry(partial(web.gsc_queries, article_id=tid, limit=50))
-                    tq[path] = set(safe_queries([r["query"] for r in rows]))
+                await self._queries_for([aid, *(tid for tid, _path, _sim in similar)], known)
+                src_q = known.get(aid, set())
+                tq: dict[str, set[str]] = {path: known.get(tid, set()) for tid, path, _ in similar}
                 ml = self.deps.extra.get("ml_store")
                 related = await ml.related_scores(aid) if ml is not None else {}
                 out[aid] = cands = combine(similar, src_q, tq, related)
@@ -90,6 +95,28 @@ class InternalLinkingFlow(SeoFlow[LinkingState]):
                     extra={"event": "linking_candidates", "article_id": aid, "candidates": len(cands)},
                 )
             s.candidates = out
+
+    async def _queries_for(self, ids: list[str], known: dict[str, set[str]]) -> None:
+        """Fill `known` with the Search Console queries of the ids it lacks. A web app without the batch endpoint (an
+        older image during a rollout answers 404) gets the per-article calls instead."""
+        web = self.deps.web
+        todo = list(dict.fromkeys(i for i in ids if i not in known))
+        if not todo:
+            return
+        if not self._per_article_gsc:
+            try:
+                got = await self.retry(partial(web.gsc_queries_for_articles, todo, 50))
+                for i in todo:
+                    known[i] = set(safe_queries([r["query"] for r in got.get(i) or []]))
+                return
+            except WebAppError as e:
+                if e.status != 404:
+                    raise
+                log.info("The web app has no batch Search Console endpoint yet: asking per article", extra={"event": "linking_gsc_per_article"})
+                self._per_article_gsc = True
+        for i in todo:
+            rows = await self.retry(partial(web.gsc_queries, article_id=i, limit=50))
+            known[i] = set(safe_queries([r["query"] for r in rows]))
 
     @listen(candidates)
     async def plan_and_merge(self) -> None:

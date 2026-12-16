@@ -540,3 +540,33 @@ def test_combine_weights_vector_similarity_and_shared_queries() -> None:
     out = combine([("b", "/blog/b", 0.80), ("c", "/blog/c", 0.60)], {"istio mtls", "istio strict"}, {"/blog/b": set(), "/blog/c": {"istio mtls", "istio strict"}})
     assert [c["path"] for c in out] == ["/blog/c", "/blog/b"]  # shared queries outweigh a small similarity edge
     assert out[0]["sharedQueries"] == ["istio mtls", "istio strict"]
+
+
+async def test_internal_linking_asks_search_console_once_per_run_not_per_article(llm, web, retriever, monkeypatch) -> None:
+    # Phase 01 row 29 (G-PERF-4): one batched call for the article and its similar articles, each id fetched once.
+    other = "22222222-2222-4222-8222-222222222222"
+
+    async def similar(aid: str, k: int = 8) -> list[tuple[str, str, float]]:
+        return [(other, "/blog/other", 0.9)]
+
+    async def drafts(limit: int) -> list[str]:
+        return [ARTICLE, other]
+
+    monkeypatch.setattr(retriever, "similar_articles", similar)
+    monkeypatch.setattr(web, "open_draft_articles", drafts)
+    r = await run(memory_container(settings(), llm=llm, web=web, retriever=retriever), "internal_linking_flow", {}, "cron")
+    assert r["status"] == "succeeded"
+    asked = [c for c in web.calls if c[0] in ("gsc", "gsc_batch")]
+    # The second article and its similar one were both fetched by the first batch: no second call.
+    assert asked == [("gsc_batch", (ARTICLE, other))]
+
+
+async def test_internal_linking_falls_back_to_per_article_calls_on_an_older_web_app(llm, web, retriever) -> None:
+    from app.webapp import WebAppError
+
+    async def no_batch(article_ids: list[str], limit: int = 20) -> dict[str, Any]:
+        raise WebAppError(404, "not found", "not_found")
+
+    web.gsc_queries_for_articles = no_batch  # type: ignore[method-assign]
+    r = await run(memory_container(settings(), llm=llm, web=web, retriever=retriever), "internal_linking_flow", {}, "cron")
+    assert r["outputs"]["outcome"] == "links_added" and ("gsc", ARTICLE) in web.calls

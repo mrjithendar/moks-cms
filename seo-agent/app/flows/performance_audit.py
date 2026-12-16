@@ -8,7 +8,8 @@
                   mismatch, insufficient data). Each label is checked against the article's numbers; the signals' own
                   labels are kept even when the model leaves them out
       → analyse   the same agent on cms-primary, one article at a time, for the articles that need a closer look
-                  (`deep_max` caps how many; empty = all of them, 0 = none): findings and recommended changes, each
+                  (`deep_max` caps how many; empty = the agent's SEO_PERFORMANCE_DEEP_MAX, 0 = none): findings and
+                  recommended changes, each
                   number checked against the article's input
       → store     (POST /performance/audit: the report, every article's labels and metrics, and the recommendations as
                   pending recommendations a person reviews)
@@ -58,8 +59,9 @@ CLASSIFY_QUERIES = 5
 
 class PerformanceAuditInput(_In):
     window_days: Literal[7, 30, 60, 90]
-    # How many articles get the in-depth (cms-primary) analysis in one run: empty = every article the classification
-    # flags, 0 = none (labels only). The owner sets it on the schedule.
+    # How many articles get the in-depth (cms-primary) analysis in one run: empty = the agent's performance_deep_max
+    # (SEO_PERFORMANCE_DEEP_MAX, default 10; it used to be every flagged article, G-AI-5), 0 = none (labels only).
+    # The owner sets it on the schedule.
     deep_max: int | None = Field(default=None, ge=0, le=1000)
     actor: str | None = Field(default=None, max_length=200)
 
@@ -209,9 +211,10 @@ class ContentPerformanceAuditFlow(SeoFlow[PerformanceAuditState]):
         flagged = sorted((a for aid, a in arts.items() if self._labels.get(aid, ([], False))[1]), key=_impressions, reverse=True)
         if not flagged:
             return
-        chosen = flagged if s.deep_max is None else flagged[: s.deep_max]
+        cap = s.deep_max if s.deep_max is not None else max(0, int(self.deps.settings.performance_deep_max))
+        chosen = flagged[:cap]
         if not chosen:
-            log.info(f"No in-depth analysis: the run's deep_max is 0 ({count(len(flagged), 'article')} flagged keep their labels)", extra={"event": "performance_no_deep"})
+            log.info(f"No in-depth analysis: the limit is 0 ({count(len(flagged), 'article')} flagged keep their labels)", extra={"event": "performance_no_deep"})
             return
         async with self.step("analyse") as rec:
             periods = d.get("periods") or {}
@@ -262,7 +265,7 @@ class ContentPerformanceAuditFlow(SeoFlow[PerformanceAuditState]):
             rec.detail.update({"analysed": len(self._deep), "chosen": len(chosen), "flagged": len(flagged), "recommendations": len(self._recs)})
             log.info(
                 f"In-depth analysis: {count(len(self._deep), 'article')} of {len(chosen)} chosen"
-                + (f" ({len(flagged) - len(chosen)} more flagged, over the run's deep_max)" if len(flagged) > len(chosen) else "")
+                + (f" ({len(flagged) - len(chosen)} more flagged, over the limit of {cap})" if len(flagged) > len(chosen) else "")
                 + f", {count(len(self._recs), 'recommendation')} kept after the number check",
                 extra={"event": "performance_analysed"},
             )
@@ -311,7 +314,7 @@ class ContentPerformanceAuditFlow(SeoFlow[PerformanceAuditState]):
                     "site": d.get("site") or {},
                     "distribution": d.get("distribution") or [],
                     "thresholds": d.get("thresholds") or {},
-                    "deep_max": s.deep_max,
+                    "deep_max": s.deep_max if s.deep_max is not None else max(0, int(self.deps.settings.performance_deep_max)),
                     "stopped": self._stopped,
                     "problems": self._problems[:20],
                 },
