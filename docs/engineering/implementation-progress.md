@@ -22,19 +22,19 @@ Blocked.
 builds images, publishes and rolls out to the k3s cluster (jobs `publish` and `rollout`). Production checks: the
 read-only MCP tools (`list_flow_runs`, `get_flow_run`, `get_llm_usage`, `get_settings`).
 
-Last updated: 2026-12-15 21:25 UTC.
+Last updated: 2026-12-16 01:20 UTC.
 
 ## Summary
 
 | Phase | Name | Status | PRs |
 | --- | --- | --- | --- |
 | 01 | Editorial architecture audit | CI verified | #570 |
-| 02 | Editorial workflow reliability | In progress | #574, #577, #578, #581, #585, #588 |
+| 02 | Editorial workflow reliability | In progress | #574, #577, #578, #581, #585, #588, #589, #591, #593 |
 | 03 | Unified editorial calendar | In progress | #580 |
 | 04 | Intelligent topic discovery | In progress | #575, #579 |
 | 05 | Topic validation and ranking | In progress | None yet |
 | 06 | Intelligent editorial scheduling | Not started | None |
-| 07 | Evidence-driven content research | In progress | None yet |
+| 07 | Evidence-driven content research | In progress | #583; moks-rag #49 |
 | 08 | Engineering-grade content writing | In progress | #584 |
 | 09 | Content-aware visual generation | In progress | #586 |
 | 10 | Engineering Lab verification | Not started | None |
@@ -91,15 +91,20 @@ Last updated: 2026-12-15 21:25 UTC.
   - Backlog row 6 (G-RUN-4): a state move and its history row, and each lifecycle change and its event row, commit
     together; an item closed while the automation schedules it gets its post put back to a draft (#588).
   - Backlog row 7 (G-RUN-6): the stuck-item alert and the preparation-time drafts run on one replica per round
-    (`claimRound`), so two pods never send the same alert or start the same draft twice (this PR).
+    (`claimRound`), so two pods never send the same alert or start the same draft twice (#589). #589 also fixed
+    `latestXCounts`, which used the database date and broke its test from 2026-12-16 on every branch.
+  - Backlog row 8 (G-RUN-7): an email when the agent stays unreachable and the site falls back to the legacy path,
+    agent health gauges and two rules (#591). G-RUN-3 re-checked live: stuck items match D-188.
+  - Backlog row 9 (G-RUN-8, G-RUN-9): the job relay, news dispatch, weekly fan-out and custom-flow children carry
+    idempotency keys, so a retried call reuses the first run instead of starting a second one (#593).
 - **Outstanding requirements:**
   - Backlog row 5 (G-RUN-1, G-OBS-3): verified still present on 2026-12-15: only discovery and scheduling are
     retryable and `FLOW_RETRY_ATTEMPTS` defaults to 0; no notice on a final failure.
-  - Row 8 (G-RUN-7, G-RUN-3): no alert when the agent is unreachable; stuck items are notified, never recovered.
-  - Row 9 (G-RUN-8, G-RUN-9): no idempotency keys on the job relay, news dispatch, fan-out or custom-flow children.
+  - G-RUN-3: stuck items are notified, never recovered automatically. The 2026-12-18 item at `research_failed`
+    needs a new research run, which spends model budget, so it waits with row 5.
   - Row 10 (G-RUN-11): the Dec 14 database pool exhaustion is not investigated yet.
-- **Related PR numbers:** #574, #577, #578, #581, #585, #588
-- **Commit SHA:** 043be1b7 (#574), 320d92bc (#577), a0d3d47a (#578), 3c691039 (#581), 4ffec5ef (#585), 03a0ff2d (#588)
+- **Related PR numbers:** #574, #577, #578, #581, #585, #588, #589, #591, #593
+- **Commit SHA:** 043be1b7 (#574), 320d92bc (#577), a0d3d47a (#578), 3c691039 (#581), 4ffec5ef (#585), 03a0ff2d (#588), 3d047271 (#589), cb3c0d67 (#591)
 - **Tests executed:** #574: vitest full suite (3120 passed; 2 failures in `tests/admin-nav.test.tsx` that failed on
   master too and passed after rebase), `tsc`, eslint, `docs:check`, `next build`; seo-agent ruff, mypy, pytest (1809
   passed, 25 skipped, 1 failed: the Lab tool-cache test, fixed in #577). #577: the Lab test file, 52 passed with and
@@ -109,10 +114,13 @@ Last updated: 2026-12-15 21:25 UTC.
   moves and lifecycles.
   Postgres-backed tests run only in CI (no pgvector locally).
 - **CI status:** #574 passed (run 49580757308). #577 passed (run 49632900316). #578 passed (runs 49632975858 and
-  49632975987 on the PR). #581 passed. #585 passed (runs 49639936989, 49639936979 on the PR). #588 passed on the PR.
+  49632975987 on the PR). #581 passed. #585 passed (runs 49639936989, 49639936979 on the PR). #588 passed on the PR. #589 passed on the PR (test 1-4, seo-agent, check, website images). #591 passed on the PR
+  (run 49688065241).
 - **Deployment status:** #574 deployed (run 49580757308: `publish` and `rollout` succeeded). #577 changed only a
   test: nothing to deploy. #578 deployed (run 49634604797: `publish` and `rollout` succeeded, rollout finished
-  20:14 UTC). #585 deployed (run 49640966612: `publish` and `rollout` succeeded, rollout finished 20:42 UTC).
+  20:14 UTC). #585 deployed (run 49640966612: `publish` and `rollout` succeeded, rollout finished 20:42 UTC). #588 deployed (run 49645583181, rollout
+  finished 21:07 UTC). #589 deployed (run 49687849575: `publish` and `rollout` succeeded, rollout finished
+  2026-12-16 01:08 UTC).
 - **Production verification:** Not done beyond the rollouts. On 2026-12-15 around 19:55 UTC `list_flow_runs` showed
   no run in `queued`; at 20:20 UTC no run had started on the #578 build yet. #585: no alert email had reached the owner's Gmail by
   20:50 UTC, and no email from the site (weekly SEO reports included) reached it in the previous 60 days, so the
@@ -248,18 +256,35 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 
 - **Phase name:** Evidence-driven content research
 - **Status:** In progress
-- **Original requirements:** Research that stores its evidence; Lab research cost counted in the run cost and token
-  cap and routed through LiteLLM; vision and prompt-review calls under the cap; claim-to-evidence records (Phase 01
-  rows 18 and 19).
-- **Completed requirements:** None merged yet.
-- **Outstanding requirements:** All.
-- **Related PR numbers:** None yet
-- **Commit SHA:** None
-- **Tests executed:** None recorded
-- **CI status:** None
-- **Deployment status:** None
+- **Original requirements:** Research grounded in retrieved, inspectable evidence: source priority (official docs,
+  release notes, original research, publications, internal knowledge, site articles, other); a structured brief (topic,
+  research questions, intent, audience, claims, source URL and title, retrieved excerpt, version, publication date,
+  retrieval time, evidence id, contradictions, open questions, outline); a known URL is not evidence; citations kept
+  through rewriting and publishing; stale docs and version mismatches detected; MOKS-RAG evaluation (recall@K, citation
+  support, relevance, no-answer accuracy, reranking, latency, duplicate evidence); customer collections isolated;
+  generated content not trusted evidence before review; tests on Kubernetes, AWS, Terraform, Python and AI topics; no
+  new vector database. From Phase 01: Lab research cost counted in the run cost and token cap and routed through
+  LiteLLM; vision and prompt-review calls under the cap (row 18); claim-to-evidence records (row 19).
+- **Completed requirements:** moks-rag #49 (merged 2026-12-15 20:09 UTC, 9e8749f5): evaluation reports precision@K,
+  nDCG@K, citation support@K, no-answer accuracy and false abstentions, duplicate evidence rate and reranking deltas
+  beside recall@K, MRR and latency; draft technical fixture. #583 (open): deterministic claim support check against
+  the text the researcher retrieved (a URL alone stays unverified), source tiers, versions, staleness and version
+  mismatches, structured brief details with evidence records (migration 0100), supported-only gap facts, draft
+  sources kept through a revision, unpublished moks-rag passages never evidence (D-347).
+- **Outstanding requirements:** Merge and release #583. Phase 01 row 18 (G-AI-2, G-AI-3, G-AI-4: Lab research cost
+  and routing, calls outside the token cap). Showing the evidence records in the admin. A real MOKS-RAG evaluation run
+  with the technical fixture against the live collection (no metric has been measured yet).
+- **Related PR numbers:** #583; moks-rag #49
+- **Commit SHA:** moks-rag 9e8749f5; #583 not merged yet
+- **Tests executed:** #583: seo-agent ruff, mypy, pytest 1845 passed; web lint, typecheck, Vitest 3141 passed,
+  build. moks-rag #49: ruff check and format, pytest (rag-api CI job).
+- **CI status:** moks-rag #49: Lint and Test rag-api and both image builds passed. #583: test, seo-agent, check,
+  hygiene and image jobs passed on its first push; rerun after this update.
+- **Deployment status:** moks-rag #49: main release workflow (image and kustomize tag); evaluation code only, the
+  query path is unchanged. #583: None.
 - **Production verification:** None
-- **Remaining risks:** None recorded
+- **Remaining risks:** Briefs that leaned on URL-only citations now fail the source minimum more often, so those
+  calendar items stop at Research failed; watch the research failure counts after release.
 - **Owner decisions required:** None recorded
 
 ## Phase 08: Engineering-grade content writing

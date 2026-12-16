@@ -52,13 +52,23 @@ class Evidence(_Out):
     note: str = ""
 
 
+class SourceQuote(_Out):
+    """Phase 07: the words of one source that state a fact, copied from the page the researcher read."""
+
+    source_url: str = ""
+    quote: str = ""
+
+
 class ResearchFact(_Out):
     claim: str = ""
     source_url: str = ""  # a URL or a site path ("/blog/…"); "" = unsourced, which a reviewer flags
     source_title: str = ""
     confidence: float | None = None
-    evidence: str = ""  # what the source says, quoted or closely paraphrased (D-179)
+    # What source_url says, copied word for word (Phase 07; D-179 allowed a close paraphrase). Checked against the text
+    # the run retrieved (app/research_evidence.py): a quote the page does not contain leaves the fact unverified.
+    evidence: str = ""
     more_source_urls: list[str] = Field(default_factory=list)  # other sources that say the same
+    quotes: list[SourceQuote] = Field(default_factory=list)  # Phase 07: what each of more_source_urls says
 
     _c = field_validator("confidence", mode="before")(staticmethod(_unit))
 
@@ -157,6 +167,7 @@ class ResearcherInput(_In):
 
 class ResearcherOutput(_Out):
     summary: str = ""
+    research_questions: list[str] = Field(default_factory=list)  # Phase 07: what the article must answer
     facts: list[ResearchFact] = Field(default_factory=list)
     related_articles: list[RelatedArticle] = Field(default_factory=list)
     open_questions: list[str] = Field(default_factory=list)

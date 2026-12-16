@@ -26,6 +26,30 @@ def _not_found_note(url: str, status: int) -> str:
     return f"not found: try https://{host}/ or https://{host}/docs/ and follow its links to the page" if status == 404 and host else ""
 
 
+RETRIEVED_TEXT_CHARS = 300_000  # Phase 07: a page's text kept as evidence (the agent reads it 12,000 characters at a time)
+
+
+def registry_text(answer: dict[str, Any]) -> str:
+    """A registry answer as text, the evidence a version claim is checked against (Phase 07)."""
+    lines = [f"{answer.get('name')} ({answer.get('ecosystem')})"]
+    for label, v in (("latest", answer.get("latest")), ("requested", answer.get("requested"))):
+        if isinstance(v, dict):
+            exists = "" if v.get("exists") is not False else " does not exist"
+            when = v.get("publishedAt") or v.get("published_at") or ""
+            lines.append(f"{label} version {v.get('version', '')}{exists}" + (f" published {when}" if when else ""))
+        elif v:
+            lines.append(f"{label} version {v}")
+    for x in answer.get("recent") or []:
+        if isinstance(x, dict):
+            when = x.get("publishedAt") or x.get("published_at") or ""
+            lines.append(f"version {x.get('version', '')}" + (f" published {when}" if when else ""))
+        elif x:
+            lines.append(f"version {x}")
+    if answer.get("note"):
+        lines.append(str(answer["note"]))
+    return ".\n".join(lines) + "."
+
+
 ALLOWED_TOOLS = frozenset({"read_article", "vector_search", "gsc_queries_for_topic", "gsc_queries_for_page", "style_guide", "fetch_allowlisted_docs", "web_search", "official_site", "capture_output", "release_versions", "lab_research"})
 # Web research (D-191): only the Editorial Researcher of content_research_agent_flow holds these, and only while the owner
 # has switched web search on (Research checks); the web app refuses them otherwise.
@@ -326,6 +350,15 @@ class ToolContext:
         self.lab_capture = LAB_CAPTURE.get()
         self._captures: dict[str, str] = {}
         self.lab_research_fn = LAB_RESEARCH.get()
+        # Phase 07: the text of each source this run read, so the brief can check that it supports the claims cited to it
+        # (app/research_evidence.py). None outside content research.
+        from ..research_evidence import RETRIEVAL_SINK
+
+        self.retrievals = RETRIEVAL_SINK.get()
+
+    def _retrieved(self, url: str, text: str, title: str, via: str) -> None:
+        if self.retrievals is not None and url:
+            self.retrievals.add(url, text, title=title, via=via)
 
     async def read_article(self, ref: str) -> str:
         key = ref.strip()[:300]
@@ -337,6 +370,8 @@ class ToolContext:
         payload: dict[str, Any] = {"title": a.get("title"), "path": a.get("path"), "body": body[:15_000]}
         if stripped:
             payload["unfinished_notes_removed"] = stripped
+        path = str(a.get("path") or "")
+        self._retrieved(path if path.startswith("/") else key, body, str(a.get("title") or ""), "article")
         out = data_block("article", payload)
         self._article_cache[key] = out
         return out
@@ -457,6 +492,8 @@ class ToolContext:
             return data_block("official_site_refused", {"name": n, "reason": str(getattr(e, "message", e))[:300]})
         if site := str(r.get("site") or ""):
             self.search_hosts.add(site)
+            if self.retrievals is not None:
+                self.retrievals.official_hosts.add(site.lower().removeprefix("www."))
         return data_block("official_site", {k: r.get(k) for k in ("name", "site", "url", "title", "note")})
 
     async def release_versions(self, query: str) -> str:
@@ -487,6 +524,7 @@ class ToolContext:
         if source and self.on_source:
             self.on_source(source, f"{name} on the {ecosystem} registry")
         answer = {"ecosystem": ecosystem, "name": r.get("name") or name, "source_url": source, "latest": r.get("latest"), "recent": r.get("recent") or [], **({"requested": r["requested"]} if r.get("requested") else {}), **({"note": r["note"]} if r.get("note") else {})}
+        self._retrieved(source, registry_text(answer), f"{name} on the {ecosystem} registry", "registry")
         out = data_block("release_versions", answer)
         self._release_cache[key] = out
         return out
@@ -553,6 +591,9 @@ class ToolContext:
             if not _unreadable(md):
                 return self._converted(raw, page, final, str(r.get("title", "")), md)
         self._record(page, final, str(r.get("title", "")))
+        full = html_to_text(body, limit=RETRIEVED_TEXT_CHARS)
+        for u in dict.fromkeys((page, final.split("#", 1)[0])):
+            self._retrieved(u, full, str(r.get("title", "")), "docs")
         out = data_block("documentation", {"url": f"{final}#{section}" if section else final, "title": r.get("title", ""), "text": html_to_text(body, section=section, list_sections=True)})
         self._docs_cache[raw] = out
         return out
@@ -569,6 +610,8 @@ class ToolContext:
     def _converted(self, raw: str, page: str, final: str, title: str, md: str) -> str:
         """A document Docling converted: the same length cap as a page's text, and marked as converted by Docling."""
         self._record(page, final, f"{title} (converted by Docling)".strip())
+        for u in dict.fromkeys((page, final.split("#", 1)[0])):
+            self._retrieved(u, md[:RETRIEVED_TEXT_CHARS], title, "docling")
         text = md if len(md) <= DOCS_TEXT_CHARS else f"{md[:DOCS_TEXT_CHARS]}\n\n[Cut at {DOCS_TEXT_CHARS:,} of {len(md):,} characters.]"
         out = data_block("documentation", {"url": final, "title": title, "converted_by": "Docling", "text": text})
         self._docs_cache[raw] = out

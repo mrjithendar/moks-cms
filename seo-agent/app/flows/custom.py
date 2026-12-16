@@ -544,7 +544,8 @@ class CustomFlow(SeoFlow[CustomFlowState]):
         runner = self.deps.runner
         if runner is None:
             raise StepFailed("this service cannot start other flows here")
-        r = await runner.kickoff(step.flow, inputs, triggered_by="flow", actor=f"flow:{s.flow}"[:200])
+        # Phase 02 G-RUN-9: keyed by this run and step, so a retried attempt of this run gets the child it already started.
+        r = await runner.kickoff(step.flow, inputs, triggered_by="flow", actor=f"flow:{s.flow}"[:200], idempotency_key=self.once_key(f"child:{sid}"))
         child = str(r.get("run_id") or "")
         rec.detail.update({"child_run_id": child, "child_existing": bool(r.get("existing"))})
         log.info(f"step {sid}: started {step.flow} (run {child})", extra={"event": "flow_step_child", "step_id": sid, "child_flow": step.flow, "child_run_id": child, "existing": bool(r.get("existing"))})

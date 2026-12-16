@@ -84,13 +84,17 @@ def article_ref(meta: dict[str, Any], site_url: str) -> str | None:
 
 
 def site_articles(chunks: Iterable[RagChunk], site_url: str, *, exclude: Iterable[str] = (), limit: int | None = None) -> list[SiteArticle]:
-    """The distinct articles of an answer, best first (its first chunk), without `exclude` (paths or URLs)."""
+    """The distinct articles of an answer, best first (its first chunk), without `exclude` (paths or URLs).
+
+    Phase 07 (D-347): only published articles, which passed editorial review, are this site's evidence. The web app
+    indexes nothing else (lib/rag/sync.ts sets status "published"); a chunk that says another status (a draft, an
+    article in review, or generated text another writer indexed) is left out, so it is never cited as a source."""
     skip = {p for p in (site_path(e, site_url) for e in exclude if e) if p}
     base = site_url.rstrip("/")
     out: dict[str, SiteArticle] = {}
     for ch in chunks:
         path = article_ref(ch.metadata, site_url)
-        if path is None or path in skip or path in out:
+        if path is None or path in skip or path in out or str(ch.metadata.get("status") or "published") != "published":
             continue
         m = ch.metadata
         heading = str(m.get("heading") or m.get("section") or m.get("heading_path") or "")

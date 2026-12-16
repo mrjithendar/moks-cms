@@ -98,7 +98,9 @@ describe("startQueueFlows (worker tick, crewai mode)", () => {
 describe("POST /queue/<kind>/next", () => {
   it("runs the next due job of the kind with the queue's own rules, keeps the run id, returns outcome and lines", async () => {
     await saveSeoSettings(settingsInput(), "admin");
-    await enqueue("seo", { type: "retention", trigger: "manual" });
+    // Two jobs enqueued in the same millisecond tie on run_at, and the queue takes either; the earlier run_at makes
+    // retention the next one, as the assertions below expect.
+    await enqueue("seo", { type: "retention", trigger: "manual" }, { runAt: new Date(Date.now() - 1_000) });
     await enqueue("seo", { type: "outcomes", trigger: "manual" });
     const r = await next("seo");
     expect(r.status).toBe(200);

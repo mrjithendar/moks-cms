@@ -29,13 +29,13 @@ Statuses: Fixed · Partly fixed · Verified open · Open · Owner decision.
 | --- | --- | --- | --- |
 | G-RUN-1 Almost no automatic retry, no notice | Verified open | `catalogue.py`: only `find_content_topics_flow` and `schedule_topic_flow` are retryable; `FLOW_RETRY_ATTEMPTS` defaults to 0 | 02 |
 | G-RUN-2 Isolated runs stuck in `queued` never swept | Fixed | #578: `recover` fails a pod run still queued after `FLOW_QUEUE_MAX_WAIT_SECONDS` (default 3 h) and frees its target; a run a pod claimed meanwhile is never touched | 02 |
-| G-RUN-3 Stuck items notified, never recovered | Open | — | 02 |
+| G-RUN-3 Stuck items notified, never recovered | Re-assessed: the three live items match the D-188 status table; failed checks re-run after an edit; a failed research run needs a new run (model spend), held with row 5 | progress 2026-12-16-01 | 02 |
 | G-RUN-4 State changes not transactional | Fixed | #588: `moveTo` and the lifecycle `writeChanges` write the move and its history row in one statement; `scheduleAutomatically` writes the planned time only while the item is open and puts the post back to a draft when the item closed meanwhile. The publication path itself is transactional since #574 | 02 |
 | G-RUN-5 Long waits inside pods | Open | — | 02 (not in backlog rows) |
 | G-RUN-6 Web loops guarded per process only | Fixed | #574: publish claims carry the run id, approval, eligibility and publish run in one transaction over the locked row, concurrent publish callbacks publish once. Row 7 PR: `stuckAlertTick` and `startDueDrafts` claim one round per replica (`claimRound`) | 02 |
-| G-RUN-7 Agent outage switches to legacy path with no alert | Open | — | 02 |
-| G-RUN-8 Job relay retries without idempotency key | Open | — | 02 |
-| G-RUN-9 No idempotency key on news dispatch, fan-out, custom children | Open | — | 02 |
+| G-RUN-7 Agent outage switches to legacy path with no alert | Fixed: email after 10 minutes down and on recovery, metrics and rule `SeoAgentLegacyFallback` | #591 | 02 |
+| G-RUN-8 Job relay retries without idempotency key | Fixed: `run_job` goes through `once()` and carries a key per run | #593 | 02 |
+| G-RUN-9 No idempotency key on news dispatch, fan-out, custom children | Fixed: all three pass `idempotency_key` to `kickoff` | #593 | 02 |
 | G-RUN-10 `claimPublication` does not check the claiming run | Fixed | #574: claims and publishes carry the run id; another run cannot take an active claim | 02 |
 | G-RUN-11 Database pool exhaustion on Dec 14 | Open | Not investigated yet | 02 |
 
@@ -60,7 +60,7 @@ Statuses: Fixed · Partly fixed · Verified open · Open · Owner decision.
 | G-QC-3 Media keeps the best "safe" image when all are rejected | Partly fixed | #578: an `images_failed` run now ends `failed`. Keeping the best image when the reviewer rejects all is unchanged | 09 |
 | G-QC-4 Edits after a publish request skip approval | Partly fixed | #574: approval is checked inside the publishing transaction, and an admin's own publish approves exactly what it saves. Approving a content hash (backlog row 24) is not done | 12 |
 | G-QC-5 `approvalFromQualityReview` skips `approvePublication`'s checks | Open | — | 11 |
-| G-QC-6 No claim-to-evidence record | Open | — | 07, 11 |
+| G-QC-6 No claim-to-evidence record | Partly fixed | #583 (D-347): each research claim keeps its support status and evidence records (source, retrieved excerpt, version, time); the draft's own claims are not linked yet (Phase 11) | 07, 11 |
 
 ## Events, metrics and observability
 

@@ -53,6 +53,17 @@ export async function workerTick(now = new Date()) {
   await retentionTick(now);
   await calendarSyncTick();
   await llmSpendTick(now);
+  await agentHealthTick(now);
+}
+
+/** Phase 02 (G-RUN-7): an email when the SEO agent stays down and the site falls back to the legacy path, and when it is back. */
+async function agentHealthTick(now: Date) {
+  try {
+    const { agentDownAlertTick } = await import("./seo-agent/agent-down-alert");
+    await agentDownAlertTick(now);
+  } catch (error) {
+    log.warn("SEO agent health check failed", { operation: "agent_health", err: error });
+  }
 }
 
 /** D-345: LiteLLM budgets read every 15 minutes (one replica claims each round); an email when spend crosses a threshold. */

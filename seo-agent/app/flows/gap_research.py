@@ -15,7 +15,8 @@ from datetime import UTC, datetime
 from typing import Any
 
 from ..agents import schemas as a
-from .content_research import BRIEF_LIMITS, MAX_GIVEN, _is_url, _str
+from ..research_evidence import SUPPORTED
+from .content_research import BRIEF_LIMITS, EVIDENCE_RECORDS_MAX, MAX_GIVEN, _is_url, _str
 
 GAP_QUESTIONS_MAX = 10  # = researcher_input's questions; the rest stay flagged
 GAP_NOTES = (
@@ -60,9 +61,15 @@ def gap_researcher_input(brief: dict[str, Any], research: dict[str, Any], claims
     )
 
 
-def merge_gap_facts(research: dict[str, Any], out: a.ResearcherOutput, *, run_id: str, model: dict[str, Any]) -> tuple[dict[str, Any], int]:
+def merge_gap_facts(
+    research: dict[str, Any], out: a.ResearcherOutput, *, run_id: str, model: dict[str, Any], evidence: dict[str, Any] | None = None
+) -> tuple[dict[str, Any], int]:
     """The stored brief plus the gap check's sourced facts, as a new brief to store (POST /editorial/research), and how
-    many facts were added. A fact without a source, or one the brief already has, is not added; the brief's limits hold."""
+    many facts were added. A fact without a source, or one the brief already has, is not added; the brief's limits hold.
+
+    Phase 07: only a fact the retrieved text supports is added (`evidence`, content_research.evidence_assessment), with
+    the sources that support it; the brief's details (research questions, evidence records, freshness) are kept and the
+    new evidence records are added to them."""
     sources = [dict(s) for s in research.get("sources") or [] if isinstance(s, dict) and s.get("url")]
     claims = [dict(c) for c in research.get("claims") or [] if isinstance(c, dict) and c.get("claim")]
     by_url = {str(s["url"]).rstrip("/"): str(s.get("id")) for s in sources}
@@ -102,15 +109,57 @@ def merge_gap_facts(research: dict[str, Any], out: a.ResearcherOutput, *, run_id
         by_url[key] = sid
         return sid
 
+    assessed = {int(c["index"]): c for c in (evidence or {}).get("claims") or []}
+    records = {str(r["id"]): r for r in (evidence or {}).get("records") or []}
+    details = dict(research.get("details") or {}) if isinstance(research.get("details"), dict) else {}
+    kept_records = list(details.get("evidence") or [])
     added = 0
-    for f in out.facts:
+    for i, f in enumerate(out.facts, 1):
         text = " ".join(f.claim.split())
         if not text or " ".join(text.lower().split()) in known_claims or len(claims) >= BRIEF_LIMITS["facts"]:
             continue
-        ids = [x for x in (source_id(f.source_url, f.source_title) if f.source_url else None, *(source_id(u) for u in f.more_source_urls)) if x]
+        got = assessed.get(i) or {}
+        if got.get("support") != SUPPORTED:
+            continue  # a URL alone is not evidence (Phase 07): what the retrieved text does not say stays flagged
+        ids = [x for x in (source_id(u) for u in got.get("supportingUrls") or []) if x]
         if not ids:
             continue
-        claims.append({"id": f"gc{next_claim}", "claim": _str(text, 1000), "evidence": _str(f.evidence, 1500), "sourceIds": list(dict.fromkeys(ids)), "verified": True, "confidence": f.confidence, "note": "Added by the gap check (D-205)."})
+        cid = f"gc{next_claim}"
+        mine = [records[e] for e in got.get("evidenceIds") or [] if e in records]
+        excerpt = next((str(r.get("excerpt") or "") for r in mine if r.get("status") == SUPPORTED and r.get("excerpt")), "")
+        eids = []
+        for r in mine:
+            eid = f"g{r['id']}"
+            eids.append(eid)
+            if len(kept_records) < EVIDENCE_RECORDS_MAX:
+                kept_records.append(
+                    {
+                        "id": eid,
+                        "claimId": cid,
+                        "sourceId": by_url.get(str(r["url"]).split("#", 1)[0].rstrip("/")),
+                        "url": str(r["url"])[:2000],
+                        "status": r["status"],
+                        "excerpt": _str(r.get("excerpt"), 600),
+                        "score": r.get("score"),
+                        "method": r.get("method") or "",
+                        "retrievedAt": r.get("retrievedAt"),
+                        "version": r.get("version") or "",
+                    }
+                )
+        claims.append(
+            {
+                "id": cid,
+                "claim": _str(text, 1000),
+                "evidence": _str(excerpt or f.evidence, 1500),
+                "sourceIds": list(dict.fromkeys(ids)),
+                "citedSourceIds": list(dict.fromkeys(ids)),
+                "verified": True,
+                "support": SUPPORTED,
+                "evidenceIds": eids[:10],
+                "confidence": f.confidence,
+                "note": "Added by the gap check (D-205).",
+            }
+        )
         known_claims.add(text.lower())
         next_claim += 1
         added += 1
@@ -137,5 +186,6 @@ def merge_gap_facts(research: dict[str, Any], out: a.ResearcherOutput, *, run_id
         "model": model,
         "error": None,
         "researchedAt": datetime.now(UTC).isoformat(),
+        "details": {**details, "evidence": kept_records} if details or kept_records else {},
     }
     return body, added
