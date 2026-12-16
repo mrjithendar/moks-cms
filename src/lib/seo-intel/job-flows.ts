@@ -33,6 +33,7 @@ export const JOB_FLOWS = {
   backlinks: "backlinks_flow",
   ai_visibility: "ai_visibility_flow",
   x_topic_counts: "x_topic_spikes_flow",
+  content_maintenance: "content_maintenance_flow",
 } as const satisfies Partial<Record<JobType, FlowName>>;
 
 export type FlowJobType = keyof typeof JOB_FLOWS;
