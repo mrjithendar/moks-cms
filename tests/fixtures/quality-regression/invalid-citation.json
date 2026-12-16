@@ -1,0 +1,173 @@
+{
+  "category": "invalid_citation",
+  "cases": [
+    {
+      "id": "invalid-citation-01",
+      "category": "invalid_citation",
+      "title": "A crew draft cites a placeholder host (example.com)",
+      "should": "flag",
+      "input": {
+        "kind": "citation",
+        "body": "Read the [Gateway docs](https://example.com/gateway) first.",
+        "sources": [
+          "https://kubernetes.io/docs/concepts/services-networking/gateway/"
+        ]
+      },
+      "expected": {
+        "status": "failed"
+      }
+    },
+    {
+      "id": "invalid-citation-02",
+      "category": "invalid_citation",
+      "title": "A placeholder address",
+      "should": "flag",
+      "input": {
+        "kind": "citation",
+        "body": "See the [benchmark](https://docs.placeholder.dev/report) for numbers.",
+        "sources": [
+          "https://kubernetes.io/docs/concepts/services-networking/gateway/"
+        ]
+      },
+      "expected": {
+        "status": "failed"
+      }
+    },
+    {
+      "id": "invalid-citation-03",
+      "category": "invalid_citation",
+      "title": "A crew draft cites a site no recorded source is on",
+      "should": "flag",
+      "input": {
+        "kind": "citation",
+        "body": "The [benchmark report](https://made-up-benchmarks.io/gateway-2026) shows the gain.",
+        "sources": [
+          "https://kubernetes.io/docs/concepts/services-networking/gateway/"
+        ]
+      },
+      "expected": {
+        "status": "failed"
+      }
+    },
+    {
+      "id": "invalid-citation-04",
+      "category": "invalid_citation",
+      "title": "A crew draft cites another page on a source's site (warning)",
+      "should": "flag",
+      "input": {
+        "kind": "citation",
+        "body": "See [Ingress](https://kubernetes.io/docs/concepts/services-networking/ingress/) for the older API.",
+        "sources": [
+          "https://kubernetes.io/docs/concepts/services-networking/gateway/"
+        ]
+      },
+      "expected": {
+        "status": "warning"
+      }
+    },
+    {
+      "id": "invalid-citation-05",
+      "category": "invalid_citation",
+      "title": "A crew draft cites the source research found",
+      "should": "clean",
+      "input": {
+        "kind": "citation",
+        "body": "Read the [Gateway API concept page](https://kubernetes.io/docs/concepts/services-networking/gateway/) first.",
+        "sources": [
+          "https://kubernetes.io/docs/concepts/services-networking/gateway/"
+        ]
+      },
+      "expected": {
+        "status": "passed"
+      }
+    },
+    {
+      "id": "invalid-citation-06",
+      "category": "invalid_citation",
+      "title": "A person's article cites any well-formed public page",
+      "should": "clean",
+      "input": {
+        "kind": "citation",
+        "body": "The [Envoy docs](https://www.envoyproxy.io/docs/envoy/latest/) explain listeners.",
+        "aiDrafted": false
+      },
+      "expected": {
+        "status": "passed"
+      }
+    },
+    {
+      "id": "invalid-citation-07",
+      "category": "invalid_citation",
+      "title": "A person's article cites localhost",
+      "should": "flag",
+      "input": {
+        "kind": "citation",
+        "body": "Open the [local docs](http://localhost:3000/docs) to follow along.",
+        "aiDrafted": false
+      },
+      "expected": {
+        "status": "failed"
+      }
+    },
+    {
+      "id": "invalid-citation-08",
+      "category": "invalid_citation",
+      "title": "A citation with a non-web scheme",
+      "should": "flag",
+      "input": {
+        "kind": "citation",
+        "body": "Download the [image list](ftp://mirror.kernel.org/pub/list.txt).",
+        "aiDrafted": false
+      },
+      "expected": {
+        "status": "failed"
+      }
+    },
+    {
+      "id": "invalid-citation-09",
+      "category": "invalid_citation",
+      "title": "Tracking parameters on a source page do not make it another page",
+      "should": "clean",
+      "input": {
+        "kind": "citation",
+        "body": "Read the [Gateway API concept page](https://kubernetes.io/docs/concepts/services-networking/gateway/?utm_source=newsletter&utm_medium=email).",
+        "sources": [
+          "https://kubernetes.io/docs/concepts/services-networking/gateway/"
+        ]
+      },
+      "expected": {
+        "status": "passed"
+      }
+    },
+    {
+      "id": "invalid-citation-10",
+      "category": "invalid_citation",
+      "title": "A citation to a bare IP address",
+      "should": "flag",
+      "input": {
+        "kind": "citation",
+        "body": "Metrics are at [the exporter](http://10.0.0.12/metrics).",
+        "aiDrafted": false
+      },
+      "expected": {
+        "status": "failed"
+      }
+    },
+    {
+      "id": "invalid-citation-11",
+      "category": "invalid_citation",
+      "title": "No external link: nothing to check",
+      "should": "clean",
+      "input": {
+        "kind": "citation",
+        "body": "Create a Gateway, then one HTTPRoute per Ingress rule.",
+        "sources": [
+          "https://kubernetes.io/docs/concepts/services-networking/gateway/"
+        ]
+      },
+      "expected": {
+        "status": "skipped"
+      }
+    }
+  ]
+}

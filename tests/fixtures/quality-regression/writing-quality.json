@@ -1,0 +1,202 @@
+{
+  "category": "writing_quality",
+  "cases": [
+    {
+      "id": "writing-quality-01",
+      "category": "writing_quality",
+      "title": "A search title longer than 60 characters",
+      "should": "flag",
+      "input": {
+        "kind": "article_rules",
+        "title": "A complete and very detailed guide to rotating database passwords with AWS Secrets Manager",
+        "description": "How to switch on automatic rotation for an RDS password, test it, and keep applications connected while it changes.",
+        "body": "## Why rotate\n\nShort-lived passwords limit the damage of a leak. Rotation runs on a schedule you choose.\n\n## Turn it on\n\nOpen the secret and choose a schedule. Test the first rotation before you rely on it.\n\n```bash\naws secretsmanager rotate-secret --secret-id prod/db\n```\n\n## Keep clients connected\n\nRead the secret at connect time. Retry once when a login fails.\n"
+      },
+      "expected": {
+        "has": [
+          "title_length"
+        ]
+      }
+    },
+    {
+      "id": "writing-quality-02",
+      "category": "writing_quality",
+      "title": "A meta description longer than 160 characters",
+      "should": "flag",
+      "input": {
+        "kind": "article_rules",
+        "title": "Rotating database passwords with Secrets Manager",
+        "description": "How to switch on automatic rotation for an RDS password, test it, and keep applications connected while it changes. It also covers alarms, the Lambda rotation function, IAM permissions, and what to do when a rotation fails halfway through.",
+        "body": "## Why rotate\n\nShort-lived passwords limit the damage of a leak. Rotation runs on a schedule you choose.\n\n## Turn it on\n\nOpen the secret and choose a schedule. Test the first rotation before you rely on it.\n\n```bash\naws secretsmanager rotate-secret --secret-id prod/db\n```\n\n## Keep clients connected\n\nRead the secret at connect time. Retry once when a login fails.\n"
+      },
+      "expected": {
+        "has": [
+          "meta_description"
+        ]
+      }
+    },
+    {
+      "id": "writing-quality-03",
+      "category": "writing_quality",
+      "title": "A heading level skipped (H2 then H4)",
+      "should": "flag",
+      "input": {
+        "kind": "article_rules",
+        "title": "Rotating database passwords with Secrets Manager",
+        "description": "How to switch on automatic rotation for an RDS password, test it, and keep applications connected while it changes.",
+        "body": "## Why rotate\n\nShort-lived passwords limit the damage of a leak.\n\n#### Schedules\n\nPick a schedule you can test.\n"
+      },
+      "expected": {
+        "has": [
+          "heading_skip"
+        ]
+      }
+    },
+    {
+      "id": "writing-quality-04",
+      "category": "writing_quality",
+      "title": "Most sentences far longer than 20 words",
+      "should": "flag",
+      "input": {
+        "kind": "article_rules",
+        "title": "Rotating database passwords with Secrets Manager",
+        "description": "How to switch on automatic rotation for an RDS password, test it, and keep applications connected while it changes.",
+        "body": "## How it works\n\nThe controller reads every pending pod and then compares the requested resources with the capacity of each candidate instance type before it decides which one to launch for the batch. The controller reads every pending pod and then compares the requested resources with the capacity of each candidate instance type before it decides which one to launch for the batch. The controller reads every pending pod and then compares the requested resources with the capacity of each candidate instance type before it decides which one to launch for the batch. The controller reads every pending pod and then compares the requested resources with the capacity of each candidate instance type before it decides which one to launch for the batch. The controller reads every pending pod and then compares the requested resources with the capacity of each candidate instance type before it decides which one to launch for the batch. The controller reads every pending pod and then compares the requested resources with the capacity of each candidate instance type before it decides which one to launch for the batch.\n"
+      },
+      "expected": {
+        "has": [
+          "sentence_length"
+        ]
+      }
+    },
+    {
+      "id": "writing-quality-05",
+      "category": "writing_quality",
+      "title": "Most sentences in the passive voice",
+      "should": "flag",
+      "input": {
+        "kind": "article_rules",
+        "title": "Rotating database passwords with Secrets Manager",
+        "description": "How to switch on automatic rotation for an RDS password, test it, and keep applications connected while it changes.",
+        "body": "## What happened\n\nThe cluster was created by the pipeline. The nodes were drained by the operator. The images were pulled by the kubelet. The secrets were rotated by the job. The logs were shipped by the agent.\n"
+      },
+      "expected": {
+        "has": [
+          "passive_voice"
+        ]
+      }
+    },
+    {
+      "id": "writing-quality-06",
+      "category": "writing_quality",
+      "title": "A paragraph longer than 150 words",
+      "should": "flag",
+      "input": {
+        "kind": "article_rules",
+        "title": "Rotating database passwords with Secrets Manager",
+        "description": "How to switch on automatic rotation for an RDS password, test it, and keep applications connected while it changes.",
+        "body": "## Why rotate\n\nRotation keeps passwords short lived and limits what a leaked value can do. Rotation keeps passwords short lived and limits what a leaked value can do. Rotation keeps passwords short lived and limits what a leaked value can do. Rotation keeps passwords short lived and limits what a leaked value can do. Rotation keeps passwords short lived and limits what a leaked value can do. Rotation keeps passwords short lived and limits what a leaked value can do. Rotation keeps passwords short lived and limits what a leaked value can do. Rotation keeps passwords short lived and limits what a leaked value can do. Rotation keeps passwords short lived and limits what a leaked value can do. Rotation keeps passwords short lived and limits what a leaked value can do. Rotation keeps passwords short lived and limits what a leaked value can do. Rotation keeps passwords short lived and limits what a leaked value can do. Rotation keeps passwords short lived and limits what a leaked value can do. Rotation keeps passwords short lived and limits what a leaked value can do.\n"
+      },
+      "expected": {
+        "has": [
+          "paragraph_length"
+        ]
+      }
+    },
+    {
+      "id": "writing-quality-07",
+      "category": "writing_quality",
+      "title": "An image with no alt text",
+      "should": "flag",
+      "input": {
+        "kind": "article_rules",
+        "title": "Rotating database passwords with Secrets Manager",
+        "description": "How to switch on automatic rotation for an RDS password, test it, and keep applications connected while it changes.",
+        "body": "## Why rotate\n\nShort-lived passwords limit the damage of a leak. Rotation runs on a schedule you choose.\n\n## Turn it on\n\nOpen the secret and choose a schedule. Test the first rotation before you rely on it.\n\n```bash\naws secretsmanager rotate-secret --secret-id prod/db\n```\n\n## Keep clients connected\n\nRead the secret at connect time. Retry once when a login fails.\n\n![](/media/rotation-flow.webp)\n"
+      },
+      "expected": {
+        "has": [
+          "alt_text"
+        ]
+      }
+    },
+    {
+      "id": "writing-quality-08",
+      "category": "writing_quality",
+      "title": "A short, clear tutorial passes the writing rules",
+      "should": "clean",
+      "input": {
+        "kind": "article_rules",
+        "title": "Rotating database passwords with Secrets Manager",
+        "description": "How to switch on automatic rotation for an RDS password, test it, and keep applications connected while it changes.",
+        "body": "## Why rotate\n\nShort-lived passwords limit the damage of a leak. Rotation runs on a schedule you choose.\n\n## Turn it on\n\nOpen the secret and choose a schedule. Test the first rotation before you rely on it.\n\n```bash\naws secretsmanager rotate-secret --secret-id prod/db\n```\n\n## Keep clients connected\n\nRead the secret at connect time. Retry once when a login fails.\n"
+      },
+      "expected": {
+        "lacks": [
+          "title_length",
+          "meta_description",
+          "heading_skip",
+          "sentence_length",
+          "passive_voice",
+          "paragraph_length",
+          "alt_text"
+        ]
+      }
+    },
+    {
+      "id": "writing-quality-09",
+      "category": "writing_quality",
+      "title": "An image with descriptive alt text",
+      "should": "clean",
+      "input": {
+        "kind": "article_rules",
+        "title": "Rotating database passwords with Secrets Manager",
+        "description": "How to switch on automatic rotation for an RDS password, test it, and keep applications connected while it changes.",
+        "body": "## Why rotate\n\nShort-lived passwords limit the damage of a leak. Rotation runs on a schedule you choose.\n\n## Turn it on\n\nOpen the secret and choose a schedule. Test the first rotation before you rely on it.\n\n```bash\naws secretsmanager rotate-secret --secret-id prod/db\n```\n\n## Keep clients connected\n\nRead the secret at connect time. Retry once when a login fails.\n\n![Rotation steps from create to finish](/media/rotation-flow.webp)\n"
+      },
+      "expected": {
+        "lacks": [
+          "alt_text"
+        ]
+      }
+    },
+    {
+      "id": "writing-quality-10",
+      "category": "writing_quality",
+      "title": "Generic filler with nothing specific is flagged",
+      "should": "flag",
+      "input": {
+        "kind": "article_rules",
+        "title": "Rotating database passwords with Secrets Manager",
+        "description": "How to switch on automatic rotation for an RDS password, test it, and keep applications connected while it changes.",
+        "body": "## Introduction\n\nIn today's fast-paced digital world, security is more important than ever. Secrets Manager is a game-changer that unlocks endless possibilities. Let's dive in and explore everything you need to know.\n"
+      },
+      "expected": {
+        "has": [
+          "generic_content"
+        ]
+      },
+      "knownFailure": {
+        "ticket": "KAN-171",
+        "explanation": "No deterministic rule reads generic or derivative phrasing; the article rules only measure length, headings, links and readability. KAN-171 adds originality and generic-content detection (set the finding id it reports here when it lands)."
+      }
+    },
+    {
+      "id": "writing-quality-11",
+      "category": "writing_quality",
+      "title": "A second H1 inside the body",
+      "should": "flag",
+      "input": {
+        "kind": "article_rules",
+        "title": "Rotating database passwords with Secrets Manager",
+        "description": "How to switch on automatic rotation for an RDS password, test it, and keep applications connected while it changes.",
+        "body": "# Rotating passwords\n\n## Why rotate\n\nShort-lived passwords limit the damage of a leak. Rotation runs on a schedule you choose.\n\n## Turn it on\n\nOpen the secret and choose a schedule. Test the first rotation before you rely on it.\n\n```bash\naws secretsmanager rotate-secret --secret-id prod/db\n```\n\n## Keep clients connected\n\nRead the secret at connect time. Retry once when a login fails.\n"
+      },
+      "expected": {
+        "has": [
+          "h1_in_body"
+        ]
+      }
+    }
+  ]
+}

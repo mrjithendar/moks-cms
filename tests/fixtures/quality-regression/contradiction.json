@@ -1,0 +1,340 @@
+{
+  "category": "contradiction",
+  "cases": [
+    {
+      "id": "contradiction-01",
+      "category": "contradiction",
+      "title": "Evidence states the opposite direction (increases for reduces)",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "Enabling the query cache reduces p99 latency by 40%.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "Enabling the query cache increases p99 latency by 40% on write-heavy tables."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "contradicted",
+        "blocking": true
+      },
+      "ticket": "KAN-161"
+    },
+    {
+      "id": "contradiction-02",
+      "category": "contradiction",
+      "title": "Evidence negates a supported feature (does not support)",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "Cilium 1.15 supports IPv6-only clusters.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "Cilium 1.15 does not support IPv6-only clusters."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "contradicted",
+        "blocking": true
+      },
+      "ticket": "KAN-161"
+    },
+    {
+      "id": "contradiction-03",
+      "category": "contradiction",
+      "title": "Evidence states the opposite state (disables for enables)",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "Since 2023, the controller enables TLS 1.3 by default.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "Since 2023, the controller disables TLS 1.3 by default."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "contradicted",
+        "blocking": true
+      },
+      "ticket": "KAN-161"
+    },
+    {
+      "id": "contradiction-04",
+      "category": "contradiction",
+      "title": "Evidence states the opposite bound (less than for more than)",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "More than 70% of teams use GitOps for deployments.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "Less than 70% of teams use GitOps for deployments."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "contradicted",
+        "blocking": true
+      },
+      "ticket": "KAN-161"
+    },
+    {
+      "id": "contradiction-05",
+      "category": "contradiction",
+      "title": "A person's article contradicted with high confidence still blocks",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "Karpenter reduces node provisioning time by 50%.",
+        "aiDrafted": false,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "Karpenter increases node provisioning time by 50%."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "contradicted",
+        "confidence": "high",
+        "blocking": true
+      },
+      "ticket": "KAN-161"
+    },
+    {
+      "id": "contradiction-06",
+      "category": "contradiction",
+      "title": "Sources disagree: one supports, one contradicts (medium, a person decides)",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "PgBouncer 1.21 supports prepared statements in transaction mode.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "PgBouncer 1.21 supports prepared statements in transaction mode."
+          },
+          {
+            "kind": "research",
+            "text": "PgBouncer 1.21 does not support prepared statements in transaction mode."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "contradicted",
+        "confidence": "medium",
+        "blocking": true
+      },
+      "ticket": "KAN-161"
+    },
+    {
+      "id": "contradiction-07",
+      "category": "contradiction",
+      "title": "Evidence states the opposite order (before for after)",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "Kubernetes 1.29 was released after Kubernetes 1.30.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "Kubernetes 1.29 was released before Kubernetes 1.30."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "contradicted",
+        "blocking": true
+      },
+      "ticket": "KAN-161"
+    },
+    {
+      "id": "contradiction-08",
+      "category": "contradiction",
+      "title": "An unquantified statement contradicted by evidence is still caught",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "Caching makes queries slower on large tables.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "Caching makes queries faster on large tables."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "contradicted",
+        "blocking": true
+      },
+      "ticket": "KAN-161",
+      "knownFailure": {
+        "ticket": "KAN-175",
+        "explanation": "Only sentences with a figure, quantity, version, date, production or first-hand marker are extracted as claims, so a plain statement is never compared with the evidence and its contradiction is missed (0 claims)."
+      }
+    },
+    {
+      "id": "contradiction-09",
+      "category": "contradiction",
+      "title": "Opposite meaning stated with a different verb (cannot for can)",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "Since 2024, Fargate can run DaemonSets on EKS.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "Since 2024, Fargate cannot run DaemonSets on EKS."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "contradicted",
+        "blocking": true
+      },
+      "ticket": "KAN-161"
+    },
+    {
+      "id": "contradiction-10",
+      "category": "contradiction",
+      "title": "Evidence states the claim as written: supported",
+      "should": "clean",
+      "input": {
+        "kind": "claim",
+        "body": "Enabling the query cache reduces p99 latency by 40%.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "Enabling the query cache reduces p99 latency by 40% on read-heavy tables."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "supported",
+        "blocking": false
+      },
+      "ticket": "KAN-161"
+    },
+    {
+      "id": "contradiction-11",
+      "category": "contradiction",
+      "title": "Both sides negated the same way: supported",
+      "should": "clean",
+      "input": {
+        "kind": "claim",
+        "body": "Cilium 1.15 does not support IPv6-only clusters.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "Cilium 1.15 does not support IPv6-only clusters."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "supported",
+        "blocking": false
+      },
+      "ticket": "KAN-161"
+    },
+    {
+      "id": "contradiction-12",
+      "category": "contradiction",
+      "title": "A negation in another sentence of the evidence does not contradict",
+      "should": "clean",
+      "input": {
+        "kind": "claim",
+        "body": "Istio 1.22 reduces sidecar memory by 30%.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "Istio 1.22 reduces sidecar memory by 30%. It does not change the control plane footprint."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "supported",
+        "blocking": false
+      },
+      "ticket": "KAN-161"
+    },
+    {
+      "id": "contradiction-13",
+      "category": "contradiction",
+      "title": "A synonym in the same direction (lower, reduce) is not a contradiction",
+      "should": "clean",
+      "input": {
+        "kind": "claim",
+        "body": "Spot instances lower compute cost by up to 90%.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "Spot instances lower compute cost by up to 90% compared with On-Demand prices."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "supported",
+        "blocking": false
+      },
+      "ticket": "KAN-161"
+    },
+    {
+      "id": "contradiction-14",
+      "category": "contradiction",
+      "title": "A sentence framed as opinion is not a material claim",
+      "should": "clean",
+      "input": {
+        "kind": "claim",
+        "body": "I think Kubernetes 1.30 makes upgrades 2x easier.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "Kubernetes 1.30 makes upgrades harder."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "opinion",
+        "blocking": false
+      },
+      "ticket": "KAN-161"
+    },
+    {
+      "id": "contradiction-15",
+      "category": "contradiction",
+      "title": "A person's article with no evidence: listed for review, not blocking",
+      "should": "clean",
+      "input": {
+        "kind": "claim",
+        "body": "Helm 3.14 reduces chart install time by 20%.",
+        "aiDrafted": false,
+        "evidence": []
+      },
+      "expected": {
+        "verdict": "needs_review",
+        "blocking": false
+      },
+      "ticket": "KAN-161"
+    }
+  ]
+}

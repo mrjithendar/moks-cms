@@ -166,3 +166,10 @@ Numbers D-125, D-129, D-133, D-135–D-137, D-186 and D-187 have no entry (taken
 - `seo-agent/app/flows/writing.py`, `seo-agent/app/research_evidence.py`: unsupported quantities, `missing_figures`.
 - User guide. Tests: `tests/quality-claims.test.ts`, `seo-agent/tests/test_quantities.py`,
   `seo-agent/tests/test_claim_patterns.py`, fixtures `quantities.json` and `claim_patterns.json`.
+
+## A labelled quality regression dataset runs in CI (D-400, 2026-12-16)
+
+- `tests/fixtures/quality-regression/*.json` (new): 115 labelled cases in ten categories.
+- `src/lib/editorial/quality/regression.ts` (new): runs a case, compares it with its expected outcome, checks the dataset.
+- `tests/quality-regression.test.ts` (new), `scripts/quality-regression.ts` (new, `npm run quality:regression`),
+  report `docs/quality/regression/report.md` and `history.json`.

@@ -1,0 +1,242 @@
+{
+  "category": "incorrect_command",
+  "cases": [
+    {
+      "id": "incorrect-command-01",
+      "category": "incorrect_command",
+      "title": "A command the article shows failed in the Lab",
+      "should": "flag",
+      "input": {
+        "kind": "execution",
+        "body": "## Install\n\n```bash verify=sandbox\nhelm install demo ./chart\n```\n",
+        "transcript": [
+          {
+            "block": 1,
+            "command": "helm install demo ./chart",
+            "outcome": "failed",
+            "exitCode": 1
+          }
+        ]
+      },
+      "expected": {
+        "status": "failed"
+      },
+      "ticket": "KAN-182"
+    },
+    {
+      "id": "incorrect-command-02",
+      "category": "incorrect_command",
+      "title": "A command printed other output than the article shows",
+      "should": "flag",
+      "input": {
+        "kind": "execution",
+        "body": "## Install\n\n```bash verify=sandbox\nhelm install demo ./chart\n```\n",
+        "transcript": [
+          {
+            "block": 1,
+            "command": "helm install demo ./chart",
+            "outcome": "output_mismatch"
+          }
+        ]
+      },
+      "expected": {
+        "status": "failed"
+      },
+      "ticket": "KAN-182"
+    },
+    {
+      "id": "incorrect-command-03",
+      "category": "incorrect_command",
+      "title": "A command timed out in the Lab",
+      "should": "flag",
+      "input": {
+        "kind": "execution",
+        "body": "## Install\n\n```bash verify=sandbox\nhelm install demo ./chart\n```\n",
+        "transcript": [
+          {
+            "block": 1,
+            "command": "helm install demo ./chart",
+            "outcome": "failed",
+            "timedOut": true
+          }
+        ]
+      },
+      "expected": {
+        "status": "failed"
+      },
+      "ticket": "KAN-182"
+    },
+    {
+      "id": "incorrect-command-04",
+      "category": "incorrect_command",
+      "title": "Every command passed in the Lab",
+      "should": "clean",
+      "input": {
+        "kind": "execution",
+        "body": "## Install\n\n```bash verify=sandbox\nhelm install demo ./chart\n```\n",
+        "transcript": [
+          {
+            "block": 1,
+            "command": "helm install demo ./chart",
+            "outcome": "passed"
+          }
+        ]
+      },
+      "expected": {
+        "status": "passed"
+      },
+      "ticket": "KAN-182"
+    },
+    {
+      "id": "incorrect-command-05",
+      "category": "incorrect_command",
+      "title": "A failure a person marked fixed no longer blocks",
+      "should": "clean",
+      "input": {
+        "kind": "execution",
+        "body": "## Install\n\n```bash verify=sandbox\nhelm install demo ./chart\n```\n",
+        "transcript": [
+          {
+            "block": 1,
+            "command": "helm install demo ./chart",
+            "outcome": "failed",
+            "exitCode": 1
+          }
+        ],
+        "resolvedBlocks": [
+          1
+        ]
+      },
+      "expected": {
+        "status": "passed"
+      },
+      "ticket": "KAN-182"
+    },
+    {
+      "id": "incorrect-command-06",
+      "category": "incorrect_command",
+      "title": "Commands marked for the Lab with no Lab run on record",
+      "should": "flag",
+      "input": {
+        "kind": "execution",
+        "body": "## Install\n\n```bash verify=sandbox\nhelm install demo ./chart\n```\n",
+        "transcript": []
+      },
+      "expected": {
+        "status": "unverified"
+      },
+      "ticket": "KAN-182"
+    },
+    {
+      "id": "incorrect-command-07",
+      "category": "incorrect_command",
+      "title": "A command that did not run: output not verified",
+      "should": "flag",
+      "input": {
+        "kind": "execution",
+        "body": "## Install\n\n```bash verify=sandbox\nhelm install demo ./chart\n```\n",
+        "transcript": [
+          {
+            "block": 1,
+            "command": "helm install demo ./chart",
+            "outcome": "not_run"
+          }
+        ]
+      },
+      "expected": {
+        "status": "warning"
+      },
+      "ticket": "KAN-182"
+    },
+    {
+      "id": "incorrect-command-08",
+      "category": "incorrect_command",
+      "title": "The Lab's command is no longer in the article",
+      "should": "clean",
+      "input": {
+        "kind": "execution",
+        "body": "## Install\n\nUse the chart from the registry.\n",
+        "transcript": [
+          {
+            "block": 1,
+            "command": "helm install demo ./chart",
+            "outcome": "failed",
+            "exitCode": 1
+          }
+        ]
+      },
+      "expected": {
+        "status": "skipped"
+      },
+      "ticket": "KAN-182"
+    },
+    {
+      "id": "incorrect-command-09",
+      "category": "incorrect_command",
+      "title": "Compose v1 command (docker-compose up)",
+      "should": "flag",
+      "input": {
+        "kind": "article_rules",
+        "title": "Running Compose stacks on a single VM",
+        "description": "How to run a small multi-container stack on one virtual machine and keep it up after reboots.",
+        "body": "## Start the stack\n\n```bash\ndocker-compose up -d\n```\n"
+      },
+      "expected": {
+        "has": [
+          "outdated_tech"
+        ]
+      }
+    },
+    {
+      "id": "incorrect-command-10",
+      "category": "incorrect_command",
+      "title": "GitHub Actions ::set-output",
+      "should": "flag",
+      "input": {
+        "kind": "article_rules",
+        "title": "Passing values between GitHub Actions steps",
+        "description": "How to pass a value from one step of a GitHub Actions job to the next, and read it in a later step.",
+        "body": "## Pass a value\n\n```yaml\n- run: echo \"::set-output name=tag::v1\"\n```\n"
+      },
+      "expected": {
+        "has": [
+          "outdated_tech"
+        ]
+      }
+    },
+    {
+      "id": "incorrect-command-11",
+      "category": "incorrect_command",
+      "title": "Compose v2 command (docker compose up)",
+      "should": "clean",
+      "input": {
+        "kind": "article_rules",
+        "title": "Running Compose stacks on a single VM",
+        "description": "How to run a small multi-container stack on one virtual machine and keep it up after reboots.",
+        "body": "## Start the stack\n\n```bash\ndocker compose up -d\n```\n"
+      },
+      "expected": {
+        "lacks": [
+          "outdated_tech"
+        ]
+      }
+    },
+    {
+      "id": "incorrect-command-12",
+      "category": "incorrect_command",
+      "title": "A removed Kubernetes API in a manifest (extensions/v1beta1)",
+      "should": "flag",
+      "input": {
+        "kind": "article_rules",
+        "title": "Exposing a service with an Ingress resource",
+        "description": "How to expose a Kubernetes service through an Ingress resource with TLS from cert-manager.",
+        "body": "## Expose it\n\n```yaml\napiVersion: extensions/v1beta1\nkind: Ingress\n```\n"
+      },
+      "expected": {
+        "has": [
+          "outdated_tech"
+        ]
+      }
+    }
+  ]
+}
