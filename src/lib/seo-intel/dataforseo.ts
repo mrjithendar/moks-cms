@@ -7,6 +7,7 @@ import type { SeoSettings } from "./settings";
 import { addDays } from "./sqlutil";
 import type { Market } from "./keyword-metrics-sql";
 import { siteOrigin } from "./urls";
+import { ownedFeatures, serpFeatures } from "./serp-features";
 
 /**
  * DataForSEO (pay as you go; https://dataforseo.com): the licensed third-party source the keyword pages lacked.
@@ -399,13 +400,13 @@ export async function discoveryKeywordIdeas(
 
 // --- SERP rank tracking ------------------------------------------------------------------------------------------
 
-type SerpItem = { type: string; rank_group?: number; rank_absolute?: number; domain?: string; url?: string; title?: string };
+type SerpItem = { type: string; rank_group?: number; rank_absolute?: number; domain?: string; url?: string; title?: string; items?: unknown };
 type SerpResult = { item_types?: string[] | null; items?: SerpItem[] | null; se_results_count?: number | null };
 
 const bare = (h: string) => h.toLowerCase().replace(/^www\./, "");
 
 /** Our organic position (rank_group) and the top organic results, from one SERP. */
-export function readSerp(result: SerpResult | null, host: string): { position: number | null; url: string | null; aiOverview: boolean; itemTypes: string[]; top: { position: number; domain: string; url: string; title: string }[] } {
+export function readSerp(result: SerpResult | null, host: string): { position: number | null; url: string | null; aiOverview: boolean; itemTypes: string[]; ownedFeatures: string[]; top: { position: number; domain: string; url: string; title: string }[] } {
   const organic = (result?.items ?? []).filter((i) => i.type === "organic" && i.domain && i.url);
   const own = organic.find((i) => bare(i.domain!) === bare(host) || bare(i.domain!).endsWith(`.${bare(host)}`));
   const itemTypes = [...new Set(result?.item_types ?? [])];
@@ -414,6 +415,8 @@ export function readSerp(result: SerpResult | null, host: string): { position: n
     url: own?.url ?? null,
     aiOverview: itemTypes.includes("ai_overview"),
     itemTypes,
+    // D-358: which SERP features link to the site (featured snippet, people also ask, videos, ...).
+    ownedFeatures: ownedFeatures(result?.items, host),
     top: organic.slice(0, 10).map((i) => ({ position: i.rank_group ?? 0, domain: bare(i.domain!), url: i.url!, title: (i.title ?? "").slice(0, 200) })),
   };
 }
@@ -441,10 +444,10 @@ export async function runSerpRanks(ctx: RunContext, deps: DfsDeps = {}): Promise
         const result = await c.post<SerpResult>("serp/google/organic/live/regular", { keyword: query, location_code: s.locationCode, language_code: s.languageCode, depth: s.rankTracking.depth, device }, EST.serpPage * pages);
         const r = readSerp(result, host);
         await ctx.db.execute(sql`
-          insert into seo_serp_ranks (query, checked_on, location_code, language_code, device, position, url, ai_overview, item_types, top_results, checked_at)
-          values (${query}, ${day}, ${s.locationCode}, ${s.languageCode}, ${device}, ${r.position}, ${r.url}, ${r.aiOverview}, ${JSON.stringify(r.itemTypes)}::jsonb, ${JSON.stringify(r.top)}::jsonb, ${ctx.now.toISOString()})
+          insert into seo_serp_ranks (query, checked_on, location_code, language_code, device, position, url, ai_overview, item_types, owned_features, top_results, checked_at)
+          values (${query}, ${day}, ${s.locationCode}, ${s.languageCode}, ${device}, ${r.position}, ${r.url}, ${r.aiOverview}, ${JSON.stringify(r.itemTypes)}::jsonb, ${JSON.stringify(r.ownedFeatures)}::jsonb, ${JSON.stringify(r.top)}::jsonb, ${ctx.now.toISOString()})
           on conflict (query, checked_on, location_code, language_code, device) do update set position = excluded.position, url = excluded.url, ai_overview = excluded.ai_overview,
-            item_types = excluded.item_types, top_results = excluded.top_results, checked_at = excluded.checked_at`);
+            item_types = excluded.item_types, owned_features = excluded.owned_features, top_results = excluded.top_results, checked_at = excluded.checked_at`);
         rows++;
         await ctx.heartbeat();
       }
@@ -498,7 +501,7 @@ export async function dataForSeoStatus(s: SeoSettings, env: Record<string, strin
 
 /** One stored organic result (readSerp's `top`); rows written before url/title were kept may lack them. */
 export type SerpTopResult = { position: number; domain: string; url?: string; title?: string };
-type SerpHistory = { latest: { position: number | null; aiOverview: boolean; checkedOn: string; top: SerpTopResult[] } | null; positions: (number | null)[] };
+type SerpHistory = { latest: { position: number | null; aiOverview: boolean; checkedOn: string; top: SerpTopResult[]; features: string[]; owned: string[] } | null; positions: (number | null)[] };
 
 /**
  * Live Google positions of tracked queries over `days`, oldest first, and the latest check with every stored top
@@ -508,14 +511,14 @@ export async function serpHistory(queries: string[], days = 120, opts: { device?
   if (!queries.length) return new Map<string, SerpHistory>();
   const db = await getDb();
   const market = opts.market ? sql` and location_code = ${opts.market.locationCode} and language_code = ${opts.market.languageCode}` : sql``;
-  const rows = rowsOf<{ query: string; checked_on: string; position: number | null; ai_overview: boolean; top_results: SerpTopResult[] | null }>(
-    await db.execute(sql`select query, checked_on::text, position, ai_overview, top_results from seo_serp_ranks where query = any(${textArray(queries)}::text[]) and device = ${opts.device ?? "desktop"}${market} and checked_on > current_date - ${days}::int order by query, checked_on`),
+  const rows = rowsOf<{ query: string; checked_on: string; position: number | null; ai_overview: boolean; top_results: SerpTopResult[] | null; item_types: string[] | null; owned_features: string[] | null }>(
+    await db.execute(sql`select query, checked_on::text, position, ai_overview, top_results, item_types, owned_features from seo_serp_ranks where query = any(${textArray(queries)}::text[]) and device = ${opts.device ?? "desktop"}${market} and checked_on > current_date - ${days}::int order by query, checked_on`),
   );
   const out = new Map<string, SerpHistory>();
   for (const r of rows) {
     const e = out.get(r.query) ?? { latest: null, positions: [] };
     e.positions.push(r.position === null ? null : Number(r.position));
-    e.latest = { position: r.position === null ? null : Number(r.position), aiOverview: Boolean(r.ai_overview), checkedOn: r.checked_on, top: r.top_results ?? [] };
+    e.latest = { position: r.position === null ? null : Number(r.position), aiOverview: Boolean(r.ai_overview), checkedOn: r.checked_on, top: r.top_results ?? [], features: serpFeatures(r.item_types), owned: serpFeatures(r.owned_features) };
     out.set(r.query, e);
   }
   return out;

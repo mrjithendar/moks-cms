@@ -12,13 +12,17 @@ import { addDays } from "@/lib/seo-intel/sqlutil";
 import { trackedKeywords } from "@/lib/seo-intel/keywords";
 import { getSeoSettings } from "@/lib/seo-intel/settings";
 import { siteOrigin } from "@/lib/seo-intel/urls";
+import { SERP_FEATURE_LABEL, serpFeatureActions } from "@/lib/seo-intel/serp-features";
+
+const ACTION_LABEL = { improve_article: "Improve article", review_intent: "Review intent" } as const;
 
 export const metadata = { title: "Tracked keywords" };
 
 /**
  * Watchlist: 90-day Search Console position history per tracked query and the last movement alert, plus (with
- * DataForSEO) the live Google position, whether the results page shows an AI Overview, the top competitors and the
- * query's volume and difficulty.
+ * DataForSEO) the live Google position, whether the results page shows an AI Overview or other features (D-358: which
+ * of them link to the site, and the article change each calls for), the top competitors and the query's volume and
+ * difficulty.
  */
 export default async function TrackedPage() {
   const [t, s] = await Promise.all([trackedKeywords(), getSeoSettings()]);
@@ -76,8 +80,15 @@ export default async function TrackedPage() {
                   {m?.search_volume != null && <Badge title="Monthly searches (DataForSEO)">{Intl.NumberFormat("en").format(m.search_volume)}/mo</Badge>}
                   {m?.keyword_difficulty != null && <Badge t={m.keyword_difficulty >= 70 ? "amber" : "gray"} title="Keyword difficulty 0–100 (DataForSEO)">KD {m.keyword_difficulty}</Badge>}
                   {g?.latest?.aiOverview && <Badge t="violet" title="The Google results page for this query shows an AI Overview">AI Overview</Badge>}
+                  {g?.latest?.features.map((f) => {
+                    const mine = g.latest!.owned.includes(f);
+                    return <Badge key={f} t={mine ? "green" : "gray"} title={mine ? "This feature on Google's results page links to this site" : "Google's results page shows this feature; another site holds it"}>{SERP_FEATURE_LABEL[f] ?? f}{mine ? " (yours)" : ""}</Badge>;
+                  })}
                   {g?.latest && <span className="text-fg-subtle">checked {g.latest.checkedOn}</span>}
                 </div>
+                {g?.latest && serpFeatureActions({ position: g.latest.position, features: g.latest.features, owned: g.latest.owned }).map((a) => (
+                  <p key={a.feature} className="mt-1 text-xs text-fg-muted"><Badge t="blue">{ACTION_LABEL[a.action]}</Badge> {a.reason}</p>
+                ))}
                 {alert && r.last_alert_at && <p className="mt-1 text-xs text-warning">Alert {r.last_alert_at.slice(0, 10)}: {alert.from.toFixed(1)} → {alert.to.toFixed(1)}</p>}
                 <div className="mt-2"><TrendLine label={`Position for ${r.query} (lower is better)`} invert data={r.history.map((v, i) => ({ date: start ? addDays(start, i) : String(i), value: Number.isFinite(v) ? v : null }))} height={120} /></div>
                 {g?.latest?.top.length ? (

@@ -921,3 +921,13 @@ async def test_lab_research_cost_and_tokens_count_in_the_research_run() -> None:
     research = runs["content_research_agent_flow"]
     assert research["status"] == "succeeded" and len(asked) == 2
     assert research["cost_usd"] == pytest.approx(0.01 + 0.5) and research["tokens"] == 1000 + 7000
+
+
+def test_the_researcher_sees_the_results_page_features_and_which_link_here() -> None:
+    # D-358: the stored rank check's features (no extra DataForSEO request), marked when they link to this site.
+    from app.flows.content_research import search_text
+
+    serp = {"keyword": "cert-manager renew", "checkedOn": "2026-12-05", "features": ["featured_snippet", "people_also_ask"], "ownedFeatures": ["people_also_ask"], "top": []}
+    text = search_text({"serp": serp}, [])
+    assert "Results-page features: featured snippet, people also ask (links to this site)" in text
+    assert "Results-page features" not in search_text({"serp": {"keyword": "k", "checkedOn": "2026-12-05", "top": []}}, [])

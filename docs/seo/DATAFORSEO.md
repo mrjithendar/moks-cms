@@ -13,7 +13,7 @@ DataForSEO.
 | Job | When | Endpoint | Writes | Shows in |
 |---|---|---|---|---|
 | `dataforseo_keywords` | daily, 2 h after the GSC sync hour; only queries whose metrics are older than `refreshDays` | DataForSEO Labs `keyword_overview/live` (≤ 700 keywords per request) | `seo_keyword_metrics` | Keywords: **Volume** and **KD** columns (sortable), CSV export, Tracked keywords |
-| `serp_ranks` | weekly (`rankTracking.weekday`, `hourUtc`) | SERP `google/organic/live/regular`, one request per tracked keyword and device, `depth` results | `seo_serp_ranks` (one row per keyword, day, market and device) | Tracked keywords: live Google position, AI Overview badge, top results |
+| `serp_ranks` | weekly (`rankTracking.weekday`, `hourUtc`) | SERP `google/organic/live/regular`, one request per tracked keyword and device, `depth` results | `seo_serp_ranks` (one row per keyword, day, market and device) | Tracked keywords: live Google position, AI Overview badge, other SERP features and which link here (`owned_features`, D-358), top results |
 | `backlinks` | weekly (`backlinks.weekday`, `hourUtc`); **off by default** | Backlinks `summary/live` + `referring_domains/live` (top 1,000 by rank) | `seo_backlink_snapshots`, `seo_referring_domains` (kept a year) | Backlinks page: totals, gained and lost referring domains |
 
 - Keywords: the top `maxKeywords` Search Console queries by 90-day impressions, plus every tracked keyword. A query

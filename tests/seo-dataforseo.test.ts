@@ -51,6 +51,35 @@ describe("readSerp", () => {
     expect(r).toMatchObject({ position: 2, url: "https://www.jithendar.com/blog/argo", aiOverview: true });
     expect(r.top.map((t) => t.domain)).toEqual(["argo-cd.readthedocs.io", "jithendar.com"]);
     expect(readSerp(null, "jithendar.com")).toMatchObject({ position: null, aiOverview: false, top: [] });
+    // D-358: the featured snippet links to the site; people also ask does not.
+    expect(r.ownedFeatures).toEqual(["featured_snippet"]);
+  });
+});
+
+describe("SERP features (D-358)", () => {
+  it("names the known features, finds the ones that link here (nested too) and ignores organic and paid", async () => {
+    const { serpFeatures, ownedFeatures } = await import("@/lib/seo-intel/serp-features");
+    expect(serpFeatures(["organic", "people_also_ask", "ai_overview", "featured_snippet", "something_new"])).toEqual(["featured_snippet", "people_also_ask"]);
+    expect(serpFeatures(null)).toEqual([]);
+    const items = [
+      { type: "organic", domain: "jithendar.com" },
+      { type: "paid", domain: "jithendar.com" },
+      { type: "people_also_ask", items: [{ domain: "example.com" }, { expanded_element: [{ domain: "blog.jithendar.com" }] }] },
+      { type: "video", items: [{ domain: "youtube.com" }] },
+    ];
+    expect(ownedFeatures(items, "www.jithendar.com")).toEqual(["people_also_ask"]);
+  });
+
+  it("ties each feature another site holds to an editorial action", async () => {
+    const { serpFeatureActions } = await import("@/lib/seo-intel/serp-features");
+    const all = ["featured_snippet", "people_also_ask", "video", "discussions_and_forums", "images"];
+    const a = serpFeatureActions({ position: 4, features: all, owned: [] });
+    expect(a.map((x) => [x.feature, x.action])).toEqual([["featured_snippet", "improve_article"], ["people_also_ask", "improve_article"], ["video", "review_intent"], ["discussions_and_forums", "review_intent"]]);
+    expect(a[0]!.reason).toContain("ranks 4");
+    // Off page one: rank first, no snippet advice. A feature the site holds: nothing to do.
+    expect(serpFeatureActions({ position: 14, features: ["featured_snippet"], owned: [] })).toEqual([]);
+    expect(serpFeatureActions({ position: null, features: ["featured_snippet"], owned: [] })).toEqual([]);
+    expect(serpFeatureActions({ position: 2, features: ["featured_snippet", "people_also_ask"], owned: ["featured_snippet", "people_also_ask"] })).toEqual([]);
   });
 });
 
@@ -195,13 +224,20 @@ describe("DataForSEO jobs", () => {
   it("records live positions of tracked keywords", async () => {
     await saveSeoSettings(on(), "admin");
     const { fetchImpl, calls } = fakeDfs((_p, task) => ({
-      item_types: task.keyword === "gitops tutorial" ? ["organic"] : ["ai_overview", "organic"],
-      items: task.keyword === "gitops tutorial" ? [{ type: "organic", rank_group: 1, domain: "example.com", url: "https://example.com/" }] : [{ type: "organic", rank_group: 3, domain: "jithendar.com", url: "https://jithendar.com/blog/a" }],
+      item_types: task.keyword === "gitops tutorial" ? ["organic", "featured_snippet"] : ["ai_overview", "organic", "featured_snippet"],
+      items: task.keyword === "gitops tutorial"
+        ? [{ type: "featured_snippet", domain: "example.com", url: "https://example.com/" }, { type: "organic", rank_group: 1, domain: "example.com", url: "https://example.com/" }]
+        : [{ type: "featured_snippet", domain: "jithendar.com", url: "https://jithendar.com/blog/a" }, { type: "organic", rank_group: 3, domain: "jithendar.com", url: "https://jithendar.com/blog/a" }],
     }), 0.006);
     expect((await runSeoJob({ type: "serp_ranks", trigger: "manual" }, { env: ENV, fetchImpl, now: () => NOW })).status).toBe("succeeded");
     expect(calls.map((c) => c.task.depth)).toEqual([30, 30]);
-    const r = rowsOf<{ query: string; position: number | null; ai_overview: boolean }>(await db.execute(sql`select query, position, ai_overview from seo_serp_ranks order by query`));
-    expect(r).toEqual([{ query: "argo cd sync waves", position: 3, ai_overview: true }, { query: "gitops tutorial", position: null, ai_overview: false }]);
+    const r = rowsOf<{ query: string; position: number | null; ai_overview: boolean; owned_features: string[] }>(await db.execute(sql`select query, position, ai_overview, owned_features from seo_serp_ranks order by query`));
+    expect(r).toEqual([{ query: "argo cd sync waves", position: 3, ai_overview: true, owned_features: ["featured_snippet"] }, { query: "gitops tutorial", position: null, ai_overview: false, owned_features: [] }]);
+    // D-358: the tracked-keywords reader gets the features and which link here, from the same stored check.
+    const { serpHistory } = await import("@/lib/seo-intel/dataforseo");
+    const h = await serpHistory(["argo cd sync waves", "gitops tutorial"]);
+    expect(h.get("argo cd sync waves")?.latest).toMatchObject({ features: ["featured_snippet"], owned: ["featured_snippet"] });
+    expect(h.get("gitops tutorial")?.latest).toMatchObject({ features: ["featured_snippet"], owned: [] });
   });
 
   it("keeps keyword metrics per market: a second market adds rows, never overwrites the first (D-351)", async () => {
