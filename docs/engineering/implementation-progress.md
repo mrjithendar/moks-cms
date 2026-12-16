@@ -534,7 +534,7 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 ## Phase 13: Self-maintaining technical content
 
 - **Phase name:** Self-maintaining technical content
-- **Status:** In review
+- **Status:** Deployed
 - **Original requirements:** Content that keeps itself current; consolidate the five RAG indexing paths; remove the
   dead news crew, its admin skills and dead inputs (Phase 01 rows 26 and 27).
 - **Completed requirements:** Dependency inventory per published article (technologies, versions, docs, commands,
@@ -548,13 +548,16 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 - **Outstanding requirements:** Consolidate the five RAG indexing paths (Phase 01 row 26); remove the dead news crew,
   its admin skills and dead inputs (row 27). Refresh of search-decline and best-practice findings is recommended only;
   no model writes it.
-- **Related PR numbers:** Pending
-- **Commit SHA:** Pending
+- **Related PR numbers:** #613 (merged 2026-12-16 02:49 UTC)
+- **Commit SHA:** 2dac5b05 (squash of head cfdfb704)
 - **Tests executed:** tests/editorial-maintenance.test.ts (pass, break after a simulated dependency change, correction,
   pass again), tests/migration-0105.test.ts, the full vitest suite, typecheck, lint, build.
-- **CI status:** Pending
-- **Deployment status:** Not deployed
-- **Production verification:** None
+- **CI status:** Green on cfdfb704: check, test 1 to 4, seo-agent, hygiene, pr-changes, images (the first run's
+  seo-agent failure was a job-flow count in `seo-agent/tests/test_flows.py`, updated to 15).
+- **Deployment status:** Release run 49704770381: website and crews images released and published, rollout
+  succeeded 2026-12-16 02:57 UTC (lab image unchanged, not released).
+- **Production verification:** Rollout job only; no production data read. The first daily `content_maintenance` run
+  is due after 05:00 UTC.
 - **Remaining risks:** Registry lookups depend on the release registries' availability (failures are skipped and
   retried after 20 hours). Only mechanical fixes (pinned versions, removed Kubernetes APIs, docker-compose) are
   proposed automatically.
