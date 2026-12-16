@@ -179,6 +179,9 @@ Branch KAN-172-source-credibility. Decision D-379. No migration.
 Deployed (D-380, no migration). Merged as c05e5b9 (PR #703) at 12:11 UTC after KAN-172 (#700) and KAN-171 (#701),
 released by run 49793458845, rollout finished 12:21 UTC. Jira In Review. Production verification pending (owner, read only).
 
+Follow-up D11 (KAN-181 readiness refresh): a rewording with the same figures was judged contradicted (over-blocked).
+Fixed on branch KAN-175-paraphrase-numbers: such a conflict now needs review instead (contradiction-23 to 26).
+
 - Decision D-380, PR #703, branch KAN-175-conflicting-sources. No migration (conflicts live in `seo_editorial_research.conflicts`, JSON).
 - Final checks on 6ad739e: every CI check green (tests 1-4, seo-agent, e2e Calendar six widths, images, hygiene);
   local vitest 4043 passed, 1 skipped; pytest, ruff, mypy, tsc and docs:check clean; regression 128 of 128 pass.

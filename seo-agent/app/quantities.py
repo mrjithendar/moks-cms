@@ -18,7 +18,7 @@ from fractions import Fraction
 from itertools import pairwise
 from typing import Any
 
-__all__ = ["IMPERATIVE", "QUANTITY_FACETS", "Quantity", "QuantityContext", "QuantityMatch", "compare_quantities", "context_words", "match_quantities", "quantities_of", "quantity_claim", "strip_quantities"]
+__all__ = ["IMPERATIVE", "QUANTITY_FACETS", "Quantity", "QuantityContext", "QuantityMatch", "compare_quantities", "context_words", "match_quantities", "quantities_of", "quantity_claim", "restated", "strip_quantities", "unread_figure"]
 
 
 @dataclass(frozen=True)
@@ -109,7 +109,7 @@ _FLAGS = re.I | re.ASCII
 _COMPOUND = re.compile(r"(?<![\w.])(\d+)\s?(hours|hour|hrs|hr|h)\s?(?:and\s)?(\d+)\s?(minutes|minute|mins|min|m)(?!\w)", _FLAGS)
 _MONEY = re.compile(rf"([$€£₹])\s?({_NUM})(?:\s?(thousand|million|billion|bn|k|m)(?!\w))?(?:\s?(usd|eur|gbp|inr)(?!\w))?", _FLAGS)
 _PORT = re.compile(r"(?<![\w.])(?:ports?|tcp|udp)\s+(\d{1,5})(?!\w|[.,]\d)", _FLAGS)
-_GENERIC = re.compile(rf"(?<![\w.,])({_NUM})(\s?)({_UNIT_ALT})(?!\w)", _FLAGS)
+_GENERIC = re.compile(rf"(?<![\w.,])({_NUM})(\s?|-)({_UNIT_ALT})(?!\w)", _FLAGS)
 _MEMORY_CTX = re.compile(r"\b(memory|ram|heap|mem|cache|caches|buffer|buffers|swap)\b", re.I)
 _RETENTION_CTX = re.compile(r"\b(retain|retains|retained|retaining|retention|keep|keeps|kept|ttl|expire|expires|expired|expiry|expiration|purge|purges|purged|deleted after|held for)\b", re.I)
 _CPU_CTX = re.compile(r"\b(cpu|cpus|vcpu|vcpus|cores?|millicores?)\b", re.I)
@@ -445,6 +445,35 @@ def strip_quantities(text: str, qs: list[Quantity] | None = None) -> str:
     for q in sorted(quantities_of(out) if qs is None else qs, key=lambda q: -q.start):
         out = f"{out[: q.start]} {out[q.end :]}"
     return out
+
+
+
+_PLAIN_NUM = re.compile(rf"(?<![\w.,])({_NUM})", re.ASCII)
+
+
+def unread_figure(q: Quantity, text: str, qs: list[Quantity] | None = None) -> bool:
+    """Whether `text` writes `q`'s number outside every quantity read in it ("renewal on day 60", "the 60th day" for
+    "60 days"): the figure may be there in a form not read as a quantity, so another value of its family in the text
+    is no proof that the text contradicts it, only reason for a person to look (KAN-175 follow-up). Mirrors unreadFigure
+    in quantities.ts."""
+    m = re.search(_NUM, q.raw)
+    if m is None:
+        return False
+    want = _dec(m.group(0))
+    return any(_dec(n) == want for n in _PLAIN_NUM.findall(strip_quantities(text, qs)))
+
+
+def restated(conflict: tuple[Quantity, Quantity], claim_qs: list[Quantity], text: str, qs: list[Quantity] | None = None) -> bool:
+    """Whether a conflict that `match_quantities` found (the claim's figure, the text's other value) is the same figures
+    in another arrangement rather than another value: the text also states the claim's figure, as a quantity or in a
+    form not read as one ("day 60"), and the claim itself states the text's other value ("rotating every 90 days, with
+    renewal at 60 days" against "a 90-day certificate is renewed at 60 days"). Which figure belongs to what is then for a
+    person to check; it is no proof of a contradiction (KAN-175 follow-up, D11). Mirrors restated in quantities.ts."""
+    c, e = conflict
+    qs = quantities_of(text) if qs is None else qs
+    if unread_figure(c, text, qs):
+        return True
+    return any(compare_quantities(c, z) == "equal" for z in qs) and any(compare_quantities(w, e) == "equal" for w in claim_qs if w is not c)
 
 
 @dataclass
