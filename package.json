@@ -24,6 +24,7 @@
     "precheck:content": "node scripts/use-site.mjs",
     "check:content": "vitest run tests/editor-workflow.test.ts -t \"content fidelity\"",
     "push-post": "tsx scripts/push-post.ts",
+    "rehearsal:report": "tsx scripts/restore-rehearsal-report.ts",
     "docs:index": "node scripts/docs-index.mjs",
     "docs:check": "node scripts/check-doc-ids.mjs"
   },
