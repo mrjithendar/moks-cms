@@ -10,6 +10,7 @@ import { extractFaq, faqItems } from "../mdx/faq-markup";
 import { previewPercentFor, sitePreviewPercent, splitForMembers } from "../members";
 import { pageNodeIds, parseCustomJsonLd } from "../seo/custom-jsonld";
 import { structuredDataSummary } from "../seo/structured-data-checks";
+import { appendDraftAudit, noteDraftAudit } from "../editorial/governance";
 import { updatePost, type Actor } from "../posts";
 import { getAutosave, getRevision } from "../revisions";
 import { applyChanges, effectiveTitle, isSubstantive, type Change } from "./changeset";
@@ -82,6 +83,7 @@ async function preflight(db: Db, draftId: string, actor: Actor) {
  * this takes one draft id and is called once per article by a person.
  */
 export async function approveDraft(draftId: string, actor: Actor, opts: ApproveOpts = {}) {
+  await requirePerson(actor);
   const db = await getDb();
   const now = opts.now ?? new Date();
   const { d, accepted } = await preflight(db, draftId, actor);
@@ -90,12 +92,23 @@ export async function approveDraft(draftId: string, actor: Actor, opts: ApproveO
   if (when && when.getTime() > now.getTime() + 60_000) {
     await db.execute(sql`update seo_drafts set status = 'scheduled', scheduled_for = ${when.toISOString()}, decided_by = ${actor.label}, decided_by_id = ${actor.id}, decided_at = now(), updated_at = now() where id = ${draftId}`);
     await audit(actor, "seo.draft.schedule", d.article_id, { draftId, publishAt: when.toISOString(), accepted: accepted.length, total: d.changes.length });
+    await noteDraftAudit(db, { draftId, postId: d.article_id, event: "approved", actor, detail: { source: d.trigger, approvedVersion: d.base_version, publishAt: when.toISOString(), accepted: accepted.map((c) => c.id) } });
     return { status: "scheduled" as const, publishAt: when.toISOString() };
   }
-  return publishDraft(db, draftId, actor, now);
+  return publishDraft(db, draftId, actor, now, { approvedAtPublish: true });
 }
 
-async function publishDraft(db: Db, draftId: string, actor: Actor, now: Date, opts: { orchestrated?: boolean } = {}) {
+/**
+ * D-354: approving a change to a live post (and rolling one back) is a person's act, as for a calendar item: an admin
+ * signed in as themselves (canApprove), never an API key, a flow or the automation. Automatic link drafts are the one
+ * exception, by owner decision (autoPublishLinkDraft), and their record says so.
+ */
+async function requirePerson(actor: Actor) {
+  const { canApprove } = await import("../editorial/eligibility");
+  if (actor.role === "admin" && !canApprove(actor)) throw new DraftError("A person must approve this: sign in as yourself to approve it.", 403);
+}
+
+async function publishDraft(db: Db, draftId: string, actor: Actor, now: Date, opts: { orchestrated?: boolean; automatic?: boolean; approval?: { id: string; by: string } | null; approvedAtPublish?: boolean } = {}) {
   const { d, accepted, applied } = await preflight(db, draftId, actor);
   const claimed = rowsOf<{ id: string }>(await db.execute(sql`update seo_drafts set status = 'publishing', updated_at = now() where id = ${draftId} and status in ('ready_for_review', 'scheduled') returning id`));
   if (!claimed.length) throw new DraftError("This draft is already being published.", 409);
@@ -104,7 +117,18 @@ async function publishDraft(db: Db, draftId: string, actor: Actor, now: Date, op
   if (substantive) patch.updatedAt = toIsoOffset(now);
   let row;
   try {
-    row = await updatePost(actor, d.article_id, patch, { baseVersion: d.base_version, reason: "seo-draft", notifySearchEngines: false });
+    // D-354: the approval (when it is this act) and the publication are recorded in the transaction that changes the
+    // live post: no optimization draft or correction goes live without its governance record.
+    const record = { source: d.trigger, kind: d.kind, previousVersion: d.base_version, accepted: accepted.map((c) => c.id), automatic: Boolean(opts.automatic), ...(opts.approval ? { approvalId: opts.approval.id, approvedBy: opts.approval.by } : {}) };
+    row = await updatePost(actor, d.article_id, patch, {
+      baseVersion: d.base_version,
+      reason: "seo-draft",
+      notifySearchEngines: false,
+      inTransaction: async (tx) => {
+        if (opts.approvedAtPublish) await appendDraftAudit(tx, { draftId, postId: d.article_id, event: "approved", actor, detail: { source: d.trigger, approvedVersion: d.base_version, accepted: record.accepted } });
+        await appendDraftAudit(tx, { draftId, postId: d.article_id, event: "published", actor, detail: record });
+      },
+    });
   } catch (e) {
     await db.execute(sql`update seo_drafts set status = 'ready_for_review', updated_at = now() where id = ${draftId}`);
     const err = e as { status?: number; message: string; issues?: string[] };
@@ -145,7 +169,7 @@ export async function autoPublishLinkDraft(draftId: string, actor: Actor, now = 
   const accepted = acceptedChanges(d.changes);
   if (!accepted.length || accepted.some((c) => c.origin !== "rules" || (c.type !== "internal_link" && c.type !== "external_link"))) throw new DraftError("Automatic publishing is limited to rule-made link changes.", 403);
   const db = await getDb();
-  return publishDraft(db, draftId, actor, now);
+  return publishDraft(db, draftId, actor, now, { automatic: true });
 }
 
 /** Scheduler tick: publish approved drafts whose time has come, as the admin who approved them (still admin). */
@@ -261,6 +285,7 @@ export async function verifyDraft(draftId: string, attempt: number, reason: "pub
   await db.execute(sql`update seo_drafts set verification = ${JSON.stringify(verification)}::jsonb, updated_at = now() where id = ${draftId}`);
   if (ok) {
     await audit({ id: null, label: "seo-verify" }, "seo.draft.verified", d.article_id, { draftId, reason, checks: checks.map((c) => c.key) });
+    await noteDraftAudit(db, { draftId, postId: d.article_id, event: "verified", actor: { id: null, label: "seo-verify" }, detail: { reason, attempt, checks: checks.map((c) => c.key) } });
     await (deps.submit ?? submitAfterPublish)(db, { draftId, articleId: d.article_id, path, reason }, { now: deps.now });
     return verification;
   }
@@ -270,6 +295,7 @@ export async function verifyDraft(draftId: string, attempt: number, reason: "pub
     return verification;
   }
   await audit({ id: null, label: "seo-verify" }, "seo.draft.verification_failed", d.article_id, { draftId, reason, checks });
+  await noteDraftAudit(db, { draftId, postId: d.article_id, event: "verification_failed", actor: { id: null, label: "seo-verify" }, detail: { reason, attempt, failed: checks.filter((c) => !c.ok).map((c) => c.key) } });
   log.warn("seo post-publish verification failed", { operation: "seo_verify", outcome: "failed" });
   await sendSeoAlert(`SEO: verification failed for ${path}`, `The page published from an SEO draft did not pass verification, so nothing was submitted to search engines.\n\n${checks.map((c) => `${c.ok ? "✓" : "✗"} ${c.key}: ${c.detail}`).join("\n")}\n\nRoll back in one click: ${origin.origin}/admin/review/${draftId}`).catch(() => false);
   return verification;
@@ -305,6 +331,7 @@ export const verifyJobHandler = async (payload: Record<string, unknown>) => {
  */
 export async function rollbackDraft(draftId: string, actor: Actor, now = new Date()) {
   if (actor.role !== "admin") throw new DraftError("Only admins can roll back.", 403);
+  await requirePerson(actor);
   const db = await getDb();
   const d = await getDraft(draftId);
   if (!d) throw new DraftError("Draft not found.", 404);
@@ -317,7 +344,12 @@ export async function rollbackDraft(draftId: string, actor: Actor, now = new Dat
   const snap = d.base_snapshot;
   const prev: Record<string, unknown> = revs.length ? ((await getRevision("post", d.article_id, revs[0]!.id)).payload as Record<string, unknown>) : { body: snap.body, seoTitle: snap.seoTitle, seoDescription: snap.seoDescription, updatedAt: snap.updatedAt ?? null };
   const iso = (v: unknown) => (v ? toIsoOffset(new Date(String(v))) : null);
-  const row = await updatePost(actor, d.article_id, { body: prev.body, seoTitle: prev.seoTitle ?? null, seoDescription: prev.seoDescription ?? null, updatedAt: iso(prev.updatedAt) }, { baseVersion: Number(d.published_version), reason: "seo-rollback", notifySearchEngines: false });
+  const row = await updatePost(actor, d.article_id, { body: prev.body, seoTitle: prev.seoTitle ?? null, seoDescription: prev.seoDescription ?? null, updatedAt: iso(prev.updatedAt) }, {
+    baseVersion: Number(d.published_version),
+    reason: "seo-rollback",
+    notifySearchEngines: false,
+    inTransaction: (tx) => appendDraftAudit(tx, { draftId, postId: d.article_id, event: "rolled_back", actor, detail: { source: d.trigger, restoredVersion: Number(d.previous_version), fromVersion: Number(d.published_version) } }),
+  });
   await db.execute(sql`update seo_drafts set status = 'rolled_back', verification = ${JSON.stringify({ state: "pending", attempts: 0, reason: "rollback" })}::jsonb, updated_at = now() where id = ${draftId}`);
   if (d.recommendation_ids.length) await db.execute(sql`update seo_recommendations set implementation_status = 'not_started', implemented_at = null, updated_at = now() where id = any(${`{${d.recommendation_ids.join(",")}}`}::uuid[])`);
   await audit(actor, "seo.draft.rollback", d.article_id, { draftId, restoredVersion: Number(d.previous_version), newVersion: row.version });
@@ -357,6 +389,7 @@ const APPROVAL_TTL_MS = 7 * 86_400_000;
  * starts publish_flow with the approval id. Nothing is published by this function.
  */
 export async function recordApproval(draftId: string, actor: Actor, opts: ApproveOpts = {}) {
+  await requirePerson(actor);
   const db = await getDb();
   const now = opts.now ?? new Date();
   const d = await getDraft(draftId);
@@ -374,6 +407,9 @@ export async function recordApproval(draftId: string, actor: Actor, opts: Approv
   );
   if (later) await db.execute(sql`update seo_drafts set status = 'scheduled', scheduled_for = ${later.toISOString()}, decided_by = ${actor.label}, decided_by_id = ${actor.id}, decided_at = now(), updated_at = now() where id = ${draftId}`);
   await audit(actor, later ? "seo.draft.schedule" : "seo.draft.approve", d.article_id, { draftId, approvalId: row!.id, accepted: accepted.length, total: d.changes.length, publishAt: later?.toISOString() ?? null });
+  // A new article's approval is recorded on its calendar item when it publishes (calendarPublishGate); a change to a
+  // live post has no other record of it.
+  if (d.kind !== "new_article") await noteDraftAudit(db, { draftId, postId: d.article_id, event: "approved", actor, detail: { source: d.trigger, approvedVersion: d.base_version, approvalId: row!.id, publishAt: later?.toISOString() ?? null, accepted: accepted.map((c) => c.id) } });
   return { approvalId: row!.id, acceptedChangeIds: accepted.map((c) => c.id), publishAt: later?.toISOString() ?? null };
 }
 
@@ -412,7 +448,7 @@ export async function publishWithApproval(draftId: string, approvalId: string, a
   if (!claimed.length) throw new DraftError("No valid admin approval for this draft.", 403);
   const actor: Actor = { id: u.id, role: "admin", label: u.email };
   if (d.kind === "new_article") return publishNewArticle(db, draftId, actor, now);
-  return publishDraft(db, draftId, actor, now, { orchestrated: true });
+  return publishDraft(db, draftId, actor, now, { orchestrated: true, approval: { id: approvalId, by: u.email } });
 }
 
 /** The result of the publish this (used) approval made, if the draft is published and no later approval was used. */

@@ -97,7 +97,8 @@ export type AuditEvent =
   | "verification_failed"
   | "follow_up_done"
   | "follow_up_failed"
-  | "unpublished";
+  | "unpublished"
+  | "rolled_back";
 
 export type AuditEntry = {
   calendarId: string;
@@ -130,6 +131,63 @@ export async function notePublicationAudit(db: Exec, e: AuditEntry): Promise<voi
   } catch (err) {
     log.warn("publication audit record not written", { operation: "editorial_governance", outcome: e.event, err });
   }
+}
+
+/**
+ * A change to a live post approved as a draft rather than through its calendar item (D-354 follow-up): an optimization
+ * draft, a content-maintenance correction (Phase 13, trigger "maintenance") or an automatic link draft, and their
+ * rollbacks. The record names the draft and its post, with the post's version and editorial_content_hash read in the
+ * same statement (inside the publishing transaction: the values it commits). calendar_id is the draft's item, if any.
+ */
+export type DraftAuditEntry = {
+  draftId: string;
+  postId: string;
+  event: Extract<AuditEvent, "approved" | "published" | "verified" | "verification_failed" | "rolled_back">;
+  actor: { id?: string | null; label: string };
+  detail?: Record<string, unknown>;
+};
+
+/** Throws, like appendPublicationAudit: inside a publishing transaction no change goes live without its record. */
+export async function appendDraftAudit(db: Exec, e: DraftAuditEntry): Promise<void> {
+  const detail = JSON.stringify(e.detail ?? {}).slice(0, 20_000);
+  await db.execute(sql`
+    insert into seo_publication_audit (calendar_id, post_id, draft_id, event, actor, actor_id, post_version, content_hash, detail)
+    select (select calendar_id from seo_drafts where id = ${e.draftId}::uuid), p.id, ${e.draftId}::uuid, ${e.event}, ${e.actor.label.slice(0, 200)},
+      ${e.actor.id ?? null}, p.version, editorial_content_hash(p.id), ${detail}::jsonb
+    from post p where p.id = ${e.postId}::uuid`);
+}
+
+/** appendDraftAudit outside a publishing transaction: a failure is logged, never thrown. */
+export async function noteDraftAudit(db: Exec, e: DraftAuditEntry): Promise<void> {
+  try {
+    await appendDraftAudit(db, e);
+  } catch (err) {
+    log.warn("publication audit record not written", { operation: "seo_publish", outcome: e.event, err });
+  }
+}
+
+/** A post's governance history across its calendar item and its drafts, newest first (server-side paged). */
+export async function publicationAuditOfPost(postId: string, opts: { limit?: number; before?: string | null; db?: Db } = {}): Promise<(AuditRecord & { draftId: string | null })[]> {
+  const db = opts.db ?? (await getDb());
+  const limit = Math.min(Math.max(opts.limit ?? 50, 1), 200);
+  const rows = rowsOf<{ id: string; event: AuditEvent; actor: string; post_id: string | null; draft_id: string | null; publication_id: string | null; post_version: number | null; content_hash: string | null; detail: Record<string, unknown> | null; created_at: string | Date }>(
+    await db.execute(sql`
+      select id, event, actor, post_id, draft_id, publication_id, post_version, content_hash, detail, created_at from seo_publication_audit
+      where post_id = ${postId}::uuid and (${opts.before ?? null}::timestamptz is null or created_at < ${opts.before ?? null}::timestamptz)
+      order by created_at desc, id desc limit ${limit}`),
+  );
+  return rows.map((r) => ({
+    id: r.id,
+    event: r.event,
+    actor: r.actor,
+    postId: r.post_id,
+    draftId: r.draft_id,
+    publicationId: r.publication_id,
+    postVersion: r.post_version === null ? null : Number(r.post_version),
+    contentHash: r.content_hash,
+    detail: r.detail ?? {},
+    at: new Date(r.created_at).toISOString(),
+  }));
 }
 
 export type AuditRecord = {

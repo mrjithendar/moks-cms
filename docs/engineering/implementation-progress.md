@@ -39,7 +39,7 @@ Last updated: 2026-12-16 03:21 UTC.
 | 09 | Content-aware visual generation | In progress | #586 |
 | 10 | Engineering Lab verification | Deployed | #595, #602, #607, #629 |
 | 11 | Content quality and factual accuracy | In progress | #598 |
-| 12 | Enterprise publishing governance | In progress | #605 |
+| 12 | Enterprise publishing governance | In progress | #605, follow-up pending |
 | 13 | Self-maintaining technical content | Not started | None |
 | 14 | SEO intelligence and continuous improvement | Not started | None |
 | 15 | Enterprise production readiness | In progress | #615, #621 |
@@ -524,18 +524,25 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   erasure may only replace who acted in those records. D-354.
   Required citations and Lab evidence come through Phase 11's critical blockers (D-355) in `publicationEligibility`,
   which every calendar publishing path uses.
-- **Outstanding requirements:** Row 25 (optimization drafts still publish through `seo-intel/publish.ts`); sitemap,
-  internal-link and promotion checks after publication; one governed rollback action (today: restore a revision in
-  the editor, approve, publish).
-- **Related PR numbers:** #605
-- **Commit SHA:** Pending
-- **Tests executed:** Full local run: 274 files, 3242 passed, 1 skipped (`tests/publishing-governance.test.ts` 18,
-  `tests/privacy.test.ts` erasure with publishing records); typecheck clean; lint 0 errors; `npm run build` passes.
-- **CI status:** Pending
-- **Deployment status:** Not deployed
+- **Row 25 (follow-up PR):** optimization drafts, rule-made links drafts and Phase 13 maintenance corrections leave
+  the same append-only records (`draft_id`, migration 0107): approved, published and rolled back inside the post's
+  update transaction, verified after; approving and rolling back a draft take a person. The audit trigger now allows
+  only an erasure that replaces who acted.
+- **Outstanding requirements:** Sitemap, internal-link and promotion checks after publication; one governed rollback
+  action for calendar posts (today: restore a revision in the editor, approve, publish); governance statuses are
+  shown by the API only; separate timezone, provider-failure, duplicate-callback and interruption tests beyond the
+  existing concurrency and refusal tests.
+- **Related PR numbers:** #605 (merged), follow-up pending
+- **Commit SHA:** #605 b2e09699
+- **Tests executed:** #605: full local run 274 files, 3242 passed, 1 skipped; typecheck clean; lint 0 errors;
+  `npm run build` passes. Follow-up: see its PR.
+- **CI status:** #605 green (both workflows) before merge; release run 49704869304 passed
+- **Deployment status:** #605 deployed (release run 49704869304: `publish` and `rollout` succeeded, 03:02 UTC).
+  Follow-up: pending
 - **Production verification:** None
 - **Remaining risks:** Existing Git items without a confirmable `posts:write` push now need one approval; scheduled
-  ones wait at their time instead of publishing.
+  ones wait at their time instead of publishing. A queued publish request publishes images that finished while it
+  waited (intended: the request approves the text; D-354).
 - **Owner decisions required:** None recorded
 
 ## Phase 13: Self-maintaining technical content

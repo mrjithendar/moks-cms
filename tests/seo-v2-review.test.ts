@@ -222,3 +222,68 @@ describe("review → approve → publish → verify → submit → rollback", ()
     expect(d!.metrics_56d).toMatchObject({ end: "2026-10-27" });
   });
 });
+
+describe("the publishing record of a change to a live post (D-354)", () => {
+  const records = async () =>
+    rowsOf<{ event: string; actor: string; draft_id: string | null; calendar_id: string | null; post_version: number | null; content_hash: string | null; detail: Record<string, unknown> }>(
+      await db.execute(sql`select event, actor, draft_id, calendar_id, post_version, content_hash, detail from seo_publication_audit where post_id = ${articleId} order by created_at, id`),
+    );
+  const hashNow = async () => rowsOf<{ h: string }>(await db.execute(sql`select editorial_content_hash(${articleId}::uuid) as h`))[0]!.h;
+
+  it("records the approval and the publication with the version that went live, then the live check and a rollback", async () => {
+    const id = await readyDraft();
+    const base = await post();
+    await drafts.decideChange(id, "c1", "accepted");
+    await pub.approveDraft(id, admin);
+    const live = await post();
+    let r = await records();
+    expect(r.map((x) => x.event)).toEqual(["approved", "published"]);
+    expect(r[0]).toMatchObject({ actor: "admin@example.com", draft_id: id, calendar_id: null, detail: { approvedVersion: base.version } });
+    expect(r[1]).toMatchObject({ draft_id: id, post_version: live.version, content_hash: await hashNow(), detail: { previousVersion: base.version, accepted: ["c1"], automatic: false } });
+
+    await pub.verifyDraft(id, 1, "publish", { fetcher: async () => okPage(live.seoTitle ?? live.title, "https://jithendar.com/blog/ingress-tls"), submit: async () => undefined, noRequeue: true });
+    await pub.rollbackDraft(id, admin);
+    r = await records();
+    expect(r.map((x) => x.event)).toEqual(["approved", "published", expect.stringMatching(/^verif/), "rolled_back"]);
+    expect(r[3]).toMatchObject({ post_version: (await post()).version, detail: { restoredVersion: base.version, fromVersion: live.version } });
+  });
+
+  it("a content-maintenance correction is recorded as one", async () => {
+    const id = await readyDraft();
+    await db.execute(sql`update seo_drafts set trigger = 'maintenance' where id = ${id}`);
+    await drafts.decideChange(id, "c2", "accepted");
+    await pub.approveDraft(id, admin);
+    expect((await records()).find((x) => x.event === "published")!.detail).toMatchObject({ source: "maintenance" });
+  });
+
+  it("a scheduled approval is recorded when it is given; the publication when it goes out", async () => {
+    const id = await readyDraft();
+    await drafts.decideChange(id, "c1", "accepted");
+    await pub.approveDraft(id, admin, { publishAt: "2030-01-01T00:00:00Z" });
+    expect((await records()).map((x) => x.event)).toEqual(["approved"]);
+    expect((await records())[0]!.detail).toMatchObject({ publishAt: "2030-01-01T00:00:00.000Z" });
+  });
+
+  it("an API key or the automation cannot approve or roll back a change; nothing is published or recorded", async () => {
+    const id = await readyDraft();
+    const before = await post();
+    await drafts.decideChange(id, "c1", "accepted");
+    for (const actor of [{ id: "admin", role: "admin" as const, label: "api:abc123" }, { id: "admin", role: "admin" as const, label: "automation" }]) {
+      await expect(pub.approveDraft(id, actor)).rejects.toThrow(/A person must approve/);
+      await expect(pub.recordApproval(id, actor)).rejects.toThrow(/A person must approve/);
+    }
+    expect((await post()).version).toBe(before.version);
+    expect(await records()).toEqual([]);
+  });
+
+  it("no change goes live without its record: a record that cannot be written stops the publish", async () => {
+    const id = await readyDraft();
+    const before = await post();
+    await drafts.decideChange(id, "c1", "accepted");
+    await db.execute(sql`create function refuse_record() returns trigger language plpgsql as $$ begin raise exception 'record refused'; end $$`);
+    await db.execute(sql`create trigger refuse_record before insert on seo_publication_audit for each row execute function refuse_record()`);
+    await expect(pub.approveDraft(id, admin)).rejects.toThrow(/refused/);
+    expect((await post()).version).toBe(before.version);
+    expect(rowsOf<{ status: string }>(await db.execute(sql`select status from seo_drafts where id = ${id}`))[0]!.status).toBe("ready_for_review");
+  });
+});
