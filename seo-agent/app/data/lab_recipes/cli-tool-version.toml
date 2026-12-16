@@ -1,0 +1,33 @@
+# A terminal capture of an approved tool's version (KAN-194, D-407). The smallest recipe: one fixed argument list.
+schema = "moks.lab.recipe/1"
+id = "cli-tool-version"
+version = 1
+title = "Show an approved tool's version"
+description = "Runs `<tool> version` for one of the listed tools and keeps the terminal output as evidence."
+
+[requires]
+execution = "cli"
+display = "none"
+network = "none"
+tools = ["helm", "terraform"]
+
+[limits]
+timeout_s = 60
+step_timeout_s = 30
+
+[inputs.tool]
+type = "enum"
+values = ["helm", "terraform"]
+default = "helm"
+description = "Which tool to ask."
+
+[[steps]]
+id = "version"
+kind = "run"
+argv = ["{tool}", "version"]
+expect_exit = 0
+save_output = "version.txt"
+
+[evidence]
+artifacts = ["version.txt"]
+record_outputs = true

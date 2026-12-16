@@ -1,0 +1,48 @@
+# A headless page capture in a fresh browser profile (KAN-194, D-407): Playwright, Chromium or Firefox, through the
+# Lab's proxy when one is set, downloads refused, internal addresses blocked, screenshots capped.
+schema = "moks.lab.recipe/1"
+id = "browser-screenshot"
+version = 1
+title = "Open a public page headless and take a screenshot"
+permissions = ["network", "screenshots"]
+
+[requires]
+execution = "browser"
+display = "headless"
+network = "proxy"
+tools = ["node", "playwright"]
+browsers = ["chromium", "firefox"]
+
+[limits]
+timeout_s = 120
+step_timeout_s = 90
+max_screenshots = 1
+
+[inputs.url]
+type = "url"
+schemes = ["https"]
+description = "A public https page."
+
+[inputs.browser]
+type = "enum"
+values = ["chromium", "firefox"]
+default = "chromium"
+
+[inputs.expect_text]
+type = "string"
+pattern = "[A-Za-z0-9 .,:'()-]{1,80}"
+default = "Example"
+
+[[steps]]
+id = "open"
+kind = "browser"
+browser = "{browser}"
+actions = [
+  { goto = "{url}" },
+  { wait_for = "load" },
+  { expect_text = "{expect_text}" },
+  { screenshot = "page.png" },
+]
+
+[evidence]
+artifacts = ["page.png"]
