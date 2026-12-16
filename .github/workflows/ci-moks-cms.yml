@@ -262,6 +262,57 @@ jobs:
           LAB_IMAGE_MAX_MB: ${{ vars.LAB_IMAGE_MAX_MB }}
         run: seo-agent/scripts/lab-image-size.sh moks-cms-lab:ci
 
+  # KAN-167: the Calendar in a real browser at 375, 390, 768, 1024, 1440 and 1920 px (list, details, approve, keyboard,
+  # no sideways scroll), against a throwaway local site: a fresh PGlite database seeded with invented data and the fake
+  # services (scripts/e2e-ci.sh). Pull requests only; no secret, no production data, nothing deployed. Screenshots,
+  # the HTML report and the site's log are uploaded as artifacts. Releases do not wait for it (`scope` never needs it).
+  e2e:
+    if: >-
+      github.event_name == 'pull_request' && github.event.action != 'closed' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    name: e2e (Calendar, six widths)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      E2E_CHANNEL: chromium
+      E2E_SHOT_DIR: e2e-screenshots
+      E2E_LOG_DIR: e2e-logs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run site -- --copy
+      - name: Playwright's Chromium (cached by the Playwright version in package-lock.json)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
+      - run: npx playwright install --with-deps chromium
+      - name: Build the site (production build, not production settings)
+        run: npm run build
+      - name: Calendar at six widths
+        run: |
+          mkdir -p "$E2E_SHOT_DIR"
+          scripts/e2e-ci.sh e2e/calendar-responsive.spec.ts
+      - name: Upload screenshots, report and logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-calendar-${{ github.event.pull_request.number }}-${{ github.run_attempt }}
+          path: |
+            e2e-screenshots/
+            playwright-report/
+            test-results/
+            e2e-logs/
+          retention-days: 14
+          if-no-files-found: warn
+
   # The web app's test suite split over 4 shards so tests finish alongside `check` and `seo-agent` (~2 min instead of ~4 min).
   # Keep the shard count in step with TEST_SHARDS in `scope`.
   test:

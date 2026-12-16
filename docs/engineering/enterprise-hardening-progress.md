@@ -40,7 +40,7 @@ Several agents share master, so migration and decision numbers are reserved per 
 | 19  | [KAN-159](https://jithendardharmapuri.atlassian.net/browse/KAN-159) | P1       | 15 (KAN-157)                             | None.                                                                                     | To Do  |        |     |           |     |          |                     |
 | 20  | [KAN-162](https://jithendardharmapuri.atlassian.net/browse/KAN-162) | P1       | 02 (KAN-144); 12 (KAN-154)               | KAN-184 (audit tx).                                                                       | To Do  |        |     |           |     |          |                     |
 | 21  | [KAN-165](https://jithendardharmapuri.atlassian.net/browse/KAN-165) | P1       | 15 (KAN-157)                             | Owner steps.                                                                              | To Do  |        |     |           |     |          |                     |
-| 22  | [KAN-167](https://jithendardharmapuri.atlassian.net/browse/KAN-167) | P1       | 03 (KAN-145); 15 (KAN-157)               | None.                                                                                     | To Do  |        |     |           |     |          |                     |
+| 22  | [KAN-167](https://jithendardharmapuri.atlassian.net/browse/KAN-167) | P1       | 03 (KAN-145); 15 (KAN-157)               | None.                                                                                     | CI verified | KAN-167-responsive-e2e | [#666](https://github.com/mrjithendar/moks-cms/pull/666) |           | [run 49747981900](https://github.com/mrjithendar/moks-cms/actions/runs/49747981900): e2e 18 of 18 passed |          |                     |
 | 23  | [KAN-170](https://jithendardharmapuri.atlassian.net/browse/KAN-170) | P1       | 03 (KAN-145); 02 (KAN-144)               | None.                                                                                     | To Do  |        |     |           |     |          |                     |
 | 24  | [KAN-173](https://jithendardharmapuri.atlassian.net/browse/KAN-173) | P2       | 14 (KAN-156)                             | KAN-159.                                                                                  | To Do  |        |     |           |     |          |                     |
 | 25  | [KAN-176](https://jithendardharmapuri.atlassian.net/browse/KAN-176) | P2       | 11 (KAN-153)                             | KAN-161, KAN-164, KAN-179 for passing.                                                    | To Do  |        |     |           |     |          |                     |
@@ -239,7 +239,20 @@ Not started.
 
 ### KAN-167 (22) [Verify] Responsive browser testing and end-to-end editorial workflow testing on mobile and desktop
 
-Not started.
+Decision D-397. No migration.
+
+- **Problem.** No workflow ran a browser and Playwright had only 375 and 1440 px, so the Calendar was never checked at
+  390, 768, 1024 or 1920 px, with long titles, or from the keyboard (Phase 15 report, section 5).
+- **Change.** Six projects from `e2e/viewports.ts`; `e2e/calendar-responsive.spec.ts` (list, keyboard, approve, a
+  screenshot per width); seed adds a long title and one draft to approve per width; `scripts/e2e-ci.sh`; CI job `e2e`
+  (GitHub-hosted, cached Chromium, artifacts), non-blocking.
+- **Found and fixed.** At 768 px the Calendar list was 34 px wider than its box (first CI run). Below 1024 px Priority now
+  shows under the title and the date may wrap.
+- **Tests.** `tests/e2e-browser-coverage.test.ts` fails on master and passes on the branch. Browser results: CI job only
+  (none ran in the sandbox). CI run 49747981900 on 2161de3: 18 of 18 browser tests passed at all six widths; runs
+  49746262662 (3 of 18) and 49747049145 (17 of 18) found the sign-in limit, a wrong menu check and the 768 px overflow.
+- **Owner step.** Make `e2e (Calendar, six widths)` a required check once it has been green on master.
+- **Rollback.** Delete the `e2e` job or revert.
 
 ### KAN-170 (23) Reconcile historical published articles, drafts, Git articles, scheduled content, failed runs, queued workflows and orphaned records (read-only inventory first)
 

@@ -78,6 +78,31 @@ for (const type of ["gsc_backfill", "ga4_backfill"] as const) {
   const r = await runSeoJob({ type, trigger: "backfill", start, end, actor: "e2e-seed" }, deps);
   console.log(`${type}: ${r.status}, ${r.rows} fixture rows`);
 }
+// Calendar items for e2e/calendar-responsive.spec.ts (KAN-167): one with a long title on today's date (the planner and
+// the list draw it), and per viewport one written draft that waits for a person, so each width approves its own item.
+// Fingerprints keep a second run of the seed from adding them again. The local worker is off in CI, so no tick moves them.
+{
+  const { VIEWPORTS, LONG_TITLE, approveTitle } = await import("../e2e/viewports");
+  const cal = await import("../src/lib/seo-intel/calendar");
+  const { moveTo } = await import("../src/lib/editorial/pipeline");
+  const actor = { id: adminId, role: "admin" as const, label: "E2E Admin" };
+  await cal.createItemWithMeta({ title: LONG_TITLE, category: "kubernetes", targetDate: now.toISOString().slice(0, 10), targetTime: "09:00" }, { source: "manual", fingerprint: "e2e-calendar-long-title" });
+  for (const v of VIEWPORTS) {
+    const id = await cal.createItemWithMeta({ title: approveTitle(v.name), category: "kubernetes" }, { source: "manual", fingerprint: `e2e-calendar-approve-${v.name}` });
+    if (!id) continue;
+    const { postId } = await cal.createDraftFromItem(id, actor);
+    await db.execute(sql`
+      update post set
+        body = ${E2E_BODY},
+        description = ${"How to terminate TLS at a Kubernetes ingress controller with cert-manager, with a worked example and the failure modes to check first."}
+      where id = ${postId}`);
+    // Written, images done and checked, in the pipeline's order: the Calendar shows "Approve for publication" for it
+    // (lifecycle draft = ready for review).
+    for (const state of ["article_research", "article_drafted", "images_generated", "content_validated"] as const) await moveTo(id, state, { actor: "e2e-seed" });
+  }
+  console.log(`calendar: long-title item and ${VIEWPORTS.length} items to approve`);
+}
+
 const { refreshKeywords } = await import("../src/lib/seo-intel/keywords");
 console.log("keywords:", await refreshKeywords());
 console.log(`Seeded admin e2e-admin@example.com, article ${article!.id}.`);

@@ -136,7 +136,7 @@ Read-only review of each fix's diff against its finding, with the targeted tests
 | No horizontal tabs | Met in the editorial area | Guard test `admin-no-new-tabs` passes. Outside the editorial area, `/admin/models/labels` has a tab-like link row (pre-existing) |
 | No secondary sidebar | Met in the editorial area | Guard tests pass. `/admin/crewai/runs/[id]` has an in-page sidebar (pre-existing, outside the editorial menu) |
 | Exactly one Calendar menu item | Met | `admin-menu.ts:110`; test "one Calendar entry with nothing under it" (#580, D-342) |
-| No mobile horizontal overflow | Not verified | Only static checks (`mobile-overflow.test.ts`, passes). The browser check is blocked (section 5) |
+| No mobile horizontal overflow | Calendar verified in CI | The Calendar has no sideways scroll at 375 to 1920 px in the browser job (KAN-167). Other pages: static checks only (`mobile-overflow.test.ts`, passes) |
 | No mock production metrics | Met for what was checked | Gauges are read from the database; the two Prometheus rules that pointed at a metric nobody emits were removed (#615). The Phase 11 baseline is real but thin (section 6) |
 | No unresolved critical release defects | Not met | Partly closed: Phase 12 publish path (#630). Closed: Phase 10 leak (#629, #638), Phase 14 market mixing (#631), Phase 09 guard (#632, #641). None yet verified in production |
 
@@ -163,7 +163,7 @@ All counts below are from runs I or a review agent made, or from CI logs; none i
 
 | Check | Status | Exact reason |
 |---|---|---|
-| Playwright end-to-end, screenshots, layout at 375, 390, 768, 1024, 1440 and 1920 px | Blocked | The Chromium download fails: the download host is forced to `http://127.0.0.1:1` (ECONNREFUSED) in this environment and no system Chromium exists. I did not work around it. A second attempt (05:30 UTC) built the site, loaded the e2e seeds and started it; every browser test then stopped for lack of a browser (16 failed, 14 skipped, 0 passed). CI runs no browser job. `playwright.config` covers only 1440 and 375 px. A read-only look at the live home page (1440 px) and an article (500 px) found both rendering |
+| Playwright end-to-end, screenshots, layout at 375, 390, 768, 1024, 1440 and 1920 px | Calendar: CI verified (KAN-167, D-397) | CI job `e2e` (GitHub-hosted, Chromium) runs the Calendar list, keyboard and approve flows at all six widths against fake services on every pull request and uploads screenshots; run 49747981900 passed 18 of 18 on PR #666 after the first runs found a 34 px overflow at 768 px (fixed). Other admin pages: older specs at 375 and 1440 px, not run in CI. The job does not block a release yet (owner step: required check). Before KAN-167 the sandbox could not download Chromium and no CI job ran a browser |
 | Recovery rehearsal (restore into an isolated environment, media checksums) | Partly run | In code: passed (section 8). On the real archive: blocked here, because it is encrypted and signed with a key derived from `SETTINGS_ENCRYPTION_KEY`, which only the cluster holds; this review does not handle that key. Owner procedure: docs/BACKUPS.md, "Recovery rehearsal" |
 | Full workflow test, discovery to publication | Not run | It would create content and spend model budget in production; the specification forbids changing production data |
 | Real multi-connection concurrency for the web app | Not run | Web tests use PGlite (one connection); the CI PostgreSQL service is used only by seo-agent |
