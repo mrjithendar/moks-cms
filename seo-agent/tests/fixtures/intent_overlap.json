@@ -1,0 +1,37 @@
+{
+  "_comment": "KAN-160 (D-385): the search-intent overlap check. Read by seo-agent/tests/test_intent.py and by moks-cms tests/editorial-intent.test.ts: app/intent.py and src/lib/editorial/intent.ts must give the same signature and verdict for every case. `support` is what validation adds to the titles: rag = the moks-rag similarity of the existing article, gsc = how many of the topic's Search Console queries the existing article already got impressions for.",
+  "signatures": [
+    { "title": "How to set up Karpenter on Amazon EKS", "intent": "how_to", "primary": "karpenter", "products": ["eks", "karpenter"], "versions": []},
+    { "title": "Argo CD vs Flux CD for GitOps", "intent": "comparison", "primary": "argocd", "products": ["argocd", "flux"], "versions": []},
+    { "title": "Fix CrashLoopBackOff in Kubernetes pods", "intent": "troubleshooting", "primary": "kubernetes", "products": ["kubernetes"], "versions": []},
+    { "title": "What's new in Kubernetes v1.35", "intent": "news", "primary": "kubernetes", "products": ["kubernetes"], "versions": ["1.35"]},
+    { "title": "Best Terraform tools for platform teams", "intent": "list", "primary": "terraform", "products": ["terraform"], "versions": []},
+    { "title": "EKS autoscaling", "intent": "informational", "primary": "eks", "products": ["eks"], "versions": []},
+    { "title": "Python 3.13 free-threading explained", "intent": "informational", "primary": "python", "products": ["python"], "versions": ["3.13"]},
+    { "title": "Building a RAG pipeline on Postgres with pgvector", "intent": "how_to", "primary": "rag", "products": ["pgvector", "postgres", "rag"], "versions": []}
+  ],
+  "overlapping": [
+    { "a": "EKS autoscaling", "b": "Karpenter on EKS", "why": "Karpenter is the EKS node autoscaler: same platform, same need (the ticket's known case)", "score": 0.87},
+    { "a": "How to set up Karpenter on Amazon EKS", "b": "Installing Karpenter on EKS: a step-by-step guide", "why": "same how-to, other words", "score": 1},
+    { "a": "Argo CD vs Flux CD for GitOps", "b": "Comparing Flux and Argo CD for GitOps", "why": "same comparison", "score": 1},
+    { "a": "Fix CrashLoopBackOff in Kubernetes pods", "b": "Troubleshooting Kubernetes CrashLoopBackOff errors", "why": "same troubleshooting query", "score": 0.93},
+    { "a": "Terraform state locking with S3 and DynamoDB", "b": "How to configure Terraform remote state locking on AWS S3", "support": { "rag": 0.86, "gsc": 2}, "why": "the article already ranks for the topic's queries", "score": 0.77},
+    { "a": "Kubernetes 1.35 release: what's new", "b": "What's new in Kubernetes v1.35", "why": "same release, same version", "score": 1},
+    { "a": "Prometheus alerting rules best practices", "b": "Writing good Prometheus alerting rules", "why": "same subject, a list and a guide", "score": 0.88},
+    { "a": "cert-manager Let's Encrypt certificates on Kubernetes", "b": "Automating TLS certificates with cert-manager and Let's Encrypt", "why": "same task", "score": 0.78},
+    { "a": "RAG with pgvector and PostgreSQL", "b": "Building a RAG pipeline on Postgres with pgvector", "why": "same build, an explainer and a how-to", "score": 0.83},
+    { "a": "GitHub Actions self-hosted runners on Kubernetes", "b": "Running GitHub Actions runners in Kubernetes with ARC", "why": "same setup", "score": 0.78}
+  ],
+  "distinct": [
+    { "a": "Kubernetes 1.34 release notes", "b": "Kubernetes 1.35 release notes", "rule": "different_versions", "why": "same keyword, different version" },
+    { "a": "How to install Argo CD", "b": "Argo CD vs Flux CD", "rule": "different_intent", "why": "how-to and comparison of the same tool" },
+    { "a": "Prometheus alerting rules", "b": "Grafana alerting rules", "rule": "different_products", "why": "same words, other product" },
+    { "a": "Terraform state locking with S3", "b": "Terraform modules best practices", "rule": "few_shared_terms", "why": "same tool, other subject" },
+    { "a": "EKS autoscaling with Karpenter", "b": "GKE autoscaling with Cluster Autoscaler", "rule": "different_products", "why": "same need on another platform" },
+    { "a": "Argo CD vs Flux CD", "b": "Argo CD vs Jenkins X", "rule": "few_shared_terms", "why": "two comparisons with one tool in common" },
+    { "a": "Fix Kubernetes CrashLoopBackOff", "b": "How to deploy Kubernetes apps with Helm", "rule": "different_intent", "why": "troubleshooting and a how-to" },
+    { "a": "Python 3.13 free-threading explained", "b": "Python 3.12 free-threading explained", "rule": "different_versions", "why": "the same feature in two releases" },
+    { "a": "Redis caching for Next.js", "b": "PostgreSQL connection pooling with PgBouncer", "rule": "different_products", "why": "unrelated" },
+    { "a": "Kubernetes network policies with Cilium", "b": "Kubernetes pod security standards", "rule": "few_shared_terms", "why": "same platform, other subject" }
+  ]
+}
