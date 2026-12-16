@@ -207,17 +207,21 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   a day, 10 X spike topics).
 - **Outstanding requirements:** The after-window measurement, which needs the finder running; switching it back on is
   the owner's call.
-- **Related PR numbers:** #575, #579, and the D-372 pull request
-- **Commit SHA:** b63ed8f4 (#575), 67d47a02 (#579)
+- **Related PR numbers:** #575, #579, #653
+- **Commit SHA:** b63ed8f4 (#575), 67d47a02 (#579), 17081009 (#653)
 - **Tests executed:** #575: seo-agent ruff, mypy, pytest (1813 passed, 25 skipped; the one failure was the Lab
   tool-cache test fixed in #577); `npm run lint`, typecheck, build; vitest 3119 passed, 1 skipped.
-- **CI status:** #575 passed (run 49583509396). #579 passed on the PR (run 49633440900).
+- **CI status:** #575 passed (run 49583509396). #579 passed on the PR (run 49633440900). #653 passed on the PR
+  (run 49720860231).
 - **Deployment status:** #575 deployed (run 49583509396: `publish` and `rollout` succeeded). #579 deployed (run
   49634379249: `publish` and `rollout` succeeded, rollout finished 20:10 UTC); its starter sources are imported
-  disabled.
-- **Production verification:** Not possible yet: the owner stopped `find_content_topics_flow` on 2026-12-15, so no
-  production window after #575 exists.
-- **Remaining risks:** Yield stays supply-limited until the sources change.
+  disabled. #653 deployed (run 49721770000: `publish` and `rollout` succeeded, rollout finished 05:01 UTC on
+  2026-12-16).
+- **Production verification:** After #653, the live discovery settings show the nine seed keywords, the two X
+  searches, an X interval of 1440 minutes, and 10 X spike topics in the SEO settings (read through the admin MCP
+  at 05:05 UTC on 2026-12-16). The news source list is not readable through the MCP, so the feed switch is not yet
+  checked in production. No yield window exists: the owner stopped `find_content_topics_flow` on 2026-12-15.
+- **Remaining risks:** Yield is unmeasured until the finder runs again.
 - **Owner decisions required:** Whether to turn the finder back on. The eight readiness decisions are answered
   (2026-12-15: all recommendations).
 
