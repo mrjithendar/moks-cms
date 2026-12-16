@@ -21,7 +21,7 @@ import { createPost, PostError, updatePost } from "./posts";
  *   then its content changes, never its status or publication date (D-200: refused while the text still has an owner
  *   blank such as `[YOUR NUMBER]` or `[ASK JITHENDAR: …]`, so a blank never reaches readers);
  * - a file without `featuredImage` keeps the post's cover (D-200): a cover set in the admin is not cleared by a push;
- * - `createOnly` never changes an existing post;
+ * - `createOnly` never changes an existing post (D-369: a draft of it with no calendar item gets a parked Git item);
  * - a new slug is refused (409) when its address redirects to a post (the post was moved in the admin) or when a live
  *   post already has the file's title or meta description (lib/post-duplicates.ts): the existing post is the one to
  *   update.
@@ -151,7 +151,23 @@ export async function pushPostFile(
   }
   // An author's key sees only the author's own posts; the slug is taken either way.
   if (actor.role !== "admin" && current.authorId !== actor.id) throw new PostError(`A ${collection} post with slug "${slug}" already exists and belongs to another author.`, 409);
-  if (opts.createOnly) return outcome("exists", current, { reason: `${url} is already a post (${current.status}); not changed` });
+  if (opts.createOnly) {
+    const exists = { reason: `${url} is already a post (${current.status}); not changed` };
+    // D-369: the file is in the repository, so a draft made from it that has no calendar item at all (pushed before
+    // D-199 or made through the API) gets a parked Git item: it shows under Source = GitHub, nothing is spent, and the
+    // post itself is not changed. A run of the site's content workflow in "create" mode backfills them this way.
+    if (current.deletedAt || !EDITABLE.has(current.status) || (await inCalendar(db, current.id))) return outcome("exists", current, exists);
+    try {
+      const { parkGitItem, gitItemOf } = await import("./editorial/git-import");
+      if (await parkGitItem(current, actor, "create_push", db)) {
+        const item = await gitItemOf(current.id, db);
+        if (item) return outcome("exists", current, { ...exists, calendar: calendarOf(item.id, item.state) });
+      }
+      return outcome("exists", current, exists);
+    } catch (err) {
+      return outcome("exists", current, { ...exists, warnings: [`Not added to the editorial calendar (${err instanceof Error ? err.message : String(err)}).`] });
+    }
+  }
   if (current.deletedAt) return outcome("skipped", current, { reason: `${url} is in the trash; restore it in Admin → Posts → Trash first` });
   const live = !EDITABLE.has(current.status);
   if (live && !(opts.updateLive && auth.canPublish)) {
