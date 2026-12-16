@@ -544,6 +544,9 @@ export async function feedbackTrainingCallback(raw: unknown) {
   return { ...capture, factors: TOPIC_FACTORS, weights: TOPIC_WEIGHTS, rows };
 }
 
+/** D-368: the fewest measured articles a passing topic model may rest on (seo-agent app/seo_ml/topics.py MIN_OUTCOMES). */
+export const MIN_TOPIC_OUTCOMES = 50;
+
 const factorRecord = z.partialRecord(z.enum(TOPIC_FACTORS), z.number().finite());
 const modelBody = z.object({
   runId: z.string().min(1).max(200),
@@ -566,6 +569,7 @@ export async function feedbackModelCallback(raw: unknown) {
   if (!r.success) throw new CallbackError(`Invalid request: ${r.error.issues.map((i) => `${i.path.join(".")} ${i.message}`).slice(0, 5).join("; ")}`, 400, "invalid");
   const b = r.data;
   if (b.passed && !((b.metrics.ci_low ?? -1) > 0)) throw new CallbackError("A model passes only when the lower end of its confidence interval is above zero.", 400, "invalid");
+  if (b.passed && b.nSamples < MIN_TOPIC_OUTCOMES) throw new CallbackError(`A model passes only when it learned from at least ${MIN_TOPIC_OUTCOMES} measured articles.`, 400, "invalid");
   const db = await getDb();
   const [prev] = rowsOf<{ version: number }>(await db.execute(sql`select version from seo_topic_models where active limit 1`));
   await db.execute(sql`update seo_topic_models set active = false where active`);

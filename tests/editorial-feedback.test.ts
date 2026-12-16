@@ -213,6 +213,8 @@ describe("feedback callbacks for editorial_feedback_flow", () => {
     expect(await activeTopicModel()).toBeNull();
     await expect(feedback.feedbackModelCallback({ ...body, passed: true, metrics: { ci_low: -0.01 }, note: "x" })).rejects.toMatchObject({ status: 400 });
     await expect(feedback.feedbackModelCallback({ ...body, coefficients: { notAFactor: 1 }, passed: false, metrics: {}, note: "x" })).rejects.toMatchObject({ status: 400 });
+    // D-368: too few measured articles to learn from: a "pass" is refused and nothing changes.
+    await expect(feedback.feedbackModelCallback({ ...body, nSamples: feedback.MIN_TOPIC_OUTCOMES - 1, passed: true, metrics: { ci_low: 0.2 }, note: "x" })).rejects.toMatchObject({ status: 400 });
     const audit = rowsOf<{ action: string }>(await db.execute(sql`select action from audit_log where action like 'editorial.topic_model.%' order by created_at`));
     expect(audit.map((x) => x.action)).toEqual(["editorial.topic_model.activated", "editorial.topic_model.stored"]);
   });
