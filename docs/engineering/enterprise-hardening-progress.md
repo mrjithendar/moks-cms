@@ -45,7 +45,7 @@ Several agents share master, so migration and decision numbers are reserved per 
 | 24  | [KAN-173](https://jithendardharmapuri.atlassian.net/browse/KAN-173) | P2       | 14 (KAN-156)                             | KAN-159.                                                                                  | Deployed | KAN-173-content-roi | [#687](https://github.com/mrjithendar/moks-cms/pull/687) | a63893b | Green | 2026-12-16 09:50 UTC | Blocked: Results needs admin sign-in; MCP get_overview gives site totals only |
 | 25  | [KAN-176](https://jithendardharmapuri.atlassian.net/browse/KAN-176) | P2 | 11 (KAN-153) | KAN-161, KAN-164, KAN-179 for passing. | Merged | KAN-176-quality-regression-dataset | [#693](https://github.com/mrjithendar/moks-cms/pull/693) | c9f5ba7 | Green | No runtime change (tests and docs) | Not needed: runs in CI on every change |
 | 26  | [KAN-178](https://jithendardharmapuri.atlassian.net/browse/KAN-178) | P2       | 15 (KAN-157)                             | P0 tickets merged and deployed; KAN-162, KAN-165.                                         | To Do  |        |     |           |     |          |                     |
-| 27  | [KAN-181](https://jithendardharmapuri.atlassian.net/browse/KAN-181) | P2       | 15 (KAN-157)                             | All tickets.                                                                              | In Progress | claude/project-thread-pf59ng | [#712](https://github.com/mrjithendar/moks-cms/pull/712) (v1) | e0a6a1b | Green on 6d07fe5 | Docs only | Not ready: see report |
+| 27  | [KAN-181](https://jithendardharmapuri.atlassian.net/browse/KAN-181) | P2       | 15 (KAN-157)                             | All tickets.                                                                              | In Progress | claude/project-thread-pf59ng | [#712](https://github.com/mrjithendar/moks-cms/pull/712) (v1), [#721](https://github.com/mrjithendar/moks-cms/pull/721) (v3), [#727](https://github.com/mrjithendar/moks-cms/pull/727) (runbooks) | e0a6a1b, 3320760, 94363f2 | Green | Docs only | Not ready: see report |
 
 ## Files shared between tickets
 
@@ -665,14 +665,15 @@ Not started. Plan for the owner's approval written: [72h-validation-plan.md](72h
 ### KAN-181 (27) Measurable enterprise readiness acceptance criteria and final evidence-based readiness report
 
 In Progress. Report: [enterprise-readiness-report.md](enterprise-readiness-report.md) (D-402). Version 1 merged as
-e0a6a1b (#712, every check green on 6d07fe5). Version 3.2 checked on master `74b7378` (2026-12-16 13:35 UTC), with a
-release verification table: every epic merge up to `74b7378` is deployed (KAN-164, KAN-167 part 2, KAN-170's #724 and
-KAN-175's D11 fix #726 included).
+e0a6a1b (#712), version 3 as 3320760 (#721); final acceptance runbook and 72-hour plan merged as 94363f2 (#727,
+prepared, not run; subtasks KAN-186 and KAN-187). Version 3.3 checked on master `57b741a` (2026-12-16, 16:00 UTC),
+with a release verification table: every epic merge up to `57b741a` is deployed, the second review's fixes included
+(KAN-164 #728, KAN-176 #722, KAN-175 #729, whose release needed a re-run after a registry error).
 Verdict: not ready. Final acceptance criteria A1 to A9 (review section 7) and B1 to B14 (this ticket's targets) each
 carry a metric, evidence and state; `tests/enterprise-readiness-report.test.ts` refuses a Pass without linked evidence
-and a ready verdict while any of A1 to A9 is open. Pass: A4, B10, B14. Fail: A1, A2, B1, B5, because the second
-review's four factual cases (another entity, an old value, another role, another metric) are accepted as supported in
-both checkers (D12). Open or Blocked: production checks that wait on the paused automation, and
-the owner's steps (real-archive restore, alert delivery, ruleset, reconciliation decisions, 20-draft evaluation,
-72-hour observation), with exact steps in section 5 of the report. This ticket stays out of Done while any of A1 to
+and a ready verdict while any of A1 to A9 is open. Pass: A1, A4, B5, B10, B14 (D12 fixed: the second review's four
+cases block in TypeScript and are not supported in Python; dataset 198 of 198). Open or Blocked: no open P0 defect,
+but KAN-185's real-archive restore and the production checks that wait on the paused automation, and the owner's
+steps (alert delivery, ruleset, reconciliation decisions, 20-draft evaluation, 72-hour observation), with exact steps
+in section 5 of the report and in final-acceptance-runbook.md. This ticket stays out of Done while any of A1 to
 A9 is not Pass.
