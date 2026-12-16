@@ -31,8 +31,8 @@ as `editorial-automation`; posts are edited as the item's owner or the post's au
 
 The row's older `status` column (suggested, approved, drafting, in_review, published, dropped; filters and history read
 it, the calendar shows the phase) never contradicts `pipeline_state`. `lib/editorial/calendar-status.ts` holds the one
-table; `moveTo()` applies it on every move (and on a move to the same state), `reconcileCalendar()` on every calendar
-load. Only a contradiction changes the status:
+table; `moveTo()` applies it on every move (and on a move to the same state), `reconcileCalendar()` on the worker's tick
+(every 30 seconds; since KAN-170, D-398, reading the calendar no longer reconciles). Only a contradiction changes the status:
 
 | Pipeline state | Status it rules out | Becomes |
 |---|---|---|
@@ -275,6 +275,40 @@ waited. Generate draft and the other buttons a person presses are never held bac
   `src/db/rollback/0068_editorial_automation.down.sql`.
 - Roll back D-181: stop the SEO agent, then the app, then `src/db/rollback/0078_publication_lifecycle.down.sql` (the
   approvals, attempts and lifecycle history go; `seo_calendar_events` stays).
+
+### Editorial inventory: where history and the calendar disagree (KAN-170, D-398)
+
+A read-only report of historical content that the calendar, posts, drafts and runs disagree about, each kind with
+its count, the ids, who resolves it and a dry-run fix. Nothing is changed by the report, and nothing in its plan is
+applied by any code: every owner step is a decision in the admin.
+
+- **Kinds** (`src/lib/editorial/inventory.ts` `CATEGORIES`): links to deleted posts; a published item whose post is in
+  the trash or gone, or no longer live; an item behind its live post; drafting or in-review items with no post; a
+  status that contradicts the pipeline state; a post linked from several items; an article with no item; scheduled
+  items two days past their date; items idle in a failed state for 7 days; open drafts whose post or item is gone;
+  drafts generating with no active run; runs queued or running with no update for an hour; topics whose calendar
+  item is gone; Git items with no post or whose post's slug differs (renamed slug); repository articles with no item;
+  Git items whose repository file is gone.
+- **Who resolves it.** `automatic`: the worker's reconcile tick (every 30 s) or the stuck-draft sweep fixes it, and the
+  count should fall to 0 by itself. `owner`: a person decides (restore or unpublish, relink, reschedule, drop).
+  `info`: nothing to fix, counted to see the size of the history.
+- **Run it by hand** (read only, against a copy first):
+  1. Restore a backup into a scratch database, or use a role that can only SELECT
+     (`create role inventory_ro login password '…'; grant connect on database … to inventory_ro;
+     grant usage on schema public to inventory_ro; grant select on all tables in schema public to inventory_ro;`).
+  2. `DATABASE_URL=postgres://inventory_ro:…@host/db npm run inventory:editorial -- --site-dir ../jithendar.com --out
+     editorial-inventory` (`--site-dir` adds the repository articles; without it the two file categories are skipped).
+     Options: `--page-size` (500), `--max-rows` per table (20000, the report names a table cut there),
+     `--stale-run-minutes`, `--stuck-draft-minutes`, `--failed-idle-days`.
+  3. Read `editorial-inventory/report.md` (counts, plan, first 25 ids per kind) or `report.json` (every id). Exit 0
+     means a report was written, 2 that it could not run (the connection string is never printed).
+  The script opens one `REPEATABLE READ, READ ONLY` transaction with a 120 s statement timeout and pages each table by
+  id, so it cannot write even with a role that could.
+- **Over MCP**: `get_editorial_inventory` (seo:read) answers the same counts and plan with up to 100 ids per kind,
+  without the two repository-file kinds (the web pod has no copy of the repository).
+- **Metrics**: `moks_editorial_inventory_findings{category,resolution}`, `moks_editorial_inventory_truncated` and
+  `moks_editorial_inventory_timestamp_seconds`, computed in a read-only transaction at most every 10 minutes.
+- **Bulk changes** suggested by the plan are not automated: each needs the owner's explicit decision.
 
 ## Topic flows (D-178)
 
