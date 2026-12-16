@@ -214,7 +214,7 @@ curl -X PUT -H "Authorization: Bearer $KEY" --data-binary @content/blog/my-post.
 |---|---|
 | `created` | The slug was new: a **draft**, whatever the file's `status` and `publishedAt` say; the byline is the key's owner |
 | `updated` | The post was a draft or in review (or live, with `?live=1`) and the file differs; the earlier version stays in Revisions. A file without `featuredImage` keeps the post's cover (D-200) |
-| `unchanged` | The post already holds what the file says: nothing is written, so sending a file twice is harmless |
+| `unchanged` | The post already holds what the file says: nothing is written, so sending a file twice is harmless. A draft or review post with no calendar item still gets a parked Git item (D-371), so it shows under Source = GitHub |
 | `exists` | `?mode=create` was given and the post exists: never changed. A draft or review post with no calendar item gets a parked Git item (D-369): it shows under Source = GitHub with nothing spent, and `calendar` says where |
 | `skipped` | The post is published, scheduled, archived or in the trash (`reason` says which). `?live=1` with a `posts:write` key updates the content of a live post; its status and publication date never change. A live update is refused (400) while the file still has an owner blank such as `[YOUR NUMBER]` or `[ASK JITHENDAR: …]` (D-200) |
 

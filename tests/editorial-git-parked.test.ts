@@ -83,13 +83,30 @@ describe("a draft from the repository without a calendar item", () => {
     expect(await gitRows()).toContain(p.id);
   });
 
-  it("is left alone by a push that changes nothing", async () => {
+  it("is parked as a Git article by a push that changes nothing, with nothing written or started (D-371)", async () => {
     const p = await plainDraft("same-draft");
     const out = await pushPostFile(AUTH, "blog", "same-draft", mdx("same-draft"));
+    expect(out).toMatchObject({ action: "unchanged", calendar: { state: "calendar_created" } });
+    expect(kickoffs).toEqual([]);
+    const [it1] = await itemsOf(p.id);
+    expect(it1).toMatchObject({ id: out.calendar!.id, pipeline_state: "calendar_created", brief: expect.objectContaining({ source: "git", git_parked: "unchanged_push" }) });
+    const [after] = await db.select().from(schema.post).where(sql`id = ${p.id}`);
+    expect(after!.version).toBe(p.version);
+    // The same push again answers with the same item and adds nothing.
+    const again = await pushPostFile(AUTH, "blog", "same-draft", mdx("same-draft"));
+    expect(again).toMatchObject({ action: "unchanged", calendar: { id: out.calendar!.id } });
+    expect(await itemsOf(p.id)).toHaveLength(1);
+    expect(kickoffs).toEqual([]);
+  });
+
+  it("is not parked by an unchanged push when it belongs to another calendar item", async () => {
+    const p = await plainDraft("crew-same");
+    const id = await cal.createItemWithMeta({ title: "Crew draft" }, { fingerprint: "crew:3", source: "discovery" }, db);
+    await db.execute(sql`update seo_editorial_calendar set post_id = ${p.id} where id = ${id}`);
+    const out = await pushPostFile(AUTH, "blog", "crew-same", mdx("crew-same"));
     expect(out.action).toBe("unchanged");
     expect(out.calendar).toBeUndefined();
-    expect(kickoffs).toEqual([]);
-    expect(await itemsOf(p.id)).toEqual([]);
+    expect((await itemsOf(p.id)).map((i) => i.id)).toEqual([id]);
   });
 
   it("keeps its own calendar item when it is a crew draft: the push only updates the post", async () => {
