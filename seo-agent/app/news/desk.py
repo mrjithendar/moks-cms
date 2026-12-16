@@ -22,7 +22,7 @@ from typing import Any
 import numpy as np
 
 from .. import metrics
-from ..calibration import calibration_for, effective_paragraph_cosine
+from ..calibration import calibration_for
 from ..llm import BudgetExceeded, CallSpec, InvalidOutput, Llm, Refused
 from ..llm_gateway import GatewayError
 from . import classifier as clf
@@ -224,14 +224,6 @@ def _centroid(c: dict[str, Any], members: list[dict[str, Any]], by_id: dict[str,
     mean = np.mean(vecs, axis=0)
     n = float(np.linalg.norm(mean))
     return mean / n if n > 0 else None
-
-
-def _quality(d: DeskDeps, job: Job | None = None) -> Any:
-    """The quality-gate settings (the shared ones with the job's own values on top) with the paraphrase cutoff of the
-    current embeddings model (calibration.py)."""
-    q = job.config.effective_quality(d.news.quality) if job is not None else d.news.quality
-    cut = effective_paragraph_cosine(q.max_paragraph_cosine, _embedding_model(d))
-    return q if cut == q.max_paragraph_cosine else q.model_copy(update={"max_paragraph_cosine": cut})
 
 
 async def dedupe_and_cluster(d: DeskDeps, rec: RunRecorder, new_ids: list[str], *, window_days: int) -> list[str]:

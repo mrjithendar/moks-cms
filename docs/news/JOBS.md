@@ -57,8 +57,8 @@ normal draft flow with that version (all quality gates apply).
 Review queue → **News** badge, content flow name, score and age (drafts older than 48 h are marked "may be stale"; news is
 sorted by score × freshness × the content flow's review priority). The review page shows: why the story was picked (score
 breakdown), the article with inline edits, sources with the fact-sheet claims each supports, the quality gates and the
-closest passages to the sources, fact-check flags, the cover (regenerate with a prompt tweak, switch to the template,
-pick an earlier cover, edit the alt text), category and tags.
+closest passages to the sources, fact-check flags, the cover (pick an earlier cover, edit the alt text; regenerate and the template switch
+were removed in D-367), category and tags.
 
 - **Approve & publish** (now) or **Schedule…** (the content flow's next publishing slots). Publishing goes through the existing
   path: publish → verify the live page → IndexNow + sitemap resubmission (incl. the news sitemap).

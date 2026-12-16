@@ -10,7 +10,6 @@ import { candidateOf, type TopicCandidate } from "./discovery";
 import { trashTopicOrItem, type TrashResult } from "./trash";
 import type { Actor } from "../posts";
 import { istDateOf } from "../seo-intel/calendar";
-import { topicSourceKey } from "./source-labels";
 
 /**
  * Editorial → Topics (D-213, KAN-63): every topic in one list, whatever happened to it, by its lifecycle
@@ -18,7 +17,9 @@ import { topicSourceKey } from "./source-labels";
  * calendar. Each topic has exactly one stage, and each stage belongs to exactly one filter, so "All" is the sum of the
  * filters except Trash (D-220), which All leaves out (tests/editorial-topic-lifecycle.test.ts).
  *
- * Pure apart from listTopics / deleteTopic / archiveTopic, which read and write the database.
+ * Pure apart from readTopics / deleteTopic / archiveTopic, which read and write the database. The list's filters,
+ * search, sort and paging live in the editorial workspace (lib/editorial/workspace.ts); the earlier in-memory
+ * queryTopics / listTopics, which only tests called, were removed (D-367).
  */
 
 export type TopicStage =
@@ -160,10 +161,6 @@ export type TopicRow = TopicCandidate & {
   assessment?: TopicAssessment;
 };
 
-export type TopicSort = "seen" | "newest" | "score" | "publish";
-
-export type TopicQuery = { status?: TopicFilterId; q?: string; source?: string; category?: string; from?: string; to?: string; sort?: TopicSort; page?: number; pageSize?: number };
-
 /** How many topics are read at most (the newest by last seen); the page says so when there are more. */
 export const TOPIC_READ_LIMIT = 5000;
 
@@ -233,44 +230,6 @@ export async function readTopics(opts: { ids?: string[] } = {}, db?: Db): Promis
 export function shownTitle(t: TopicRow): string {
   const cal = t.calendar && t.calendar.status !== "dropped" ? t.calendar : null;
   return cal?.title || topicTitle(t);
-}
-
-const scoreOf = (t: TopicRow) => t.score ?? t.validationScore ?? -1;
-const publishOf = (t: TopicRow) => t.calendar?.targetDate ?? (t.scheduledFor ? t.scheduledFor.slice(0, 10) : null);
-
-/** Filters (but not the status), counts per filter, then the status, sort and page. Pure. */
-export function queryTopics(all: TopicRow[], q: TopicQuery) {
-  const text = (q.q ?? "").trim().toLowerCase();
-  const matching = all.filter(
-    (t) =>
-      (!text || [t.title, t.improvedTitle ?? "", t.calendar?.title ?? "", ...t.keywords].join(" ").toLowerCase().includes(text)) &&
-      (!q.source || t.sources.some((s) => topicSourceKey(s) === q.source)) &&
-      (!q.category || (t.calendar?.category ?? t.category) === q.category) &&
-      (!q.from || t.firstSeenDay >= q.from) &&
-      (!q.to || t.firstSeenDay <= q.to),
-  );
-  const counts = Object.fromEntries(TOPIC_FILTERS.map((f) => [f.id, 0])) as Record<Exclude<TopicFilterId, "all">, number>;
-  for (const t of matching) counts[t.filter]++;
-  const status = q.status ?? "all";
-  // All leaves out the trash (D-220), as Posts' lists do.
-  const shown = status === "all" ? matching.filter((t) => t.filter !== "trash") : matching.filter((t) => t.filter === status);
-  const sort = q.sort ?? "seen";
-  const by: Record<TopicSort, (a: TopicRow, b: TopicRow) => number> = {
-    seen: (a, b) => b.lastSeenAt.localeCompare(a.lastSeenAt),
-    newest: (a, b) => b.firstSeenAt.localeCompare(a.firstSeenAt),
-    score: (a, b) => scoreOf(b) - scoreOf(a) || b.lastSeenAt.localeCompare(a.lastSeenAt),
-    publish: (a, b) => (publishOf(a) ?? "9999").localeCompare(publishOf(b) ?? "9999") || b.lastSeenAt.localeCompare(a.lastSeenAt),
-  };
-  const sorted = [...shown].sort(by[sort]);
-  const pageSize = q.pageSize ?? 50;
-  const pages = Math.max(1, Math.ceil(sorted.length / pageSize));
-  const page = Math.min(Math.max(1, q.page ?? 1), pages);
-  return { counts: { all: matching.length - counts.trash, ...counts }, total: sorted.length, page, pages, rows: sorted.slice((page - 1) * pageSize, page * pageSize) };
-}
-
-export async function listTopics(q: TopicQuery = {}, db?: Db) {
-  const { rows, truncated } = await readTopics({}, db);
-  return { ...queryTopics(rows, q), truncated };
 }
 
 async function oneTopic(id: string, db: Db): Promise<TopicRow> {

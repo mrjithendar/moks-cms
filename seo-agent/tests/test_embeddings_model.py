@@ -16,7 +16,7 @@ from app.config import load_settings
 from app.embeddings import OllamaEmbeddings
 from app.news import classifier as clf
 from app.news import desk as nd
-from app.news.config import NewsSettings, Quality
+from app.news.config import NewsSettings
 from app.news.runlog import RunRecorder
 from app.news.store import MemoryNewsStore
 from tests.conftest import settings
@@ -43,17 +43,9 @@ def test_unknown_models_keep_bge_small_cutoffs_as_before() -> None:
 def test_bge_m3_has_its_own_cutoffs() -> None:
     m3 = cal.calibration_for(BGE_M3)
     assert m3 is cal.CALIBRATIONS["bge-m3"] and m3 != cal.BGE_SMALL
-    for v in (m3.ask_min_score, m3.cluster_entity_cosine, m3.cluster_join_cosine, m3.dedupe_semantic_cosine, m3.paragraph_cosine):
+    for v in (m3.ask_min_score, m3.cluster_entity_cosine, m3.cluster_join_cosine, m3.dedupe_semantic_cosine):
         assert 0.0 < v < 1.0
     assert m3.cluster_entity_cosine < m3.cluster_join_cosine < m3.dedupe_semantic_cosine
-
-
-def test_paragraph_cutoff_default_follows_the_model_but_an_admin_value_wins() -> None:
-    default = Quality().max_paragraph_cosine
-    assert default == cal.BGE_SMALL.paragraph_cosine
-    assert cal.effective_paragraph_cosine(default, BGE_M3) == cal.CALIBRATIONS["bge-m3"].paragraph_cosine
-    assert cal.effective_paragraph_cosine(default, "onnx:bge-small-en-v1.5") == default
-    assert cal.effective_paragraph_cosine(0.9, BGE_M3) == 0.9
 
 
 def test_ask_floor_follows_the_article_index_unless_set(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -226,14 +218,6 @@ def test_a_centroid_of_the_old_model_is_rebuilt_from_current_member_vectors() ->
     assert np.allclose(nd._centroid({"centroid": [0.0, 0.0, 1.0]}, members, current, 3), [0, 0, 1])  # current size: kept
     assert nd._centroid({"centroid": [0.7, 0.7]}, members[2:], {}, 3) is None  # no current member vector: none
     assert nd._centroid({"centroid": None}, members, current, 3) is None
-
-
-def test_quality_gate_takes_the_models_paraphrase_cutoff() -> None:
-    store = MemoryNewsStore()
-    assert nd._quality(deps(store, 1024, [])).max_paragraph_cosine == cal.CALIBRATIONS["bge-m3"].paragraph_cosine
-    assert nd._quality(deps(store, 384, [], model="onnx:bge-small-en-v1.5")).max_paragraph_cosine == 0.93
-    custom = deps(store, 1024, [], quality={"max_paragraph_cosine": 0.9})
-    assert nd._quality(custom).max_paragraph_cosine == 0.9
 
 
 def test_classifier_of_the_old_model_answers_with_rules() -> None:

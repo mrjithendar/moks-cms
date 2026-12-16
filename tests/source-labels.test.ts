@@ -4,7 +4,6 @@ vi.mock("server-only", () => ({}));
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {}, revalidateTag: () => {} }));
 import { CALENDAR_SOURCE_LABEL, TOPIC_SOURCE_LABEL, sourceLabel, topicSourceKey } from "@/lib/editorial/source-labels";
-import { queryTopics, type TopicRow } from "@/lib/editorial/topic-lifecycle";
 
 describe("source labels (KAN-102)", () => {
   it("labels every calendar source and every topic source kind on Results", () => {
@@ -38,11 +37,5 @@ describe("source labels (KAN-102)", () => {
     expect(topicSourceKey({ kind: "calendar", ref: "editorial" })).toBe("calendar");
     expect(topicSourceKey({ kind: "x_trend" })).toBe("x_trend");
     expect(TOPIC_SOURCE_LABEL.git).toBe(CALENDAR_SOURCE_LABEL.git);
-    const row = (id: string, sources: { kind: string; ref?: string }[]) => ({ id, title: id, keywords: [], sources, filter: "review", firstSeenDay: "2026-12-13", firstSeenAt: "2026-12-13T10:00:00Z", lastSeenAt: "2026-12-13T10:00:00Z", category: null, calendar: null }) as unknown as TopicRow;
-    const all = [row("git", [{ kind: "calendar", ref: "git" }]), row("idea", [{ kind: "calendar", ref: "editorial" }]), row("x", [{ kind: "x_trend" }])];
-    const ids = (source: string) => queryTopics(all, { source }).rows.map((t) => t.id).sort();
-    expect(ids("git")).toEqual(["git"]);
-    expect(ids("calendar")).toEqual(["idea"]);
-    expect(ids("x_trend")).toEqual(["x"]);
   });
 });
