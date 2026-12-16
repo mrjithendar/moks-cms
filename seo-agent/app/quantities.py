@@ -44,6 +44,8 @@ class QuantityContext:
     names: list[str] = field(default_factory=list)
     # the words of the noun phrases its part opens with a determiner ("the cache", "each node"), stemmed
     nouns: list[str] = field(default_factory=list)
+    # the subject words before its clause's first figure ("Backups are kept for"), about every figure in the clause
+    topic: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -428,6 +430,8 @@ def _place(src: str, qs: list[Quantity]) -> list[Quantity]:
         tail = blanked[inside[-1].end : s1].find(";")
         p0 = s0 if lead < 0 else s0 + lead + 1
         p1 = s1 if tail < 0 else inside[-1].end + tail
+        # the words before the clause's first figure ("Backups are kept for") are about every figure in it
+        topic = _subject_of(_facets_of(blanked[p0 : inside[0].start], inside[0].family)[1])
         parts: list[dict[str, Any]] = []
         for i, q in enumerate(inside):
             start = p0 if i == 0 else cuts[i - 1][1]
@@ -443,6 +447,7 @@ def _place(src: str, qs: list[Quantity]) -> list[Quantity]:
                     "nouns": _nouns_of(rest),
                     "past": bool(_PAST.search(blanked[start:end])),
                     "sentence": n,
+                    "topic": topic,
                 }
             )
         # "from 30 seconds to 60 seconds": the first is the old value, the second the new one
@@ -489,7 +494,7 @@ def _place(src: str, qs: list[Quantity]) -> list[Quantity]:
         facets = {f: p["facets"][f] for f in QUANTITY_FACETS if f in p["facets"]}
         own = facets.get("resource", [])
         dimension = own[0] if q.family == "bytes" and len(own) == 1 and own[0] in ("memory", "storage") else q.dimension
-        placed[q.start] = replace(q, dimension=dimension, context=QuantityContext(facets, p["subject"], p["names"], p["nouns"]))
+        placed[q.start] = replace(q, dimension=dimension, context=QuantityContext(facets, p["subject"], p["names"], p["nouns"], p["topic"]))
     return [placed.get(q.start, q) for q in qs]
 
 
@@ -678,6 +683,24 @@ def match_quantities(claim: list[Quantity], evidence: list[Quantity]) -> Quantit
         eq_aligned = next((x for x in eq if x[2].kind == "aligned"), None)
         if eq_aligned is not None:
             split = next(((d, f) for d in diff if (f := _distinguishing(cc, eq_aligned[0].context or _EMPTY, d[0].context or _EMPTY))), None)
+            # The equal figure is tied to nothing the claim names, while the evidence ties a word of the claim figure's
+            # own (not of its sentence's opening) to another value that states another claim figure: a conflict that
+            # restated() sends to a person, never a quiet support (mirrors matchQuantities).
+            shadow = None
+            if split is None and not eq_aligned[2].anchored and eq_aligned[2].subject == "disjoint":
+                for e in evidence:
+                    if not any(e is t for t in taken) or e.family != c.family or compare_quantities(c, e) != "different":
+                        continue
+                    ec = e.context or _EMPTY
+                    opening = {*cc.topic, *ec.topic}
+                    if any(w not in opening and w in ec.subject for w in cc.subject):
+                        shadow = e
+                        break
+            if shadow is not None:
+                out.ok = False
+                out.missing.append(c)
+                out.conflicts.append((c, shadow))
+                continue
             if split is None:
                 if eq_aligned[2].anchored:
                     out.anchored.append(c)
@@ -695,8 +718,7 @@ def match_quantities(claim: list[Quantity], evidence: list[Quantity]) -> Quantit
         if amb is not None:
             out.ambiguous.append((c, amb[0]))
             continue
-        # a different value contradicts only a figure of the same thing: words in common, or none to compare
-        conflict = next((x for x in diff if x[2].kind == "aligned" and x[2].subject != "disjoint"), None)
+        conflict = next((x for x in diff if x[2].kind == "aligned"), None)
         if conflict is not None:
             out.conflicts.append((c, conflict[0]))
             continue

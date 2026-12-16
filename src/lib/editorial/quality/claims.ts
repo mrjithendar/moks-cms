@@ -304,14 +304,25 @@ function quantityConflicts(claim: string, evidence: EvidenceItem[]): QuantityFin
   if (!cq.length || !cw.size) return out;
   for (const item of evidence) {
     if (matchQuantities(cq, quantitiesCached(item.text)).ok) continue;
-    for (const sentence of item.text.split(/(?<=[.!?])\s+|\n+/)) {
-      const sq = quantitiesCached(sentence);
-      if (!sq.length) continue;
-      const sw = topicWords(sentence);
-      let shared = 0;
-      for (const w of cw) if (sw.has(w)) shared++;
-      const overlap = shared / cw.size;
+    const sentences = item.text.split(/(?<=[.!?])\s+|\n+/);
+    for (const [i, own] of sentences.entries()) {
+      if (!quantitiesCached(own).length) continue;
+      const overlapOf = (text: string) => {
+        const sw = topicWords(text);
+        let shared = 0;
+        for (const w of cw) if (sw.has(w)) shared++;
+        return shared / cw.size;
+      };
+      // "The cache TTL was 10 minutes. It is now 5 minutes.": a sentence that names its subject only through the one
+      // before or after it is read with them, as research_evidence.py reads a passage with its neighbours (KAN-164).
+      let sentence = own;
+      let overlap = overlapOf(own);
+      if (overlap < QUANTITY_OVERLAP) {
+        sentence = sentences.slice(Math.max(0, i - 1), i + 2).join(" ");
+        overlap = overlapOf(sentence);
+      }
       if (overlap < QUANTITY_OVERLAP) continue;
+      const sq = quantitiesCached(sentence);
       const m = matchQuantities(cq, sq);
       // KAN-175 follow-up (D11): the same figures in another arrangement or form ("a 90-day certificate is renewed at 60
       // days", "renewal on day 60") are no contradiction: a person checks which figure is which.

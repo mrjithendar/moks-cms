@@ -67,7 +67,7 @@ export type QuantityFacet =
  * names: the products and other named things its part of the sentence states ("Redis", "PostgreSQL"), lower-case.
  * nouns: the words of the noun phrases its part opens with a determiner ("the cache", "each node"), stemmed.
  */
-export type QuantityContext = { facets: Partial<Record<QuantityFacet, string[]>>; subject: string[]; names?: string[]; nouns?: string[] };
+export type QuantityContext = { facets: Partial<Record<QuantityFacet, string[]>>; subject: string[]; names?: string[]; nouns?: string[]; topic?: string[] };
 export type QuantityComparison = "equal" | "different" | "ambiguous" | "incomparable";
 
 // --- exact rationals ------------------------------------------------------------------------------------------------
@@ -422,7 +422,7 @@ function placeQuantities(src: string, qs: Quantity[]): void {
     from = m.index! + m[0].length;
   }
   sentences.push([from, src.length]);
-  const placed: { q: Quantity; sentence: number; past: boolean; facets: Partial<Record<QuantityFacet, string[]>>; subject: string[]; names: string[]; nouns: string[] }[] = [];
+  const placed: { q: Quantity; sentence: number; past: boolean; facets: Partial<Record<QuantityFacet, string[]>>; subject: string[]; names: string[]; nouns: string[]; topic: string[] }[] = [];
   for (const [n, [s0, s1]] of sentences.entries()) {
     const inside = qs.filter((q) => q.start >= s0 && q.end <= s1);
     if (!inside.length) continue;
@@ -441,6 +441,8 @@ function placeQuantities(src: string, qs: Quantity[]): void {
     const lead = blanked.slice(s0, inside[0]!.start).lastIndexOf(";");
     const tail = blanked.slice(inside[inside.length - 1]!.end, s1).indexOf(";");
     const [p0, p1] = [lead < 0 ? s0 : s0 + lead + 1, tail < 0 ? s1 : inside[inside.length - 1]!.end + tail];
+    // the words before the clause's first figure ("Backups are kept for") are about every figure in it
+    const topic = subjectOf(facetsOf(blanked.slice(p0, inside[0]!.start), inside[0]!.family).rest);
     const parts = inside.map((q, i) => {
       const start = i === 0 ? p0 : cuts[i - 1]![1];
       const end = i === inside.length - 1 ? p1 : cuts[i]![0];
@@ -470,7 +472,7 @@ function placeQuantities(src: string, qs: Quantity[]): void {
       const near = [...parts.slice(0, i).reverse(), ...parts.slice(i + 1)].find((x) => x.subject.length);
       if (near) p.subject = near.subject;
     });
-    for (const p of parts) placed.push({ q: p.q, sentence: n, past: p.past, facets: p.facets, subject: p.subject, names: p.names, nouns: p.nouns });
+    for (const p of parts) placed.push({ q: p.q, sentence: n, past: p.past, facets: p.facets, subject: p.subject, names: p.names, nouns: p.nouns, topic });
   }
   // "The TTL was 300 seconds; it is now 600": a figure in the past tense is the old value where a figure of the same
   // thing in the same or the next sentence is the current one. Alone, "was" says nothing about what holds now.
@@ -488,7 +490,7 @@ function placeQuantities(src: string, qs: Quantity[]): void {
   }
   {
     for (const p of placed) {
-      p.q.context = { facets: p.facets, subject: p.subject, ...(p.names.length ? { names: p.names } : {}), ...(p.nouns.length ? { nouns: p.nouns } : {}) };
+      p.q.context = { facets: p.facets, subject: p.subject, ...(p.names.length ? { names: p.names } : {}), ...(p.nouns.length ? { nouns: p.nouns } : {}), ...(p.topic.length ? { topic: p.topic } : {}) };
       // the dimension a reviewer reads follows the figure's own words: "16 GB of memory and 8 GB of storage"
       const own = p.facets.resource ?? [];
       if (p.q.family === "bytes" && own.length === 1 && (own[0] === "memory" || own[0] === "storage")) p.q.dimension = own[0];
@@ -686,6 +688,25 @@ export function matchQuantities(claim: Quantity[], evidence: Quantity[]): Quanti
     const eqAligned = eq.find((x) => x.rel.kind === "aligned");
     if (eqAligned) {
       const split = diff.map((d) => [d, distinguishing(cc, eqAligned.e.context ?? EMPTY, d.e.context ?? EMPTY)] as const).find(([, f]) => f);
+      // The equal figure is tied to nothing the claim names, while the evidence ties a word of the claim figure's own
+      // (not of its sentence's opening, which is about every figure) to another value, one that states another claim
+      // figure ("renewal" on the 90-day figure for "renewal at 60 days"): which figure belongs to what is unsure, so it is
+      // a conflict that restated() sends to a person, never a quiet support.
+      const shadow =
+        !split && !eqAligned.rel.anchored && eqAligned.rel.subject === "disjoint"
+          ? evidence.find((e) => {
+              if (!taken.has(e) || e.family !== c.family || compareQuantities(c, e) !== "different") return false;
+              const ec = e.context ?? EMPTY;
+              const opening = new Set([...(cc.topic ?? []), ...(ec.topic ?? [])]);
+              return cc.subject.some((w) => !opening.has(w) && ec.subject.includes(w));
+            })
+          : undefined;
+      if (shadow) {
+        out.ok = false;
+        out.missing.push(c);
+        out.conflicts.push({ claim: c, evidence: shadow });
+        continue;
+      }
       if (!split) {
         if (eqAligned.rel.anchored) out.anchored.push(c);
         continue;
@@ -706,8 +727,7 @@ export function matchQuantities(claim: Quantity[], evidence: Quantity[]): Quanti
       out.ambiguous.push({ claim: c, evidence: amb.e });
       continue;
     }
-    // a different value contradicts only a figure of the same thing: words in common, or none to compare
-    const conflict = diff.find((x) => x.rel.kind === "aligned" && x.rel.subject !== "disjoint");
+    const conflict = diff.find((x) => x.rel.kind === "aligned");
     if (conflict) {
       out.conflicts.push({ claim: c, evidence: conflict.e });
       continue;
