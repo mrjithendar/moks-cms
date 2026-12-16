@@ -5,7 +5,7 @@ import { log } from "../log";
 import { SkipRun, type RunContext, type RunOutcome } from "./jobs";
 import type { SeoSettings } from "./settings";
 import { addDays } from "./sqlutil";
-import type { Market } from "./keyword-metrics-sql";
+import { inMarketSql, type Market } from "./keyword-metrics-sql";
 import { siteOrigin } from "./urls";
 import { ownedFeatures, serpFeatures } from "./serp-features";
 
@@ -510,9 +510,9 @@ type SerpHistory = { latest: { position: number | null; aiOverview: boolean; che
 export async function serpHistory(queries: string[], days = 120, opts: { device?: "desktop" | "mobile"; market?: Market | null } = {}) {
   if (!queries.length) return new Map<string, SerpHistory>();
   const db = await getDb();
-  const market = opts.market ? sql` and location_code = ${opts.market.locationCode} and language_code = ${opts.market.languageCode}` : sql``;
+  const market = sql` and ${inMarketSql("r", opts.market)}`;
   const rows = rowsOf<{ query: string; checked_on: string; position: number | null; ai_overview: boolean; top_results: SerpTopResult[] | null; item_types: string[] | null; owned_features: string[] | null }>(
-    await db.execute(sql`select query, checked_on::text, position, ai_overview, top_results, item_types, owned_features from seo_serp_ranks where query = any(${textArray(queries)}::text[]) and device = ${opts.device ?? "desktop"}${market} and checked_on > current_date - ${days}::int order by query, checked_on`),
+    await db.execute(sql`select query, checked_on::text, position, ai_overview, top_results, item_types, owned_features from seo_serp_ranks r where query = any(${textArray(queries)}::text[]) and device = ${opts.device ?? "desktop"}${market} and checked_on > current_date - ${days}::int order by query, checked_on`),
   );
   const out = new Map<string, SerpHistory>();
   for (const r of rows) {

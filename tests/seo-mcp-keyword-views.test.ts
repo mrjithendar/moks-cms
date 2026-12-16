@@ -31,7 +31,7 @@ async function seed(query: string, page: string, o: { days: number; impressions:
 }
 const cluster = (id: number, parent: string, queries: string[]) => db.execute(sql`insert into seo_query_clusters (query, cluster_id, parent_topic, source) values ${sql.join(queries.map((q) => sql`(${q}, ${id}, ${parent}, 'rule')`), sql`, `)}`);
 const metrics = (query: string, volume: number | null, kd: number | null, intent: string | null) =>
-  db.execute(sql`insert into seo_keyword_metrics (query, location_code, language_code, search_volume, keyword_difficulty, main_intent) values (${query}, 2356, 'en', ${volume}, ${kd}, ${intent})`);
+  db.execute(sql`insert into seo_keyword_metrics (query, location_code, language_code, search_volume, keyword_difficulty, main_intent) values (${query}, 2840, 'en', ${volume}, ${kd}, ${intent})`);
 const kw = async (params: Record<string, string>) => (await data("keywords", new URLSearchParams(params))) as Record<string, unknown> & { total: number; rows: Record<string, unknown>[] };
 
 beforeEach(async () => {
@@ -170,7 +170,7 @@ describe("get_tracked_keywords: every stored top result", () => {
   it("returns all ten results, so the domains ranking above the site are complete when it ranks 6–10", async () => {
     await db.execute(sql`insert into seo_tracked_keywords (query) values ('argo cd sync waves')`);
     const top = Array.from({ length: 10 }, (_, i) => ({ position: i + 1, domain: i === 7 ? "jithendar.com" : `site${i + 1}.example`, url: `https://${i === 7 ? "jithendar.com" : `site${i + 1}.example`}/p`, title: `Result ${i + 1}` }));
-    await db.execute(sql`insert into seo_serp_ranks (query, checked_on, location_code, language_code, position, url, ai_overview, top_results) values ('argo cd sync waves', current_date - 1, 2356, 'en', 8, 'https://jithendar.com/p', false, ${JSON.stringify(top)}::jsonb)`);
+    await db.execute(sql`insert into seo_serp_ranks (query, checked_on, location_code, language_code, position, url, ai_overview, top_results) values ('argo cd sync waves', current_date - 1, 2840, 'en', 8, 'https://jithendar.com/p', false, ${JSON.stringify(top)}::jsonb)`);
     const serp = await serpHistory(["argo cd sync waves"]);
     expect(serp.get("argo cd sync waves")!.latest!.top).toHaveLength(10);
     const r = (await data("tracked-keywords", new URLSearchParams())) as { rows: { google: { position: number; top: { position: number; domain: string }[] } }[] };

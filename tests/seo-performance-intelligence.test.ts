@@ -209,8 +209,8 @@ describe("data freshness", () => {
 describe("strategy facts (seo_strategist_flow's data)", () => {
   it("numbers its facts and marks DataForSEO numbers as estimates, live ranks as actual, gaps as missing", async () => {
     await seedSearchConsole();
-    await db.execute(sql`insert into seo_keyword_metrics (query, location_code, language_code, search_volume, keyword_difficulty, cpc, main_intent) values (${QUERY}, 2356, 'en', 1300, 35, 1.2, 'informational')`);
-    await db.execute(sql`insert into seo_serp_ranks (query, checked_on, location_code, language_code, position, url) values (${QUERY}, '2026-12-05', 2356, 'en', 7, ${url("cert")})`);
+    await db.execute(sql`insert into seo_keyword_metrics (query, location_code, language_code, search_volume, keyword_difficulty, cpc, main_intent) values (${QUERY}, 2840, 'en', 1300, 35, 1.2, 'informational')`);
+    await db.execute(sql`insert into seo_serp_ranks (query, checked_on, location_code, language_code, position, url) values (${QUERY}, '2026-12-05', 2840, 'en', 7, ${url("cert")})`);
     const d = await strategyData(db, S, NOW);
     expect(d.asOf).toBe("2026-12-04");
     expect(d.periods).toEqual({ current: ["2026-11-07", "2026-12-04"], previous: ["2026-10-10", "2026-11-06"] });
