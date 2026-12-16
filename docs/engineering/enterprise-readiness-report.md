@@ -54,8 +54,8 @@ description.
 | A5 | Successful isolated disaster recovery rehearsal | `npm run rehearsal:report` exit 0 on the real archive restored in namespace `restore-rehearsal` | In code: passes in CI ([KAN-185 merge a8ac433](https://github.com/mrjithendar/moks-cms/commit/a8ac4332184f9877c4c9d3e46af95817fd4e1207)). Archive `jithendar-com-backup-2026-12-16-054642-full.zip` (305 MB, R2) completed and verified 2026-12-16. Real-archive restore not run | Blocked | Owner step O1 |
 | A6 | Verified alert delivery | Owner confirms the admin test alert and the amtool test email; Prometheus lists the moks-cms groups | Code merged ([7abdeac](https://github.com/mrjithendar/moks-cms/commit/7abdeace030a70c6ba8596539772adb69fd6b73c)), cluster rules merged (k8s-deployments #136, #139). Token, terraform apply and test emails not done | Blocked | Owner step O2 |
 | A7 | Historical content reconciliation | Read-only inventory in production with every finding owned and a recommended action | Inventory code deployed (KAN-170, 4468b0a, 10:06 UTC). Read-only reconciliation in production, 11:00 to 11:14 UTC, through the MCP read tools ([tracker, KAN-170 section](enterprise-hardening-progress.md); Jira comment 10291): 112 published, 65 drafts, 127 Git files, 179 active Calendar items, nothing queued or running; owner decisions listed (9 ready Git articles unscheduled, 2 topics published twice, 6 groups of overlapping drafts, 7 items past their slot). The inventory tool itself (`get_editorial_inventory`) was not yet exposed over MCP, so it has not run in production | Open | Owner decisions on each finding (O3); D9 answered; one run of the inventory tool in production |
-| A8 | Human evaluation of 20 technical drafts | 20 AI drafts scored by a person against a written rubric, results recorded | None. No draft has been written since the hardening changes went live, and no rubric or record exists | Open | Owner OK to produce drafts (spends LiteLLM budget) and the owner's review (O10) |
-| A9 | Controlled 72-hour production observation | KAN-178 plan approved by the owner, window run in Human approval only mode, report with real numbers | KAN-178 is To Do. No plan, no window | Blocked | Owner's explicit OK (O11). Must not start from an agent |
+| A8 | Human evaluation of 20 technical drafts | 20 AI drafts scored by a person against a written rubric, results recorded | No draft has been written since the hardening changes went live. Rubric, record table and pass written in [final-acceptance-runbook.md](final-acceptance-runbook.md) step 3; record on KAN-187 | Open | Owner OK to produce drafts (spends LiteLLM budget) and the owner's review (O10) |
+| A9 | Controlled 72-hour production observation | KAN-178 plan approved by the owner, window run in Human approval only mode, report with real numbers | KAN-178 is To Do. Plan for approval written ([72h-validation-plan.md](72h-validation-plan.md)), not approved, not started | Blocked | Owner's explicit OK (O11). Must not start from an agent |
 | B1 | Zero P0 | Same as A2 | See A2 | Fail | See A2 |
 | B2 | Zero unexplained discovery outcomes | Sum of decisions equals raw candidates on every discovery run | Code and tests deployed (KAN-169, ed2d846); no discovery run since: the finder is paused by the owner | Blocked | One owner-approved manual run (O4) |
 | B3 | Zero duplicate publications on retry | Duplicate-address count on published posts; replay tests | Tests pass in CI (Phase 02, D-340). Production reading in Phase 15: the 100 newest posts have no duplicate address. Not re-read since the hardening releases | Open | The KAN-170 reconciliation's duplicate kinds read in production |
@@ -76,7 +76,9 @@ description.
 Stages, in order: Implemented (code on a branch), CI verified (all checks green), Merged, Deployed (rollout finished),
 Production verified (acceptance checked against production with evidence). "Owner" names the owner step that the
 next stage waits on (section 5). Jira status read at 12:55 UTC: every ticket In Review except KAN-178 (To Do) and
-KAN-181 (In Progress); the epic is To Do. No ticket is Done, and none has an open subtask.
+KAN-181 (In Progress); the epic is To Do. No ticket is Done. KAN-181 has two subtasks for final acceptance steps,
+[KAN-186](https://jithendardharmapuri.atlassian.net/browse/KAN-186) (Topic Finder restart) and
+[KAN-187](https://jithendardharmapuri.atlassian.net/browse/KAN-187) (20-draft evaluation), both To Do.
 
 | Req | Key | P | Jira | Highest stage reached | Merge | Next stage waits on |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -282,7 +284,7 @@ until production exercises it.
 Each step is for the owner. No agent runs them. Steps that create content or spend budget need the owner's own
 decision first; they are marked.
 
-**O1. Restore the real archive in isolation (KAN-185, A5).** Full commands are in docs/BACKUPS.md, "Recovery
+**O1. Restore the real archive in isolation (KAN-185, A5).** Runbook step 1 adds the pass and abort. Full commands are in docs/BACKUPS.md, "Recovery
 rehearsal". From a workstation with `kubectl` (production context), `jq`, `openssl`, the AWS CLI with a read-only R2
 profile, `mc`, and a checkout of moks-cms with `npm ci` done:
 1. Step 1 of the runbook: set `ARCHIVE=jithendar-com-backup-2026-12-16-054642-full.zip` and `STARTED=$(date -u +%FT%TZ)`,
@@ -332,7 +334,8 @@ waiting today: 9 Git articles marked ready in the repository but unscheduled in 
 groups of overlapping drafts and 7 items past their slot. Nothing is deleted, regenerated, republished or
 rescheduled for you.
 
-**O4. One manual discovery or validation run (KAN-169, KAN-160).** Creates topics: owner's decision. The finder
+**O4. One manual discovery or validation run (KAN-169, KAN-160).** Creates topics: owner's decision. Runbook step 2,
+KAN-186. The finder
 stays paused. If the owner starts one manual refresh, its Details list every candidate and the counts add up; a
 manual topic that overlaps a published article shows `intent_overlap`.
 
@@ -349,7 +352,7 @@ failed draft (KAN-177) needs the owner's OK. Adding an approved experience (KAN-
 Rulesets → New ruleset → Import a ruleset → `docs/engineering/master-ruleset.json`. Add `e2e (Calendar, six
 widths)` as required once it has stayed green. Then a merge without green checks is refused.
 
-**O7. Brief Drain test (KAN-162).** Owner's OK. Calendar → Emergency control → Drain (with a reason); a manual kickoff
+**O7. Brief Drain test (KAN-162).** Owner's OK. Runbook step 5. Calendar → Emergency control → Drain (with a reason); a manual kickoff
 is refused with 409 and a running run finishes; then set Normal.
 
 **O8. Bring the cluster rules up to 31 (KAN-162, D6).** In k8s-deployments, replace the editorial block at the end
@@ -361,11 +364,11 @@ O2. Agents in this epic open no k8s-deployments pull requests.
 admin Calendar, at 375 px and 1440 px widths; confirm no sideways scroll. Attach two screenshots to KAN-167.
 
 **O10. Human evaluation of 20 technical drafts (A8).** Needs 20 drafts, which spends budget: owner's decision on how
-many runs and the cap. For each draft, score: factual accuracy against its evidence, first-hand claims backed,
-commands and versions correct, originality, images honest. Record the scores on KAN-178 or a new linked subtask.
+many runs and the cap. Rubric, record table, pass and abort: [final-acceptance-runbook.md](final-acceptance-runbook.md),
+step 3. Record the scores on [KAN-187](https://jithendardharmapuri.atlassian.net/browse/KAN-187).
 
-**O11. Approve and start the 72-hour observation (KAN-178, A9).** Must not start without the owner's explicit OK. A
-plan for approval holds: scope (which flows run), a LiteLLM cap, number of topics, success criteria (no auto
+**O11. Approve and start the 72-hour observation (KAN-178, A9).** Must not start without the owner's explicit OK. The
+plan for approval is [72h-validation-plan.md](72h-validation-plan.md) (runbook step 7). It holds: scope (which flows run), a LiteLLM cap, number of topics, success criteria (no auto
 publication, no unexplained discovery outcome, no duplicate publication, no critical blocker bypassed, alerts
 delivered), abort conditions (any of those fails, spend reaches the cap), and the rollback (Emergency control →
 Drain or Stop). Before the window: O2 done, mode set to Human approval only. During: read runs, spend and alerts over
@@ -395,3 +398,6 @@ MCP at fixed times. After: a report with the real numbers on KAN-178.
   (12:51 UTC) reported four new critical cases, reproduced here in both checkers (D12): A1, A2, B1 and B5 Fail.
 - Version 3, 2026-12-16 13:10 UTC, checked on master `f53450e`: release verification added (section 2a); KAN-164 and
   KAN-167 part 2 deployed; Jira statuses re-read and in agreement; D12 (second review's four cases) open.
+- Version 3.1, 2026-12-16 13:50 UTC: the final acceptance steps of the second review's section 6 are prepared, not
+  run, in [final-acceptance-runbook.md](final-acceptance-runbook.md) and [72h-validation-plan.md](72h-validation-plan.md)
+  (D-401); subtasks KAN-186 and KAN-187 created. No criterion changed state.

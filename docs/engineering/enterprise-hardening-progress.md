@@ -650,7 +650,8 @@ Merged: PR [#693](https://github.com/mrjithendar/moks-cms/pull/693), squash comm
 
 ### KAN-178 (26) [Verify] Controlled 72-hour production validation covering the complete editorial lifecycle
 
-Not started.
+Not started. Plan for the owner's approval written: [72h-validation-plan.md](72h-validation-plan.md) (D-401), step 7 of
+[final-acceptance-runbook.md](final-acceptance-runbook.md). The window needs the owner's explicit OK.
 
 ### KAN-181 (27) Measurable enterprise readiness acceptance criteria and final evidence-based readiness report
 
