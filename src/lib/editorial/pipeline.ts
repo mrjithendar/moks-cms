@@ -339,7 +339,7 @@ async function checkImages(db: Db, item: ReadyRow, actor: () => Promise<Actor>, 
   try {
     const [{ createJob }, { defaultPrompt, simpleRequest }] = await Promise.all([import("../media-gen/jobs"), import("../media-gen/simple")]);
     const [post] = rowsOf<{ title: string; description: string }>(await db.execute(sql`select title, description from post where id = ${item.post_id}`));
-    await createJob({ kind: "person", actor: await actor() }, simpleRequest(defaultPrompt(post?.title ?? item.title, post?.description ?? ""), null, { purpose: "featured", postId: item.post_id }));
+    await createJob({ kind: "person", actor: await actor() }, simpleRequest(defaultPrompt(post?.title ?? item.title, post?.description ?? ""), null, { purpose: "featured", postId: item.post_id }), { sitePrompt: true });
     await noteOn(db, item.id, "Cover image requested.");
   } catch (err) {
     await moveTo(item.id, "image_generation_failed", { actor: AUTOMATION, db, from: OPEN_STATES, note: `The cover image could not be requested: ${err instanceof Error ? err.message : String(err)}`.slice(0, 500) });

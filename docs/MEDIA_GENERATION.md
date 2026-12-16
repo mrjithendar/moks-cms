@@ -300,7 +300,11 @@ Phase 09 builds on the draft image pipeline above; the full record is
   terminal or console output, logs, dashboards or metric charts (use the Lab), including a terminal, prompt or monitor
   shown next to commands, logs or metrics and whatever style word comes with it ("stylized" does not exempt it; only
   an icon or motif with no output in it passes), adds the same rule to the site's own
-  article-image prompt, and flags an AI image described as a screenshot.
+  article-image prompt, and flags an AI image described as a screenshot. It also catches other wordings (screengrab,
+  print screen, a written-out command such as `kubectl get pods`, a line chart of latency) and the same requests in
+  Spanish, Portuguese, French, German, Italian, Polish, Russian, Hindi, Chinese, Japanese and Korean. Only prompts the
+  server builds itself skip the check, by a server-side flag (`JobDeps.sitePrompt`); text that looks like the site's
+  cover template is checked like any other prompt.
 - **Editable sources.** Diagrams keep the .drawio file (D-209) and now a Mermaid text written from the same checked
   diagram (`src/lib/diagrams/mermaid.ts`), copied from the review page.
 - **No duplicates across articles.** `src/lib/media-gen/fingerprint.ts` (a 64-bit difference hash with sharp) and the

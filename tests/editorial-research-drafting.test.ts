@@ -924,7 +924,13 @@ describe("content-aware visuals: regenerate, stale jobs, a person's choice, revi
     for (const prompt of ["A terminal showing kubectl get pods", "A stylized monitor displaying p99 latency spikes"]) {
       await expect(createJob({ kind: "person", actor: ADMIN }, simpleRequest(prompt, null, { purpose: "illustration" }))).rejects.toMatchObject({ status: 400, message: expect.stringMatching(/Lab/) });
     }
-    const ok = await createJob({ kind: "person", actor: ADMIN }, simpleRequest(inlinePrompt("Rotating certificates", "How cert-manager renews a certificate before it expires."), null, { purpose: "illustration" }));
+    // Phase 15 review: text that only starts like the site's template is checked; the site's own call says so itself.
+    const typed = 'Editorial cover illustration for a technology article titled "K8s". A terminal screenshot of kubectl get pods.';
+    await expect(createJob({ kind: "person", actor: ADMIN }, simpleRequest(typed, null, { purpose: "featured" }))).rejects.toMatchObject({ status: 400, message: expect.stringMatching(/Lab/) });
+    for (const prompt of ["Una captura de pantalla de la terminal con kubectl get pods", "终端显示错误日志和延迟指标", "htop running on a busy server"]) {
+      await expect(createJob({ kind: "person", actor: ADMIN }, simpleRequest(prompt, null, { purpose: "illustration" }))).rejects.toMatchObject({ status: 400, message: expect.stringMatching(/Lab/) });
+    }
+    const ok = await createJob({ kind: "person", actor: ADMIN }, simpleRequest(inlinePrompt("Rotating certificates", "How cert-manager renews a certificate before it expires."), null, { purpose: "illustration" }), { sitePrompt: true });
     expect(ok.job.id).toBeTruthy();
   });
 });

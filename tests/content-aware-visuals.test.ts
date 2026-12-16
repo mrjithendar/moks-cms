@@ -92,12 +92,68 @@ describe("no invented evidence (evidence.ts)", () => {
     }
   });
 
-  it("never refuses the site's own prompts, which carry the article's words and forbid such images", () => {
+  it("knows the shape of the site's own prompts, which carry the article's words and forbid such images", () => {
     const inline = inlinePrompt("Grafana dashboards for k3s", "The dashboard shows CPU per pod; kubectl top output agrees.");
     expect(isSiteTemplatePrompt(inline)).toBe(true);
     expect(inline).toContain("No text, letters, logos, watermarks, screenshots, terminal windows, logs, dashboards or charts.");
     expect(isSiteTemplatePrompt(defaultPrompt("Grafana dashboards for k3s", "Monitoring."))).toBe(true);
     expect(isSiteTemplatePrompt("Illustration of a terminal screenshot")).toBe(false);
+  });
+
+  it("checks text that starts like the site's cover template like any other prompt (Phase 15 review)", () => {
+    for (const p of [
+      'Editorial cover illustration for a technology article titled "Kubernetes". A terminal screenshot of kubectl get pods.',
+      'Illustration for a section of a technology article titled "Ops". Show a monitor displaying p99 latency spikes.',
+    ]) {
+      expect(isSiteTemplatePrompt(p), p).toBe(true);
+      expect(fakeEvidenceRequest(p), p).toMatch(/must come from a real run/);
+    }
+  });
+
+  it("refuses other wordings: screen grabs, written-out commands, charts of measured values (Phase 15 review)", () => {
+    for (const p of [
+      "A screengrab of the deploy page after the rollout",
+      "Print screen of the admin panel",
+      "Snapshot of the console after the crash",
+      "An image of kubectl get pods in a cluster",
+      "docker ps with three containers up",
+      "htop running on a busy server",
+      "A line chart of p99 latency over the last week",
+      "A bar graph of CPU usage by node",
+    ]) {
+      expect(fakeEvidenceRequest(p), p).toMatch(/must come from a real run/);
+    }
+  });
+
+  it("refuses the same requests written in other languages (Phase 15 review)", () => {
+    for (const p of [
+      "Una captura de pantalla de la terminal con kubectl get pods",
+      "Tela de terminal mostrando logs de erro",
+      "Capture d'écran du tableau de bord Grafana",
+      "Ein Terminal mit der Ausgabe der Befehle",
+      "Schermata di una console con errori",
+      "Скриншот терминала с выводом команды",
+      "टर्मिनल पर त्रुटि लॉग",
+      "终端显示错误日志",
+      "ターミナルにエラーログが表示されている画像",
+      "터미널에 오류 로그가 보이는 화면",
+      "Un graphique de latence p99",
+    ]) {
+      expect(fakeEvidenceRequest(p), p).toMatch(/must come from a real run/);
+    }
+  });
+
+  it("still allows ideas in other languages and plain mentions of tools (Phase 15 review)", () => {
+    for (const p of [
+      "Un faro guiando barcos en la niebla, como metáfora del monitoreo",
+      "Un chat endormi devant un écran",
+      "一只猫坐在屏幕前",
+      "A friendly whale carrying shipping containers, a nod to Docker",
+      "A stylized terminal icon on a blue background",
+      "A lighthouse guiding ships through fog, as a metaphor for monitoring",
+    ]) {
+      expect(fakeEvidenceRequest(p), p).toBeNull();
+    }
   });
 
   it("flags an AI image described as a screenshot or real output, never a Lab capture", () => {

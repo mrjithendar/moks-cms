@@ -132,16 +132,16 @@ describe("one-click generation (D-147)", () => {
   });
 
   it("makes a featured image at 16:9 and an article image at 3:2, each a job of its own type", async () => {
-    const featured = await jobs.createJob(person(author), simpleRequest(defaultPrompt("Ingress on k3s", "How Kong routes traffic."), null, { purpose: "featured" }), await deps());
+    const featured = await jobs.createJob(person(author), simpleRequest(defaultPrompt("Ingress on k3s", "How Kong routes traffic."), null, { purpose: "featured" }), { ...(await deps()), sitePrompt: true });
     expect(featured.job).toMatchObject({ jobType: "featured_image_generation", stage: "queued", request: expect.objectContaining({ size: "1376x768", enhance: false, review: false }) });
     await jobs.finish(featured.job.id, "cancelled");
-    const article = await jobs.createJob(person(author), simpleRequest(inlinePrompt("Ingress on k3s", "Kong routes the requests."), null, { purpose: "illustration" }), await deps());
+    const article = await jobs.createJob(person(author), simpleRequest(inlinePrompt("Ingress on k3s", "Kong routes the requests."), null, { purpose: "illustration" }), { ...(await deps()), sitePrompt: true });
     expect(article.job).toMatchObject({ jobType: "article_image_generation", requestedCount: 1, request: expect.objectContaining({ size: "1264x848" }) });
   });
 
   it("does not let an infographic draft hold an image generation's place", async () => {
     await db.insert(schema.mediaGenerationJob).values({ kind: "infographic", userId: "author", status: "running", prompt: "draft", dedupeKey: "draft-1" });
-    const { job } = await jobs.createJob(person(author), simpleRequest(defaultPrompt("A title", "A summary."), null, { purpose: "featured" }), await deps());
+    const { job } = await jobs.createJob(person(author), simpleRequest(defaultPrompt("A title", "A summary."), null, { purpose: "featured" }), { ...(await deps()), sitePrompt: true });
     expect(job.status).toBe("pending");
   });
 

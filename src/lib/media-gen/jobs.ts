@@ -13,7 +13,7 @@ import { jobLog } from "./job-log";
 import { errorCategory, jobStage, jobTypeOf, type JobType, type Stage } from "./job-types";
 import { mediaCapabilities, type MediaCapabilities } from "./capabilities";
 import { nearestSize, purposeById, type MediaKind, type Preset } from "./catalog";
-import { fakeEvidenceRequest, isSiteTemplatePrompt } from "./evidence";
+import { fakeEvidenceRequest } from "./evidence";
 import { dropCandidates, jobOutputs, keepOutputs, type Decision, type JobRow, type KeptMedia, type OutputRow } from "./service";
 
 /**
@@ -102,7 +102,13 @@ export type JobInput = z.infer<typeof jobInput>;
 export type Starter = { kind: "person"; actor: Actor } | { kind: "flow"; runId: string; flow: string; triggeredBy: string; actor?: string };
 
 type Env = Record<string, string | undefined>;
-export type JobDeps = { env?: Env; caps?: MediaCapabilities; now?: number; dispatch?: (job: JobRow) => Promise<void> };
+/**
+ * `sitePrompt`: the prompt was built on the server by the site's own template from an article (simple.ts
+ * defaultPrompt or inlinePrompt), so the article's words may name kubectl or a dashboard while the template forbids
+ * drawing them. Set only by server code, never from a request body: text that merely starts like the template is
+ * checked like any other prompt.
+ */
+export type JobDeps = { env?: Env; caps?: MediaCapabilities; now?: number; dispatch?: (job: JobRow) => Promise<void>; sitePrompt?: boolean };
 
 const staff = (a: Actor) => a.role === "admin" || a.role === "author";
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
@@ -148,7 +154,7 @@ function articlePrompt(source: string, a: { title: string; description: string |
   return parts.join(" ");
 }
 
-function validate(input: JobInput, caps: MediaCapabilities, article: { title: string } | null): { request: Record<string, unknown>; preset: Preset | null; count: number; size?: string } {
+function validate(input: JobInput, caps: MediaCapabilities, article: { title: string } | null, sitePrompt = false): { request: Record<string, unknown>; preset: Preset | null; count: number; size?: string } {
   const kc = input.kind === "image" ? caps.image : caps.video;
   if (!kc.enabled || !kc.controls) throw new PostError(kc.reason ?? `${input.kind === "image" ? "Image" : "Video"} generation is not available.`, 503);
   const purpose = purposeById(input.purpose);
@@ -157,7 +163,7 @@ function validate(input: JobInput, caps: MediaCapabilities, article: { title: st
   if (input.source === "prompt") {
     if (input.prompt.length < PROMPT_MIN) throw new PostError(`Describe the ${input.kind} in at least ${PROMPT_MIN} characters.`, 400);
     // D-348: screenshots, terminal output, dashboards and metric charts come from a genuine run, never a model.
-    const fake = isSiteTemplatePrompt(input.prompt) ? null : fakeEvidenceRequest(input.prompt);
+    const fake = sitePrompt ? null : fakeEvidenceRequest(input.prompt);
     if (fake) throw new PostError(fake, 400);
   } else if (!article) {
     throw new PostError("Choose the article to start from.", 400);
@@ -244,7 +250,7 @@ async function createJobInSpan(starter: Starter, raw: unknown, deps: JobDeps): P
   const article = input.postId ? await articleOf(input.postId) : input.pageSlug ? await pageOf(input.pageSlug) : null;
   if (input.postId && !article) throw new PostError("That article no longer exists.", 404);
   if (input.pageSlug && !article) throw new PostError("That page no longer exists (save it first).", 404);
-  const { request, preset, count } = validate(input, caps, article);
+  const { request, preset, count } = validate(input, caps, article, deps.sitePrompt === true);
   const now = deps.now ?? Date.now();
   const userId = starter.kind === "person" ? starter.actor.id : null;
   const owner = userId ?? `flow:${starter.kind === "flow" ? starter.runId : ""}`;

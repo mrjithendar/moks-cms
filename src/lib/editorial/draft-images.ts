@@ -365,11 +365,11 @@ async function requestImage(db: Db, item: Item, rowId: string, assetType: AssetT
   try {
     let jobId: string;
     if (assetType === "featured_image") {
-      jobId = (await createJob({ kind: "person", actor }, simpleRequest(defaultPrompt(item.title, item.description, [item.category, ...item.tags.slice(0, 3)]), null, { purpose: "featured", postId: item.post_id }))).job.id;
+      jobId = (await createJob({ kind: "person", actor }, simpleRequest(defaultPrompt(item.title, item.description, [item.category, ...item.tags.slice(0, 3)]), null, { purpose: "featured", postId: item.post_id }), { sitePrompt: true })).job.id;
     } else if (assetType === "technical_diagram") {
       jobId = (await createInfographicJob(actor, { title: item.title, summary: item.description, body: sectionText(section!), focus: section!.heading, format: "drawio" })).job.id;
     } else {
-      jobId = (await createJob({ kind: "person", actor }, simpleRequest(inlinePrompt(item.title, sectionText(section!)), null, { purpose: "illustration", postId: item.post_id }))).job.id;
+      jobId = (await createJob({ kind: "person", actor }, simpleRequest(inlinePrompt(item.title, sectionText(section!)), null, { purpose: "illustration", postId: item.post_id }), { sitePrompt: true })).job.id;
     }
     await db.execute(sql`update seo_draft_images set status = 'requested', job_id = ${jobId}, note = null, updated_at = now() where id = ${rowId}`);
     recordEditorialImage(assetType === "technical_diagram" ? "infographic" : "article", "requested");

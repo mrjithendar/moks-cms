@@ -225,7 +225,7 @@ export async function handOffToCms(draftId: string, db?: Db): Promise<{ handedOf
   if (!r.p_featured_image && !imagesHeld && !topic) {
     try {
       const [{ createJob }, { defaultPrompt, simpleRequest }] = await Promise.all([import("../media-gen/jobs"), import("../media-gen/simple")]);
-      const created = await createJob({ kind: "person", actor }, simpleRequest(defaultPrompt(title || r.p_title, meta || r.p_description), null, { purpose: "featured", postId: r.article_id }));
+      const created = await createJob({ kind: "person", actor }, simpleRequest(defaultPrompt(title || r.p_title, meta || r.p_description), null, { purpose: "featured", postId: r.article_id }), { sitePrompt: true });
       imageJobId = created.job.id;
     } catch (err) {
       log.warn("automatic featured image generation skipped", { operation: "seo_handoff_image", articleId: r.article_id, err });
