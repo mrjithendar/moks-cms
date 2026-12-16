@@ -176,10 +176,34 @@ a calendar item entering a failed step (G-OBS-3), a failed or overdue backup and
 (`docs/BACKUPS.md#alerts`), and flow schedules that miss their start time or fail to start
 (`docs/seo/FLOWS.md#scheduling`). Each also exports gauges with a matching rule in `docs/seo/prometheus-alerts.yml`.
 `SeoLlmBudget80` and `SeoLlmBudgetReached` were removed: nothing emits `seo_llm_budget_used_ratio` since D-110.
+Those seven rules carry the label `delivered_by: web-worker`, and Alertmanager routes that label to its `discard`
+receiver (D-396), so one event sends one email. They still show in Prometheus → Alerts.
 
 Until the 2026-11-04 fix in tools, `TraceSpansLost` never evaluated: Jaeger's refused and failed counters have
 identical labels, so one `rate()` over both failed with "vector cannot contain metrics with the same labelset"
 (Prometheus → Rules showed it as `err`). It now takes one rate per counter, labelled `reason`.
+
+## Testing alert delivery
+
+Two halves, tested separately (D-396):
+
+1. **Site to inbox.** Settings → Email & notifications → Send a test → **Send test alert** (admins only). It builds a
+   synthetic Alertmanager notification (`MoksCmsTestAlert`, severity `test`) and runs it through the same code as
+   `POST /api/alerts/alertmanager`, with the configured token. The answer says what happened: sent (check the
+   editorial alert recipients' inboxes for `[FIRING:1] MoksCmsTestAlert (test)`), the webhook is off
+   (`ALERTMANAGER_WEBHOOK_TOKEN` unset), the token was refused, no mail provider is set up, no recipients are set,
+   or the send failed. Three tests per ten minutes across all admins. Each attempt is audited as `alerts.test`
+   (outcome and status; never the token or an address) and counted in
+   `moks_alertmanager_notifications_total{outcome}` like a real notification.
+2. **Cluster to site.** From the Alertmanager pod: `kubectl -n monitoring exec deploy/alertmanager -- amtool alert add
+   MoksCmsDeliveryTest severity=warning --annotation=summary="Delivery test" --alertmanager.url=http://localhost:9093`.
+   An email arrives after Alertmanager's group wait. If not, the site's log line `alertmanager_notification` shows
+   the outcome: none means Alertmanager never reached the site (Service, network policy), `unauthorized` means the two
+   Secrets hold different tokens, a 404 means the site has no token. Full steps: k8s-deployments,
+   `deploy/minikube/observability/prometheus/README.md`, "Test delivery end to end".
+
+Both need the owner's setup first (the token in both Secrets, `terraform apply`, a site restart). Until then the
+button reports that the webhook is off.
 
 ## Runbooks
 

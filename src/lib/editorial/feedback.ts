@@ -11,6 +11,7 @@ import { TOPIC_FACTORS, TOPIC_WEIGHTS, type TopicFactor } from "./ranking-policy
 import { suggestOutcomeAction, type OutcomeAction, type Overlap } from "./outcome-actions";
 import { aiCitationsByArticle, type ArticleCitations } from "@/lib/seo-intel/ai-citations";
 import { calendarSourceSql } from "./source-sql";
+import { costOverview, lineageRunIdsSql, runCostSql, type CostOverview } from "./costs";
 
 /**
  * The SEO feedback loop (D-156). Every published editorial calendar article gets a `seo_topic_outcomes` row: what was
@@ -162,9 +163,10 @@ export type OutcomeRow = {
 };
 
 /**
- * Model spend on an article, as LiteLLM reported it on the CrewAI flow runs linked to its calendar item or the post
- * (seo_flow_runs.calendar_ids / article_ids): runs that started before publication count as generation, later runs as
- * refresh. Runs not linked to the item (site-wide jobs) are not counted, so this is a floor, never an estimate.
+ * Model spend on an article, as LiteLLM priced it, over the flow runs in its calendar item's lineage (the item, its
+ * topics, its article, its drafts and the runs they started; failed runs and retried attempts included, KAN-159 /
+ * D-394, lib/editorial/costs.ts): runs that started before publication count as generation, later runs as refresh.
+ * Runs not linked to the item (site-wide jobs) are not counted, so this is a floor, never an estimate.
  */
 export type ArticleCost = { generationUsd: number; refreshUsd: number; runs: number };
 
@@ -230,6 +232,9 @@ function group(rows: OutcomeRow[], keysOf: (r: OutcomeRow) => string[]): Group[]
 
 /** The measured published articles (newest first, at most 500), or just one Calendar item's when `calendarId` is given. */
 async function readOutcomeRows(db: Db, calendarId?: string): Promise<OutcomeRow[]> {
+  // KAN-159 (D-394): the item's whole lineage (topics, drafts, child runs) and each run's full cost (retried attempts,
+  // booked calls and Lab research), the same rule as the Calendar item's "AI cost" section (lib/editorial/costs.ts).
+  const runCost = runCostSql("r");
   const only = calendarId ? sql`and o.calendar_id = ${calendarId}` : sql``;
   return rowsOf<Record<string, unknown>>(
     await db.execute(sql`
@@ -237,9 +242,9 @@ async function readOutcomeRows(db: Db, calendarId?: string): Promise<OutcomeRow[
         fr.generation_usd, fr.refresh_usd, fr.cost_runs
       from seo_topic_outcomes o join seo_editorial_calendar c on c.id = o.calendar_id left join post p on p.id = o.post_id and p.deleted_at is null
       left join lateral (
-        select coalesce(sum(r.cost_usd) filter (where r.started_at < o.published_at), 0)::float8 as generation_usd,
-          coalesce(sum(r.cost_usd) filter (where r.started_at >= o.published_at), 0)::float8 as refresh_usd, count(*)::int as cost_runs
-        from seo_flow_runs r where r.calendar_ids @> array[o.calendar_id::text] or r.article_ids @> array[o.post_id::text]) fr on true
+        select coalesce(sum(${runCost}) filter (where r.started_at < o.published_at), 0)::float8 as generation_usd,
+          coalesce(sum(${runCost}) filter (where r.started_at >= o.published_at), 0)::float8 as refresh_usd, count(*)::int as cost_runs
+        from seo_flow_runs r where r.run_id in ${lineageRunIdsSql(sql`o.calendar_id`, sql`o.post_id`)}) fr on true
       -- D-283: a deleted or trashed item, or a deleted post, is no longer counted (its row stays, so a restore brings it back).
       -- D-295: nor an unpublished one, until it is published again.
       where c.status <> 'dropped' and p.id is not null and p.status = 'published' ${only}
@@ -455,6 +460,8 @@ export type ResultsView = {
   options: { sources: string[]; categories: string[]; collections: string[] };
   syncedThrough: FeedbackSummary["syncedThrough"];
   models: TopicModelRow[];
+  /** The period's AI cost by flow, model, crew agent, article and topic, failed work and LiteLLM drift (KAN-159, D-394). */
+  cost: CostOverview;
 };
 
 /**
@@ -518,6 +525,7 @@ export async function resultsView(q: ResultsQuery, now = new Date(), db?: Db): P
     options: { sources: uniq(s.rows.flatMap(sourcesOf)), categories: uniq(s.rows.map(categoryOf)), collections: uniq(s.rows.map((r) => r.collection).filter((c): c is string => !!c)) },
     syncedThrough: s.syncedThrough,
     models: s.models,
+    cost: await costOverview({ days: RESULT_PERIODS.find((p) => p.id === q.period)?.days ?? null, now }, db),
   };
 }
 

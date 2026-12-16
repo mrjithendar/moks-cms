@@ -1043,9 +1043,16 @@ def create_app(container: Container | None = None) -> FastAPI:
         if missing:
             raise HTTPException(503, f"the lab's research mode is off until these are set: {', '.join(missing)}")
         try:
-            return await c.lab.research(question=body.question, run_id=body.run_id, run_hint=body.run_hint, traceparent=request.headers.get("traceparent"))
+            out = await c.lab.research(question=body.question, run_id=body.run_id, run_hint=body.run_hint, traceparent=request.headers.get("traceparent"))
         except LabValidationError as e:
             raise HTTPException(503, str(e)) from e
+        from .lab_research import book_research
+
+        try:  # KAN-159: Lab research's spend in the ledger; a booking failure never loses the research answer
+            await book_research(c.ledger, out, model=c.settings.lab_research_model, run_id=body.run_id)
+        except Exception as e:  # the answer already cost money: report the failure, keep the answer
+            log.warning("lab research cost not booked", extra={"event": "lab_research_not_booked", "run_id": body.run_id, "error": str(e)[:200]})
+        return out
 
     @app.post("/internal/lab/callback/{job_id}")
     async def internal_lab_callback(job_id: str, request: Request) -> dict[str, Any]:

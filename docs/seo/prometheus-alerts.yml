@@ -101,6 +101,8 @@ groups:
         expr: max by (scope) (moks_llm_budget_used_ratio{job="jithendar-com"}) >= 0.8 and max by (scope) (moks_llm_budget_used_ratio{job="jithendar-com"}) < 1
         labels:
           severity: warning
+          # The web worker already emails this event (D-357); Alertmanager does not send it again (D-396).
+          delivered_by: web-worker
         annotations:
           summary: 'LiteLLM budget {{ $labels.scope }} is at {{ $value | humanizePercentage }} of its maximum: at 100% every model call fails'
           runbook_url: 'https://github.com/moks-tech/moks-cms/blob/master/docs/seo/COSTS.md#budget-controls'
@@ -108,6 +110,8 @@ groups:
         expr: max by (scope) (moks_llm_budget_used_ratio{job="jithendar-com"}) >= 1
         labels:
           severity: critical
+          # The web worker already emails this event (D-357); Alertmanager does not send it again (D-396).
+          delivered_by: web-worker
         annotations:
           summary: 'LiteLLM budget {{ $labels.scope }} is spent: LiteLLM refuses model calls until it is raised or reset in LiteLLM'
           runbook_url: 'https://github.com/moks-tech/moks-cms/blob/master/docs/seo/COSTS.md#budget-controls'
@@ -124,6 +128,8 @@ groups:
         for: 5m
         labels:
           severity: warning
+          # The web worker already emails this event (D-357); Alertmanager does not send it again (D-396).
+          delivered_by: web-worker
         annotations:
           summary: 'The web app has not reached the SEO agent for over 10 minutes and uses the legacy path (also when the seo-agent pod is up but unreachable or SEO_AGENT_TOKEN is missing): drafts are not started and scheduled posts publish without the agent (legacy path)'
           runbook_url: 'https://github.com/moks-tech/moks-cms/blob/master/docs/seo/FLOWS.md#agent-outage'
@@ -143,6 +149,8 @@ groups:
         for: 10m
         labels:
           severity: warning
+          # The web worker already emails this event (D-357); Alertmanager does not send it again (D-396).
+          delivered_by: web-worker
         annotations:
           summary: '{{ $value }} flow schedules missed their start time: check the seo-flow-dispatcher CronJob and the agent logs'
           runbook_url: 'https://github.com/moks-tech/moks-cms/blob/master/docs/seo/FLOWS.md#scheduling'
@@ -151,6 +159,8 @@ groups:
         for: 5m
         labels:
           severity: info
+          # The web worker already emails this event (D-357); Alertmanager does not send it again (D-396).
+          delivered_by: web-worker
         annotations:
           summary: '{{ $value }} flow schedules fired but could not start their flow in the last 6 hours (see the schedule error in Settings)'
           runbook_url: 'https://github.com/moks-tech/moks-cms/blob/master/docs/seo/FLOWS.md#scheduling'
@@ -168,6 +178,8 @@ groups:
         for: 30m
         labels:
           severity: warning
+          # The web worker already emails this event (D-357); Alertmanager does not send it again (D-396).
+          delivered_by: web-worker
         annotations:
           summary: 'No backup has completed within its allowed age (36 hours for a daily schedule): see Backups in the admin'
           runbook_url: 'https://github.com/moks-tech/moks-cms/blob/master/docs/BACKUPS.md#alerts'
@@ -176,6 +188,8 @@ groups:
         for: 15m
         labels:
           severity: warning
+          # The web worker already emails this event (D-357); Alertmanager does not send it again (D-396).
+          delivered_by: web-worker
         annotations:
           summary: 'The newest backup run failed after the last successful one: see its error in Backups in the admin'
           runbook_url: 'https://github.com/moks-tech/moks-cms/blob/master/docs/BACKUPS.md#alerts'

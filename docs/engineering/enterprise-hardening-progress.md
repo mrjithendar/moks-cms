@@ -21,7 +21,7 @@ Several agents share master, so migration and decision numbers are reserved per 
 | --- | ------------------------------------------------------------------- | -------- | ---------------------------------------- | ----------------------------------------------------------------------------------------- | ------ | ------ | --- | --------- | --- | -------- | ------------------- |
 | 01  | [KAN-161](https://jithendardharmapuri.atlassian.net/browse/KAN-161) | P0       | 11 (KAN-153); 07 (KAN-149)               | None. Unblocks KAN-164, KAN-175 and KAN-176.                                              | Deployed | KAN-161-polarity-contradictions | [#670](https://github.com/mrjithendar/moks-cms/pull/670) | 695fcdc | Green | 2026-12-16 08:19 UTC | Pending: needs a new crew draft whose evidence contradicts a claim |
 | 02  | [KAN-164](https://jithendardharmapuri.atlassian.net/browse/KAN-164) | P0       | 11 (KAN-153); 08 (KAN-150)               | KAN-161 (shares judge())                                                                  | To Do  |        |     |           |     |          |                     |
-| 03  | [KAN-169](https://jithendardharmapuri.atlassian.net/browse/KAN-169) | P0       | 04 (KAN-146)                             | None. Finder stays paused; verification uses the manual refresh only with owner approval. | Implemented | KAN-169-discovery-decision-accounting | [#674](https://github.com/mrjithendar/moks-cms/pull/674) |           | Pending |          |                     |
+| 03  | [KAN-169](https://jithendardharmapuri.atlassian.net/browse/KAN-169) | P0       | 04 (KAN-146)                             | None. Finder stays paused; verification uses the manual refresh only with owner approval. | Deployed | KAN-169-discovery-decision-accounting | [#674](https://github.com/mrjithendar/moks-cms/pull/674) | ed2d846 | Green | Yes (2026-12-16 08:35 UTC) | Blocked: finder paused by owner |
 | 04  | [KAN-172](https://jithendardharmapuri.atlassian.net/browse/KAN-172) | P0       | 07 (KAN-149)                             | KAN-161 (contradicted verdicts feed corroboration).                                       | To Do  |        |     |           |     |          |                     |
 | 05  | [KAN-175](https://jithendardharmapuri.atlassian.net/browse/KAN-175) | P0       | 07 (KAN-149); 11 (KAN-153)               | KAN-161 and KAN-164.                                                                      | To Do  |        |     |           |     |          |                     |
 | 06  | [KAN-179](https://jithendardharmapuri.atlassian.net/browse/KAN-179) | P0       | 09 (KAN-151)                             | None.                                                                                     | To Do  |        |     |           |     |          |                     |
@@ -37,9 +37,9 @@ Several agents share master, so migration and decision numbers are reserved per 
 | 16  | [KAN-177](https://jithendardharmapuri.atlassian.net/browse/KAN-177) | P1       | 02 (KAN-144)                             | KAN-180 (timeline shows stages).                                                          | To Do  |        |     |           |     |          |                     |
 | 17  | [KAN-180](https://jithendardharmapuri.atlassian.net/browse/KAN-180) | P1       | 03 (KAN-145)                             | KAN-159.                                                                                  | To Do  |        |     |           |     |          |                     |
 | 18  | [KAN-183](https://jithendardharmapuri.atlassian.net/browse/KAN-183) | P1       | 08 (KAN-150)                             | None.                                                                                     | CI verified | claude/project-thread-m5z0e5 | [#669](https://github.com/mrjithendar/moks-cms/pull/669) |           | Green on 379a313 |          | Pending: read skills over MCP after release |
-| 19  | [KAN-159](https://jithendardharmapuri.atlassian.net/browse/KAN-159) | P1       | 15 (KAN-157)                             | None.                                                                                     | To Do  |        |     |           |     |          |                     |
+| 19  | [KAN-159](https://jithendardharmapuri.atlassian.net/browse/KAN-159) | P1       | 15 (KAN-157)                             | None.                                                                                     | In Progress | KAN-159-cost-attribution | [#673](https://github.com/mrjithendar/moks-cms/pull/673) |           | Pending |          |                     |
 | 20  | [KAN-162](https://jithendardharmapuri.atlassian.net/browse/KAN-162) | P1       | 02 (KAN-144); 12 (KAN-154)               | KAN-184 (audit tx).                                                                       | To Do  |        |     |           |     |          |                     |
-| 21  | [KAN-165](https://jithendardharmapuri.atlassian.net/browse/KAN-165) | P1       | 15 (KAN-157)                             | Owner steps.                                                                              | To Do  |        |     |           |     |          |                     |
+| 21 | [KAN-165](https://jithendardharmapuri.atlassian.net/browse/KAN-165) | P1 | 15 (KAN-157) | Owner steps. | Implemented | claude/project-thread-voetkr | moks-cms#671; k8s-deployments#136 |  |  |  |  |
 | 22  | [KAN-167](https://jithendardharmapuri.atlassian.net/browse/KAN-167) | P1       | 03 (KAN-145); 15 (KAN-157)               | None.                                                                                     | CI verified | KAN-167-responsive-e2e | [#666](https://github.com/mrjithendar/moks-cms/pull/666) |           | [run 49747981900](https://github.com/mrjithendar/moks-cms/actions/runs/49747981900): e2e 18 of 18 passed |          |                     |
 | 23  | [KAN-170](https://jithendardharmapuri.atlassian.net/browse/KAN-170) | P1       | 03 (KAN-145); 02 (KAN-144)               | None.                                                                                     | To Do  |        |     |           |     |          |                     |
 | 24  | [KAN-173](https://jithendardharmapuri.atlassian.net/browse/KAN-173) | P2       | 14 (KAN-156)                             | KAN-159.                                                                                  | To Do  |        |     |           |     |          |                     |
@@ -117,12 +117,13 @@ Not started.
 
 ### KAN-169 (03) Explain every rejected topic and zero-result discovery run with complete candidate decision accounting
 
-Implemented on branch KAN-169-discovery-decision-accounting, draft PR [#674](https://github.com/mrjithendar/moks-cms/pull/674). Decision D-378, migration 0111 (rollback in src/db/rollback/0111_discovery_decisions.down.sql).
+Merged and deployed from branch KAN-169-discovery-decision-accounting, PR [#674](https://github.com/mrjithendar/moks-cms/pull/674). Decision D-378, migration 0111 (rollback in src/db/rollback/0111_discovery_decisions.down.sql).
 
 - What changed: every raw candidate gets one decision (created, merged_into, duplicate_of, seen_before, already_covered, no_demand, unusable, over_cap, source_error) with its rule, stored in seo_discovery_decisions in the same transaction as the candidates and idempotent on (run_id, candidate_key). A signed accounting check fails the run as accounting_error and raises seo_discovery_accounting_errors_total (alert SeoDiscoveryAccountingError). Zero-result runs say why per source. Calendar → Discovery run details list every candidate grouped by decision, paged on the server. MCP run views carry per-reason counts. 30-day retention in the existing cleanup tick.
 - Tests run locally: web vitest 3505 passed, 1 skipped; seo-agent pytest 1966 passed, 28 skipped; ruff, mypy, tsc, eslint, build, build-alerts --check and docs:check clean. Browser e2e not run locally (no browser in the sandbox).
-- CI: pending on #674.
-- Deployment and production check: not yet. The topic finder stays paused by the owner; verification waits for the owner's next manual run.
+- CI: all checks green on #674 (moks-cms run 49750235052, repository checks 49750235097). Merged as ed2d846 after rechecking migration 0111 and D-378 on master.
+- Deployment: release run 49752064537 published the website and crews images; rollout finished 2026-12-16 08:35 UTC.
+- Production check: blocked. The topic finder stays paused by the owner; verification waits for the owner's next manual run (its Details should list every candidate and the counts add up).
 - Risks: an older web app ignores the new fields and an older seo-agent sends no decisions (the check is then skipped), so either deploy order is safe.
 
 ### KAN-172 (04) Source credibility scoring and mandatory evidence validation
@@ -240,7 +241,16 @@ Not started.
 
 ### KAN-159 (19) Read-only AI cost attribution per article, topic, crew, flow, model and failed execution
 
-Not started.
+In Progress: implemented, draft PR [#673](https://github.com/mrjithendar/moks-cms/pull/673) on branch
+`KAN-159-cost-attribution`, CI pending. Not merged, not deployed, not production verified.
+
+- Decision D-394, migration 0117 (two partial indexes, rollback in `src/db/rollback/`).
+- `src/lib/editorial/costs.ts`: a run's cost is max(own record incl. earlier attempts, booked calls); an article's
+  cost covers its lineage (item, topics, post, drafts, child runs), failed runs included. Calendar item and Results
+  each gain an expandable "AI cost" section. Lab research is booked in `seo_llm_usage`. Daily read-only drift
+  against LiteLLM spend (`moks_llm_cost_drift_*`). No budget changes.
+- Local: full vitest 3503 passed; seo-agent pytest 1957 passed; typecheck, lint, ruff, mypy, docs:check pass.
+- Production verification (read-only, after deploy): one article's AI cost against MCP `get_llm_usage`.
 
 ### KAN-162 (20) Centralized editorial emergency controls: pause, resume, queue management, graceful draining and human-approval-only mode
 
@@ -248,7 +258,24 @@ Not started.
 
 ### KAN-165 (21) [Verify] Production monitoring: Prometheus rules, Alertmanager, notification delivery test and GitHub required checks
 
-Not started.
+Decision D-396. No migration. Status: Implemented; delivery not verified in production until the owner steps below.
+
+- **Site (moks-cms).** Settings → Email & notifications → Send a test → Send test alert: a synthetic Alertmanager
+  payload through the webhook's own code path with the configured token; admin only, three per ten minutes, audited
+  as `alerts.test`, token never logged. It names the failure: webhook off, token mismatch, no mail provider, no
+  recipients, send failed. `tests/master-ruleset.test.ts` checks every required check in `master-ruleset.json` is a
+  job a pull-request workflow reports. The seven rules the worker already emails carry `delivered_by: web-worker`.
+- **Cluster (k8s-deployments#136).** The 29 editorial rules appended to `alerts.yml` (78 rules, promtool SUCCESS),
+  Alertmanager routes `delivered_by="web-worker"` to `discard`, promtool rule tests for five rules, promtool in CI,
+  README "Test delivery end to end".
+  KAN-169 (#674) added a 30th rule, `SeoDiscoveryAccountingError`, after #136 merged; the cluster copy needs it
+  added in a follow-up k8s-deployments pull request (the owner merges cluster changes).
+- **Owner steps (not done here).** 1. The same long random token in Secrets `monitoring/alertmanager-webhook` and
+  `jithendar/jithendar-com-alertmanager`. 2. `terraform apply` of minikube-infrastructure (applies Alertmanager, the
+  29 rules and the discard route). 3. Restart the site. 4. Send test alert in the admin, and the amtool test from the
+  Alertmanager pod; confirm both emails. 5. Prometheus → Alerts lists the `moks-cms-*` groups. 6. Import
+  `docs/engineering/master-ruleset.json` as a ruleset on master.
+- **Not run here.** Playwright (no browser in the sandbox); helm-based tests run in CI only.
 
 ### KAN-167 (22) [Verify] Responsive browser testing and end-to-end editorial workflow testing on mobile and desktop
 

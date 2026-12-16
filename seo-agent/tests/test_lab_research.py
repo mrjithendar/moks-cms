@@ -280,3 +280,59 @@ def test_a_research_run_reports_its_tokens_and_cost() -> None:
     assert old["usage"] == {} and research_cost(old) == (0.02, {})
     assert research_cost({"cost_usd": None}) == (0.0, {}) and research_cost({"cost_usd": float("nan")}) == (0.0, {}) and research_cost({"cost_usd": True}) == (0.0, {})
     assert cli_usage({"input_tokens": -5, "output_tokens": "9", "cache_read_input_tokens": True}) == {}
+
+
+async def test_a_research_run_is_booked_in_the_ledger_once_with_its_flow_run() -> None:
+    """KAN-159 (D-394): Lab research's LiteLLM spend lands in seo_llm_usage with the flow run, so an article's cost and
+    the daily drift against LiteLLM include it. The cost is the CLI's (LiteLLM's prices), never estimated. A failed run
+    that spent is booked as an error; a run that never started (no cost, no tokens) books nothing."""
+    from app.lab_research import book_research
+    from app.llm import MemorySpendStore, UsageLedger
+
+    store = MemorySpendStore()
+    ledger = UsageLedger(store)
+    answered = {"status": "answered", "cost_usd": 0.42, "usage": {"input_tokens": 6000, "output_tokens": 1000, "cache_read_tokens": 40000}}
+    assert await book_research(ledger, answered, model="lab-research", run_id="run-1") == pytest.approx(0.42)
+    row = store.rows[0]
+    assert (row["purpose"], row["model"], row["run_id"], row["agent"], row["outcome"], row["error_code"]) == ("lab_research", "lab-research", "run-1", "lab_research", "ok", None)
+    assert (row["cost_usd"], row["input_tokens"], row["output_tokens"], row["cache_read_tokens"]) == (pytest.approx(0.42), 6000, 1000, 40000)
+
+    failed = {"status": "failed", "cost_usd": 0.1, "usage": {"input_tokens": 900}}
+    assert await book_research(ledger, failed, model="lab-research", run_id="run-2") == pytest.approx(0.1)
+    assert (store.rows[1]["outcome"], store.rows[1]["error_code"]) == ("error", "lab_research_failed")
+
+    never_started = {"status": "failed", "exit_code": 124, "cost_usd": None, "usage": {}}
+    assert await book_research(ledger, never_started, model="lab-research", run_id="run-3") == 0.0
+    weird = {"status": "answered", "cost_usd": float("nan"), "usage": {"input_tokens": True}}
+    assert await book_research(ledger, weird, model="lab-research", run_id="run-4") == 0.0
+    assert len(store.rows) == 2
+
+
+async def test_research_outside_a_crew_cap_is_still_booked_and_a_refused_one_is_not() -> None:
+    """KAN-159 failure cases: Lab research a flow asks for outside any crew's token cap is booked like any other run
+    (the endpoint books every run it does); a crew's tool refuses over its cap before the lab is asked, so nothing is
+    spent and nothing is booked."""
+    from app.crews.common import CrewRun
+    from app.lab_research import book_research
+    from app.llm import MemorySpendStore, UsageLedger
+
+    store = MemorySpendStore()
+    ledger = UsageLedger(store)
+
+    async def ask(q: str) -> dict[str, Any]:  # what the endpoint does: research, then book
+        out = {"status": "answered", "cost_usd": 0.3, "usage": {"input_tokens": 9000, "output_tokens": 2000}, "sources": []}
+        await book_research(ledger, out, model="lab-research", run_id="run-9")
+        return out
+
+    reset = LAB_RESEARCH.set(ask)
+    try:
+        ctx = ToolContext(None, None, ())
+    finally:
+        LAB_RESEARCH.reset(reset)
+    await ctx.lab_research("No crew cap here: a flow step asked directly")
+    assert len(store.rows) == 1 and store.rows[0]["run_id"] == "run-9"
+    run = CrewRun(max_tokens=10_000)
+    ctx.crew_run = run
+    await ctx.lab_research("First under the cap")
+    assert "lab_research_refused" in await ctx.lab_research("Over the cap now")
+    assert len(store.rows) == 2  # the refused call cost nothing and booked nothing
