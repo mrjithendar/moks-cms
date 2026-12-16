@@ -495,7 +495,7 @@ async def test_a_refused_event_is_recorded_and_not_tried_again() -> None:
     runner, store, _script, _now = make(CHAIN)
 
     class Off:
-        async def check(self, name: str) -> None:
+        async def check(self, name: str, *, child: bool = False) -> None:
             if name == "b_flow":
                 raise RunError(409, "b_flow is switched off in the admin")
 
