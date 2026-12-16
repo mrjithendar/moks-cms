@@ -39,6 +39,7 @@ Standard library plus the lab's own redaction; the demo script imports it too.
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import re
 from collections.abc import Iterable, Mapping
@@ -185,6 +186,70 @@ def classify(*, transcript_outcome: str | None, lab_class: str | None, exit_stat
     return "environment_unavailable", "the lab did not run it"
 
 
+# Lab attestation (Phase 15 review follow-up): the checksum above is unkeyed, so anyone who can store a record can
+# compute it. A pass shown to readers needs the lab manager's own signature over what it ran.
+ATTESTATION_VERSION = 1
+_ATTESTATION_CONTEXT = b"moks-cms/lab-attestation v1"
+# KAN-126 session tags, which the published article does not have (moks-cms reverify.ts TAG_LINE / TAG_TRAILING).
+_TAG_LINE_RE = re.compile(r"^[ \t]*#[ \t]*lab:(?:session|background|wait|export)\b.*$")
+_TAG_TRAILING_RE = re.compile(r"[ \t]+#[ \t]*lab:(?:session|background|wait|export)\b.*$")
+_BLOCK_LINE_RE = re.compile(r"^[ \t]*#[ \t]*lab:block=(\d+)[ \t]*$", re.M)
+
+
+def attestation_key(agent_token: str) -> bytes:
+    """The lab manager's signing key: HMAC-SHA256 of the agent token with a fixed context; b"" without a token.
+
+    Only the seo-agent and the web app hold SEO_AGENT_TOKEN; flow-run pods, which build and post records, do not
+    (execution/lab.py lab_run_token). Rotating the token retires every earlier attestation."""
+    return hmac.new(agent_token.encode(), _ATTESTATION_CONTEXT, hashlib.sha256).digest() if agent_token else b""
+
+
+def command_digest(command: str) -> str:
+    """sha256 of a command as readers see it: session tag lines and trailing tags removed, each line trimmed, blank
+    lines dropped, joined with newlines. moks-cms verification-summary.ts computes the same from `shownLines`."""
+    lines = [_TAG_TRAILING_RE.sub("", ln).strip() for ln in str(command or "").split("\n") if not _TAG_LINE_RE.match(ln)]
+    return hashlib.sha256("\n".join(ln for ln in lines if ln).encode()).hexdigest()
+
+
+def _canonical(value: Any) -> bytes:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+
+
+def attest_run(key: bytes, *, mode: str, command: str, attest: str, result: Mapping[str, Any], at: str) -> dict[str, Any] | None:
+    """The lab manager's signed statement of what one run ran and how each part exited; None without a key.
+
+    `command` is what the lab ran. A session (`# lab:block=N` lines) gets one item per block, with that block's exit
+    code from the pod's per-block results. Any other run gets one item: `attest`, the article's own code that the
+    caller wrapped in a script (setup, markers, teardown), when it appears in `command` verbatim; else `command`."""
+    if not key:
+        return None
+    timed_out = bool(result.get("timed_out"))
+    marks = list(_BLOCK_LINE_RE.finditer(command))
+    items: list[dict[str, Any]] = []
+    if marks:
+        per = {b.get("block"): b for b in result.get("blocks") or [] if isinstance(b, Mapping) and isinstance(b.get("block"), int)}
+        for i, m in enumerate(marks):
+            n = int(m.group(1))
+            code = command[m.end() : marks[i + 1].start() if i + 1 < len(marks) else len(command)]
+            b = per.get(n) or {}
+            rc = b.get("exit_code")
+            items.append({"block": n, "command_sha256": command_digest(code), "exit_code": rc if isinstance(rc, int) else None, "timed_out": bool(b.get("timed_out")) or timed_out})
+    else:
+        rc = result.get("exit_code")
+        ran = attest if attest.strip() and attest.strip() in command else command
+        items.append({"block": None, "command_sha256": command_digest(ran), "exit_code": rc if isinstance(rc, int) else None, "timed_out": timed_out})
+    body: dict[str, Any] = {"v": ATTESTATION_VERSION, "mode": mode, "at": at, "items": items}
+    return {**body, "sig": hmac.new(key, _canonical(body), hashlib.sha256).hexdigest()}
+
+
+def verify_attestation(key: bytes, att: Any) -> bool:
+    """The attestation's signature is the lab manager's (same canonical JSON as `attest_run`)."""
+    if not key or not isinstance(att, Mapping) or not isinstance(att.get("sig"), str):
+        return False
+    body = {k: v for k, v in att.items() if k != "sig"}
+    return hmac.compare_digest(hmac.new(key, _canonical(body), hashlib.sha256).hexdigest(), att["sig"])
+
+
 def checksum(record: Mapping[str, Any]) -> str:
     """sha256 over the record's canonical JSON (sorted keys, no spaces), without its own `checksum` field."""
     body = {k: v for k, v in record.items() if k != "checksum"}
@@ -265,6 +330,9 @@ def build_record(
         # job_deleted: the lab manager's delete of the run's Job was accepted; verified: the collector checked that
         # nothing of the run is left (the local demo does). None: not known.
         "cleanup": {k: (cleanup.get(k) if isinstance(cleanup.get(k), bool) else None) for k in ("job_deleted", "verified")},
+        # The lab manager's signed statement of the run (attest_run), copied as it came: the reader's page shows a pass
+        # only when it verifies. None when the lab gave none (no agent token, an older lab, the local demo).
+        "lab_attestation": dict(res["attestation"]) if isinstance(res.get("attestation"), dict) else None,
     }
     rec["checksum"] = checksum(rec)
     return rec

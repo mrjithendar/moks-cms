@@ -13,15 +13,19 @@ from app.execution.verification_record import (
     CATEGORIES,
     NOT_PASSED,
     OUTCOMES,
+    attest_run,
+    attestation_key,
     block_id,
     build_record,
     category_of,
     checksum,
     classify,
+    command_digest,
     digest_only,
     expire,
     sanitize,
     summary,
+    verify_attestation,
     verify_checksum,
 )
 from tests.conftest import FakeWebApp
@@ -129,14 +133,65 @@ def test_shared_fixture_is_a_record_this_code_builds() -> None:
     stored = json.loads(FIXTURE.read_text(encoding="utf-8"))
     assert verify_checksum(stored)
     assert stored["duration_s"] == 2.0 and "✓" in stored["output"]
+    cmd = "pg_restore --list shop.dump"
+    res: dict[str, Any] = {"exit_code": 0, "environment": {"image_digest": "sha256:" + "c" * 64, "arch": "arm64", "emulated": False}, "cleanup": {"job_deleted": True}}
+    res["attestation"] = attest_run(attestation_key("fixture-agent-token"), mode="sandbox", command="set -e\n" + cmd + "\n", attest=cmd, result=res, at="2026-12-15T10:00:00+00:00")
     rebuilt = build_record(
-        article_id="post-1", revision_id="draft-1", block=2, lang="bash", mode="sandbox", command="pg_restore --list shop.dump",
+        article_id="post-1", revision_id="draft-1", block=2, lang="bash", mode="sandbox", command=cmd,
         transcript={"outcome": "passed", "exit_code": 0, "stdout": "; Archive créé ✓\n; Format: CUSTOM\n", "stderr": "", "seconds": 2},
-        lab_class=None, exit_ok=True, expected="exit 0",
-        result={"exit_code": 0, "environment": {"image_digest": "sha256:" + "c" * 64, "arch": "arm64", "emulated": False}, "cleanup": {"job_deleted": True}},
+        lab_class=None, exit_ok=True, expected="exit 0", result=res,
         tool_versions={"pg_restore": "17.2"}, conditions=["PostgreSQL 17 in a container"], verified_at="2026-12-15T10:00:00+00:00",
     )
     assert rebuilt == stored
+    assert verify_attestation(attestation_key("fixture-agent-token"), stored["lab_attestation"])
+
+
+KEY = attestation_key("agent-token-" + "x" * 30)
+
+
+def test_attestation_signs_what_the_lab_ran() -> None:
+    """Phase 15 review follow-up: the unkeyed checksum can be recomputed by anyone who stores a record; the lab
+    manager's signature cannot without the agent token."""
+    att = attest_run(KEY, mode="sandbox", command="pg_dump -Fc shop > shop.dump", attest="", result={"exit_code": 0}, at="2026-12-16T00:00:00+00:00")
+    assert att is not None and verify_attestation(KEY, att)
+    assert att["items"] == [{"block": None, "command_sha256": command_digest("pg_dump -Fc shop > shop.dump"), "exit_code": 0, "timed_out": False}]
+    # Another key, or any change, fails.
+    assert not verify_attestation(attestation_key("someone-else"), att)
+    for change in ({"mode": "k3s-ro"}, {"at": "2027-01-01T00:00:00+00:00"}, {"items": [{**att["items"][0], "exit_code": 1}]}):
+        assert not verify_attestation(KEY, {**att, **change})
+    assert not verify_attestation(KEY, {k: v for k, v in att.items() if k != "sig"})
+    assert not verify_attestation(b"", att)
+    # No agent token, no attestation (fail closed).
+    assert attest_run(b"", mode="sandbox", command="true", attest="", result={"exit_code": 0}, at="x") is None
+    assert attestation_key("") == b""
+
+
+def test_attestation_names_the_articles_code_inside_a_script_and_each_session_block() -> None:
+    script = "__lab_log=$(mktemp)\nIFS= read -r -d '' __lab_step <<'T' || true\npsql -c 'select 1'\nT\nexit 0\n"
+    att = attest_run(KEY, mode="sandbox", command=script, attest="psql -c 'select 1'  \n", result={"exit_code": 0}, at="t")
+    assert att is not None and att["items"][0]["command_sha256"] == command_digest("psql -c 'select 1'")
+    # Code that is not in the script is not attested: the script itself is.
+    other = attest_run(KEY, mode="sandbox", command=script, attest="rm -rf /", result={"exit_code": 0}, at="t")
+    assert other is not None and other["items"][0]["command_sha256"] == command_digest(script)
+    session = "# lab:block=1\n# lab:session=pg\ncreatedb shop\n# lab:block=3\npsql shop -c 'select 1'  # lab:session=pg"
+    res = {"exit_code": 1, "blocks": [{"block": 1, "exit_code": 0}, {"block": 3, "exit_code": 2, "timed_out": True}]}
+    s = attest_run(KEY, mode="sandbox", command=session, attest="", result=res, at="t")
+    assert s is not None and s["items"] == [
+        {"block": 1, "command_sha256": command_digest("createdb shop"), "exit_code": 0, "timed_out": False},
+        {"block": 3, "command_sha256": command_digest("psql shop -c 'select 1'"), "exit_code": 2, "timed_out": True},
+    ]
+
+
+def test_command_digest_ignores_session_tags_indentation_and_blank_lines() -> None:
+    assert command_digest("# lab:session=x\n  a  \n\n b # lab:export=Y") == command_digest("a\nb")
+    assert command_digest("a\nb") != command_digest("a\nc")
+
+
+def test_record_carries_the_attestation_it_was_given() -> None:
+    att = attest_run(KEY, mode="sandbox", command="sshd -t", attest="", result={"exit_code": 0}, at="t")
+    r = _passed(result={"exit_code": 0, "attestation": att})
+    assert r["lab_attestation"] == att and verify_checksum(r)
+    assert _passed()["lab_attestation"] is None
 
 
 def test_digest_and_block_id() -> None:

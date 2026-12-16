@@ -370,6 +370,33 @@ def test_the_lab_endpoint_alone_accepts_the_lab_run_token() -> None:
         assert client.get("/admin-settings", headers=lab).status_code == 401  # no other endpoint takes it
 
 
+def test_the_lab_endpoint_signs_what_it_ran() -> None:
+    """Phase 15 review follow-up (D-349 addendum): each run's result carries the lab manager's attestation, signed with
+    a key derived from the agent token, which the flow pods that post records do not hold."""
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+
+    from app.execution.verification_record import attestation_key, command_digest, verify_attestation
+    from app.llm import FakeLlm, MemorySpendStore, UsageLedger
+    from app.main import create_app, memory_container
+
+    class Lab:
+        async def run(self, **kw: Any) -> dict[str, Any]:
+            return {"exit_code": 0, "stdout": "ok", "stderr": "", "not_started": kw["command"] == "never"}
+
+    c = memory_container(settings(), llm=FakeLlm(UsageLedger(MemorySpendStore())), web=FakeWebApp())
+    c.lab = Lab()  # type: ignore[assignment]
+    auth = {"Authorization": "Bearer " + "t" * 40}
+    script = "IFS= read -r -d '' __lab_step <<'T' || true\nsshd -t\nT\n"
+    with TestClient(create_app(c)) as client:
+        got = client.post("/internal/lab/run", json={"mode": "sandbox", "command": script, "attest": "sshd -t"}, headers=auth).json()
+        never = client.post("/internal/lab/run", json={"mode": "sandbox", "command": "never"}, headers=auth).json()
+    att = got["attestation"]
+    assert verify_attestation(attestation_key("t" * 40), att)
+    assert att["mode"] == "sandbox" and att["items"] == [{"block": None, "command_sha256": command_digest("sshd -t"), "exit_code": 0, "timed_out": False}]
+    assert "attestation" not in never  # nothing ran, nothing to sign
+
+
 async def test_a_run_pod_without_the_agent_token_gets_its_commands_run(web: FakeWebApp, monkeypatch: pytest.MonkeyPatch) -> None:
     """The flow-run pod has the callback token only (no SEO_AGENT_TOKEN): its lab calls reach the real endpoint."""
     pytest.importorskip("fastapi")
@@ -396,6 +423,14 @@ async def test_a_run_pod_without_the_agent_token_gets_its_commands_run(web: Fake
     await flow.verify()
     assert [r["command"] for r in runs] == ["sshd -t", "ssh-keygen -l -f key.pub"]
     assert flow.state.document["fact_check_flags"] == []
+    # The records the flow pod builds carry the lab manager's attestation, which the pod could not have made itself.
+    from app.execution.verification_record import attestation_key, command_digest, verify_attestation
+
+    recs = flow.state.document["verification_records"]
+    assert [r["command"] for r in recs] == ["sshd -t", "ssh-keygen -l -f key.pub"]
+    for r in recs:
+        assert verify_attestation(attestation_key(c.settings.agent_token), r["lab_attestation"])
+        assert r["lab_attestation"]["items"][0]["command_sha256"] == command_digest(r["command"])
 
 
 async def test_no_marked_command_says_why_nothing_ran(web: FakeWebApp, caplog: pytest.LogCaptureFixture) -> None:

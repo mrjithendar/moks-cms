@@ -87,3 +87,26 @@
 - **Not changed.** No migration, no new field, no model call. Stored records are not rewritten: an old record with a
   wrong checksum simply stops showing as passed.
 - **Rollback.** Revert the commit; nothing stored changes.
+
+## Addendum: a pass needs the lab's signature (Phase 15 review follow-up)
+
+- **Problem.** After #629 the page checked each record's checksum, but the checksum is unkeyed: anyone who can store a
+  record (the draft document, the `git_lab_report` callback) can compute it for a made-up pass.
+- **Decision.** The lab manager signs what it ran. `POST /internal/lab/run` adds `attestation` to every result of a
+  run that started: `{v, mode, at, items: [{block, command_sha256, exit_code, timed_out}], sig}`, where `sig` is
+  HMAC-SHA256 over the canonical JSON of the rest, keyed with `attestation_key(SEO_AGENT_TOKEN)` (HMAC of the token
+  with a fixed context). Flow-run pods, which build and post records, have no agent token (they call the lab with the
+  derived lab run token), so they can carry an attestation but not make one. A session run gets one item per
+  `# lab:block=N` block with that block's exit code; a script-wrapped block names the article's own code (`attest`,
+  accepted only when it appears in the script verbatim). `command_sha256` is over the command as readers see it
+  (session tags out, lines trimmed, blanks dropped), the same on both sides. The record keeps it as
+  `lab_attestation`. The web app derives the same key from its own SEO_AGENT_TOKEN and shows a stored `passed` only
+  when the signature verifies, the mode matches, and an item for this command (and block) exited 0 without a timeout;
+  the pass is dated by the attestation's `at`. Anything else shows as *Needs a person to check*.
+- **Limits.** The signature covers what ran and its exit code, not the record's output text or an expected-output
+  match (the flow decides that); a should-fail block (expected non-zero exit) is not shown as passed. The weekly
+  re-verification can still refresh an attested pass's date. Rotating SEO_AGENT_TOKEN retires every attestation until
+  the next lab run.
+- **Not changed.** No migration, no new secret (the key is derived from an existing one). Records stored before this
+  change have no attestation and stop showing as passed until their article's next lab run or re-verification.
+- **Rollback.** Revert the commit: older code ignores `attest` and `lab_attestation`.
