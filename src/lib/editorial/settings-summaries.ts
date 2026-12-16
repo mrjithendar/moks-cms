@@ -37,7 +37,7 @@ const SUMMARIES: Record<string, () => Promise<string>> = {
   },
   "stuck-alerts": async () => {
     const s = await getStuckSettings();
-    return s.afterHours === null ? "Off: no threshold set" : `Stuck after ${s.afterHours} h · email ${onOff(s.email)}`;
+    return `${s.afterHours === null ? "Stuck list off: no threshold set" : `Stuck after ${s.afterHours} h · email ${onOff(s.email)}`} · failure email ${onOff(s.failedEmail)}`;
   },
   "research-checks": async () => {
     const s = await getResearchSettings();

@@ -10,11 +10,13 @@ import { STUCK_AFTER_HOURS_MAX, STUCK_AFTER_HOURS_MIN, type StuckSettings } from
 /**
  * Editorial → Editorial Settings → Publishing → Editorial Notifications → Stuck items (D-192): after how many hours an item sitting in a failed or a waiting
  * step is listed on the calendar and its Pipeline, and whether the alert recipients are emailed. Both start off.
+ * The email as soon as an item fails (Phase 02, G-OBS-3) starts on.
  */
 export function StuckAlertsCard({ initial, recipients }: { initial: StuckSettings; recipients: number }) {
   const router = useRouter();
   const [hours, setHours] = useState(initial.afterHours?.toString() ?? "");
   const [email, setEmail] = useState(initial.email);
+  const [failedEmail, setFailedEmail] = useState(initial.failedEmail);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string; issues?: string[] } | null>(null);
 
@@ -24,7 +26,7 @@ export function StuckAlertsCard({ initial, recipients }: { initial: StuckSetting
     setMsg(null);
     try {
       const afterHours = hours.trim() === "" ? null : Number(hours);
-      const res = await fetch("/api/admin/editorial/stuck-alerts", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ afterHours, email }) });
+      const res = await fetch("/api/admin/editorial/stuck-alerts", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ afterHours, email, failedEmail }) });
       const data = (await res.json().catch(() => ({}))) as { error?: string; issues?: string[] };
       if (!res.ok) setMsg({ ok: false, text: data.error ?? `Request failed (${res.status})`, issues: data.issues });
       else {
@@ -55,6 +57,15 @@ export function StuckAlertsCard({ initial, recipients }: { initial: StuckSetting
               Also email the editorial alert recipients
               <span className="block text-fg-muted">
                 Once for each item that becomes stuck, one message listing the new ones, to the draft digest and report recipients (Settings → Email &amp; notifications){recipients ? ` (${recipients} now)` : " (none set yet)"}, through the email provider (Settings → Integrations → Email delivery). Needs a number above.
+              </span>
+            </span>
+          </label>
+          <label className="flex items-start gap-2 text-sm text-fg">
+            <input type="checkbox" checked={failedEmail} onChange={(e) => setFailedEmail(e.target.checked)} className="mt-1" />
+            <span>
+              Email as soon as an item fails
+              <span className="block text-fg-muted">
+                One message when items enter a failed step (research, writing, images, validation, or publishing after its last attempt), with the reason and a link, to the same recipients. Does not need a number above.
               </span>
             </span>
           </label>
