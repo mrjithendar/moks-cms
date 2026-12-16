@@ -276,7 +276,7 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 ## Phase 06: Intelligent editorial scheduling
 
 - **Phase name:** Intelligent editorial scheduling
-- **Status:** Deployed (follow-up #610 in review)
+- **Status:** Deployed
 - **Original requirements:** Scheduling that respects the owner's per-run cap on the web side as well as the agent
   (code default 5, live setting 1), a per-run total, a spend guard for "all valid topics", and the 7-topic test
   (Phase 01 row 17). The owner's Phase 06 brief adds editorial strategies, category diversity and a reason for every
@@ -289,14 +289,16 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 - **Outstanding requirements:** None in code. With the topic finder off in production the hourly reconsideration of
   the valid backlog does not run (validation and manual runs still schedule).
 - **Related PR numbers:** #594 (merged 2026-12-16 01:44 UTC); #610 (follow-up: a news job's story shows as News desk on the
-  Calendar, owned by the job's author; in review)
-- **Commit SHA:** 0c150034 (#594 squash merge)
+  Calendar, owned by the job's author; merged 2026-12-16 02:34 UTC)
+- **Commit SHA:** 0c150034 (#594 squash merge); 0e372757 (#610)
 - **Tests executed:** vitest editorial-topic-flows (41), research-drafting, calendar-leftovers, topic-lifecycle;
   seo-agent pytest; typecheck; eslint.
-- **CI status:** #594: every check passed on its last head (cfdbe551, runs 49693895827 and 49693895773).
+- **CI status:** #594: every check passed on its last head (cfdbe551, runs 49693895827 and 49693895773). #610: every
+  check passed on its last head (69a0b134, run 49701291056 and repository checks 49701291021).
 - **Deployment status:** #594's own release run (49695385669) was cancelled when the next merges queued theirs. It
   went out with the next release: run 49695499592 for #598 built merge commit 8a95ac70 (which contains 0c150034) and
-  passed release website (amd64, arm64), release crews, publish and rollout (rollout finished 01:59 UTC).
+  passed release website (amd64, arm64), release crews, publish and rollout (rollout finished 01:59 UTC). #610 deployed:
+  run 49702723805 passed release website (amd64, arm64), publish and rollout (rollout finished 02:48 UTC).
 - **Production verification:** Release run only; no scheduling run has been read in production since (the topic
   finder is off, so scheduling runs only after validation or by hand).
 - **Remaining risks:** `weights-v2` scores differ from v1 for topics with a Phase 05 opportunity score (they rank
