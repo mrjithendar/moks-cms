@@ -63,7 +63,21 @@
 - **Queued requests and images (intended).** A queued publish request approves the text; images that finish while it
   waits do not withdraw it and publish with it (D-192: a missing image is a wait that clears itself, and the live
   check confirms the published page). A text change still withdraws it.
-- **Not in this change (left open, recorded in the tracker).** Sitemap inclusion, internal-link updates and promotion
-  hand-off in the live check; rollback of a calendar post to an earlier revision as one governed action (today:
-  restore a revision in the editor, which makes the approval stale, then approve and publish it); governance statuses
-  are shown by the API only.
+- **Checks after publication (follow-up, no migration).** The live check of a calendar publication
+  (`verifyPublication`) adds five checks from `src/lib/editorial/after-publish-checks.ts`, stored with the others on
+  `seo_publications.verification` and shown in the publication panel when one fails:
+  `revision` (the post is still published; the version the attempt published is the live one, or the post was edited
+  since, which is reported, not failed), `follow_up` (caches, CDN purge, article index and search engine submission
+  finished: `after_publish_at`; while it has not, the check fails and `publicationSweep` retries the follow-up without
+  publishing again, D-340), `sitemap` (the path is listed by `sitemapEntries`, the source of `/sitemap.xml`; a post
+  that both sitemaps leave out on purpose by the same rule (noindex, canonical elsewhere, redirected or gone, or a
+  publication time still ahead) passes with the reason, and fails only if it is listed anyway), `internal_links` (the
+  links inside `<article>` to `/blog`, `/news` or `/projects` articles all lead to published posts or to a redirect;
+  the count of the weekly internal linking run's suggestions to the post is reported; links from other articles are
+  suggested by that run and applied by a person, so nothing is changed here) and `promotion` (reported, never failed:
+  promotion off, not eligible, opportunities already scored, or picked up by the next promotion run; nothing is
+  posted). A failed check follows the existing retries and the final alert; the post stays published and a person
+  decides. "Check again" re-runs all of them without publishing again.
+- **Not in this change (left open, recorded in the tracker).** Rollback of a calendar post to an earlier revision as
+  one governed action (today: restore a revision in the editor, which makes the approval stale, then approve and
+  publish it); governance statuses are shown by the API only.

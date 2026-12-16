@@ -1049,7 +1049,7 @@ export async function verifyPublication(id: string, opts: VerifyDeps & { attempt
   const now = opts.now ?? new Date();
   const [r] = rowsOf<Row>(
     await db.execute(sql`
-      select sp.id, sp.calendar_id, sp.status, sp.executor, p.collection, p.slug, p.title, p.seo_title, p.seo_description, p.body, p.custom_json_ld, p.members_only, p.preview_percent, p.canonical_url
+      select sp.id, sp.calendar_id, sp.post_id, sp.post_version, sp.status, sp.executor, p.collection, p.slug, p.title, p.seo_title, p.seo_description, p.body, p.custom_json_ld, p.members_only, p.preview_percent, p.canonical_url
       from seo_publications sp join post p on p.id = sp.post_id where sp.id = ${id}`),
   );
   if (!r) throw new PublicationError("Publication attempt not found.", 404, "not_found");
@@ -1067,8 +1067,10 @@ export async function verifyPublication(id: string, opts: VerifyDeps & { attempt
   const s = await getSeoSettings();
   const fetcher = opts.fetcher ?? loopbackFetcher() ?? safeFetcher(origin, { timeoutMs: s.crawler.timeoutMs, maxBytes: s.crawler.maxBytes, maxRedirects: 0 });
   let checks: { key: string; ok: boolean; detail: string }[];
+  let html: string | null = null;
   try {
     const res = await fetcher(url);
+    if (res.status === 200) html = res.body;
     const structured = await expectedStructured({ body: String(r.body ?? ""), custom_json_ld: (r.custom_json_ld as string | null) ?? null, members_only: r.members_only === true, preview_percent: (r.preview_percent as number | null) ?? null }, url);
     checks = verifyHtml(res.body, res.status, res.headers, { url, title: effectiveTitle({ title: String(r.title), description: "", seoTitle: (r.seo_title as string | null) ?? null, seoDescription: null }), structured });
     if (canonical !== url) {
@@ -1080,6 +1082,19 @@ export async function verifyPublication(id: string, opts: VerifyDeps & { attempt
   } catch (e) {
     checks = [{ key: "fetch", ok: false, detail: (e as Error).message.slice(0, 200) }];
   }
+  // What the site does around the page: the revision, the follow-up, the sitemap, links and the promotion hand-off.
+  const { afterPublishChecks } = await import("./after-publish-checks");
+  checks.push(
+    ...(await afterPublishChecks(db, {
+      publicationId: id,
+      postId: String(r.post_id),
+      publishedVersion: (r.post_version as number | null) ?? null,
+      path: `/${String(r.collection)}/${String(r.slug)}`,
+      html,
+      origin: origin.origin,
+      now,
+    })),
+  );
   const ok = checks.every((c) => c.ok);
   const state: Verification["state"] = ok ? "passed" : opts.final ? "failed" : "retrying";
   const delay = VERIFY_DELAYS_MS[Math.min(opts.attempt, VERIFY_DELAYS_MS.length - 1)]!;

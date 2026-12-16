@@ -49,6 +49,9 @@ beforeEach(async () => {
   agentCalls = [];
   agentTakes = false;
   livePage = () => ({ status: 404, body: "" });
+  // The sitemap check reads the site's content from the database, as in production (not the fixture files).
+  vi.stubEnv("CONTENT_DIR", "");
+  (await import("@/lib/content")).invalidateContent();
   Object.assign(process.env, { SEO_ORCHESTRATOR: "crewai", SEO_AGENT_URL: "http://agent.test", SEO_AGENT_TOKEN: "test-token", SITE_URL: "https://jithendar.com", SEO_VERIFY_FETCH_ORIGIN: LIVE });
   await db.insert(schema.user).values([
     { id: "admin", name: "Admin", email: "admin@example.com", role: "admin" },
@@ -525,6 +528,79 @@ describe("publish_flow (calendar mode) through the callbacks", () => {
     const v = await publication.verifyAgain(id, ADMIN);
     expect(v.state).toBe("failed");
     expect(v.checks!.filter((c) => !c.ok).map((c) => c.key).sort()).toEqual(["canonical", "metadata"]);
+  });
+});
+
+describe("checks after publication (D-354): revision, follow-up, sitemap, internal links, promotion", () => {
+  /** Published on time; the live page as served. The checks run a minute after the publication time. */
+  async function published(body = "") {
+    const { id, postId } = await readyItem();
+    await schedule(postId);
+    await posts.publishDuePosts(DUE);
+    const p = rowsOf<{ title: string; collection: string; slug: string; description: string }>(await db.execute(sql`select title, collection, slug, description from post where id = ${postId}`))[0]!;
+    const url = `https://jithendar.com/${p.collection}/${p.slug}`;
+    livePage = () => ({ status: 200, body: goodPage(p.title, url, p.description).replace("<body></body>", `<body><article>${body}</article></body>`) });
+    const check = async () => publication.verifyAgain(id, ADMIN, { now: plus(DUE, 60_000) });
+    const byKey = async () => Object.fromEntries((await check()).checks!.map((c) => [c.key, c]));
+    return { id, postId, path: `/${p.collection}/${p.slug}`, check, byKey };
+  }
+
+  it("pass when the page is in the sitemap, the follow-up ran and the article links only to published articles", async () => {
+    const { check, byKey, path } = await published('<a href="/blog">All posts</a> <a href="https://example.org/x">elsewhere</a>');
+    const v = await check();
+    expect(v.state).toBe("passed");
+    const c = await byKey();
+    expect(c.revision).toMatchObject({ ok: true, detail: expect.stringContaining("is the live one") });
+    expect(c.follow_up).toMatchObject({ ok: true });
+    expect(c.sitemap).toMatchObject({ ok: true, detail: `listed in /sitemap.xml as ${path}` });
+    expect(c.internal_links).toMatchObject({ ok: true, detail: expect.stringContaining("no links to other articles") });
+    expect(c.promotion).toMatchObject({ ok: true, detail: expect.stringContaining("handed to promotion") });
+  });
+
+  it("fail on a link to an article that is not published, and name it", async () => {
+    const { check, byKey } = await published('<a href="/blog/never-published">a draft</a> <a href="https://jithendar.com/news/also-missing/">gone</a>');
+    expect((await check()).state).toBe("failed");
+    expect((await byKey()).internal_links).toMatchObject({ ok: false, detail: expect.stringMatching(/2 articles that are not published: \/blog\/never-published, \/news\/also-missing/) });
+  });
+
+  it("accept a noindex post that the sitemap leaves out on purpose, and say why", async () => {
+    const { postId, byKey } = await published();
+    await db.execute(sql`update post set noindex = true where id = ${postId}`);
+    (await import("@/lib/content")).invalidateContent();
+    const c = await byKey();
+    expect(c.sitemap).toMatchObject({ ok: true, detail: "left out of the sitemap on purpose: the post is marked noindex" });
+    expect(c.promotion).toMatchObject({ ok: true, detail: expect.stringContaining("not handed to promotion") });
+  });
+
+  it("fail while the follow-up has not finished, and pass once the editorial tick finishes it without publishing again", async () => {
+    const { id, postId, check, byKey } = await published();
+    await db.execute(sql`update seo_publications set after_publish_at = null, after_publish_error = 'The CDN purge timed out.' where calendar_id = ${id}`);
+    const c = await byKey();
+    expect(c.follow_up).toMatchObject({ ok: false, detail: expect.stringContaining("The CDN purge timed out.") });
+    expect(c.follow_up!.detail).toContain("without publishing again");
+    const version = (await post(postId)).version;
+    await publication.publicationSweep(plus(DUE, 120_000));
+    expect((await check()).state).toBe("passed");
+    expect((await post(postId)).version).toBe(version);
+    expect((await attempts(id)).filter((a) => a.status === "published")).toHaveLength(1);
+  });
+
+  it("say when the post was edited after the published version", async () => {
+    const { postId, byKey } = await published();
+    await db.execute(sql`update post set version = version + 1 where id = ${postId}`);
+    expect((await byKey()).revision).toMatchObject({ ok: true, detail: expect.stringMatching(/^published version \d+; edited since, version \d+ is live$/) });
+  });
+
+  it("do not list a post whose publication time has not come yet as missing from the sitemap", async () => {
+    const { id } = await published();
+    const v = await publication.verifyAgain(id, ADMIN, { now: plus(DUE, -3_600_000) });
+    expect(v.checks!.find((c) => c.key === "sitemap")).toMatchObject({ ok: true, detail: expect.stringContaining("has not come yet") });
+  });
+
+  it("find the links inside the article to the site's own articles", async () => {
+    const { internalArticleLinks } = await import("@/lib/editorial/after-publish-checks");
+    const html = '<nav><a href="/blog/in-the-menu">menu</a></nav><article><a href="/blog/one">1</a><a href="https://jithendar.com/news/two/?utm=x">2</a><a href="//evil.test/blog/x">3</a><a href="/category/kubernetes">4</a><a href="/blog/one#part">5</a><a href="https://example.org/blog/three">6</a></article>';
+    expect(internalArticleLinks(html, "https://jithendar.com").sort()).toEqual(["/blog/one", "/news/two"]);
   });
 });
 
