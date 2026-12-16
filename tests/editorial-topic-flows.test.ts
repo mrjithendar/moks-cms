@@ -652,3 +652,78 @@ describe("Phase 06: a news job's story on the Calendar", () => {
     expect(await item(r.scheduled[0]!.calendarId)).toMatchObject({ source: "discovery", owner_id: null, news_job: null });
   });
 });
+
+describe("KAN-166: capacity-aware scheduling", () => {
+  const settingsWith = (capacity: Record<string, unknown>, maxPerRun: number | "all" | null = null) => ({ categories: { allowed: [], priorities: {} }, selection: { maxPerRun }, lookupKeywords: false, spreadCategories: false, capacity: { maxOpenDrafts: null, maxRunningDrafts: null, budgetReservePercent: 10, ...capacity } });
+  async function inReview(n: number) {
+    for (let i = 0; i < n; i++) {
+      await db.execute(sql`insert into seo_editorial_calendar (title, status, kind, brief, evidence, pipeline_state) values (${`Draft in review ${i}`}, 'approved', 'editorial_idea', '{}'::jsonb, '[]'::jsonb, 'ready_for_review')`);
+    }
+  }
+
+  it("with as many drafts in review as the limit, schedules nothing and says why (acceptance a)", async () => {
+    const ids = await validTopics(3);
+    await inReview(4);
+    await ranking.saveRankingSettings(settingsWith({ maxOpenDrafts: 4 }), "admin");
+    const cands = await flows.scheduleCandidatesCallback({ runId: "cap-run" }, NOW);
+    expect(cands.capacity).toMatchObject({ cap: 0, limitedBy: "drafts", inputs: { drafts: { review: 4 }, maxOpenDrafts: 4 } });
+    expect(cands.capacity.reason).toMatch(/nothing can be scheduled now: 4 drafts are already open .*4 waiting for review\), at or over your limit of 4/);
+    // The agent selected topics anyway (an older agent): the web side still schedules none, and each topic says why.
+    const r = await commit("cap-run", ids, ids.slice(0, 2));
+    expect(r.scheduled).toEqual([]);
+    expect(r.skipped.map((x) => x.reason)).toEqual([cands.capacity.reason, cands.capacity.reason]);
+    expect((await topic(ids[0]!)).explanation).toContain("Waiting: nothing can be scheduled now: 4 drafts are already open");
+    expect((await topic(ids[0]!)).schedule_claimed_by).toBeNull();
+    expect(r.capacity).toMatchObject({ cap: 0, limitedBy: "drafts" });
+  });
+
+  it("schedules no more than the open-drafts limit leaves room for, the rest wait", async () => {
+    const ids = await validTopics(4);
+    await inReview(1);
+    await ranking.saveRankingSettings(settingsWith({ maxOpenDrafts: 3 }), "admin");
+    const r = await commit("cap-room", ids, ids.slice(0, 4));
+    expect(r.scheduled.map((x) => x.candidateId)).toEqual(ids.slice(0, 2));
+    expect(r.skipped.map((x) => x.candidateId)).toEqual(ids.slice(2, 4));
+    expect((await topic(ids[3]!)).explanation).toContain("Waiting: up to 2 topics in this run, limited by 1 open draft");
+  });
+
+  it("two commits at once never exceed the open-drafts limit (acceptance b, lock test)", async () => {
+    const ids = await validTopics(6);
+    await ranking.saveRankingSettings(settingsWith({ maxOpenDrafts: 2 }, 5), "admin");
+    const [a, b] = await Promise.all([commit("lock-a", ids, ids.slice(0, 3)), commit("lock-b", ids, ids.slice(3, 6))]);
+    expect(a.scheduled.length + b.scheduled.length).toBe(2);
+    const [n] = rowsOf<{ n: number }>(await db.execute(sql`select count(*)::int as n from seo_editorial_calendar where fingerprint like 'topic:%'`));
+    expect(n!.n).toBe(2);
+  });
+
+  it("two commits of one run at once never exceed the owner's cap of 1 (the limit is read under the lock)", async () => {
+    const ids = await validTopics(4);
+    await ranking.saveRankingSettings(settingsWith({}, 1), "admin");
+    const [a, b] = await Promise.all([commit("same-run", ids, [ids[0]!]), commit("same-run", ids, [ids[1]!])]);
+    expect(a.scheduled.length + b.scheduled.length).toBe(1);
+  });
+
+  it("stops at the budget reserve, read from the last spend check", async () => {
+    const ids = await validTopics(2);
+    await ranking.saveRankingSettings(settingsWith({ budgetReservePercent: 10 }), "admin");
+    await db.insert(schema.setting).values({ key: "llm_spend_alert", value: { checkedAt: NOW.toISOString(), budgets: [{ scope: "team", name: "jithendar.com", spendUsd: 95, maxUsd: 100, ratio: 0.95, duration: null, resetAt: null }], sent: {} } });
+    const r = await commit("cap-budget", ids, ids);
+    expect(r.scheduled).toEqual([]);
+    expect(r.capacity.reason).toMatch(/LiteLLM team budget "jithendar.com" has \$5\.00 left of \$100\.00, at or below the reserve of \$10\.00/);
+  });
+
+  it("gives the Calendar the capacity sentence outside a run", async () => {
+    await inReview(2);
+    const r = await ranking.getRankingSettings();
+    const c = await flows.runCapacity(db, null, flows.perRunCap(r.selection.maxPerRun), r, NOW, { slots: true });
+    expect(c.reason).toMatch(/^Capacity: /);
+    expect(c.inputs.drafts.review).toBe(2);
+    expect(c.inputs.scheduledThisRun).toBe(0);
+  });
+
+  it("keeps the saved capacity limits when a save leaves them out", async () => {
+    await ranking.saveRankingSettings(settingsWith({ maxOpenDrafts: 7 }), "admin");
+    await ranking.saveRankingSettings({ categories: { allowed: [], priorities: {} }, selection: { maxPerRun: 2 }, lookupKeywords: false, spreadCategories: false }, "admin");
+    expect((await ranking.getRankingSettings()).capacity?.maxOpenDrafts).toBe(7);
+  });
+});

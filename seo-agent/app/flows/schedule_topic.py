@@ -67,12 +67,24 @@ def _now(s: str | None) -> datetime:
         return datetime.now(UTC)
 
 
+def _capacity_summary(raw: Any) -> dict[str, Any]:
+    """KAN-166: the run summary's capacity: the effective cap, what set it, why, and the inputs it read."""
+    d = raw if isinstance(raw, dict) else {}
+    return {
+        "effective_cap": d.get("cap"),
+        "limited_by": d.get("limitedBy"),
+        "reason": str(d.get("reason") or "")[:600],
+        "inputs": d.get("inputs") if isinstance(d.get("inputs"), dict) else {},
+    }
+
+
 @persist(INSTANCE_ONLY)
 class ScheduleTopicFlow(SeoFlow[ScheduleTopicState]):
     FLOW: ClassVar[str] = FLOW_NAME
     _data: dict[str, Any] = PrivateAttr(default_factory=dict)
     _ranked: list[topic_ranking.Ranked] = PrivateAttr(default_factory=list)
     _selected: list[topic_ranking.Ranked] = PrivateAttr(default_factory=list)
+    _capacity: topic_ranking.Capacity | None = PrivateAttr(default=None)
 
     @start()
     async def load(self) -> None:
@@ -82,6 +94,11 @@ class ScheduleTopicFlow(SeoFlow[ScheduleTopicState]):
             topics = [t for t in self._data.get("topics") or [] if isinstance(t, dict) and t.get("id")]
             self._data["topics"] = topics
             rec.detail.update({"valid": len(topics), "max_per_run": self._data.get("maxPerRun")})
+            # KAN-166 (D-387): the run's capacity and every input it read go in the run summary.
+            self._capacity = topic_ranking.capacity_of(self._data.get("capacity"))
+            if self._capacity is not None:
+                s.result["capacity"] = _capacity_summary(self._data.get("capacity"))
+                rec.detail["capacity"] = s.result["capacity"]
             if not topics:
                 s.outcome = "nothing_valid"
                 log.info("Nothing to schedule: no valid topic is waiting for a date", extra={"event": "schedule_nothing"})
@@ -95,9 +112,9 @@ class ScheduleTopicFlow(SeoFlow[ScheduleTopicState]):
             d = self._data
             self._ranked = topic_ranking.rank(d["topics"], now=_now(d.get("now")), priorities=d.get("priorities") or {}, existing_titles=[str(x) for x in d.get("existingTitles") or []])
             spread = d.get("spreadCategories") is True
-            self._selected = topic_ranking.select(self._ranked, d.get("maxPerRun"), spread=spread)
+            self._selected = topic_ranking.select(self._ranked, d.get("maxPerRun"), spread=spread, capacity=self._capacity)
             # Phase 06: every topic left waiting says why, with its ranking (the web app stores the explanation).
-            why = topic_ranking.waiting(self._ranked, self._selected, d.get("maxPerRun"), spread=spread)
+            why = topic_ranking.waiting(self._ranked, self._selected, d.get("maxPerRun"), spread=spread, capacity=self._capacity)
             for x in self._ranked:
                 if x.id in why:
                     x.explanation = f"{x.explanation} {why[x.id]}"
@@ -108,7 +125,9 @@ class ScheduleTopicFlow(SeoFlow[ScheduleTopicState]):
             rec.detail.update({"ranked": len(self._ranked), "selected": len(self._selected), "top": [{"title": r.title[:80], "score": round(r.score, 3)} for r in self._ranked[:5]]})
             for r in self._ranked[:10]:
                 log.info("“%s”: %s", r.title[:120], r.explanation[:600], extra={"event": "schedule_rank"})
-            if not self._selected:
+            if not self._selected and self._capacity is not None and self._capacity.cap == 0 and any(x.allowed for x in self._ranked):
+                log.info("No topic is scheduled in this run: %s", self._capacity.reason[:600], extra={"event": "schedule_no_capacity"})
+            elif not self._selected:
                 log.info("No topic can be scheduled: %s", "every valid topic is in a category you do not allow" if self._ranked else "none ranked", extra={"event": "schedule_none_allowed"})
 
     @listen(rank)
@@ -128,6 +147,8 @@ class ScheduleTopicFlow(SeoFlow[ScheduleTopicState]):
                 ranked = self._ranked[:500] if n == 0 else [x for x in self._ranked if x.id in mine]
                 body = {"runId": s.id, "method": topic_ranking.METHOD, "ranked": [x.payload() for x in ranked], "selected": batch}
                 got = await self.retry(partial(self.deps.web.editorial_schedule_commit, body))
+                if got.get("capacity") is not None:
+                    r["capacity"] = got.get("capacity")
                 for key in ("scheduled", "noSlot", "skipped", "drafting"):
                     r[key] = [*(r.get(key) or []), *(got.get(key) or [])]
             titles = {x.id: x.title for x in self._ranked}
@@ -148,7 +169,14 @@ class ScheduleTopicFlow(SeoFlow[ScheduleTopicState]):
                     log.info("Drafting started for calendar entry %s: research first, then the draft and its images", x.get("calendarId"), extra={"event": "schedule_drafting"})
                 else:
                     log.info("Calendar entry %s not drafted now: %s", x.get("calendarId"), str(x.get("error") or "it is written at its preparation time, or after Resume")[:300], extra={"event": "schedule_not_drafted"})
+            summary = s.result.get("capacity")
             s.result = {"ranked": len(self._ranked), "selected": len(self._selected), "scheduled": len(s.scheduled), "no_slot": len(r.get("noSlot") or []), "skipped": len(r.get("skipped") or [])}
+            # KAN-166: the commit's own capacity reading (under the schedule lock) is the last word; else the load's.
+            final = r.get("capacity")
+            if topic_ranking.capacity_of(final) is not None:
+                s.result["capacity"] = _capacity_summary(final)
+            elif summary is not None:
+                s.result["capacity"] = summary
             if drafting:
                 s.result["drafting"] = sum(1 for x in drafting if x.get("started"))
             s.outcome = "scheduled" if s.scheduled else "none_scheduled"

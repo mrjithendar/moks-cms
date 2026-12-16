@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { capacitySettingsSchema } from "./capacity-policy";
 
 /**
  * Topic ranking (D-151, rewritten by D-178), with no server dependencies so the settings form can use them.
@@ -94,6 +95,8 @@ export const rankingSettingsSchema = z.object({
   spreadCategories: z.boolean(),
   /** Phase 05 (D-343): the opportunity score's weights. Absent: the defaults (older saved settings have none). */
   opportunityWeights: opportunityWeightsSchema.optional(),
+  /** KAN-166 (D-387): capacity limits for scheduling. Absent: the defaults (capacity-policy.ts). */
+  capacity: capacitySettingsSchema.optional(),
 });
 export type RankingSettings = z.infer<typeof rankingSettingsSchema>;
 

@@ -8,6 +8,7 @@ import { ApiButton } from "@/components/seo/ApiButton";
 import { SaveBar } from "@/components/admin/SaveBar";
 import { Alert, Field, Input } from "@/components/ui/form";
 import { TopicDecision } from "@/components/editorial/TopicRowActions";
+import { capacitySettingsOf } from "@/lib/editorial/capacity-policy";
 import { ALL_VALID_TOPICS, DEFAULT_OPPORTUNITY_WEIGHTS, OPPORTUNITY_FACTOR_INFO, OPPORTUNITY_FACTORS, opportunityWeightsOf, TOPIC_FACTOR_INFO, TOPIC_FACTORS, TOPIC_WEIGHTS, type OpportunityFactor, type RankingSettings } from "@/lib/editorial/ranking-policy";
 
 export type RankedRow = { id: string; title: string; status: string; validationStatus: string; score: number | null; method: string | null; explanation: string | null; timeSensitive: boolean; sourceKinds: string[]; calendarId: string | null };
@@ -28,6 +29,11 @@ export function TopicRankingCard({ initial, categories, model, ranked }: { initi
   const [priorities, setPriorities] = useState<Record<string, string>>(Object.fromEntries(Object.entries(initial.categories.priorities).map(([k, v]) => [k, String(v)])));
   const [maxPerRun, setMaxPerRun] = useState(typeof initial.selection.maxPerRun === "number" ? String(initial.selection.maxPerRun) : "");
   const [allValid, setAllValid] = useState(initial.selection.maxPerRun === ALL_VALID_TOPICS);
+  // KAN-166 (D-387): capacity limits; empty means no limit.
+  const cap0 = capacitySettingsOf(initial);
+  const [maxOpenDrafts, setMaxOpenDrafts] = useState(cap0.maxOpenDrafts === null ? "" : String(cap0.maxOpenDrafts));
+  const [maxRunningDrafts, setMaxRunningDrafts] = useState(cap0.maxRunningDrafts === null ? "" : String(cap0.maxRunningDrafts));
+  const [reservePercent, setReservePercent] = useState(String(cap0.budgetReservePercent));
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string; issues?: string[] } | null>(null);
   // D-343: the opportunity score's weights, whole percentages adding up to 100.
@@ -42,6 +48,7 @@ export function TopicRankingCard({ initial, categories, model, ranked }: { initi
       ...s,
       categories: { ...s.categories, priorities: Object.fromEntries(Object.entries(priorities).filter(([, v]) => v.trim() !== "").map(([k, v]) => [k, Number(v)])) },
       selection: { maxPerRun: allValid ? ALL_VALID_TOPICS : numOrNull(maxPerRun) },
+      capacity: { maxOpenDrafts: numOrNull(maxOpenDrafts), maxRunningDrafts: numOrNull(maxRunningDrafts), budgetReservePercent: reservePercent.trim() === "" ? 0 : Number(reservePercent) },
       opportunityWeights: Object.fromEntries(OPPORTUNITY_FACTORS.map((f) => [f, Number(weights[f]) || 0])) as Record<OpportunityFactor, number>,
     };
     try {
@@ -146,6 +153,15 @@ export function TopicRankingCard({ initial, categories, model, ranked }: { initi
                 </span>
               </span>
             </label>
+            <Field label="At most open drafts" htmlFor="max-open-drafts" optional hint="Topics waiting to be written, being researched or written, or waiting for review. When this many are open, scheduling waits. Empty: no limit.">
+              <Input id="max-open-drafts" type="number" min={1} max={500} value={maxOpenDrafts} onChange={(e) => setMaxOpenDrafts(e.target.value)} />
+            </Field>
+            <Field label="At most drafting runs at once" htmlFor="max-running-drafts" optional hint="Research, writing and image runs queued or running. When this many run, scheduling waits. Empty: no limit.">
+              <Input id="max-running-drafts" type="number" min={1} max={100} value={maxRunningDrafts} onChange={(e) => setMaxRunningDrafts(e.target.value)} />
+            </Field>
+            <Field label="Budget reserve (%)" htmlFor="budget-reserve" optional hint="Share of the LiteLLM budget kept back. Scheduling stops when the money left is at or below it, and otherwise schedules only as many topics as the rest pays for at the recent cost per article. Empty: 0.">
+              <Input id="budget-reserve" type="number" min={0} max={90} value={reservePercent} onChange={(e) => setReservePercent(e.target.value)} />
+            </Field>
             {(
               [
                 ["lookupKeywords", "Look up search volume and difficulty for topics", "Adds open topics' keywords to DataForSEO's keyword job (its monthly budget and per-run limit apply), so SEO opportunity has data."],
