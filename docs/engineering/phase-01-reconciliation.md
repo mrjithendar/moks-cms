@@ -20,7 +20,7 @@ Statuses: Fixed · Partly fixed · Verified open · Open · Owner decision.
 | G-AI-1 LiteLLM team budget nearly spent, no reset period | Owner decision | Re-read 2026-12-15 19:55 UTC: $84.51 of $100, no period, no reset; key `jithendar-agent` $70.98, no maximum. Nothing changed (owner: leave budget for now). Owner asked for a spend alert: #585 (D-345) emails at 80/90/95/100% | Owner now; alerting 15 |
 | G-SEC-1 `posts:draft` key can create an auto-scheduled Git item | Open | No later PR touched Git-source approval | 12 |
 | G-EV-1 Failed outcomes recorded as `succeeded` | Partly fixed | #578: `research_failed`, `research_insufficient`, `images_failed`, `failed_validation`, quality `unverified`, test `incomplete` now end `failed` (error type `outcome`). Kept `succeeded` on purpose, with the reason in `app/runs.py`: `images_partial`, `publish_refused`, `nothing_stored`. Custom-flow `stopped` (a condition step that stops the flow by design) still ends `succeeded` | 02 |
-| G-QC-1 News topics skip validation, ranking and caps | Open | — | 05 |
+| G-QC-1 News topics skip validation, ranking and caps | Fixed | #603 (D-353, deployed 2026-12-16 02:24 UTC): a news story becomes a topic, validated by `validate_calendar_topic_flow` and ranked and capped by `schedule_topic_flow`; not yet seen in production (no news run has selected a story since 2026-11-24) | 05 |
 | G-OBS-1 No editorial alert applied, no Alertmanager | Open | Re-read 2026-12-15: applied rules hold only a LiteLLM image error-ratio rule; no Alertmanager | 15 |
 
 ## Runs and state (Phase 02 backlog rows 3 to 10)
