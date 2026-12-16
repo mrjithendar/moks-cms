@@ -1,4 +1,4 @@
-## D-351 Publishing governance (Phase 12, 2026-12-16)
+## D-354 Publishing governance (Phase 12, 2026-12-16)
 
 - **Why.** The owner's Phase 12 asked for one publishing policy over every way a post goes live, revision-specific
   approval, immutable publication audit records, material changes invalidating approvals, post-publication checks that
@@ -27,7 +27,7 @@
      it once more with the row locked (409 `request_text_changed`). Images that finish while it waits do not withdraw
      it. A request is no longer taken while the article is still being written (there is no text to approve yet); a
      request from before this change (no hash) behaves as before.
-  3. *Append-only audit* (`seo_publication_audit`, migration 0102). One row per governance event with the post version
+  3. *Append-only audit* (`seo_publication_audit`, migration 0104). One row per governance event with the post version
      and content hash at that moment: `approved` (one statement with the approval, `recordApproval`), `published`
      (inside both publishing transactions: no publication without its record), `approval_cleared`,
      `publish_requested`, `publish_request_withdrawn`, `publication_cancelled`, `publish_refused` (refused inside the
@@ -39,13 +39,14 @@
      Scheduled, Publishing, Published, Failed, Withdrawn, Archived) are derived from the stored lifecycle; no new state
      column, so the existing state machine stays the source of truth. `GET /api/admin/editorial/items/{id}/publication`
      returns `governance: {status, label, audit}`; `?audit=1&before=&limit=` pages the records (admins only).
-- **Migration 0102 and existing data.** Additive. Existing Git items get `git_publish_rights` true only when the audit
+- **Migration 0104 and existing data.** Additive. Existing Git items get `git_publish_rights` true only when the audit
   log shows their last push was made with a key of an admin whose matching keys all have `posts:write`; every other
   existing Git item gets false and now needs one approval. Scheduled ones wait at their time instead of publishing
   (nothing is published, scheduled or unscheduled by the migration). Pending requests get the text as it is now.
-  Rollback: `src/db/rollback/0102_publishing_governance.down.sql` (export the audit table first if it is needed).
+  Rollback: `src/db/rollback/0104_publishing_governance.down.sql` (export the audit table first if it is needed).
+- **Citations and Lab evidence.** Phase 11's critical blockers (D-350: a claim without evidence, an invented citation,
+  failed Lab output) hold an item in `publicationEligibility`, so every path above refuses them; nothing new here.
 - **Not in this change (left open, recorded in the tracker).** Row 25 (optimization drafts still publish through
-  `seo-intel/publish.ts`); Lab evidence and citation requirements beyond today's fact-check and Lab blocking flags (they
-  come from Phases 10 and 11); sitemap inclusion, internal-link updates and promotion hand-off in the live check;
+  `seo-intel/publish.ts`); sitemap inclusion, internal-link updates and promotion hand-off in the live check;
   rollback to an earlier revision as one governed action (today: restore a revision in the editor, which makes the
   approval stale, then approve and publish it).

@@ -112,7 +112,7 @@ async function seedEve(opts: { withPost?: boolean } = {}) {
   const [altRun] = await rows<{ id: string }>(sql`insert into media_alt_run (status, started_by) values ('done', ${id}) returning id`);
   await x(sql`insert into media_alt_suggestion (media_id, suggestion, status, source, run_id, model, created_by, decided_by) values (${mediaRow!.id}, 'A lighthouse at dusk', 'accepted', 'bulk', ${altRun!.id}, 'vision', ${id}, ${id})`);
   await x(sql`insert into seo_editorial_calendar (title, kind, owner_id, scheduled_by) values ('Plan', 'new', ${id}, ${id})`);
-  // D-351: the append-only publishing record. Erasure may only replace who acted; its trigger refuses anything else.
+  // D-354: the append-only publishing record. Erasure may only replace who acted; its trigger refuses anything else.
   await x(sql`insert into seo_publication_audit (calendar_id, event, actor, actor_id, detail) values (gen_random_uuid(), 'approved', ${email}, ${id}, ${JSON.stringify({ source: "approve", note: `Approved by ${email}` })}::jsonb)`);
   await x(sql`insert into content_export (status, requested_by_id, requested_by) values ('completed', ${id}, ${email})`);
   const [draft] = await rows<{ id: string }>(sql`insert into seo_drafts (article_id, collection, base_version, base_snapshot, decided_by, decided_by_id) values (${postId}, 'blog', 1, '{}', ${email}, ${id}) returning id`);

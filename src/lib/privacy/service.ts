@@ -417,7 +417,7 @@ async function runErasure(input: EraseInput, now: Date): Promise<ErasureOutcome>
       await changed("commentsAnonymised", sql`update comment set user_id = null, client_key = null where user_id = ${u.id}`);
       await changed("resetLinksDeleted", sql`delete from verification where value = ${u.id}`);
       await changed("securityLogAnonymised", sql`update audit_log set actor_id = null, actor = ${ERASED_LABEL} where actor_id = ${u.id}`);
-      // D-351: the publishing record keeps what happened; who acted becomes "erased user" (its trigger allows only that).
+      // D-354: the publishing record keeps what happened; who acted becomes "erased user" (its trigger allows only that).
       await tx.execute(sql`update seo_publication_audit set actor_id = null, actor = ${ERASED_LABEL} where actor_id = ${u.id}`);
       for (const [key, table] of [["commentLikesDeleted", "comment_like"], ["commentReportsDeleted", "comment_report"], ["practiceSubmissionsDeleted", "practice_submission"], ["apiKeysDeleted", "api_key"]] as const) {
         counts[key] = Number((await rows<{ n: number }>(tx, sql`select count(*)::int as n from ${sql.identifier(table)} where user_id = ${u.id}`))[0]?.n ?? 0);

@@ -153,7 +153,7 @@ export type ApprovalSource = "approve" | "schedule" | "review" | "editor" | "qua
 
 /**
  * Record a person's approval of the post as it is stored now (its content hash). Clears a rejection and a cancellation.
- * D-351: the approval and its append-only governance record (seo_publication_audit) are one statement, so neither
+ * D-354: the approval and its append-only governance record (seo_publication_audit) are one statement, so neither
  * exists without the other, whether or not the caller is inside a transaction.
  */
 async function recordApproval(db: Db, calendarId: string, actor: Actor, source: ApprovalSource, note: string | null): Promise<void> {
@@ -436,7 +436,7 @@ export async function calendarPublishGate(actor: Actor, postId: string, next: { 
   const mode: EligibilityMode = next.status === "published" ? "publish_now" : "schedule";
   const elig = await publicationEligibility(item.id, { mode, db, settings, approver, pending: { body: next.body, hasCover: next.hasCover } });
   const source = opts.approvalSource ?? "editor";
-  // D-351: a request is bound to the text as it is when the person asks, so it is not taken while the draft is still
+  // D-354: a request is bound to the text as it is when the person asks, so it is not taken while the draft is still
   // being written (the text they would approve does not exist yet).
   if (!elig.eligible && approver && onlySelfClearing(elig.reasons) && !elig.reasons.some((r) => r.code === "article_incomplete")) {
     // A wait is not a failure (D-192): the person's act is recorded and carried out when the waits clear.
@@ -465,7 +465,7 @@ export async function calendarPublishGate(actor: Actor, postId: string, next: { 
         await tx.execute(sql`select (${sql.raw(APPROVAL_CURRENT_SQL)}) as current, editorial_text_hash(c.post_id) as text_now from seo_editorial_calendar c left join post p on p.id = c.post_id where c.id = ${item.id} for update of c`),
       );
       if (opts.requestTextHash && state?.text_now !== opts.requestTextHash) {
-        // D-351 (G-QC-4): a queued request publishes only the text its requester asked for, checked with the row locked.
+        // D-354 (G-QC-4): a queued request publishes only the text its requester asked for, checked with the row locked.
         throw new PostError("The post's text changed after the publish request: ask again to publish this version.", 409, ["request_text_changed"]);
       }
       if (approver) {
@@ -596,7 +596,7 @@ export async function publishRequestsTick(now = new Date(), opts: { db?: Db } = 
         out.withdrawn++;
         continue;
       }
-      // D-351 (G-QC-4): the request approved the text as it was when it was made. A request from before the binding
+      // D-354 (G-QC-4): the request approved the text as it was when it was made. A request from before the binding
       // (no hash) keeps the old behaviour; images that finished meanwhile do not change the text hash.
       if (r.text_hash && r.text_hash !== r.text_now) {
         await withdrawRequest(db, r.id, r.post_id, by, `The post's text changed after ${by} asked to publish it: ask again to publish this version.`, AUTOMATION);
@@ -899,7 +899,7 @@ export async function publishClaimed(id: string, opts: { now?: Date; db?: Db; be
             where id = ${id} and status = 'claimed' returning id`),
         );
         if (!done.length) throw new PublicationError("This publication attempt is no longer claimed.", 409, "not_claimed");
-        // D-351: the immutable record commits with the publication or not at all.
+        // D-354: the immutable record commits with the publication or not at all.
         await appendPublicationAudit(tx, { calendarId: pub.calendarId, event: "published", actor: { label: actor }, publicationId: id, detail: { trigger: pub.trigger, executor: pub.executor, attempt: pub.attempt, url } });
       },
     });
@@ -1190,7 +1190,7 @@ export type PublicationView = {
   checklist: Checklist;
   request: PublishRequest | null;
   actions: { approve: boolean; reject: boolean; validate: boolean; retry: boolean; cancel: boolean; verify: boolean; publish: boolean; withdraw: boolean };
-  /** D-351: the publishing status in the governance policy's words, and the newest immutable governance records. */
+  /** D-354: the publishing status in the governance policy's words, and the newest immutable governance records. */
   governance: { status: GovernanceStatus; label: string; audit: AuditRecord[] };
   /** The fields' and states' names in words (the panel is a client component). */
   labels: { fields: typeof FIELD_LABELS; states: typeof LIFECYCLE_LABELS };

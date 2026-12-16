@@ -25,7 +25,7 @@ const { pushPostFile } = await import("@/lib/post-files");
 const { migrateDb, migrationsDir } = await import("@/db/migrate");
 
 /**
- * Phase 12, publishing governance (D-351).
+ * Phase 12, publishing governance (D-354).
  *
  * - REAL: PostgreSQL (PGlite) with every migration, the eligibility check, the publishing transactions, the publish
  *   requests, the Git import and the append-only audit table.
@@ -195,7 +195,7 @@ describe("the immutable publication audit", () => {
 
 // --- Publish requests bound to the text (row 24, G-QC-4) ------------------------------------------------------------
 
-describe("a queued publish request is bound to the text it approved (D-351)", () => {
+describe("a queued publish request is bound to the text it approved (D-354)", () => {
   it("is withdrawn when the text changes while it waits; nothing is published", async () => {
     const { id, postId } = await readyItem();
     const job = await runningImage(postId);
@@ -289,17 +289,17 @@ describe("an article pushed from Git (G-SEC-1)", () => {
   });
 });
 
-// --- Migration 0102 ---------------------------------------------------------------------------------------------------
+// --- Migration 0104 ---------------------------------------------------------------------------------------------------
 
-describe("migration 0102", () => {
+describe("migration 0104", () => {
   const statements = (file: string) =>
     fs
       .readFileSync(file, "utf8")
       .split("--> statement-breakpoint")
       .map((x) => x.trim())
       .filter(Boolean);
-  const UP = path.resolve(migrationsDir(), "0102_publishing_governance.sql");
-  const DOWN = path.resolve(migrationsDir(), "..", "rollback", "0102_publishing_governance.down.sql");
+  const UP = path.resolve(migrationsDir(), "0104_publishing_governance.sql");
+  const DOWN = path.resolve(migrationsDir(), "..", "rollback", "0104_publishing_governance.down.sql");
   let pg: PGlite;
   let mdb: Db;
   const run = async (file: string) => {
@@ -323,7 +323,7 @@ describe("migration 0102", () => {
     expect(await hasTable("seo_publication_audit")).toBe(false);
     expect(await columns("seo_editorial_calendar")).not.toContain("publish_request_text_hash");
     expect(rowsOf(await mdb.execute(sql`select 1 from pg_proc where proname = 'editorial_text_hash'`))).toHaveLength(0);
-    expect(rowsOf(await mdb.execute(sql`select 1 from schema_migrations where name like '0102_%'`))).toHaveLength(0);
+    expect(rowsOf(await mdb.execute(sql`select 1 from schema_migrations where name like '0104_%'`))).toHaveLength(0);
     await run(UP);
     expect(await hasTable("seo_publication_audit")).toBe(true);
   });

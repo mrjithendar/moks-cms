@@ -23,7 +23,7 @@ const REVIEWED: Record<string, string> = {
   "seo_reports.request_hash": "a hash of a report request, to find duplicates: not a secret",
   "privacy_request.email_hash": "a keyed hash of an address that was exported or erased, to confirm an erasure later (D-139): not a secret",
   "seo_editorial_calendar.approved_content_hash": "the hash of the post content a person approved for publication (D-181): not a secret",
-  "seo_editorial_calendar.publish_request_text_hash": "the hash of the post text a person's publish request approved (D-351): not a secret",
+  "seo_editorial_calendar.publish_request_text_hash": "the hash of the post text a person's publish request approved (D-354): not a secret",
 };
 
 describe("the backup catalogue", () => {

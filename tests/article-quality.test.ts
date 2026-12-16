@@ -350,7 +350,7 @@ async function report(runId: string, opts: { review?: Record<string, unknown>; a
 }
 
 describe("articles pushed from Git (D-223)", () => {
-  it("are scheduled in the next free slot once every check passes: no approval, whatever the policy (a push with publish rights, D-351)", async () => {
+  it("are scheduled in the next free slot once every check passes: no approval, whatever the policy (a push with publish rights, D-354)", async () => {
     const settingsLib = await import("@/lib/editorial/settings");
     await settingsLib.saveEditorialSettings({ ...settingsLib.DEFAULT_EDITORIAL_SETTINGS, policy: "approval", times: ["09:00", "18:00"] }, { id: "admin", label: "admin@example.com" });
     const { id, postId } = await draftedItem();
@@ -374,7 +374,7 @@ describe("articles pushed from Git (D-223)", () => {
     expect(row!.published_at).toBeTruthy();
   });
 
-  it("pushed with a draft-only key (G-SEC-1, D-351): checked, then waits for a person's review like any draft", async () => {
+  it("pushed with a draft-only key (G-SEC-1, D-354): checked, then waits for a person's review like any draft", async () => {
     const settingsLib = await import("@/lib/editorial/settings");
     await settingsLib.saveEditorialSettings({ ...settingsLib.DEFAULT_EDITORIAL_SETTINGS, policy: "approval", times: ["09:00", "18:00"] }, { id: "admin", label: "admin@example.com" });
     const { id, postId } = await draftedItem();

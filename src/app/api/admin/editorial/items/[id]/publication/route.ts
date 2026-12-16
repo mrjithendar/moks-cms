@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 /**
  * GET  /api/admin/editorial/items/{id}/publication: the item's five lifecycle fields, what stands between it and
  *      publication (each requirement that fails, in words), its publication attempts and its lifecycle history (D-181),
- *      and (D-351) its governance status and newest append-only governance records.
+ *      and (D-354) its governance status and newest append-only governance records.
  *      ?audit=1&before=<ISO time>&limit=<1-200>: only the governance records, newest first, older than `before`.
  * POST /api/admin/editorial/items/{id}/publication: a person's action, as the signed-in admin:
  *      {action: "approve", note?}       approve the post as it is now for publication
@@ -16,7 +16,7 @@ export const dynamic = "force-dynamic";
  *      {action: "cancel", reason?}      cancel a publication that has not started
  *      {action: "verify"}               check the live page again
  *      {action: "publish"}              publish now (D-192: queued when it only waits for images or checks, and,
- *                                       D-351, bound to the text as it is now; the answer says {queued: {message}})
+ *                                       D-354, bound to the text as it is now; the answer says {queued: {message}})
  *      {action: "withdraw"}             withdraw a pending publish request
  * A transition the lifecycle does not allow is refused with 409 and the states in words.
  */

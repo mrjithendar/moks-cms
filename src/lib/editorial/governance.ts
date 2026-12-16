@@ -5,7 +5,7 @@ import { log } from "../log";
 import type { DraftState, PublicationState } from "./lifecycle";
 
 /**
- * Publishing governance (Phase 12, D-351). One policy over every way a calendar post goes live: the publish tick and
+ * Publishing governance (Phase 12, D-354). One policy over every way a calendar post goes live: the publish tick and
  * publish_flow, a person's Publish / Schedule in the editor, the calendar and the review queue, and a person's queued
  * publish request. The checks themselves are publicationEligibility() (eligibility.ts, D-181) and the publishing
  * transactions (publication.ts, D-340); this module adds what they bind to:
@@ -15,14 +15,14 @@ import type { DraftState, PublicationState } from "./lifecycle";
  *   draft, and follows the publishing policy instead of scheduling itself.
  * - Row 24 (G-QC-4): a person's queued publish request approves the post's text as it was when they asked
  *   (editorial_text_hash: everything readers see except the images); a text edit after it withdraws the request.
- * - An append-only audit of every governance event (seo_publication_audit, migration 0102): who approved which
+ * - An append-only audit of every governance event (seo_publication_audit, migration 0104): who approved which
  *   version, which version went live, what was refused and why, and every live check and follow-up.
  */
 
 /** The brief key that records whether a Git push came from someone with publish rights. */
 export const GIT_PUBLISH_RIGHTS = "git_publish_rights";
 
-/** True for an article pushed from Git by someone with publish rights: their push is the approval (D-223, D-351). */
+/** True for an article pushed from Git by someone with publish rights: their push is the approval (D-223, D-354). */
 export function gitSelfApproved(brief: Record<string, unknown> | null | undefined): boolean {
   const b = brief ?? {};
   return b.source === "git" && b[GIT_PUBLISH_RIGHTS] === true;

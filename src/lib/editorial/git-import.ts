@@ -156,7 +156,7 @@ async function startImages(calendarId: string, draftId: string, postId: string, 
 }
 
 /**
- * G-SEC-1 (D-351): whether the latest push of the article came from someone with publish rights (an admin's posts:write
+ * G-SEC-1 (D-354): whether the latest push of the article came from someone with publish rights (an admin's posts:write
  * key, post-files.ts). Only then does the push stand in for a person's approval (D-223, governance.ts gitSelfApproved);
  * a posts:draft key's push waits for an approval like any other draft. Each push sets it again: a later push with a
  * draft-only key takes the exemption away.

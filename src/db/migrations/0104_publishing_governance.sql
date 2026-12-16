@@ -1,4 +1,4 @@
--- Phase 12 "Enterprise publishing governance" (docs/seo/decisions/D-351-publishing-governance.md). Additive: one new
+-- Phase 12 "Enterprise publishing governance" (docs/seo/decisions/D-354-publishing-governance.md). Additive: one new
 -- append-only table, one SQL function, one nullable column, and two backfills that only ever make publishing stricter
 -- or keep it as it is. Nothing is published, scheduled or unscheduled by it.
 --
@@ -16,7 +16,7 @@
 -- brief.git_publish_rights (G-SEC-1): an article pushed from Git skips a person's approval (D-223) only when the push
 --   came from someone with publish rights (an admin's posts:write key). Existing Git items get it only when the audit
 --   log shows their last push was made with such a key; every other existing Git item now waits for one approval.
--- Rollback: src/db/rollback/0102_publishing_governance.down.sql (manual).
+-- Rollback: src/db/rollback/0104_publishing_governance.down.sql (manual).
 CREATE TABLE IF NOT EXISTS "seo_publication_audit" (
   "id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "calendar_id" uuid NOT NULL,

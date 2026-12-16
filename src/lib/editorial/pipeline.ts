@@ -424,7 +424,7 @@ async function qualityStep(db: Db, item: ReadyRow): Promise<void> {
     const warnings = checks.filter((c) => c.status === "warning").length;
     if (gitSelfApproved(item.brief)) {
       // D-223: an article pushed from Git with publish rights needs no approval: its author wrote it and pushed it to
-      // be published. It goes on to be scheduled. A posts:draft key's push waits for a person (D-351, G-SEC-1).
+      // be published. It goes on to be scheduled. A posts:draft key's push waits for a person (D-354, G-SEC-1).
       await moveTo(item.id, "content_validated", {
         actor: AUTOMATION,
         db,
@@ -727,7 +727,7 @@ async function advanceReady(db: Db, settings: EditorialSettings, now: Date, seen
         // With the quality gate on, nothing reaches the policy without a person's approval: an item validated before the
         // gate was switched on is checked first, and an approved article edited afterwards is checked (and approved) again.
         // D-223: a Git article pushed with publish rights needs no approval; only a change since its checks sends it
-        // back. Pushed with a draft-only key, it is approved by a person and follows the policy like any draft (D-351).
+        // back. Pushed with a draft-only key, it is approved by a person and follows the policy like any draft (D-354).
         const git = gitSelfApproved(item.brief);
         if (quality && ((!git && !item.quality_approved) || item.changed)) {
           const note = item.quality_approved ? "Changed after approval: checking it again." : "The quality gate is on: checking it before a person approves it.";

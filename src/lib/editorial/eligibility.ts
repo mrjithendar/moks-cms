@@ -18,7 +18,7 @@ import { GIT_SELF_APPROVED_SQL } from "./governance";
  *   4. the required visual audits pass (when the visual audit gate is switched on);
  *   5. a person's editorial approval of the post as it is now exists (setting "Require a person's approval to
  *      publish", on by default); an edit after the approval asks for a new one. Not for an article pushed from Git
- *      with publish rights (D-223, D-351): the author's push is the approval;
+ *      with publish rights (D-223, D-354): the author's push is the approval;
  *   6. the publication schedule is confirmed (the post is scheduled and its time has come);
  *   7. no publication of it exists or is in progress.
  *
@@ -152,7 +152,7 @@ type ItemRow = {
   approved_by_label: string | null;
   /** The item's brief source. */
   source?: string | null;
-  /** An article pushed from Git by someone with publish rights: needs no approval (D-223, D-351 G-SEC-1). */
+  /** An article pushed from Git by someone with publish rights: needs no approval (D-223, D-354 G-SEC-1). */
   git_self_approved?: boolean;
   publication_cancelled_at: string | null;
   active_images: number;
@@ -261,7 +261,7 @@ export async function publicationEligibility(
   }
 
   // 5. A person's editorial approval of the post as it is now.
-  // D-223: an article pushed from Git needs none when its author pushed it with publish rights (D-351, G-SEC-1: a
+  // D-223: an article pushed from Git needs none when its author pushed it with publish rights (D-354, G-SEC-1: a
   // posts:draft key's push waits for an approval like any other draft).
   if (settings.requireApproval && !item.git_self_approved && !(opts.mode !== "publish" && canApprove(opts.approver))) {
     if (!snap?.snapshot.approvalCurrent) {
