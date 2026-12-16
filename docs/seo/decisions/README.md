@@ -236,6 +236,13 @@ Numbers D-125, D-129, D-133, D-135–D-137, D-186 and D-187 have no entry (taken
   acceptance criterion is open, every ticket of the epic listed once.
 - `docs/engineering/enterprise-hardening-progress.md`: KAN-181 row and section.
 
+## One Lab Manager and one outbound Linux runner on the existing linux-lab VPS (D-403, 2026-12-16)
+
+- `docs/engineering/lab-architecture.md` (new): current Lab, findings, `linux-lab` defects and baseline, target,
+  migration matrix. `docs/engineering/lab-transformation-progress.md` (new): Phases 16 to 25 (epic KAN-188).
+- `tests/lab-transformation-progress.test.ts` (new): known statuses, one row and section per phase, evidence before a
+  phase is called Deployed or Production verified.
+
 ## Originality score, and copying a research source blocks approval (D-389, 2026-12-16)
 
 - Quality report shows "Originality score" (0–100, a warning below the minimum or with a generic introduction) and
