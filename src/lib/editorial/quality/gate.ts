@@ -1,8 +1,8 @@
 import { getDb, type Db } from "@/db";
 import { isGitItem } from "../git-import";
 import { blockingFailures, CHECK_BY_ID, criticalBlockers } from "./checks";
-import { loadCalendar } from "./facts";
-import { currentHash } from "./service";
+import { isCurrentHash, loadCalendar } from "./facts";
+import { currentHashes } from "./service";
 import { getQualitySettings } from "./settings";
 import { latestRun, runChecks } from "./store";
 import type { GateFailure, QualityGate, QualityRun, StoredCheck } from "./types";
@@ -33,10 +33,10 @@ async function resolve(db: Db, target: Target): Promise<{ calendarId: string | n
   return { calendarId: target.calendarId ?? null, postId: target.postId ?? c?.post_id ?? null, git: isGitItem(c?.brief) };
 }
 
-function gateOf(required: boolean, run: QualityRun | null, checks: StoredCheck[], hash: string | null, inScope: (checkId: string) => boolean = () => true): QualityGate {
+function gateOf(required: boolean, run: QualityRun | null, checks: StoredCheck[], hashes: string[] | null, inScope: (checkId: string) => boolean = () => true): QualityGate {
   const base = { required, runId: run?.id ?? null, checkedAt: run?.finishedAt ?? run?.startedAt ?? null, approval: null, critical: [] as GateFailure[] };
   if (!run || run.status === "cancelled") return { ...base, passed: false, status: "not_run", failures: [] };
-  const current = !!hash && hash === run.contentHash;
+  const current = isCurrentHash(hashes, run.contentHash);
   // The rules' critical blockers are known as soon as a run starts (its rules are written at once).
   const critical = current ? criticalBlockers(checks, run.version).filter((f) => inScope(f.checkId)) : [];
   if (run.status === "running") return { ...base, critical, passed: false, status: "running", failures: [] };
@@ -54,8 +54,8 @@ export async function qualityGate(target: Target, db?: Db): Promise<QualityGate>
   const run = await latestRun(db, calendarId ? { calendarId } : { postId });
   // An item whose run was made before it had a post (or for another post) has nothing to compare: read as not run.
   if (!run || (postId && run.postId !== postId)) return gateOf(required, null, [], null);
-  const [checks, hash] = await Promise.all([runChecks(db, run.id), currentHash(db, run.postId)]);
-  return gateOf(required, run, checks, hash);
+  const [checks, hashes] = await Promise.all([runChecks(db, run.id), currentHashes(db, run.postId)]);
+  return gateOf(required, run, checks, hashes);
 }
 
 /**
@@ -68,8 +68,8 @@ export async function visualAuditGate(target: Target, db?: Db): Promise<QualityG
   const required = await gateRequired(db, git);
   const run = await latestRun(db, calendarId ? { calendarId } : { postId });
   if (!run || (postId && run.postId !== postId)) return gateOf(required, null, [], null);
-  const [checks, hash] = await Promise.all([runChecks(db, run.id), currentHash(db, run.postId)]);
-  return gateOf(required, run, checks, hash, (id) => CHECK_BY_ID.get(id)?.category === "images");
+  const [checks, hashes] = await Promise.all([runChecks(db, run.id), currentHashes(db, run.postId)]);
+  return gateOf(required, run, checks, hashes, (id) => CHECK_BY_ID.get(id)?.category === "images");
 }
 
 /**
@@ -79,8 +79,8 @@ export async function visualAuditGate(target: Target, db?: Db): Promise<QualityG
  */
 export async function approvalBlockers(target: { calendarId: string; postId: string }, db?: Db): Promise<GateFailure[]> {
   db ??= await getDb();
-  const [run, hash] = await Promise.all([latestRun(db, { calendarId: target.calendarId }), currentHash(db, target.postId)]);
-  if (run && run.postId === target.postId && run.status !== "cancelled" && hash && run.contentHash === hash) return criticalBlockers(await runChecks(db, run.id), run.version);
+  const [run, hashes] = await Promise.all([latestRun(db, { calendarId: target.calendarId }), currentHashes(db, target.postId)]);
+  if (run && run.postId === target.postId && run.status !== "cancelled" && isCurrentHash(hashes, run.contentHash)) return criticalBlockers(await runChecks(db, run.id), run.version);
   const { gatherFacts } = await import("./facts");
   const { ruleChecks } = await import("./checks");
   const gathered = await gatherFacts(db, { postId: target.postId, calendarId: target.calendarId }, await getQualitySettings(db));

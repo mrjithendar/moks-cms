@@ -1,8 +1,8 @@
 import { getDb } from "@/db";
 import { appliesTo, CHECK_BY_ID, CHECKS, criticalBlockers, qualityScore } from "./checks";
-import { loadCalendar, loadPost } from "./facts";
+import { isCurrentHash, loadCalendar, loadPost } from "./facts";
 import { qualityGate } from "./gate";
-import { QualityError, currentHash } from "./service";
+import { QualityError, currentHashes } from "./service";
 import { getQualitySettings } from "./settings";
 import { recentRuns, runAudits, runChecks, runClaims } from "./store";
 import { CHECK_CATEGORIES, type ClaimVerdict, type EvaluatedClaim, type GateFailure, type QualityGate, type QualityRun, type StoredCheck, type VisualAuditRow } from "./types";
@@ -32,7 +32,7 @@ export async function getQualityReport(calendarId: string): Promise<QualityRepor
   const item = await loadCalendar(db, { calendarId });
   if (!item) throw new QualityError("Calendar item not found.", 404);
   const post = item.post_id ? await loadPost(db, item.post_id) : null;
-  const [settings, gate, runs, hash] = await Promise.all([getQualitySettings(db), qualityGate({ calendarId, postId: item.post_id }, db), recentRuns(db, { calendarId }, 10), item.post_id ? currentHash(db, item.post_id) : Promise.resolve(null)]);
+  const [settings, gate, runs, hashes] = await Promise.all([getQualitySettings(db), qualityGate({ calendarId, postId: item.post_id }, db), recentRuns(db, { calendarId }, 10), item.post_id ? currentHashes(db, item.post_id) : Promise.resolve(null)]);
   const latest = runs[0] ?? null;
   const [checks, audits, claimPage] = latest ? await Promise.all([runChecks(db, latest.id), runAudits(db, latest.id), runClaims(db, latest, { limit: 25 })]) : [[], [], { claims: [], total: 0, counts: {} }];
   const by = new Map(checks.map((c) => [c.checkId, c]));
@@ -46,13 +46,13 @@ export async function getQualityReport(calendarId: string): Promise<QualityRepor
     item: { id: item.id, title: item.title, pipelineState: item.pipeline_state, status: item.status, postId: item.post_id, postTitle: post?.title ?? null, postPath: post?.path ?? null, postStatus: post?.status ?? null },
     enabled: settings.enabled,
     gate,
-    run: latest ? { ...latest, current: !!hash && hash === latest.contentHash } : null,
+    run: latest ? { ...latest, current: isCurrentHash(hashes, latest.contentHash) } : null,
     categories: latest ? categories : [],
     audits,
     blockers: latest ? criticalBlockers(checks, latest.version) : [],
     score: latest ? qualityScore(checks) : null,
     claims: { total: claimPage.total, counts: claimPage.counts, first: claimPage.claims },
-    history: runs.map((r) => ({ id: r.id, startedAt: r.startedAt, finishedAt: r.finishedAt, trigger: r.trigger, status: r.status, readiness: r.readiness, summary: r.summary, approvedBy: r.approvedBy, approvedAt: r.approvedAt, current: !!hash && hash === r.contentHash })),
+    history: runs.map((r) => ({ id: r.id, startedAt: r.startedAt, finishedAt: r.finishedAt, trigger: r.trigger, status: r.status, readiness: r.readiness, summary: r.summary, approvedBy: r.approvedBy, approvedAt: r.approvedAt, current: isCurrentHash(hashes, r.contentHash) })),
   };
 }
 
@@ -63,10 +63,10 @@ export async function qualitySummaryForPost(postId: string): Promise<QualitySumm
   const db = await getDb();
   const [run] = await recentRuns(db, { postId }, 1);
   if (!run) return null;
-  const [checks, hash, claims] = await Promise.all([runChecks(db, run.id), currentHash(db, postId), runClaims(db, run, { verdict: "blocking", limit: 1 })]);
+  const [checks, hashes, claims] = await Promise.all([runChecks(db, run.id), currentHashes(db, postId), runClaims(db, run, { verdict: "blocking", limit: 1 })]);
   return {
     calendarId: run.calendarId,
-    current: !!hash && hash === run.contentHash,
+    current: isCurrentHash(hashes, run.contentHash),
     readiness: run.readiness,
     status: run.status,
     score: qualityScore(checks),

@@ -427,10 +427,10 @@ async function validate(db: Db, item: ReadyRow): Promise<void> {
  */
 async function qualityStep(db: Db, item: ReadyRow): Promise<void> {
   const [{ latestRun, runChecks }, service, { readinessOf }] = await Promise.all([import("./quality/store"), import("./quality/service"), import("./quality/checks")]);
-  const hash = await service.currentHash(db, item.post_id);
-  if (!hash) return;
+  const hashes = await service.currentHashes(db, item.post_id);
+  if (!hashes) return;
   let run = await latestRun(db, { calendarId: item.id });
-  const usable = run && run.postId === item.post_id && run.contentHash === hash && run.status !== "cancelled";
+  const usable = run && run.postId === item.post_id && hashes.includes(run.contentHash) && run.status !== "cancelled";
   if (!run || !usable) {
     run = await service.startQualityRun({ postId: item.post_id, calendarId: item.id }, { trigger: item.pipeline_state === "validation_failed" ? "edit" : "pipeline", actor: { label: AUTOMATION }, db });
   } else if (run.status === "running") {
