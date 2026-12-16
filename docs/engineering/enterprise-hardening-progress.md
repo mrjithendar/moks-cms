@@ -656,8 +656,9 @@ Not started. Plan for the owner's approval written: [72h-validation-plan.md](72h
 ### KAN-181 (27) Measurable enterprise readiness acceptance criteria and final evidence-based readiness report
 
 In Progress. Report: [enterprise-readiness-report.md](enterprise-readiness-report.md) (D-402). Version 1 merged as
-e0a6a1b (#712, every check green on 6d07fe5). Version 3 checked on master `f53450e` (2026-12-16 13:10 UTC), with a
-release verification table: every epic merge up to `f53450e` is deployed (KAN-164 and KAN-167 part 2 included).
+e0a6a1b (#712, every check green on 6d07fe5). Version 3.2 checked on master `74b7378` (2026-12-16 13:35 UTC), with a
+release verification table: every epic merge up to `74b7378` is deployed (KAN-164, KAN-167 part 2, KAN-170's #724 and
+KAN-175's D11 fix #726 included).
 Verdict: not ready. Final acceptance criteria A1 to A9 (review section 7) and B1 to B14 (this ticket's targets) each
 carry a metric, evidence and state; `tests/enterprise-readiness-report.test.ts` refuses a Pass without linked evidence
 and a ready verdict while any of A1 to A9 is open. Pass: A4, B10, B14. Fail: A1, A2, B1, B5, because the second
