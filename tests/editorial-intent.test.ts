@@ -174,7 +174,7 @@ describe("validation routes or merges a topic that asks the same as an existing 
     expect(r.results[0]).toMatchObject({ outcome: "invalid", status: "rejected" });
     const t = await topic(newer);
     expect(t.validation).toMatchObject({ decision: "merged", mergedInto: { id: older } });
-    expect(topicOutcome({ status: t.status, validationStatus: t.validation_status, validation: t.validation })).toBe("merged");
+    expect(topicOutcome({ status: t.status, validationStatus: t.validation_status, validation: t.validation as { decision?: string; mergedInto?: unknown } })).toBe("merged");
     expect(t.validation.intentOverlap).toMatchObject({ outcome: "merge", target: { kind: "topic", id: older } });
   });
 
