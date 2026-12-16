@@ -80,6 +80,10 @@ export function TopicItem({ t, tz, today, categories, selectable = true }: { t: 
         </p>
         {(t.stage === "draft_failed" || t.stage === "checks_failed") && cal?.pipelineNote && <p className="text-sm text-danger-strong [overflow-wrap:anywhere]">{cal.pipelineNote}</p>}
         {(t.stage === "invalid" || t.stage === "failed" || t.stage === "held") && (t.validationExplanation || t.validationError) && <p className="text-sm text-fg-muted [overflow-wrap:anywhere]">{t.validationError ?? t.validationExplanation}</p>}
+        {/* KAN-160 (D-385): why the topic was routed or merged, or, on a person's own topic, what it overlaps. */}
+        {t.validation?.intentOverlap && !(t.stage === "invalid" || t.stage === "failed" || t.stage === "held") && (
+          <p className={`text-sm [overflow-wrap:anywhere] ${t.validation.intentOverlap.outcome === "kept" ? "text-warning-strong" : "text-fg-muted"}`}>{t.validation.intentOverlap.reason}</p>
+        )}
         {t.status === "routed" && (
           <p className="text-sm">
             Suggested in{" "}

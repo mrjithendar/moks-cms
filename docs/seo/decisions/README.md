@@ -87,6 +87,16 @@ Numbers D-125, D-129, D-133, D-135–D-137, D-186 and D-187 have no entry (taken
 - `docs/BACKUPS.md`, `docs/seo/MCP.md`, user guide, the `cms:write` scope's description.
 - Tests: `tests/drain.test.ts`, `tests/mcp-backups-callbacks.test.ts`, `seo-agent/tests/test_mcp.py`.
 
+## A topic that asks the same as an existing article, topic or calendar entry is not written twice (D-385, 2026-12-16)
+
+- `src/lib/editorial/intent.ts` (new) and `seo-agent/app/intent.py` (new): intent signature and overlap rules, version
+  `intent-v1`; shared fixture `seo-agent/tests/fixtures/intent_overlap.json`.
+- `src/lib/editorial/topic-flows.ts` (`validationResultCallback`, `intentTargets`, `calendarEntries`),
+  `opportunity.ts` (checks), `discovery.ts` (`saveCandidates`), `discovery-decisions-policy.ts`
+  (`same_search_intent`), `src/lib/metrics.ts`, `src/components/editorial/TopicItem.tsx`.
+- `seo-agent/app/flows/validate_calendar_topic.py`: `overlaps` in results, intent hints for the strategist.
+- Tests: `tests/editorial-intent.test.ts`, `seo-agent/tests/test_intent.py`, `seo-agent/tests/test_validate_calendar_topic.py`.
+
 ## Every raw discovery candidate gets one decision, and a run that does not add up fails (D-378, 2026-12-16)
 
 - `seo-agent/app/flows/find_content_topics.py`: candidate keys, the flow's own decisions, `accounting_of` (signed),

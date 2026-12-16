@@ -34,6 +34,7 @@ from crewai.flow import listen, persist, start
 from pydantic import Field, PrivateAttr
 
 from .. import metrics, site_context
+from ..intent import overlap_hint, signature_dict
 from ..llm import BudgetExceeded
 from ..narrate import count
 from ..runs import INSTANCE_ONLY
@@ -178,6 +179,20 @@ def decide(topic: dict[str, Any], decision: dict[str, Any] | None, run: Strategi
     }
 
 
+def rag_overlaps(ctx: dict[str, Any]) -> list[dict[str, Any]]:
+    """KAN-160 (D-385): the site's articles moks-rag found close to a topic, as the web app's intent-overlap check weighs
+    them (path and similarity 0-1). Only site paths ("/blog/slug"); a similarity outside 0-1 is dropped, not guessed."""
+    out: list[dict[str, Any]] = []
+    for o in ctx.get("overlaps") or []:
+        path = str((o or {}).get("path") or "").strip()
+        if not re.fullmatch(r"/[a-z0-9][a-z0-9-]{0,60}/[a-z0-9][a-z0-9-]{0,200}/?", path) or any(x["path"] == path.rstrip("/") for x in out):
+            continue
+        sim = (o or {}).get("similarity")
+        ok = isinstance(sim, (int, float)) and not isinstance(sim, bool) and 0 <= sim <= 1
+        out.append({"path": path.rstrip("/"), "similarity": round(float(sim), 4) if ok and sim is not None else None})
+    return out[:20]
+
+
 def candidate_of(t: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
     """The strategist's view of one topic: its own words and measurements, plus the overlap evidence in its signals."""
     signals = {k: v for k, v in (t.get("signals") or {}).items() if k not in ("history", "runId")}
@@ -185,8 +200,13 @@ def candidate_of(t: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
         signals["keyword_metrics"] = t["keywordMetrics"]
     if t.get("searchConsole"):
         signals["search_console"] = t["searchConsole"]
+    title = str(t.get("title") or "")
+    # KAN-160 (D-385): the topic's search intent and, for each close article, whether it asks the same (deterministic).
+    signals["intent"] = signature_dict(title)
     if ctx.get("overlaps"):
-        signals["site_overlaps"] = ctx["overlaps"][:5]
+        signals["site_overlaps"] = [
+            {**o, "intent_overlap": overlap_hint(title, str(o.get("title") or ""), {"rag": o.get("similarity")})} for o in ctx["overlaps"][:5] if isinstance(o, dict)
+        ]
     if ctx.get("site_articles"):
         signals["site_articles"] = ctx["site_articles"][:SITE_ARTICLES]
     if t.get("category"):
@@ -288,7 +308,11 @@ class ValidateCalendarTopicFlow(SeoFlow[ValidateCalendarTopicState]):
                         s.errors.append(f"strategist: {run.error}"[:300])
                 by_id = {str(d.get("topic_id")): d for d in run.decisions if isinstance(d, dict)}
                 for t in batch:
-                    self._results.append(decide(t, by_id.get(str(t["id"])), run))
+                    result = decide(t, by_id.get(str(t["id"])), run)
+                    overlaps = rag_overlaps(self._context.get(str(t["id"])) or {})
+                    if overlaps and result["outcome"] != "failed":
+                        result["overlaps"] = overlaps
+                    self._results.append(result)
             rec.detail.update({"decided": sum(1 for r in self._results if r["outcome"] != "failed"), "failed": sum(1 for r in self._results if r["outcome"] == "failed")})
 
     @listen(review)

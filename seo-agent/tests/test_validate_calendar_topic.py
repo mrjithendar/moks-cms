@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from app.flows import CRON_FLOWS, FLOW_INFO, MCP_KICKOFF_ALLOWLIST, SPECS, check_kickoff
-from app.flows.validate_calendar_topic import PER_CALL, StrategistRun, candidate_of, decide, lock_target
+from app.flows.validate_calendar_topic import PER_CALL, StrategistRun, candidate_of, decide, lock_target, rag_overlaps
 from app.llm import BudgetExceeded
 from app.main import memory_container
 from tests.conftest import FakeWebApp, settings
@@ -161,6 +161,21 @@ def test_the_strategist_sees_the_overlap_evidence_without_the_signal_history() -
     assert "history" not in s and "runId" not in s
     assert s["site_overlaps"][0]["path"] == "/blog/k8s-135" and s["search_console"]["outcome"] == "valid" and s["keyword_metrics"][0]["searchVolume"] == 900
     assert c["first_seen"] == "2026-12-06T05:00:00+00:00"
+
+
+def test_kan160_the_strategist_sees_each_topics_intent_and_which_close_article_asks_the_same() -> None:
+    ctx = {"overlaps": [{"path": "/blog/eks-autoscaling", "title": "EKS autoscaling", "similarity": 0.82, "flagged": True}, {"path": "/blog/helm", "title": "How to deploy apps with Helm", "similarity": 0.4}]}
+    s = candidate_of(claimed(A, "Karpenter on EKS"), ctx)["signals"]
+    assert s["intent"] == {"version": "intent-v1", "intent": "informational", "primary": "karpenter", "products": ["eks", "karpenter"], "versions": []}
+    same, other = s["site_overlaps"]
+    assert same["intent_overlap"]["overlap"] is True and same["intent_overlap"]["rule"] == "same_intent"
+    assert other["intent_overlap"]["overlap"] is False
+
+
+def test_kan160_rag_overlaps_keep_site_paths_and_real_similarities_only() -> None:
+    ctx = {"overlaps": [{"path": "/blog/a/", "similarity": 0.9}, {"path": "/blog/a", "similarity": 0.8}, {"path": "https://evil.example/x", "similarity": 0.99}, {"path": "/blog/b", "similarity": 1.7}, {"path": "/blog/c", "similarity": True}, None]}
+    assert rag_overlaps(ctx) == [{"path": "/blog/a", "similarity": 0.9}, {"path": "/blog/b", "similarity": None}, {"path": "/blog/c", "similarity": None}]
+    assert rag_overlaps({}) == []
 
 
 # --- The flow ------------------------------------------------------------------------------------------------------
