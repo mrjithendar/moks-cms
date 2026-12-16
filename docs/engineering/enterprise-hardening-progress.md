@@ -137,6 +137,14 @@ Each ticket adds its evidence here under its own heading: what changed, tests ru
   (`quantity_compare`), unclear evidence Requires human review. Python research gives contradicted with both figures.
   30 shared `associate` cases, 22 new dataset cases (numerical-16 to 37), TypeScript and Python tests. D-377 follow-up
   section. No migration. Overlaps KAN-172 (#700) and KAN-175 (#703) in claims.ts and research_evidence.py; merges after them.
+- Follow-up merged as c6fe744 (#716); release run 49800116283 (master f53450e) rolled out 2026-12-16 12:58 UTC.
+- Round 2 (2026-12-16, second review, branch KAN-164-association-round-2, draft PR #728): the four reported cases
+  (API against worker, primary against replica, latency against error rate, old against current timeout) were
+  *Supported* at high confidence on master 74b7378. The #716 association now also reads component, role, metric,
+  scope, "before" and "after" an event, past tense beside a current value, names and determiner nouns, and a newer
+  major version (Outdated). Now: cases 1, 3 and 4 Unsupported and blocking, case 2 Contradicted; ambiguous evidence
+  Requires human review. Python paraphrase support agrees with TypeScript on KAN-176's 39 association cases (#722).
+  D-377 second follow-up section; no migration. Rebased on KAN-175's #726; KAN-175's Case 2 work reuses this matcher.
 
 ### KAN-169 (03) Explain every rejected topic and zero-result discovery run with complete candidate decision accounting
 
@@ -650,13 +658,15 @@ Merged: PR [#693](https://github.com/mrjithendar/moks-cms/pull/693), squash comm
 
 ### KAN-178 (26) [Verify] Controlled 72-hour production validation covering the complete editorial lifecycle
 
-Not started.
+Not started. Plan for the owner's approval written: [72h-validation-plan.md](72h-validation-plan.md) (D-401), step 7 of
+[final-acceptance-runbook.md](final-acceptance-runbook.md). The window needs the owner's explicit OK.
 
 ### KAN-181 (27) Measurable enterprise readiness acceptance criteria and final evidence-based readiness report
 
 In Progress. Report: [enterprise-readiness-report.md](enterprise-readiness-report.md) (D-402). Version 1 merged as
-e0a6a1b (#712, every check green on 6d07fe5). Version 3 checked on master `f53450e` (2026-12-16 13:10 UTC), with a
-release verification table: every epic merge up to `f53450e` is deployed (KAN-164 and KAN-167 part 2 included).
+e0a6a1b (#712, every check green on 6d07fe5). Version 3.2 checked on master `74b7378` (2026-12-16 13:35 UTC), with a
+release verification table: every epic merge up to `74b7378` is deployed (KAN-164, KAN-167 part 2, KAN-170's #724 and
+KAN-175's D11 fix #726 included).
 Verdict: not ready. Final acceptance criteria A1 to A9 (review section 7) and B1 to B14 (this ticket's targets) each
 carry a metric, evidence and state; `tests/enterprise-readiness-report.test.ts` refuses a Pass without linked evidence
 and a ready verdict while any of A1 to A9 is open. Pass: A4, B10, B14. Fail: A1, A2, B1, B5, because the second

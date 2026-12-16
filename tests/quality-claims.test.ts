@@ -591,6 +591,51 @@ describe("quantities with units (KAN-164)", () => {
       for (const [claim, evidence] of cases) expect([claim, judged(claim, evidence).verdict]).toEqual([claim, "supported"]);
     });
 
+    it("review round 2 (KAN-164): an equal figure of another entity, role, metric or time never supports", () => {
+      // the four reported cases, verbatim
+      expect(judged("The API uses 8 GB of memory.", "The worker uses 8 GB of memory.")).toMatchObject({ verdict: "unsupported", blocking: true });
+      expect(judged("The server timeout is 30 seconds.", "The server timeout was 30 seconds before the update. The server timeout is now 60 seconds.")).toMatchObject({
+        verdict: "contradicted",
+        method: "quantity_compare",
+        blocking: true,
+      });
+      expect(judged("The primary database needs 8 GB of memory.", "The replica database needs 8 GB of memory.")).toMatchObject({ verdict: "unsupported", blocking: true });
+      expect(judged("The API latency decreased by 20%.", "The API error rate decreased by 20%.")).toMatchObject({ verdict: "unsupported", blocking: true });
+      // the listed variations, in other words than the reported sentences
+      const blocked: [string, string, string][] = [
+        ["The production cluster runs 12 nodes.", "The staging cluster runs 12 nodes.", "unsupported"],
+        ["Background workers time out after 15 minutes.", "The API gateway times out after 15 minutes.", "unsupported"],
+        ["The destination bucket stores 2 TB of data.", "The source bucket stores 2 TB of data.", "unsupported"],
+        ["Each pod requests 2 CPU cores.", "Each pod requests 2 GB of memory.", "unsupported"],
+        ["The p99 latency of the checkout service is 300 ms.", "The checkout service has an average latency of 300 ms.", "unsupported"],
+        ["The p95 latency is 120 ms.", "The p99 latency is 120 ms.", "unsupported"],
+        ["The error rate dropped by 15%.", "Latency dropped by 15%.", "unsupported"],
+        ["The cache TTL is 10 minutes.", "The cache TTL was 10 minutes. It is now 5 minutes.", "contradicted"],
+        ["The job takes 40 minutes.", "Before the migration the job took 40 minutes; after the migration it takes 12 minutes.", "contradicted"],
+        ["Each node has 64 GB of memory.", "The cluster has 64 GB of memory in total.", "unsupported"],
+        ["The plan costs $20 per month.", "The plan costs $20 per year.", "unsupported"],
+        ["The container memory limit is 2 GiB.", "The container requests 2 GiB of memory.", "unsupported"],
+        ["PostgreSQL 16 supports 100 connections by default.", "PostgreSQL 15 supports 100 connections by default.", "unsupported"],
+      ];
+      for (const [claim, evidence, verdict] of blocked) {
+        const c = judged(claim, evidence);
+        expect([claim, c.verdict, c.blocking]).toEqual([claim, verdict, true]);
+      }
+      // ambiguous evidence goes to a person
+      for (const [claim, evidence] of [
+        ["The database needs 8 GB of memory.", "The primary database needs 16 GB of memory and the replica needs 8 GB."],
+        ["The latency is 200 ms.", "The p50 latency is 200 ms and the p99 latency is 900 ms."],
+      ]) expect([claim, judged(claim!, evidence!)]).toMatchObject([claim, { verdict: "needs_review", method: "quantity_context", blocking: true }]);
+      // the right thing's figure, in other words, still supports
+      for (const [claim, evidence] of [
+        ["The worker uses 8 GB of memory.", "Each worker consumes 8 GB of memory."],
+        ["The server timeout is 60 seconds.", "The server timeout was 30 seconds before the update. The server timeout is now 60 seconds."],
+        ["The API error rate decreased by 20%.", "After the release, the API's error rate fell by 20%."],
+        ["The cluster has 64 GB of memory in total.", "Across the cluster there is 64 GB of memory in total."],
+        ["The plan costs $240 per year.", "The plan is billed at $240 per year."],
+      ]) expect([claim, judged(claim!, evidence!).verdict]).toEqual([claim, "supported"]);
+    });
+
     it("KAN-175: a rewording that keeps the same numbers is not a contradiction; another number still is", () => {
       const claim = "Rotating every 90 days, with renewal at 60 days, leaves 30 days to notice a failure.";
       // "90-day" and "30-day" are read as quantities, so the same figures support

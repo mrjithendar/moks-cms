@@ -222,6 +222,12 @@ Numbers D-125, D-129, D-133, D-135–D-137, D-186 and D-187 have no entry (taken
 - `tests/quality-regression.test.ts` (new), `scripts/quality-regression.ts` (new, `npm run quality:regression`),
   report `docs/quality/regression/report.md` and `history.json`.
 
+## Final acceptance steps are prepared as runbooks and run only by the owner (D-401, 2026-12-16)
+
+- `docs/engineering/final-acceptance-runbook.md` (new): seven owner-run steps with runbook, needs, pass, abort, record.
+- `docs/engineering/72h-validation-plan.md` (new, KAN-178): the plan the owner approves before the window starts.
+- `tests/final-acceptance-runbook.test.ts` (new). Jira subtasks KAN-186 and KAN-187 under KAN-181.
+
 ## An evidence-based enterprise readiness report decides when epic KAN-158 is done (D-402, 2026-12-16)
 
 - `docs/engineering/enterprise-readiness-report.md` (new): verdict, final acceptance criteria with state and

@@ -17,6 +17,8 @@
  * seo-agent/tests/fixtures/claim_polarity.json fails whichever side is changed alone.
  */
 
+import { compareQuantities, quantitiesOf } from "./quantities";
+
 export type PolarityKind = "negation" | "direction" | "state" | "bound" | "order" | "truth";
 export type PolarityConflict = {
   kind: PolarityKind;
@@ -169,6 +171,19 @@ export function compareMarkers(claim: Markers, evidence: Markers): Pick<Polarity
 }
 
 /**
+ * Whether two clauses state figures of the same kind and none of them agree (KAN-164): "after the migration it is 45 ms"
+ * and "before the migration it was 120 ms" are two states, not one statement read both ways. The figures decide those
+ * (matchQuantities), so "reduces memory by 30%" against "increases memory by 50%" is still contradicted there.
+ */
+function otherFigures(claim: string, evidence: string): boolean {
+  const a = quantitiesOf(claim);
+  const b = quantitiesOf(evidence);
+  const shared = new Set(a.map((q) => q.family).filter((f) => b.some((q) => q.family === f)));
+  if (!shared.size) return false;
+  return !a.some((x) => shared.has(x.family) && b.some((y) => y.family === x.family && compareQuantities(x, y) !== "different"));
+}
+
+/**
  * The first contradiction between a claim and a piece of evidence, or null: for each claim clause, the evidence clause
  * that carries most of its content words is compared when it carries at least POLARITY_OVERLAP of them.
  */
@@ -187,6 +202,7 @@ export function polarityContradiction(claim: string, evidence: string): Polarity
       if (share > bestShare) [best, bestShare] = [e, share];
     }
     if (!best || bestShare < POLARITY_OVERLAP) continue;
+    if (otherFigures(clause, best.clause)) continue;
     const got = compareMarkers(cm, best.m);
     if (got) return { ...got, overlap: Math.round(bestShare * 100) / 100, claimClause: clause, evidenceClause: best.clause };
   }
