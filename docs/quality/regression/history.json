@@ -53,6 +53,28 @@
           "ticket": "KAN-171"
         }
       ]
+    },
+    {
+      "commit": "ed82a90030812bed1c1df3afb228f4d8116bdbc8",
+      "dirty": false,
+      "ranAt": "2026-12-16T10:24:41.391Z",
+      "total": 115,
+      "pass": 113,
+      "expectedFail": 2,
+      "fail": 0,
+      "unexpectedPass": 0,
+      "notPassing": [
+        {
+          "id": "contradiction-08",
+          "result": "expected_fail",
+          "ticket": "KAN-175"
+        },
+        {
+          "id": "writing-quality-10",
+          "result": "expected_fail",
+          "ticket": "KAN-171"
+        }
+      ]
     }
   ]
 }
