@@ -24,7 +24,7 @@ import { compareIntent, intentSignature, type OverlapSupport } from "../intent";
 import { articleFacts, runArticleRules, type AuditInput } from "../../seo-intel/article-rules";
 import type { LabBlock } from "../lab-transcript";
 import { evaluateClaims } from "./claims";
-import { criticalBlockers, evidenceChecks, type QualityFacts } from "./checks";
+import { criticalBlockers, evidenceChecks, originalityChecks, type QualityFacts } from "./checks";
 import type { EvidenceItem, StoredCheck } from "./types";
 
 export const REGRESSION_CATEGORIES = [
@@ -67,6 +67,7 @@ export type RegressionInput =
   | { kind: "article_rules"; title: string; description: string; body: string; contentType?: string; seoTitle?: string | null; featuredImage?: { src: string; alt: string } | null }
   | { kind: "image_prompt"; prompt: string; articleWords?: boolean }
   | { kind: "approver"; actor: { id: string; role: string; label: string } | null }
+  | { kind: "originality"; body: string; sources?: { url: string; text: string }[] }
   | { kind: "critical_blockers"; checks: { checkId: string; status: string; explanation?: string; evidence?: Record<string, unknown> }[] };
 
 export type RegressionCase = {
@@ -173,6 +174,15 @@ export function actualOutcome(input: RegressionInput): Record<string, unknown> {
     }
     case "approver":
       return { canApprove: canApprove(input.actor as Parameters<typeof canApprove>[0]) };
+    case "originality": {
+      // KAN-171: the originality checks on the body, with the research excerpts on record. `findings` lists the
+      // checks that flag it (failed or warning).
+      const f = factsOf(input.body, { aiDrafted: true });
+      const evidence = (input.sources ?? []).map((x, i): EvidenceItem => ({ kind: "excerpt", ref: `evidence:${i}`, text: x.text, url: x.url, version: null, stale: false, versionMismatch: false, retrievedAt: null }));
+      const res = originalityChecks({ ...f, claimContext: { ...f.claimContext!, evidence } });
+      const status = (id: string) => res.find((c) => c.checkId === id)?.status ?? null;
+      return { findings: res.filter((c) => c.status === "failed" || c.status === "warning").map((c) => c.checkId).sort(), source_copying: status("source_copying"), originality_score: status("originality_score") };
+    }
     case "critical_blockers": {
       const checks = input.checks.map((c) => ({ explanation: "", ...c })) as (Pick<StoredCheck, "checkId" | "status" | "explanation"> & { evidence?: Record<string, unknown> })[];
       return { blockers: criticalBlockers(checks).map((f) => f.checkId).sort() };

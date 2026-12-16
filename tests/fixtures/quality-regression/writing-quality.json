@@ -166,20 +166,16 @@
       "title": "Generic filler with nothing specific is flagged",
       "should": "flag",
       "input": {
-        "kind": "article_rules",
-        "title": "Rotating database passwords with Secrets Manager",
-        "description": "How to switch on automatic rotation for an RDS password, test it, and keep applications connected while it changes.",
+        "kind": "originality",
         "body": "## Introduction\n\nIn today's fast-paced digital world, security is more important than ever. Secrets Manager is a game-changer that unlocks endless possibilities. Let's dive in and explore everything you need to know.\n"
       },
       "expected": {
         "has": [
-          "generic_content"
-        ]
+          "originality_score"
+        ],
+        "source_copying": "skipped"
       },
-      "knownFailure": {
-        "ticket": "KAN-171",
-        "explanation": "No deterministic rule reads generic or derivative phrasing; the article rules only measure length, headings, links and readability. KAN-171 adds originality and generic-content detection (set the finding id it reports here when it lands)."
-      }
+      "ticket": "KAN-171"
     },
     {
       "id": "writing-quality-11",
@@ -197,6 +193,49 @@
           "h1_in_body"
         ]
       }
+    },
+    {
+      "id": "writing-quality-12",
+      "category": "writing_quality",
+      "title": "A paragraph copied word for word from a research source blocks approval",
+      "should": "flag",
+      "input": {
+        "kind": "originality",
+        "body": "We moved a three-node test cluster from the Cluster Autoscaler to Karpenter and timed every step against our own deployment. Pending pods waited forty seconds for a node before, and eleven seconds after.\n\n## Background\n\nKarpenter is an open-source node lifecycle management project built for Kubernetes. It observes the aggregate resource requests of unschedulable pods and makes decisions to launch and terminate nodes to minimize scheduling latencies and infrastructure cost.",
+        "sources": [
+          {
+            "url": "https://karpenter.sh/docs/",
+            "text": "Karpenter is an open-source node lifecycle management project built for Kubernetes. Adding Karpenter to a Kubernetes cluster can dramatically improve the efficiency and cost of running workloads on that cluster. Karpenter observes the aggregate resource requests of unschedulable pods and makes decisions to launch and terminate nodes to minimize scheduling latencies and infrastructure cost."
+          }
+        ]
+      },
+      "expected": {
+        "source_copying": "failed"
+      },
+      "ticket": "KAN-171"
+    },
+    {
+      "id": "writing-quality-13",
+      "category": "writing_quality",
+      "title": "The same paragraph quoted with its source named is not copying",
+      "should": "clean",
+      "input": {
+        "kind": "originality",
+        "body": "We moved a three-node test cluster from the Cluster Autoscaler to Karpenter and timed every step against our own deployment. Pending pods waited forty seconds for a node before, and eleven seconds after.\n\n## Background\n\nThe Karpenter documentation describes it this way:\n\n> Karpenter is an open-source node lifecycle management project built for Kubernetes. It observes the aggregate resource requests of unschedulable pods and makes decisions to launch and terminate nodes to minimize scheduling latencies and infrastructure cost.",
+        "sources": [
+          {
+            "url": "https://karpenter.sh/docs/",
+            "text": "Karpenter is an open-source node lifecycle management project built for Kubernetes. Adding Karpenter to a Kubernetes cluster can dramatically improve the efficiency and cost of running workloads on that cluster. Karpenter observes the aggregate resource requests of unschedulable pods and makes decisions to launch and terminate nodes to minimize scheduling latencies and infrastructure cost."
+          }
+        ]
+      },
+      "expected": {
+        "source_copying": "passed",
+        "lacks": [
+          "source_copying"
+        ]
+      },
+      "ticket": "KAN-171"
     }
   ]
 }
