@@ -578,9 +578,14 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 - **Resilience tests (follow-up PR, tests only):** time zone boundaries (the scheduled instant to the millisecond,
   an IST time on the previous UTC day, daylight-saving gaps and repeats), changed schedules, unreachable live pages
   and failing follow-ups, duplicate callbacks and rollbacks, and interruptions inside a rollback or a live check.
+- **Record order (follow-up fix, no migration):** a governance record's time is the statement's clock time, at least
+  1 µs after the item's or post's newest record, so an approval and a publication written in one transaction keep
+  their order (a test failed now and then on CI because of it; #660, docs only, was merged by another session while
+  that test was red on it). D-354.
 - **Outstanding requirements:** governance statuses are shown by the API only.
 - **Related PR numbers:** #605 (merged), #630 (merged), #648 (merged, checks after publication), #654 (merged,
-  governed rollback), #656 (merged, resilience tests)
+  governed rollback), #656 (merged, resilience tests), #660 (merged, tracker), record order (open,
+  draft)
 - **Commit SHA:** #605 b2e09699; #630 f2886342 (squash of head 171f66b7); #648 98166cb5 (squash of head c949c87a); #654 b9d6c0eb (squash of head 58fb3d9d);
   #656 4da7a4fc (squash of head 2d8f2e4e)
 - **Tests executed:** #605: full local run 274 files, 3242 passed, 1 skipped; typecheck clean; lint 0 errors;

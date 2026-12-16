@@ -111,16 +111,27 @@ export type AuditEntry = {
 type Exec = { execute: (query: SQL) => Promise<unknown> };
 
 /**
+ * created_at of a new record: the statement's clock time (clock_timestamp(), not the column default now(), which is
+ * the transaction's start and gives an approval and the publication written in the same transaction the same time),
+ * and always at least 1 µs after the newest record of the same item or post (`which` selects them, alias prior), so
+ * their order by created_at is the order they were written in, even when the clock reads the same.
+ */
+export function nextAuditTime(which: SQL): SQL {
+  return sql`greatest(clock_timestamp(), (select max(prior.created_at) + interval '1 microsecond' from seo_publication_audit prior where ${which}))`;
+}
+
+/**
  * Append one governance record: the item's post, its version and editorial_content_hash are read in the same statement,
  * so inside a transaction they are the values that transaction commits. Throws: a caller inside a publishing
- * transaction must fail with it (no publication without its record).
+ * transaction must fail with it (no publication without its record). created_at comes from nextAuditTime.
  */
 export async function appendPublicationAudit(db: Exec, e: AuditEntry): Promise<void> {
   const detail = JSON.stringify(e.detail ?? {}).slice(0, 20_000);
   await db.execute(sql`
-    insert into seo_publication_audit (calendar_id, post_id, publication_id, event, actor, actor_id, post_version, content_hash, detail)
+    insert into seo_publication_audit (calendar_id, post_id, publication_id, event, actor, actor_id, post_version, content_hash, detail, created_at)
     select c.id, c.post_id, ${e.publicationId ?? null}::uuid, ${e.event}, ${e.actor.label.slice(0, 200)}, ${e.actor.id ?? null}, p.version,
-      case when p.id is null then null else editorial_content_hash(p.id) end, ${detail}::jsonb
+      case when p.id is null then null else editorial_content_hash(p.id) end, ${detail}::jsonb,
+      ${nextAuditTime(sql`prior.calendar_id = c.id or (c.post_id is not null and prior.post_id = c.post_id)`)}
     from seo_editorial_calendar c left join post p on p.id = c.post_id where c.id = ${e.calendarId}::uuid`);
 }
 
@@ -151,9 +162,9 @@ export type DraftAuditEntry = {
 export async function appendDraftAudit(db: Exec, e: DraftAuditEntry): Promise<void> {
   const detail = JSON.stringify(e.detail ?? {}).slice(0, 20_000);
   await db.execute(sql`
-    insert into seo_publication_audit (calendar_id, post_id, draft_id, event, actor, actor_id, post_version, content_hash, detail)
+    insert into seo_publication_audit (calendar_id, post_id, draft_id, event, actor, actor_id, post_version, content_hash, detail, created_at)
     select (select calendar_id from seo_drafts where id = ${e.draftId}::uuid), p.id, ${e.draftId}::uuid, ${e.event}, ${e.actor.label.slice(0, 200)},
-      ${e.actor.id ?? null}, p.version, editorial_content_hash(p.id), ${detail}::jsonb
+      ${e.actor.id ?? null}, p.version, editorial_content_hash(p.id), ${detail}::jsonb, ${nextAuditTime(sql`prior.post_id = p.id`)}
     from post p where p.id = ${e.postId}::uuid`);
 }
 
