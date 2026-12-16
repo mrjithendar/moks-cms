@@ -604,6 +604,96 @@ describe("checks after publication (D-354): revision, follow-up, sitemap, intern
   });
 });
 
+describe("rollback to an earlier published version (D-354)", () => {
+  const NEW_BODY = "## Why DNS times out\n\nAn edit after publishing that the editor wants to take back.";
+  /** Published on time (version v1), then edited live (v1 + 1). The live page is served as published. */
+  async function editedAfterPublishing() {
+    const { id, postId } = await readyItem();
+    await schedule(postId);
+    await posts.publishDuePosts(DUE);
+    const v1 = (await post(postId)).version;
+    const p = rowsOf<{ title: string; collection: string; slug: string; description: string; body: string; hash: string }>(
+      await db.execute(sql`select title, collection, slug, description, body, editorial_content_hash(id) as hash from post where id = ${postId}`),
+    )[0]!;
+    const url = `https://jithendar.com/${p.collection}/${p.slug}`;
+    livePage = () => ({ status: 200, body: goodPage(p.title, url, p.description) });
+    await posts.updatePost(ADMIN, postId, { body: NEW_BODY });
+    return { id, postId, v1, v2: v1 + 1, original: p };
+  }
+  const records = async (id: string) =>
+    rowsOf<{ event: string; actor: string; post_version: number; content_hash: string; detail: Record<string, unknown> }>(
+      await db.execute(sql`select event, actor, post_version, content_hash, detail from seo_publication_audit where calendar_id = ${id} order by created_at`),
+    );
+
+  it("offers the versions this item published, restores one exactly, approves it and records it in one step", async () => {
+    const { id, postId, v1, v2, original } = await editedAfterPublishing();
+    const view = (await publication.publicationView(id, ADMIN))!;
+    expect(view.actions.rollback).toBe(true);
+    expect(view.rollback).toMatchObject({ currentVersion: v2, targets: [{ version: v1 }] });
+    expect((await publication.publicationView(id, API_KEY))!.actions.rollback).toBe(false);
+
+    const r = await publication.rollbackToVersion(id, ADMIN, { version: v1, expectedVersion: v2, reason: "The edit broke the worked example." });
+    expect(r).toMatchObject({ version: v2 + 1, restoredVersion: v1, verification: { state: "passed" } });
+    const now = rowsOf<{ body: string; status: string; hash: string; collection: string; slug: string }>(
+      await db.execute(sql`select body, status, collection, slug, editorial_content_hash(id) as hash from post where id = ${postId}`),
+    )[0]!;
+    expect(now).toMatchObject({ body: original.body, status: "published", hash: original.hash, collection: original.collection, slug: original.slug });
+    // History is kept: the edit's revision is still there, and the rollback is a revision of its own.
+    const revs = rowsOf<{ version: number; reason: string }>(await db.execute(sql`select version, reason from revision where entity = 'post' and entity_id = ${postId} order by version`));
+    expect(revs.map((x) => x.version)).toEqual(expect.arrayContaining([v1, v2, v2 + 1]));
+    expect(revs.find((x) => x.version === v2 + 1)!.reason).toBe("rollback");
+    // The approval and the governance record, bound to the restored content.
+    const recs = await records(id);
+    const approved = recs.filter((x) => x.event === "approved").at(-1)!;
+    expect(approved).toMatchObject({ actor: ADMIN.label, post_version: v2 + 1, content_hash: original.hash, detail: { note: "Rollback to version " + v1 + ": The edit broke the worked example." } });
+    expect(recs.find((x) => x.event === "rolled_back")).toMatchObject({ actor: ADMIN.label, post_version: v2 + 1, content_hash: original.hash, detail: { fromVersion: v2, restoredVersion: v1, reason: "The edit broke the worked example." } });
+    expect((await lc.lifecycleSnapshot(id))!.snapshot.approvalCurrent).toBe(true);
+    expect(await audits("seo.calendar.publication_rolled_back")).toEqual([{ actor: ADMIN.label, target: id }]);
+    // Nothing published again: still one published attempt.
+    expect((await attempts(id)).filter((a) => a.status === "published")).toHaveLength(1);
+    // The live content is the restored one, so there is nothing left to roll back to.
+    expect((await publication.rollbackTargets(id)).targets).toEqual([]);
+  });
+
+  it("takes an admin signed in as themselves and a reason; an API key or the automation is refused", async () => {
+    const { id, v1, v2 } = await editedAfterPublishing();
+    await expect(publication.rollbackToVersion(id, API_KEY, { version: v1, expectedVersion: v2, reason: "x" })).rejects.toMatchObject({ status: 403 });
+    await expect(publication.rollbackToVersion(id, { id: "author", role: "author" as const, label: "author@example.com" }, { version: v1, expectedVersion: v2, reason: "x" })).rejects.toMatchObject({ status: 403 });
+    await expect(publication.rollbackToVersion(id, ADMIN, { version: v1, expectedVersion: v2, reason: "  " })).rejects.toMatchObject({ status: 400 });
+    expect((await records(id)).some((x) => x.event === "rolled_back")).toBe(false);
+  });
+
+  it("refuses a stale view, a version this item never published and a version with another URL, changing nothing", async () => {
+    const { id, postId, v1, v2 } = await editedAfterPublishing();
+    await expect(publication.rollbackToVersion(id, ADMIN, { version: v1, expectedVersion: v1, reason: "stale" })).rejects.toMatchObject({ status: 409, code: "conflict" });
+    await expect(publication.rollbackToVersion(id, ADMIN, { version: v2, expectedVersion: v2, reason: "the live one" })).rejects.toMatchObject({ status: 409, code: "not_a_target" });
+    await expect(publication.rollbackToVersion(id, ADMIN, { version: 1, expectedVersion: v2, reason: "never published" })).rejects.toMatchObject({ status: 409 });
+    await posts.updatePost(ADMIN, postId, { slug: "dns-timeouts-moved" });
+    await expect(publication.rollbackToVersion(id, ADMIN, { version: v1, expectedVersion: v2 + 1, reason: "moved" })).rejects.toMatchObject({ status: 409, code: "url_changed" });
+    expect((await post(postId)).version).toBe(v2 + 1);
+    expect((await records(id)).some((x) => x.event === "rolled_back")).toBe(false);
+  });
+
+  it("two people rolling back at once: one wins, the other is told the post changed", async () => {
+    const { id, postId, v1, v2 } = await editedAfterPublishing();
+    const tries = await Promise.allSettled([
+      publication.rollbackToVersion(id, ADMIN, { version: v1, expectedVersion: v2, reason: "first" }),
+      publication.rollbackToVersion(id, ADMIN, { version: v1, expectedVersion: v2, reason: "second" }),
+    ]);
+    expect(tries.filter((t) => t.status === "fulfilled")).toHaveLength(1);
+    expect((tries.find((t) => t.status === "rejected") as PromiseRejectedResult).reason).toMatchObject({ status: 409 });
+    expect((await post(postId)).version).toBe(v2 + 1);
+    expect((await records(id)).filter((x) => x.event === "rolled_back")).toHaveLength(1);
+  });
+
+  it("an unpublished post has nothing to roll back", async () => {
+    const { id, postId, v1 } = await editedAfterPublishing();
+    await posts.updatePost(ADMIN, postId, { status: "draft" }, { reason: "unpublish" });
+    expect((await publication.rollbackTargets(id)).targets).toEqual([]);
+    await expect(publication.rollbackToVersion(id, ADMIN, { version: v1, expectedVersion: (await post(postId)).version, reason: "x" })).rejects.toMatchObject({ status: 409, code: "not_published" });
+  });
+});
+
 describe("duplicate prevention", () => {
   it("allows one attempt in progress per item and one published attempt per post", async () => {
     const { id, postId } = await readyItem();

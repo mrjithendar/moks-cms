@@ -13,6 +13,7 @@ import { ChecklistView, type ChecklistData, type RequestData } from "./Readiness
  * D-192: the readiness checklist (the seven requirements for Publish now, each ok / waiting / blocked), Publish now
  * (disabled only while something is blocked, with the reason as its hint; queued when it only waits for images, checks
  * or the draft) and a pending publish request with Withdraw.
+ * D-354: Roll back to an earlier version this item published (a reason is asked; the live check runs again).
  */
 type Reason = { code: string; requirement: number; kind: "wait" | "hold" | "refuse"; message: string };
 type Attempt = { id: string; attempt: number; trigger: string; executor: string; status: string; requestedBy: string | null; publicUrl: string | null; publishedAt: string | null; createdAt: string; error: string | null; verification: { state: string; attempts: number; checks?: { key: string; ok: boolean; detail: string }[] } | null };
@@ -25,7 +26,8 @@ type View = {
   requireApproval: boolean;
   checklist: ChecklistData;
   request: RequestData;
-  actions: { approve: boolean; reject: boolean; validate: boolean; retry: boolean; cancel: boolean; verify: boolean; publish: boolean; withdraw: boolean };
+  actions: { approve: boolean; reject: boolean; validate: boolean; retry: boolean; cancel: boolean; verify: boolean; publish: boolean; withdraw: boolean; rollback: boolean };
+  rollback: { currentVersion: number | null; targets: { version: number; at: string; by: string }[] };
   labels: { fields: Record<string, string>; states: Record<string, Record<string, string>> };
 };
 
@@ -53,8 +55,9 @@ export function PublicationPanel({ id, timeZone }: { id: string; timeZone: strin
     setMsg(null);
     try {
       const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, ...extra }) });
-      const data = (await res.json().catch(() => ({}))) as { error?: string; issues?: string[]; verification?: { state: string }; queued?: { message: string } | null };
+      const data = (await res.json().catch(() => ({}))) as { error?: string; issues?: string[]; verification?: { state: string } | null; queued?: { message: string } | null; restoredVersion?: number; version?: number };
       if (!res.ok) setMsg({ ok: false, text: [data.error ?? `HTTP ${res.status}`, ...(data.issues ?? [])].join(" ") });
+      else if (data.restoredVersion !== undefined) setMsg({ ok: true, text: `Rolled back to version ${data.restoredVersion} (now version ${data.version}).${data.verification ? ` Live check: ${data.verification.state}.` : ""}` });
       else setMsg({ ok: true, text: data.queued ? `Queued: ${data.queued.message}` : data.verification ? `Live check: ${data.verification.state}.` : "Done." });
       await load();
       router.refresh();
@@ -70,6 +73,13 @@ export function PublicationPanel({ id, timeZone }: { id: string; timeZone: strin
     if (reason === null) return;
     if (required && !reason.trim()) return setMsg({ ok: false, text: "A reason is required." });
     void act(action, { reason: reason.trim() || null });
+  };
+
+  const rollback = (version: number) => {
+    const reason = window.prompt(`Roll the live post back to version ${version}? It goes live at once as a new version, with your approval. Why?`);
+    if (reason === null) return;
+    if (!reason.trim()) return setMsg({ ok: false, text: "A reason is required." });
+    void act(`rollback-${version}`, { action: "rollback", version, expectedVersion: view?.rollback.currentVersion, reason: reason.trim() });
   };
 
   const label = (field: string, state: string | null) => (state ? (view?.labels.states[field]?.[state] ?? state) : "—");
@@ -163,6 +173,23 @@ export function PublicationPanel({ id, timeZone }: { id: string; timeZone: strin
                 </Button>
               )}
             </div>
+            {view.actions.rollback && (
+              <div>
+                <p className="font-medium text-fg">Earlier published versions</p>
+                <ul className="space-y-1">
+                  {view.rollback.targets.map((t) => (
+                    <li key={t.version} className="flex flex-wrap items-center gap-2">
+                      <span>
+                        Version {t.version} · {at(t.at, timeZone)} · {t.by}
+                      </span>
+                      <Button type="button" size="sm" variant="ghost" loading={busy === `rollback-${t.version}`} onClick={() => rollback(t.version)}>
+                        Roll back to this version
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             {msg && (
               <p role="status" className={msg.ok ? "text-emerald-700 dark:text-emerald-300" : "text-red-700 dark:text-red-300"}>
                 {msg.text}

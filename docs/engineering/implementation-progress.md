@@ -556,10 +556,12 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   follow-up (caches, article index, search engine submission; retried without publishing again), sitemap inclusion
   (left out on purpose by the sitemaps' own rule passes with the reason), internal links in the article to
   unpublished posts, and the promotion hand-off (reported). D-354.
-- **Outstanding requirements:** one governed rollback action for calendar posts (today: restore a revision in the
-  editor, approve, publish); governance statuses are shown by the API only; separate timezone, provider-failure,
+- **Governed rollback (follow-up PR, no migration):** an admin rolls a published calendar post back to a version this
+  item published, with a reason and the version they saw; the restored content hash must equal the published one,
+  and the approval and a `rolled_back` record commit with it. D-354.
+- **Outstanding requirements:** governance statuses are shown by the API only; separate timezone, provider-failure,
   duplicate-callback and interruption tests beyond the existing concurrency and refusal tests.
-- **Related PR numbers:** #605 (merged), #630 (merged), #648 (checks after publication, open, draft)
+- **Related PR numbers:** #605 (merged), #630 (merged), #648 (checks after publication), governed rollback (open, draft)
 - **Commit SHA:** #605 b2e09699; #630 f2886342 (squash of head 171f66b7)
 - **Tests executed:** #605: full local run 274 files, 3242 passed, 1 skipped; typecheck clean; lint 0 errors;
   `npm run build` passes. #630: full local run 3373 passed, 1 skipped, typecheck, lint, build. Checks after

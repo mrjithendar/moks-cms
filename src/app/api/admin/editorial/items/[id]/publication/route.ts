@@ -18,6 +18,9 @@ export const dynamic = "force-dynamic";
  *      {action: "publish"}              publish now (D-192: queued when it only waits for images or checks, and,
  *                                       D-354, bound to the text as it is now; the answer says {queued: {message}})
  *      {action: "withdraw"}             withdraw a pending publish request
+ *      {action: "rollback", version, expectedVersion, reason}
+ *                                       roll the published post back to an earlier version it published (D-354):
+ *                                       `expectedVersion` is the version the person saw; the live check runs again
  * A transition the lifecycle does not allow is refused with 409 and the states in words.
  */
 export const GET = seoRoute<{ id: string }>("editorial-publication", {}, async (_req, ctx, { id }) => {
@@ -46,6 +49,7 @@ const body = z.discriminatedUnion("action", [
   z.object({ action: z.literal("verify") }),
   z.object({ action: z.literal("publish") }),
   z.object({ action: z.literal("withdraw") }),
+  z.object({ action: z.literal("rollback"), version: z.number().int().positive(), expectedVersion: z.number().int().positive(), reason }),
 ]);
 
 export const POST = seoRoute<{ id: string }>("editorial-publication", { mutating: true, rate: { max: 30, windowSeconds: 600 }, auditPrefix: "editorial" }, async (_req, ctx, { id }) => {
@@ -71,5 +75,9 @@ export const POST = seoRoute<{ id: string }>("editorial-publication", { mutating
     }
     case "withdraw":
       return json({ ok: true, lifecycle: await p.withdrawPublishRequest(id, ctx.actor) });
+    case "rollback": {
+      const r = await p.rollbackToVersion(id, ctx.actor, { version: b.version, expectedVersion: b.expectedVersion, reason: b.reason });
+      return json({ ok: true, ...r });
+    }
   }
 });
