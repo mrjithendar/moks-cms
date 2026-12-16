@@ -63,7 +63,8 @@ const SUMMARIES: Record<string, () => Promise<string>> = {
   },
   "quality-review": async () => {
     const s = await getQualitySettings();
-    return `Quality gate ${onOff(s.enabled)}${s.duplicateSimilarity === null ? "" : ` · duplicate limit ${Math.round(s.duplicateSimilarity * 100)}%`}`;
+    const o = s.originality;
+    return `Quality gate ${onOff(s.enabled)}${s.duplicateSimilarity === null ? "" : ` · duplicate limit ${Math.round(s.duplicateSimilarity * 100)}%`}${o?.minScore ? ` · originality ≥ ${o.minScore}` : ""}`;
   },
 };
 

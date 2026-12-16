@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, schema, type Db } from "@/db";
 import type { QualitySettings } from "./checks";
+import { DEFAULT_ORIGINALITY } from "./originality";
 
 /**
  * Quality review settings (D-180; Editorial → Editorial Settings → Writing → Quality Controls → Quality review): one JSON document in `setting`
@@ -14,7 +15,11 @@ import type { QualitySettings } from "./checks";
  * - `duplicateSimilarity`: text similarity to another live post (0–1) at or above which the duplicate-content check
  *   fails. Empty: the closest post is reported, never failed.
  *
- * Nothing starts with a number: every limit is yours.
+ * - `originality` (KAN-171, D-389): your minimum originality score (empty: reported only), and the copying limits of
+ *   the source-copying check: the share of one paragraph found in a single research source at which it is a copy, and
+ *   the share of the whole article found in one source above which it fails.
+ *
+ * Nothing starts with a number, except copying (D-389): every other limit is yours.
  */
 export const QUALITY_SETTINGS_KEY = "editorial_quality";
 
@@ -23,13 +28,20 @@ export const qualitySettingsSchema = z.object({
   enabled: z.boolean(),
   images: z.object({ minWidth: optionalInt(20_000), minHeight: optionalInt(20_000), maxBytes: optionalInt(200 * 1024 * 1024) }),
   duplicateSimilarity: z.union([z.number().min(0.05).max(1), z.null()]),
+  originality: z
+    .object({
+      minScore: z.union([z.number().int().min(1).max(100), z.null()]),
+      sourceOverlap: z.number().min(0.01).max(1),
+      paragraphCopy: z.number().min(0.3).max(1),
+    })
+    .default(DEFAULT_ORIGINALITY),
 });
 
-export const DEFAULT_QUALITY_SETTINGS: QualitySettings = { enabled: false, images: { minWidth: null, minHeight: null, maxBytes: null }, duplicateSimilarity: null };
+export const DEFAULT_QUALITY_SETTINGS: QualitySettings = { enabled: false, images: { minWidth: null, minHeight: null, maxBytes: null }, duplicateSimilarity: null, originality: DEFAULT_ORIGINALITY };
 
 function merge(raw: unknown): QualitySettings {
   const v = (raw && typeof raw === "object" ? raw : {}) as Partial<QualitySettings>;
-  const parsed = qualitySettingsSchema.safeParse({ ...DEFAULT_QUALITY_SETTINGS, ...v, images: { ...DEFAULT_QUALITY_SETTINGS.images, ...(v.images ?? {}) } });
+  const parsed = qualitySettingsSchema.safeParse({ ...DEFAULT_QUALITY_SETTINGS, ...v, images: { ...DEFAULT_QUALITY_SETTINGS.images, ...(v.images ?? {}) }, originality: { ...DEFAULT_ORIGINALITY, ...(v.originality ?? {}) } });
   return parsed.success ? parsed.data : DEFAULT_QUALITY_SETTINGS;
 }
 
