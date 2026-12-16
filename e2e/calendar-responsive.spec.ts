@@ -114,6 +114,12 @@ test("keyboard: open a row's details and the Run Automation menu without a mouse
   await noHorizontalScroll(page);
   await shot(page, "details");
 
+  // Timeline (KAN-180): opens inside the details and wraps at every width.
+  const timeline = page.locator("[data-details] summary").filter({ hasText: /Timeline \(\d+\)/ });
+  await timeline.click();
+  await expect(page.locator("[data-details] details[open]").filter({ has: timeline })).toBeVisible();
+  await noHorizontalScroll(page);
+
   // Run Automation: opens from the keyboard, stays on screen, Escape closes it and focus stays on its button.
   const menuButton = page.getByRole("button", { name: /Run Automation/ });
   await menuButton.focus();

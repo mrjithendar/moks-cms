@@ -35,7 +35,7 @@ Several agents share master, so migration and decision numbers are reserved per 
 | 14  | [KAN-171](https://jithendardharmapuri.atlassian.net/browse/KAN-171) | P1       | 08 (KAN-150); 11 (KAN-153)               | None.                                                                                     | To Do  |        |     |           |     |          |                     |
 | 15  | [KAN-174](https://jithendardharmapuri.atlassian.net/browse/KAN-174) | P1       | 09 (KAN-151); 08 (KAN-150)               | KAN-179.                                                                                  | To Do  |        |     |           |     |          |                     |
 | 16  | [KAN-177](https://jithendardharmapuri.atlassian.net/browse/KAN-177) | P1       | 02 (KAN-144)                             | KAN-180 (timeline shows stages).                                                          | Implemented | claude/project-thread-8s3opl | [#668](https://github.com/mrjithendar/moks-cms/pull/668) |           | Green |          |                     |
-| 17  | [KAN-180](https://jithendardharmapuri.atlassian.net/browse/KAN-180) | P1       | 03 (KAN-145)                             | KAN-159.                                                                                  | To Do  |        |     |           |     |          |                     |
+| 17  | [KAN-180](https://jithendardharmapuri.atlassian.net/browse/KAN-180) | P1       | 03 (KAN-145)                             | KAN-159.                                                                                  | In Progress | KAN-180-execution-timeline |     |           |     |          |                     |
 | 18  | [KAN-183](https://jithendardharmapuri.atlassian.net/browse/KAN-183) | P1       | 08 (KAN-150)                             | None.                                                                                     | Deployed | claude/project-thread-m5z0e5 | [#669](https://github.com/mrjithendar/moks-cms/pull/669) | 42642d7 | Green | 2026-12-16 08:53 UTC (release 0284f80) | Blocked: the admin MCP server has no skills tool; check on Your skills |
 | 19  | [KAN-159](https://jithendardharmapuri.atlassian.net/browse/KAN-159) | P1       | 15 (KAN-157)                             | None.                                                                                     | Deployed | KAN-159-cost-attribution | [#673](https://github.com/mrjithendar/moks-cms/pull/673) | 94ad09c | Green | 2026-12-16 09:04 UTC | Blocked: per-article view needs admin sign-in; MCP gives totals only |
 | 20  | [KAN-162](https://jithendardharmapuri.atlassian.net/browse/KAN-162) | P1       | 02 (KAN-144); 12 (KAN-154)               | KAN-184 (audit tx).                                                                       | To Do  |        |     |           |     |          |                     |
@@ -311,7 +311,19 @@ Implemented (D-391, migration 0114), not yet merged or deployed.
 
 ### KAN-180 (17) Complete editorial execution timeline for every Calendar item (stages, durations, inputs, outputs, costs, evidence, failures, traces)
 
-Not started.
+- **Implemented (D-392, migration 0116).** `src/lib/editorial/timeline.ts` `timelineOf()` merges, in one paged SQL
+  statement, every run in the item's D-394 lineage (topics, post, drafts, child runs; a topic with no Calendar item
+  too) with lifecycle changes, pipeline states and audited admin actions on the item, its topics and drafts. Each run
+  shows stage, outcome, start, duration, cost (D-394 rule, same figure as AI cost), tokens, model calls, inputs and
+  outputs summary, error, trace id, links, and a resumed run's checkpoint (KAN-177 hook). Calendar item details gain
+  an expandable "Timeline" section that opens on the newest page; `GET /api/admin/editorial/workspace/timeline` pages
+  it (admins only). No prompts, model answers, transcripts' text or audit details are shown.
+- **Cost source.** `seo_flow_run_calls` transcripts are pruned, so cost uses the D-394 rule; the transcript count is
+  shown.
+- **Tests.** `tests/editorial-timeline.test.tsx` (11; fail on master). Calendar e2e opens Timeline at every width
+  (CI only: the sandbox cannot download Playwright browsers).
+- **Rollback.** Revert the PR; optionally run `src/db/rollback/0116_audit_target_index.down.sql`.
+- **Production check (owner, read-only).** Open a published item's Timeline in Calendar details.
 
 ### KAN-183 (18) Centralize skill management: assignments, versioning, effective prompt preview, testing and rollback
 
