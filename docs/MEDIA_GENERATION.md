@@ -297,7 +297,9 @@ Phase 09 builds on the draft image pipeline above; the full record is
   mechanism; nothing for the introduction, framing sections or opinion. The owner's counts are the maximum. The reason
   is kept on the draft image row and shown on the review page.
 - **No invented evidence.** `src/lib/media-gen/evidence.ts` refuses a prompt that asks a model for screenshots,
-  terminal or console output, logs, dashboards or metric charts (use the Lab), adds the same rule to the site's own
+  terminal or console output, logs, dashboards or metric charts (use the Lab), including a terminal, prompt or monitor
+  shown next to commands, logs or metrics and whatever style word comes with it ("stylized" does not exempt it; only
+  an icon or motif with no output in it passes), adds the same rule to the site's own
   article-image prompt, and flags an AI image described as a screenshot.
 - **Editable sources.** Diagrams keep the .drawio file (D-209) and now a Mermaid text written from the same checked
   diagram (`src/lib/diagrams/mermaid.ts`), copied from the review page.

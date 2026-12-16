@@ -18,7 +18,9 @@
      owner's numbers stay the maximum, never a quota. The reason is stored on the row (`generation.plan.reason`).
   2. *No invented evidence* (`src/lib/media-gen/evidence.ts`). A person's prompt asking an image model for a
      screenshot, terminal or console output, logs, a monitoring dashboard or a metric chart is refused (400) with where
-     real evidence comes from (the Lab). The site's own article-image prompt forbids such pictures. An AI image whose
+     real evidence comes from (the Lab). Since the Phase 15 review (2026-12-16) that includes a terminal, prompt or
+     monitor shown next to commands, logs or metrics, and a style word ("stylized", "abstract") no longer exempts a
+     request that names real output. The site's own article-image prompt forbids such pictures. An AI image whose
      alt text or title calls it a screenshot or real output is listed among its alt text issues.
   3. *Mermaid source* (`src/lib/diagrams/mermaid.ts`). Every diagram drawn from a draw.io file, and every architecture
      infographic spec, gets the same diagram as Mermaid text in `diagram_source.mermaid`, written from the checked
