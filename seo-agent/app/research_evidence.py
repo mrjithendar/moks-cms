@@ -757,18 +757,14 @@ def _about(claim: str, text: str) -> str:
 
 def _quantity_difference(a: str, b: str) -> str:
     """Another value of the same quantity in two passages ("30 seconds" against "60 seconds"), when neither states the
-    other's value; "" when they agree or state no comparable quantity. GB against GiB is left alone (ambiguous)."""
+    other's value; "" when they agree or state no comparable quantity. GB against GiB is left alone (ambiguous). Goes
+    through `match_quantities`, so what makes two figures one quantity for a claim (KAN-164) makes them one here too."""
     qa, qb = quantities_of(a), quantities_of(b)
-    for x in qa:
-        same = [y for y in qb if compare_quantities(x, y) != "incomparable"]
-        if not same:
-            continue
-        results = {compare_quantities(x, y) for y in same}
-        if "equal" in results or "ambiguous" in results:
-            continue
-        if any(compare_quantities(y, z) == "equal" for y in same for z in qa):
+    for x, y in match_quantities(qa, qb).conflicts:
+        same = [z for z in qb if compare_quantities(x, z) != "incomparable"]
+        if any(compare_quantities(z, w) == "equal" for z in same for w in qa):
             continue  # b states a's other value too: a list, not a disagreement
-        return f"{x.raw} against {same[0].raw}"
+        return f"{x.raw} against {y.raw}"
     return ""
 
 
