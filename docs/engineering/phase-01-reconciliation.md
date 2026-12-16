@@ -60,7 +60,7 @@ Statuses: Fixed · Partly fixed · Verified open · Open · Owner decision.
 | G-QC-3 Media keeps the best "safe" image when all are rejected | Partly fixed | #578: an `images_failed` run now ends `failed`. Keeping the best image when the reviewer rejects all is unchanged | 09 |
 | G-QC-4 Edits after a publish request skip approval | Partly fixed | #574: approval is checked inside the publishing transaction, and an admin's own publish approves exactly what it saves. Approving a content hash (backlog row 24) is not done | 12 |
 | G-QC-5 `approvalFromQualityReview` skips `approvePublication`'s checks | Open | — | 11 |
-| G-QC-6 No claim-to-evidence record | Open | — | 07, 11 |
+| G-QC-6 No claim-to-evidence record | Partly fixed | #583 (D-347): each research claim keeps its support status and evidence records (source, retrieved excerpt, version, time); the draft's own claims are not linked yet (Phase 11) | 07, 11 |
 
 ## Events, metrics and observability
 

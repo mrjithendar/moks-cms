@@ -152,6 +152,55 @@ describe("research briefs: source attribution (pure)", () => {
   });
 });
 
+describe("research briefs: evidence (Phase 07, D-347)", () => {
+  const assessed = (over: Record<string, unknown> = {}) =>
+    brief("00000000-0000-4000-8000-000000000001", {
+      claims: [
+        { id: "c1", claim: "cert-manager renews at two thirds of the duration", evidence: "renewBefore defaults to a third", sourceIds: ["s1"], citedSourceIds: ["s1", "s5"], verified: true, support: "supported", evidenceIds: ["e1"] },
+        { id: "c2", claim: "A URL alone", sourceIds: ["s1"], citedSourceIds: ["s1"], verified: true, support: "not_retrieved" },
+        { id: "c3", claim: "The page says otherwise", sourceIds: ["s2"], verified: true, support: "unsupported" },
+        { id: "c4", claim: "Older caller, no assessment", sourceIds: ["s1"], verified: true },
+      ],
+      sources: [
+        { id: "s1", url: DOC, title: "Certificate resource", kind: "official_docs", tier: "official_docs", tierRank: 0, version: "1.16", retrieved: true, stale: false },
+        { id: "s2", url: "/blog/cert-manager-lets-encrypt/", title: "cert-manager and Let's Encrypt", kind: "site", tier: "site_article", retrieved: true },
+        { id: "s5", url: `${DOC}#renewal`, title: "Certificate resource, renewal" },
+      ],
+      details: { version: 1, researchQuestions: ["When does cert-manager renew?"], evidence: [{ id: "e1", claimId: "c1", sourceId: "s1", url: DOC, status: "supported", excerpt: "renewBefore defaults to a third" }] },
+      ...over,
+    });
+
+  it("verifies only a claim the retrieved text supports, keeps what each claim cited, and keeps source tiers (pure)", () => {
+    const { brief: b, sources, attribution } = briefs.attribute(briefs.saveResearchSchema.parse(assessed()), new Set(["/blog/cert-manager-lets-encrypt"]), NOW);
+    expect(b.claims.map((c) => [c.id, c.verified, c.support ?? null])).toEqual([
+      ["c1", true, "supported"],
+      ["c2", false, "not_retrieved"], // a known URL alone is not evidence
+      ["c3", false, "unsupported"],
+      ["c4", true, null], // a caller from before D-347 keeps the D-179 rule
+    ]);
+    expect(b.claims[0]!.citedSourceIds).toEqual(["s1"]); // the #renewal copy is s1
+    expect(attribution.unverified).toEqual(["A URL alone", "The page says otherwise"]);
+    expect(sources[0]).toMatchObject({ tier: "official_docs", tierRank: 0, version: "1.16", retrieved: true, stale: false });
+    expect(sources[1]).toMatchObject({ tier: "site_article", tierRank: 5, retrieved: true });
+    expect(briefs.independentSources(b.claims, sources)).toBe(1); // only the supported claims' sources count
+  });
+
+  it("stores the evidence records and research questions and serves them back; older briefs read as {}", async () => {
+    const { id } = await itemWithDraft();
+    const saved = await briefs.saveResearch({ ...assessed(), calendarId: id, runId: "run-evidence-1" });
+    expect(saved).toMatchObject({ verified: 2 });
+    const latest = (await briefs.getLatestResearch(id))!;
+    expect(latest.details).toMatchObject({ researchQuestions: ["When does cert-manager renew?"], evidence: [{ id: "e1", claimId: "c1", status: "supported" }] });
+    expect(latest.claims.find((c) => c.id === "c2")).toMatchObject({ verified: false, support: "not_retrieved", citedSourceIds: ["s1"] });
+    const [listed] = await briefs.listResearch(id);
+    expect(listed).toMatchObject({ id: saved.researchId, details: {} }); // the history stays small; the latest carries them
+    expect(listed!.claims.find((c) => c.id === "c2")).toMatchObject({ support: "not_retrieved" });
+    await db.execute(sql`update seo_editorial_research set details = default where id = ${saved.researchId}`);
+    expect((await briefs.getLatestResearch(id))!.details).toEqual({});
+    await expect(briefs.saveResearch({ ...assessed(), calendarId: id, details: { x: "y".repeat(400_001) } })).rejects.toMatchObject({ status: 400 });
+  });
+});
+
 describe("research briefs: persistence", () => {
   it("stores one brief per run, downgrades it below the owner's minimum, and serves the latest", async () => {
     const { id } = await itemWithDraft();
@@ -396,6 +445,12 @@ describe("a draft written from research goes into its post", () => {
     const kept = handoff.topicDraftPatch(doc, { collection: "blog", seoTitle: "Mine", focusKeyphrase: "mine", socialTitle: "Mine too", socialDescription: null, contentType: "tutorial", tags: ["mine"], sources: [] });
     expect(kept).toEqual({});
     expect(handoff.topicDraftPatch(topicDoc("r", { content_type: "news" }), { collection: "blog", seoTitle: null, focusKeyphrase: null, socialTitle: null, socialDescription: null, contentType: "tutorial", tags: [], sources: [] }).contentType).toBeUndefined(); // news is not a blog type
+    // D-347: a revision keeps the editor's sources and adds those its new body links to; an uncited one stays out.
+    const editor = [{ title: "Mine", url: "https://example.org/mine", publisher: "example.org" }];
+    const revised = topicDoc("r", { source_references: [{ title: "Renewal", url: `${DOC}/` }, { title: "Mine again", url: "https://example.org/mine#x" }, { title: "Removed by the editor", url: "https://example.net/old" }] });
+    const fields = { collection: "blog", seoTitle: null, focusKeyphrase: null, socialTitle: null, socialDescription: null, contentType: "tutorial", tags: ["mine"], sources: editor };
+    expect(handoff.topicDraftPatch(revised, fields, `See [the docs](${DOC}) and [mine](https://example.org/mine).`).sources).toEqual([...editor, { title: "Renewal", url: `${DOC}/`, publisher: "cert-manager.io" }]);
+    expect(handoff.topicDraftPatch(revised, fields, "No links in this body.").sources).toBeUndefined();
     expect(handoff.topicDraftSlug({ slug: "Bad Slug" }, "How cert-manager renews")).toBe("how-cert-manager-renews");
     expect(handoff.topicDraftDescription({ excerpt: "too short" }, "the meta")).toBe("the meta");
     expect(handoff.isTopicDraft({}, null)).toBe(false);

@@ -1,0 +1,485 @@
+"""Evidence for research briefs (Phase 07): what the researcher actually retrieved, and whether it supports each claim.
+
+A source URL alone is not evidence. While the Editorial Researcher works, every tool that returns a source's text records
+that text here (RETRIEVAL_SINK, filled by app/tools ToolContext): official documentation pages (also when Docling
+converted them), this site's articles, registry answers and the knowledge-base passages the flow gathered. After the run,
+`assess` checks each claim against the retrieved text of each source it cites:
+
+- supported: the claim's quoted excerpt is found in the retrieved text (normalised: case, quotes, dashes, whitespace,
+  markdown), or a passage of the text carries the claim's words and every number and version the claim states;
+- partial: the text shares part of the claim but not enough (or misses a number or version the claim states);
+- unsupported: the source was retrieved and does not say it;
+- not_retrieved: the run never read that source's text (a URL it was only given, or a search result).
+
+Only a supported claim is verified. Everything here is deterministic: no model call decides what counts as evidence.
+
+It also ranks sources (Phase 07 priority: official documentation, official release notes, original research, recognised
+technical publications, approved internal knowledge, this site's articles, other), reads the version a page documents
+from its URL, and flags stale sources and version mismatches.
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from contextvars import ContextVar
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import Any
+from urllib.parse import urlsplit
+
+# --- retrieval ledger ---------------------------------------------------------------------------------------------------
+
+MAX_DOC_CHARS = 300_000  # the retrieved text kept per source (a long reference page; the agent saw at most 12,000 at a time)
+MAX_DOCS = 120
+
+
+@dataclass
+class Retrieved:
+    url: str
+    text: str
+    title: str
+    via: str  # docs | docling | article | registry | rag | lab
+    retrieved_at: str
+
+
+@dataclass
+class Retrievals:
+    """The text of every source the researcher's tools returned in this run, by normalised URL."""
+
+    docs: dict[str, Retrieved] = field(default_factory=dict)
+    official_hosts: set[str] = field(default_factory=set)  # vendor sites this run confirmed with official_site
+
+    def add(self, url: str, text: str, *, title: str = "", via: str) -> None:
+        key = url_key(url)
+        if not key or not text.strip():
+            return
+        now = datetime.now(UTC).isoformat()
+        old = self.docs.get(key)
+        if old is not None:
+            if text not in old.text and len(old.text) < MAX_DOC_CHARS:  # another section of the same page
+                old.text = (old.text + "\n\n" + text)[:MAX_DOC_CHARS]
+            return
+        if len(self.docs) >= MAX_DOCS:
+            return
+        self.docs[key] = Retrieved(url=url.split("#", 1)[0], text=text[:MAX_DOC_CHARS], title=title, via=via, retrieved_at=now)
+
+    def get(self, url: str) -> Retrieved | None:
+        return self.docs.get(url_key(url))
+
+
+# Set by the research step around the researcher's run; read by ToolContext (as EVIDENCE_SINK, app/execution/evidence.py).
+RETRIEVAL_SINK: ContextVar[Retrievals | None] = ContextVar("retrieval_sink", default=None)
+
+
+def url_key(url: str) -> str:
+    """One key for a source however it was written: no fragment, no trailing slash, host lower-cased, no www."""
+    u = (url or "").strip().split("#", 1)[0]
+    if not u:
+        return ""
+    if u.startswith("/"):
+        return u.rstrip("/") or u
+    parts = urlsplit(u)
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        return ""
+    host = parts.hostname.lower().removeprefix("www.")
+    path = parts.path.rstrip("/")
+    return f"{host}{path}" + (f"?{parts.query}" if parts.query else "")
+
+
+# --- text normalisation and matching ------------------------------------------------------------------------------------
+
+_QUOTES = str.maketrans({"‘": "'", "’": "'", "“": '"', "”": '"', "–": "-", "—": "-", "−": "-", " ": " "})
+_MARKDOWN = re.compile(r"[*_`#>|\[\]]+")
+_TOKEN = re.compile(r"[a-z0-9]+(?:[.\-/][a-z0-9]+)*")
+_NUMBER = re.compile(r"(?<![a-z0-9.])v?(\d+(?:[.,]\d+)*)(?:%|x)?(?![a-z0-9])")
+STOPWORDS = frozenset(
+    "a an the and or but if of to in on at by for with from as is are was were be been being it its this that these those "
+    "can may might will would should could do does did done has have had not no yes than then so such into onto over under "
+    "about after before also any all each every both more most less least other only same own very via per which who whom "
+    "whose what when where why how you your we our they their there here use used using uses".split()
+)
+MIN_EXCERPT_CHARS = 20
+
+
+def normalize(text: str) -> str:
+    """Lower-case text with typographic quotes, dashes, markdown and spacing made uniform, and thousands separators gone."""
+    t = unicodedata.normalize("NFKC", text or "").translate(_QUOTES).lower()
+    t = _MARKDOWN.sub(" ", t)
+    t = re.sub(r"(?<=\d),(?=\d{3}\b)", "", t)
+    return " ".join(t.split())
+
+
+def tokens(text: str) -> list[str]:
+    return _TOKEN.findall(normalize(text))
+
+
+def _stem(w: str) -> str:
+    for end in ("ing", "ed", "es", "e", "s"):
+        if len(w) > len(end) + 3 and w.endswith(end):
+            return w[: -len(end)]
+    return w
+
+
+def content_words(text: str) -> set[str]:
+    """The words that carry a text's meaning, stemmed; hyphenated and snake_case words count part by part, a version
+    (1.30) as itself."""
+    out: set[str] = set()
+    for t in tokens(text):
+        parts = [t] if re.fullmatch(r"v?\d+(\.\d+)+", t) else re.split(r"[-/_]", t)
+        out |= {_stem(w) for w in parts if len(w) > 2 and w not in STOPWORDS and not w.isdigit()}
+    return out
+
+
+# Words that flip or pin a claim's meaning: a claim that states one must find it in the passage that supports it, and a
+# passage that negates what the claim does not is only partial support ("can never return" is not "can return").
+POLARITY = frozenset("true false enabled disabled enable disable deprecated removed required optional supported unsupported always never".split())
+NEGATIONS = frozenset("not never no cannot can't don't doesn't isn't aren't won't without".split())
+
+
+def _words(text: str) -> set[str]:
+    return set(re.findall(r"[a-z']+", normalize(text)))
+
+
+def polarity_conflict(claim: str, passage: str) -> bool:
+    c, p = _words(claim), _words(passage)
+    cs, ps = {_stem(w) for w in c}, {_stem(w) for w in p}
+    if any(_stem(w) in cs and _stem(w) not in ps for w in POLARITY):
+        return True
+    return bool(not (c & NEGATIONS) and (p & NEGATIONS))
+
+
+def numbers(text: str) -> set[str]:
+    """The numbers and versions a text states (1.29, 6.69.1, 5000, 99.9): single digits are left out, since prose says
+    "two" as often as "2"."""
+    out: set[str] = set()
+    for m in _NUMBER.finditer(normalize(text)):
+        n = m.group(1).replace(",", "")
+        if len(n.replace(".", "")) >= 2 or "." in n:
+            out.add(n.rstrip("."))
+    return out
+
+
+def _excerpts(quote: str) -> list[str]:
+    """A quote with omissions (… or ...) is checked part by part."""
+    parts = [p.strip() for p in re.split(r"\s*(?:…|\.\.\.|\[\.\.\.\])\s*", quote or "")]
+    return [p for p in parts if len(p) >= MIN_EXCERPT_CHARS or (p and len(parts) == 1)]
+
+
+def _sentences(text: str) -> list[str]:
+    return [s for s in re.split(r"(?<=[.!?])\s+|\n+", text) if s.strip()]
+
+
+def best_window(claim: str, text: str, *, max_chars: int = 700) -> tuple[str, float, bool]:
+    """The passage (one to three consecutive sentences) of `text` that carries most of the claim's words, its share of
+    those words, and whether it states every number and version of the claim."""
+    want = content_words(claim)
+    nums = numbers(claim)
+    if not want:
+        return "", 0.0, False
+    sents = _sentences(text)
+    words = [content_words(s) for s in sents]
+    best: tuple[str, float, bool] = ("", 0.0, False)
+    best_key: tuple[bool, float, bool] = (False, 0.0, False)
+    for i in range(len(sents)):
+        if not words[i] & want:
+            continue
+        got: set[str] = set()
+        for j in range(i, min(i + 3, len(sents))):
+            got |= words[j]
+            passage = " ".join(s.strip() for s in sents[i : j + 1])
+            if j > i and len(passage) > max_chars:
+                break
+            share = len(want & got) / len(want)
+            has_nums = nums <= numbers(passage)
+            key = (has_nums and share >= MATCH_SUPPORTED, share, has_nums)
+            if key > best_key:
+                best_key, best = key, (passage[:max_chars], share, has_nums)
+    return best
+
+
+def _densest(claim: str, passage: str) -> str:
+    """The sentence of a passage that carries most of the claim's words (where a negation would change its meaning)."""
+    want = content_words(claim)
+    return max(_sentences(passage) or [passage], key=lambda s: len(want & content_words(s)))
+
+
+SUPPORTED, PARTIAL, UNSUPPORTED, NOT_RETRIEVED, NO_SOURCE = "supported", "partial", "unsupported", "not_retrieved", "no_source"
+SUPPORT_STATUSES = (SUPPORTED, PARTIAL, UNSUPPORTED, NOT_RETRIEVED, NO_SOURCE)
+QUOTE_OVERLAP = 0.25  # a found quote must share this much of the claim's words to back it (else it is about something else)
+MATCH_SUPPORTED = 0.75  # a passage found by the claim's own words (all of them for a claim of four words or fewer)
+MATCH_PARTIAL = 0.5
+SHORT_CLAIM_WORDS = 4
+
+
+@dataclass
+class Support:
+    status: str
+    excerpt: str = ""
+    score: float = 0.0
+    method: str = ""  # quote | match
+    missing_numbers: list[str] = field(default_factory=list)
+
+
+def check_support(claim: str, quote: str, text: str) -> Support:
+    """Whether `text` (a source's retrieved text) supports `claim`, first by the researcher's quote, then by the claim's
+    own words. Deterministic and conservative: a number or version the claim states must appear in the passage."""
+    doc = normalize(text)
+    nums = numbers(claim)
+    parts = _excerpts(quote)
+    if parts and all(normalize(p) in doc for p in parts):
+        joined = " … ".join(parts)
+        overlap = len(content_words(claim) & content_words(joined)) / max(1, len(content_words(claim)))
+        missing = sorted(nums - numbers(joined))
+        if not missing and overlap >= QUOTE_OVERLAP and not polarity_conflict(claim, joined):
+            return Support(SUPPORTED, joined[:1500], round(overlap, 3), "quote")
+        # The quote is real but does not carry the claim: look for a passage that does before calling it partial.
+        found = check_support(claim, "", text)
+        if found.status == SUPPORTED:
+            return found
+        return Support(PARTIAL, joined[:1500], round(overlap, 3), "quote", missing)
+    passage, share, has_nums = best_window(claim, text)
+    need = 1.0 if len(content_words(claim)) <= SHORT_CLAIM_WORDS else MATCH_SUPPORTED
+    if passage and share >= need and has_nums and not polarity_conflict(claim, _densest(claim, passage)):
+        return Support(SUPPORTED, passage, round(share, 3), "match")
+    if passage and share >= MATCH_PARTIAL:
+        return Support(PARTIAL, passage, round(share, 3), "match", sorted(nums - numbers(passage)))
+    return Support(UNSUPPORTED, "", round(share, 3), "match")
+
+
+# --- source priority, versions and freshness ---------------------------------------------------------------------------
+
+TIERS = ("official_docs", "release_notes", "original_research", "publication", "internal_knowledge", "site_article", "other")
+TIER_RANK = {t: i + 1 for i, t in enumerate(TIERS)}
+REGISTRY_HOSTS = ("registry.terraform.io", "pypi.org", "npmjs.com", "releases.hashicorp.com")
+RESEARCH_HOSTS = (
+    "arxiv.org",
+    "doi.org",
+    "dl.acm.org",
+    "usenix.org",
+    "ieeexplore.ieee.org",
+    "openreview.net",
+    "proceedings.mlr.press",
+    "proceedings.neurips.cc",
+    "aclanthology.org",
+    "research.google",
+    "nature.com",
+)
+PUBLICATION_HOSTS = ("lwn.net", "infoq.com", "thenewstack.io", "arstechnica.com", "queue.acm.org", "spectrum.ieee.org", "martinfowler.com")
+_RELEASE_PATH = re.compile(r"/(release[-_]?notes?|releases?|changelog|change-log|whats-?new|what-s-new|news/releases?)(/|$|\.)", re.I)
+
+
+def _host(url: str) -> str:
+    try:
+        return (urlsplit(url).hostname or "").lower().removeprefix("www.")
+    except ValueError:
+        return ""
+
+
+def _under(host: str, hosts: tuple[str, ...] | set[str]) -> bool:
+    return any(host == h or host.endswith("." + h) for h in hosts if h)
+
+
+def source_tier(url: str, *, official_hosts: tuple[str, ...] | set[str], publication_hosts: tuple[str, ...] = (), via: str = "") -> str:
+    """Where a source stands in the priority order. Official means a documentation host the deployment allows or a
+    vendor site this run confirmed (official_site); the agent's own label never makes a page official."""
+    if url.startswith("/"):
+        return "site_article"
+    if via == "internal":
+        return "internal_knowledge"
+    host = _host(url)
+    if not host:
+        return "other"
+    path = urlsplit(url).path
+    if via == "registry" or _under(host, REGISTRY_HOSTS):
+        return "release_notes"
+    official = _under(host, set(official_hosts))
+    if official and _RELEASE_PATH.search(path):
+        return "release_notes"
+    if official:
+        return "official_docs"
+    if _under(host, RESEARCH_HOSTS):
+        return "original_research"
+    if _under(host, PUBLICATION_HOSTS + tuple(publication_hosts)):
+        return "publication"
+    return "other"
+
+
+_VERSION_PATTERNS = (
+    re.compile(r"^v(\d+)-(\d+)\."),  # v1-27.docs.kubernetes.io
+    re.compile(r"/v?(\d+\.\d+(?:\.\d+)?)(?:/|$)"),  # docs.python.org/3.12/, registry .../6.69.1/docs
+    re.compile(r"/v(\d+)(?:/|$)"),  # /v2/
+)
+
+
+def doc_version(url: str) -> str:
+    """The version a page documents, read from its address (versioned documentation and registry pages); "" when the
+    address names none (usually the latest)."""
+    if url.startswith("/"):
+        return ""
+    parts = urlsplit(url)
+    host = (parts.hostname or "").lower()
+    m = _VERSION_PATTERNS[0].match(host)
+    if m:
+        return f"{m.group(1)}.{m.group(2)}"
+    for pat in _VERSION_PATTERNS[1:]:
+        m = pat.search(parts.path)
+        if m:
+            return m.group(1)
+    return ""
+
+
+def _major_minor(v: str) -> str:
+    return ".".join(v.split(".")[:2])
+
+
+def version_mismatch(claim: str, version: str) -> str:
+    """A claim that names a version other than the one its source documents, e.g. a claim about Python 3.12 cited to the
+    3.9 documentation. Only versions with a dot are compared (a bare number is too often something else)."""
+    if not version:
+        return ""
+    stated = {n for n in numbers(claim) if "." in n}
+    if not stated:
+        return ""
+    mm = _major_minor(version)
+    if any(_major_minor(n) == mm or n.startswith(version) for n in stated):
+        return ""
+    return f"the claim names {', '.join(sorted(stated)[:3])}; the source documents {version}"
+
+
+def months_old(published: str, now: datetime) -> float | None:
+    try:
+        d = datetime.fromisoformat(published.replace("Z", "+00:00")) if "T" in published else datetime.fromisoformat(published[:10])
+    except ValueError:
+        return None
+    if d.tzinfo is None:
+        d = d.replace(tzinfo=UTC)
+    return (now - d).days / 30.44
+
+
+STALE_MONTHS = 24
+STALE_MONTHS_NEWS = 6
+
+
+# --- the assessment ---------------------------------------------------------------------------------------------------
+
+
+@dataclass
+class ClaimInput:
+    index: int  # the fact's position in the researcher's output (1-based)
+    claim: str
+    sources: list[tuple[str, str]]  # (url, quote) in the researcher's order; the quote may be ""
+
+
+def assess(
+    claims: list[ClaimInput],
+    retrievals: Retrievals | None,
+    *,
+    official_hosts: tuple[str, ...] | set[str],
+    publication_hosts: tuple[str, ...] = (),
+    published: dict[str, str] | None = None,
+    time_sensitive: bool = False,
+    stale_months: int | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Each claim's support from each source it cites, the sources' tier, version and retrieval time, and the brief's
+    evidence summary. JSON-ready (kept in the flow state between the research and store steps)."""
+    now = now or datetime.now(UTC)
+    published = published or {}
+    limit = stale_months or (STALE_MONTHS_NEWS if time_sensitive else STALE_MONTHS)
+    docs = retrievals.docs if retrievals else {}
+    sources: dict[str, dict[str, Any]] = {}
+
+    def source(url: str) -> dict[str, Any]:
+        key = url_key(url)
+        if key not in sources:
+            r = docs.get(key)
+            version = doc_version(url)
+            pub = published.get(key, "")
+            age = months_old(pub, now) if pub else None
+            sources[key] = {
+                "url": url,
+                "tier": source_tier(url, official_hosts=official_hosts, publication_hosts=publication_hosts, via=r.via if r else ""),
+                "version": version,
+                "retrieved": r is not None,
+                "retrievedAt": r.retrieved_at if r else None,
+                "via": r.via if r else None,
+                "stale": bool(age is not None and age > limit),
+                "ageMonths": round(age, 1) if age is not None else None,
+            }
+        return sources[key]
+
+    out_claims: list[dict[str, Any]] = []
+    records: list[dict[str, Any]] = []
+    seen_excerpts: dict[str, int] = {}
+    duplicates = 0
+    for c in claims:
+        per: list[dict[str, Any]] = []
+        for url, quote in c.sources:
+            if not url_key(url):
+                continue
+            meta = source(url)
+            r = docs.get(url_key(url))
+            sup = check_support(c.claim, quote, r.text) if r else Support(NOT_RETRIEVED)
+            mismatch = version_mismatch(c.claim, meta["version"]) if sup.status == SUPPORTED else ""
+            rec = {
+                "id": f"e{len(records) + 1}",
+                "claimIndex": c.index,
+                "url": url,
+                "status": sup.status,
+                "excerpt": sup.excerpt,
+                "score": sup.score,
+                "method": sup.method,
+                "retrievedAt": meta["retrievedAt"],
+                "version": meta["version"],
+                **({"missingNumbers": sup.missing_numbers} if sup.missing_numbers else {}),
+                **({"versionMismatch": mismatch} if mismatch else {}),
+            }
+            if sup.excerpt:
+                k = normalize(sup.excerpt)
+                if k in seen_excerpts:
+                    duplicates += 1
+                    rec["duplicateOf"] = f"e{seen_excerpts[k]}"
+                else:
+                    seen_excerpts[k] = len(records) + 1
+            records.append(rec)
+            per.append(rec)
+        supported = [r for r in per if r["status"] == SUPPORTED and not r.get("versionMismatch")]
+        if not per:
+            status = NO_SOURCE
+        elif supported:
+            status = SUPPORTED
+        else:
+            order = (PARTIAL, UNSUPPORTED, NOT_RETRIEVED)
+            got = {r["status"] for r in per} | ({PARTIAL} if any(r.get("versionMismatch") for r in per) else set())
+            status = next(s for s in order if s in got)
+        supported.sort(key=lambda r: TIER_RANK[sources[url_key(r["url"])]["tier"]])
+        out_claims.append({"index": c.index, "support": status, "supportingUrls": [r["url"] for r in supported], "evidenceIds": [r["id"] for r in per]})
+    by_status = {s: sum(1 for c in out_claims if c["support"] == s) for s in SUPPORT_STATUSES}
+    with_excerpt = sum(1 for r in records if r["excerpt"])
+    summary = {
+        "claims": len(out_claims),
+        **by_status,
+        "evidenceRecords": len(records),
+        "duplicateEvidence": duplicates,
+        "duplicateEvidenceRate": round(duplicates / with_excerpt, 3) if with_excerpt else 0.0,
+        "retrievedSources": len(docs),
+        "staleSources": sum(1 for s in sources.values() if s["stale"]),
+        "versionMismatches": sum(1 for r in records if r.get("versionMismatch")),
+        "staleAfterMonths": limit,
+    }
+    return {"claims": out_claims, "records": records, "sources": list(sources.values()), "summary": summary, "assessedAt": now.isoformat()}
+
+
+def mixed_versions(sources: list[dict[str, Any]]) -> list[str]:
+    """Hosts whose cited pages document different versions (the 1.27 and the 1.30 Kubernetes docs in one brief)."""
+    by_host: dict[str, set[str]] = {}
+    for s in sources:
+        v = str(s.get("version") or "")
+        url = str(s.get("url") or "")
+        if v and not url.startswith("/"):
+            host = _host(url)
+            if host.startswith("v") and "-" in host.split(".", 1)[0]:  # v1-27.docs.kubernetes.io → docs.kubernetes.io
+                host = host.split(".", 1)[1]
+            by_host.setdefault(host, set()).add(_major_minor(v))
+    return [f"{h}: {', '.join(sorted(vs))}" for h, vs in sorted(by_host.items()) if len(vs) > 1]

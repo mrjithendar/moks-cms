@@ -407,7 +407,18 @@ to published articles, the model and when. The researcher reads the site's artic
 Search Console and the search data the DataForSEO jobs already bought (no live paid request). A source the agent never
 had is dropped; a claim without a source is never verified; fewer independent sources than Research checks' minimum
 makes the brief `insufficient`, and the item stops with "Research insufficient: …". Every brief is kept;
-`GET /api/admin/editorial/calendar/{id}/research` returns the latest and the history.
+`GET /api/admin/editorial/calendar/{id}/research` returns the latest and the history (without its evidence records).
+
+**Evidence (D-347).** A URL is not evidence. While the researcher works, every page, article passage and registry answer
+its tools return is recorded; afterwards each fact is checked, without a model, against the retrieved text of the
+sources it cites (its verbatim quote, or a passage with its words, numbers and versions). Only a `supported` fact is
+verified; `partial`, `unsupported`, `not_retrieved` (a URL alone) and `no_source` facts stay unverified with the reason,
+and the source minimum counts only sites whose text supports a fact. Sources are ranked (official documentation, release
+notes, original research, technical publications, internal knowledge, this site's articles, other) and carry the version
+their page documents, when they were retrieved and whether they are stale (24 months, 6 for news). The brief's
+`details` (migration 0100) keep the research questions, audience, the evidence records (claim, source, retrieved
+excerpt, version, time), version mismatches and stale sources. Gap research adds only supported facts, and the hand-off
+keeps the draft's linked sources when the post already lists some.
 
 **Web search (D-191).** Research checks → **Search the web** (`editorial_research.webSearch`, off by default) gives the
 Editorial Researcher in this flow two more tools: `web_search` (one live Google search through DataForSEO's SERP API,
