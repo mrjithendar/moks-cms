@@ -114,6 +114,10 @@ Backups are never under `public/` or any URL of the site. Download is the admin 
   - **If the agent does not start the flow** (unreachable, the flow switched off, an error), the backup is queued
     directly and the page says why. A backup is never refused because CrewAI is down.
   - **Without the SEO agent** the backup is queued directly.
+- **From an AI assistant:** the admin MCP server's `start_backup` (scope `cms:write`, D-375) is the same Back up now,
+  saved in the admin's name "via MCP". While a backup operation waits or runs, it starts nothing and returns that one;
+  at most 3 new backups an hour. `list_backups` and `get_backup` (scope `cms:read`) follow it. Restoring, verifying,
+  cancelling and deleting stay in the admin (docs/seo/MCP.md).
 - **On a schedule:** see Scheduling below.
 - **Before every restore:** a database backup (type `prerestore`) is made first, automatically.
 
@@ -303,8 +307,22 @@ emails the editorial alert recipients (the drafts digest and report recipients) 
 The same state is exported on `/api/metrics` as `moks_backup_last_success_timestamp_seconds`,
 `moks_backup_last_failure_timestamp_seconds`, `moks_backup_overdue` and `moks_backup_check_timestamp_seconds`, with the
 rules `BackupOverdue` and `BackupFailedRecently` in `docs/seo/prometheus-alerts.yml` for when Prometheus rules are
-applied. A full backup takes about 15 minutes; merging to master in that window restarts the worker and the backup
-starts again, so avoid releases around 20:30 UTC (02:00 Asia/Kolkata).
+applied.
+
+### Releases during a backup (D-375)
+
+A full backup takes about 15 minutes. A release replaces the worker pod (`jithendar-com-worker`), which stops the old
+one with SIGTERM. Before D-375 Next.js exited at once, the backup was cut, its job's lock ran out and the next attempt
+started from the beginning; on 2026-12-15/16 three releases in one night used up all 3 attempts. Now the worker stops
+gracefully (`src/lib/drain.ts`), when its Deployment sets `NEXT_MANUAL_SIG_HANDLE`:
+
+- the old pod claims no new job and starts no new worker tick, finishes the job it holds (the backup, its lock still
+  renewed, so the new pod does not take it), then exits;
+- the new pod starts at the same time and takes everything else; the rollout does not wait for the old pod;
+- the wait is capped by `WORKER_DRAIN_SECONDS` (default 1500, 25 minutes); keep `terminationGracePeriodSeconds` above
+  it (jithendar.com sets 1800). Past the cap the old behaviour applies: the job goes back to the queue.
+
+Logs: `worker draining` when the signal comes, `worker drained` with `outcome` idle or timeout when the pod exits.
 
 ## Troubleshooting
 
@@ -321,10 +339,10 @@ starts again, so avoid releases around 20:30 UTC (02:00 Asia/Kolkata).
 | "made by a newer version of the site" | Deploy that version (or newer) first, then restore. |
 | Restore failed part-way | Nothing in the database changed (one transaction). Read the reason on the activity row; fix it and restore again. |
 | The flow run failed as "stalled" | The backup's pod stopped. The job queue gives it to another replica on its own; the next scheduled run follows. |
-| "Interrupted: the worker running it stopped on every attempt" | The pods restarted during the backup each time (usually releases). Back up again outside a release; see Alerts. |
+| "Interrupted: the worker running it stopped on every attempt" | The pods restarted during the backup each time. Since D-375 a release waits for the backup; check that the worker Deployment sets `NEXT_MANUAL_SIG_HANDLE` and a grace period above `WORKER_DRAIN_SECONDS`, and look for `worker drained` with `outcome: timeout` (the backup took longer than the cap) or an out-of-memory kill. Back up again. |
 | No report email | Email is not set up, or there are no SEO report recipients. The report is in the flow run either way. |
 
-Logs (Loki, `service=jithendar-com`): `backup run lost`, `backup health check failed`, `backup requested`, `backup finished`, `backup operation failed`, `backup operation
+Logs (Loki, `service=jithendar-com`): `worker draining`, `worker drained`, `backup run lost`, `backup health check failed`, `backup requested`, `backup finished`, `backup operation failed`, `backup operation
 will retry`, `old backups removed`, `scheduled backup queued`, `site restored from a backup`. Traces: `backup backup`,
 `backup verify`, `backup restore`. The agent logs (`service=seo-agent`) have `backup_start`, `backup_progress` and
 `backup_report`.

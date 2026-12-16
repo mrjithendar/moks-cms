@@ -255,7 +255,9 @@ describe("the boundary, statically", () => {
   const src = fs.readFileSync(path.join(process.cwd(), "src/lib/seo-agent/callbacks-mcp.ts"), "utf8");
   const server = fs.readFileSync(path.join(process.cwd(), "src/lib/seo-agent/internal-server.ts"), "utf8");
 
-  it("the MCP area file never reaches publishing, deleting, users' management, a setting's save or a backup run", () => {
+  it("the MCP area file never reaches publishing, deleting, users' management, a setting's save, or a backup's restore, cancel or delete", () => {
+    // D-375: a backup can be started, through Back up now's own startManualBackup (tests/mcp-backups-callbacks.test.ts),
+    // never by queueing one directly.
     const code = src.replace(/\/\*\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
     for (const forbidden of [
       "publishPost", "createPublishedPost", "publishScheduledPost", "publishDuePosts", "trashPost", "deletePostPermanently", "restorePost", "duplicatePost", "createPost",
@@ -277,6 +279,9 @@ describe("the boundary, statically", () => {
       "POST /mcp-content/posts/([^/]+)/draft-flags",
       "POST /mcp-content/calendar/([^/]+)/improve",
       "GET /mcp-cms/backup",
+      "GET /mcp-cms/backups",
+      "POST /mcp-cms/backups",
+      "GET /mcp-cms/backups/([0-9a-fA-F-]{36})",
       "GET /mcp-cms/settings",
       "GET /mcp-cms/settings/([a-z_]+)",
       "GET /mcp-cms/media-jobs",

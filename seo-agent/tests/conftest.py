@@ -19,6 +19,7 @@ from app.webapp import WebAppError
 
 ARTICLE = "11111111-1111-4111-8111-111111111111"
 DRAFT = "22222222-2222-4222-8222-222222222222"
+BACKUP_ID = "abcdef44-4444-4444-8444-444444444444"
 CALENDAR = "33333333-3333-4333-8333-333333333333"
 
 
@@ -508,6 +509,24 @@ class FakeWebApp:
     async def mcp_backup_status(self, grant: str) -> dict[str, Any]:
         self._site("backup", grant, None)
         return {"settings": {"schedule": "daily", "encrypt": True}, "latest": None, "last_successful": None, "running": None}
+
+    async def mcp_backups(self, grant: str, params: dict[str, Any]) -> dict[str, Any]:
+        self._site("backups", grant, params)
+        return {"operations": [{"id": BACKUP_ID, "operation": "backup", "type": "full", "status": "succeeded", "filename": "full-1.tar.gz.enc", "size_bytes": 280_000_000}], "stored": [{"name": "full-1.tar.gz.enc", "type": "full", "size_bytes": 280_000_000, "verified": True}], "stored_total_bytes": 280_000_000, "backups_url": "https://jithendar.com/admin/backups"}
+
+    async def mcp_backup(self, grant: str, backup_id: str) -> dict[str, Any]:
+        self._site("backup_one", grant, backup_id)
+        if backup_id != BACKUP_ID:
+            raise WebAppError(404, "No backup or backup flow run has that id.", "not_found")
+        return {"id": BACKUP_ID, "operation": "backup", "type": "full", "status": "running", "phase": "Uploading", "progress": 60}
+
+    async def mcp_start_backup(self, grant: str, type: str) -> dict[str, Any]:
+        # The web app's startManualBackup: one operation at a time, so a repeat returns the running one.
+        self._site("start_backup", grant, type)
+        if getattr(self, "backup_running", None):
+            return {"started": False, "reason": "busy", "running": self.backup_running, "backups_url": "https://jithendar.com/admin/backups"}
+        self.backup_running = {"id": BACKUP_ID, "operation": "backup", "type": type, "status": "queued"}
+        return {"started": True, "via": "crewai", "type": type, "flow_run_id": BACKUP_ID, "backups_url": "https://jithendar.com/admin/backups"}
 
     async def mcp_settings_groups(self, grant: str) -> dict[str, Any]:
         self._site("settings_groups", grant, None)

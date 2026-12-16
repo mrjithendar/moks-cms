@@ -22,7 +22,7 @@ from app.mcp import ADMIN_TOOLS, PUBLIC_TOOLS, create_edge_app
 from app.mcp.auth import MemoryTokenVerifier
 from app.mcp.common import MemoryAuditLog, RateLimiter
 from app.mcp.site_tools import SITE_ADMIN_TOOLS, SITE_WRITE_TOOLS
-from tests.conftest import ARTICLE, DRAFT, FakeOptimizationCrew, FakeWebApp, hits, settings
+from tests.conftest import ARTICLE, BACKUP_ID, DRAFT, FakeOptimizationCrew, FakeWebApp, hits, settings
 
 RESOURCE = "https://jithendar.com/mcp/admin"
 FUTURE = int(time.time()) + 600
@@ -96,7 +96,8 @@ def test_no_mcp_tool_can_approve_publish_rollback_or_submit() -> None:
         assert not any(w in name for w in FORBIDDEN), name
     assert "publish_flow" not in MCP_KICKOFF_ALLOWLIST and "publish_flow" not in typing.get_args(KickoffName)
     # D-210: the site tools reach the web app only through these client methods (reads, a not-live post's metadata, a
-    # draft flag, a page purge). Nothing that trashes, deletes, manages users, saves a setting or starts a backup.
+    # draft flag, a page purge, and since D-375 starting a backup). Nothing that trashes, deletes, manages users, saves a
+    # setting, or restores, verifies, cancels or deletes a backup.
     site_calls: set[str] = set()
     for f in pathlib.Path(__file__).parent.parent.joinpath("app", "mcp").glob("*.py"):
         tree = ast.parse(f.read_text())
@@ -107,7 +108,7 @@ def test_no_mcp_tool_can_approve_publish_rollback_or_submit() -> None:
         site_calls |= {a for a in web_calls if a.startswith("mcp_")}
         strs = {n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str) and n.value in ("approve", "publish_flow")}
         assert not strs, f
-    assert site_calls == {"mcp_posts", "mcp_post", "mcp_update_post_metadata", "mcp_mark_draft_flag_fixed", "mcp_improve_calendar_item", "mcp_backup_status", "mcp_settings_groups", "mcp_settings", "mcp_media_jobs", "mcp_purge_cache", "mcp_users"}, site_calls
+    assert site_calls == {"mcp_posts", "mcp_post", "mcp_update_post_metadata", "mcp_mark_draft_flag_fixed", "mcp_improve_calendar_item", "mcp_backup_status", "mcp_backups", "mcp_backup", "mcp_start_backup", "mcp_settings_groups", "mcp_settings", "mcp_media_jobs", "mcp_purge_cache", "mcp_users"}, site_calls
 
 
 async def test_kickoff_publish_flow_from_mcp_is_rejected(llm, web) -> None:
@@ -481,6 +482,9 @@ async def test_site_tools_need_their_scope_each(llm, web) -> None:
         "mark_draft_flag_fixed": {"post_id": DRAFT_POST, "version": 3, "message": "Unsourced claim"},
         "improve_calendar_item": {"item_id": CAL_ITEM},
         "get_backup_status": {},
+        "list_backups": {},
+        "get_backup": {"backup_id": BACKUP_ID},
+        "start_backup": {},
         "list_settings_groups": {},
         "get_settings": {"group": "editorial"},
         "list_media_jobs": {},
@@ -500,7 +504,7 @@ async def test_site_tools_need_their_scope_each(llm, web) -> None:
             r = await s.call_tool(name, calls[name])
             assert r.isError and "insufficient_scope" in r.content[0].text, name
         assert not (await s.call_tool("list_posts", {})).isError
-    assert not [k for k, *_ in web.site_calls if k in ("metadata", "flag", "improve", "purge")]
+    assert not [k for k, *_ in web.site_calls if k in ("metadata", "flag", "improve", "purge", "start_backup")]
 
 
 async def test_improve_calendar_item_goes_to_the_web_app_with_the_grant_and_is_limited(llm, web) -> None:
@@ -594,6 +598,37 @@ async def test_cms_and_user_tools(llm, web) -> None:
         assert "email" not in json.dumps(users) and "leak@" not in json.dumps(users)
         assert set(users["users"][0]) == {"id", "name", "role", "banned", "created_at", "last_sign_in_at"}
     assert [p for k, _g, p in web.site_calls if k == "purge"] == [["/blog/x", "/"]]
+
+
+async def test_backup_tools_start_one_backup_and_follow_it(llm, web) -> None:
+    """D-375: start_backup is Admin → Backups → Back up now. It needs cms:write, sends the grant, returns the running
+    operation instead of starting a second one, and is counted per token; list_backups and get_backup are cms:read."""
+    _c, app, audit, _v = edge(llm, web)
+    async with as_admin(SITE_SCOPES), create_connected_server_and_client_session(app.state.admin) as s:
+        tools = {t.name: t for t in (await s.list_tools()).tools}
+        assert set(tools["start_backup"].inputSchema["properties"]) == {"type"}
+        assert tools["start_backup"].annotations.idempotentHint and not tools["start_backup"].annotations.destructiveHint
+        started = payload(await s.call_tool("start_backup", {}))
+        assert started["started"] and started["type"] == "full" and started["flow_run_id"] == BACKUP_ID
+        again = payload(await s.call_tool("start_backup", {"type": "full"}))
+        assert again["started"] is False and again["reason"] == "busy" and again["running"]["id"] == BACKUP_ID
+        assert (await s.call_tool("start_backup", {"type": "everything"})).isError  # full or database only
+        one = payload(await s.call_tool("get_backup", {"backup_id": BACKUP_ID.upper()}))
+        assert one["status"] == "running"
+        assert (await s.call_tool("get_backup", {"backup_id": "../../x"})).isError
+        missing = await s.call_tool("get_backup", {"backup_id": DRAFT})
+        assert missing.isError and "No backup" in missing.content[0].text
+        listed = payload(await s.call_tool("list_backups", {"limit": 5}))
+        assert listed["operations"][0]["status"] == "succeeded" and listed["stored"][0]["verified"]
+        assert (await s.call_tool("list_backups", {"limit": 51})).isError
+        for _ in range(4):
+            assert not (await s.call_tool("start_backup", {})).isError
+        limited = await s.call_tool("start_backup", {})
+        assert limited.isError and "limited" in limited.content[0].text
+    starts = [(g, p) for k, g, p in web.site_calls if k == "start_backup"]
+    assert len(starts) == 6 and all(g == "grant-1" for g, _p in starts) and starts[0][1] == "full"
+    assert [p for k, _g, p in web.site_calls if k == "backup_one"] == [BACKUP_ID, DRAFT]  # lower-cased before it is sent
+    assert [e["status"] for e in audit.rows if e["tool"] == "start_backup"][-1] == "rate_limited"
 
 
 async def test_agent_secret_settings_never_show_a_value(llm, web) -> None:
