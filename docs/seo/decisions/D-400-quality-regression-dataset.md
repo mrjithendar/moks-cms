@@ -40,3 +40,13 @@
   Nothing in this change calls a model or spends anything.
 - **Compatibility.** No migration, no runtime change: the runner only reads existing functions.
 - **Rollback.** Revert the PR.
+
+## Follow-up: association category and Python parity (second independent review, 2026-12-16)
+
+- An eleventh category, `association` (minimum 30), holds cases where the same figure belongs to another entity, role,
+  metric, scope or time, each with a paraphrase and a positive control, plus ambiguous evidence (needs review) and the
+  D11 paraphrases. Each case asserts its verdict and whether it blocks.
+- `seo-agent/tests/test_quality_regression_parity.py` judges every single-excerpt claim case of the contradiction,
+  numerical and association categories with Python `check_support`: supported must be supported, contradicted must be
+  contradicted, any other verdict must never be supported. A change to one implementation that the other does not make
+  fails CI.
