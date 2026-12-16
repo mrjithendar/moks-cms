@@ -47,7 +47,7 @@ description.
 | A4 | Responsive browser tests pass | CI job `e2e (Calendar, six widths)` | Green on the latest PR head, run [49780013599](https://github.com/mrjithendar/moks-cms/actions/runs/49780013599) (#703), and on every merged ticket head since #666 ([run 49747981900](https://github.com/mrjithendar/moks-cms/actions/runs/49747981900): 18 of 18 at 375, 390, 768, 1024, 1440, 1920 px) | Pass | Calendar only. The job runs on pull requests, not on master pushes; it is not a required check; screenshots are CI artifacts, not attached to KAN-167; no production smoke at 375 and 1440 px yet (O9) |
 | A5 | Successful isolated disaster recovery rehearsal | `npm run rehearsal:report` exit 0 on the real archive restored in namespace `restore-rehearsal` | In code: passes in CI ([KAN-185 merge a8ac433](https://github.com/mrjithendar/moks-cms/commit/a8ac4332184f9877c4c9d3e46af95817fd4e1207)). Archive `jithendar-com-backup-2026-12-16-054642-full.zip` (305 MB, R2) completed and verified 2026-12-16. Real-archive restore not run | Blocked | Owner step O1 |
 | A6 | Verified alert delivery | Owner confirms the admin test alert and the amtool test email; Prometheus lists the moks-cms groups | Code merged ([7abdeac](https://github.com/mrjithendar/moks-cms/commit/7abdeace030a70c6ba8596539772adb69fd6b73c)), cluster rules merged (k8s-deployments #136, #139). Token, terraform apply and test emails not done | Blocked | Owner step O2 |
-| A7 | Historical content reconciliation | Read-only inventory in production with every finding owned and a recommended action | Inventory code deployed (KAN-170, 4468b0a, 10:06 UTC). Production run not done; the review's section 5 reconciliation is in progress in the KAN-170 thread | Open | KAN-170 reconciliation report; owner decisions on each owner-resolved finding (O3) |
+| A7 | Historical content reconciliation | Read-only inventory in production with every finding owned and a recommended action | Inventory code deployed (KAN-170, 4468b0a, 10:06 UTC). Read-only reconciliation in production, 11:00 to 11:14 UTC, through the MCP read tools ([tracker, KAN-170 section](enterprise-hardening-progress.md); Jira comment 10291): 112 published, 65 drafts, 127 Git files, 179 active Calendar items, nothing queued or running; owner decisions listed (9 ready Git articles unscheduled, 2 topics published twice, 6 groups of overlapping drafts, 7 items past their slot). The inventory tool itself (`get_editorial_inventory`) was not yet exposed over MCP, so it has not run in production | Open | Owner decisions on each finding (O3); D9 answered; one run of the inventory tool in production |
 | A8 | Human evaluation of 20 technical drafts | 20 AI drafts scored by a person against a written rubric, results recorded | None. No draft has been written since the hardening changes went live, and no rubric or record exists | Open | Owner OK to produce drafts (spends LiteLLM budget) and the owner's review (O10) |
 | A9 | Controlled 72-hour production observation | KAN-178 plan approved by the owner, window run in Human approval only mode, report with real numbers | KAN-178 is To Do. No plan, no window | Blocked | Owner's explicit OK (O11). Must not start from an agent |
 | B1 | Zero P0 | Same as A2 | See A2 | Fail | See A2 |
@@ -138,7 +138,7 @@ until production exercises it.
 | --- | --- | --- |
 | Inventory runs read-only against a copy and lists categories with ids | Implemented, CI, deployed | Run locally against PostgreSQL 16 through a SELECT-only role (tracker); not yet against a production copy |
 | Calendar GET performs no writes | CI, deployed | `tests/editorial-inventory.test.ts` |
-| Owner runs inventory read-only in production; report attached | Open | Review section 5 in progress in the KAN-170 thread; O3. `get_editorial_inventory` was not in the MCP tool list this session read |
+| Owner runs inventory read-only in production; report attached | Open | Read-only reconciliation done 11:00 to 11:14 UTC through the MCP read tools and attached to Jira (comment 10291); the inventory tool itself has not run in production (not exposed over MCP); owner decisions open (O3) |
 
 ### KAN-178 (26, P2) 72-hour validation
 
@@ -221,6 +221,8 @@ until production exercises it.
 | D6 | moks-cms now generates 31 editorial rules (`docs/seo/alerts-for-minikube-repo.yaml`); the cluster copy has 30 and lacks `EditorialEmergencyModeNotNormal` (KAN-162) | P2 | KAN-162 | Owner step O8 |
 | D7 | Master has no required checks; the shared account merged #687, #693, #694 and #698 (and k8s-deployments #139) before CI on their last commit finished. All passed afterwards, but nothing stops a red merge | P1 (process) | KAN-165 | Owner step O6 |
 | D8 | Tracker rows lag Jira and git: KAN-163 (row Implemented, merged 8fb06ba and deployed; tracker PR #709 open), KAN-165 (row Implemented, merged 7abdeac), KAN-167 (row CI verified, merged 0284f80 and deployed), KAN-177 (row Implemented, merged d054a6b and deployed), KAN-185 (row Implemented, merged a8ac433 and deployed), KAN-171, KAN-175 (rows To Do, PRs #701, #703 open), KAN-172 (row To Do, merged 4f8b482) | P2 (docs) | Each ticket | Each ticket owns its row; this report holds the correct state |
+| D9 | The 35 Git-managed items in review show pipeline state `calendar_created` (KAN-170 reconciliation, 11:14 UTC); not yet explained | P2 (to triage) | KAN-170 | Open question for engineering; read-only, nothing changed |
+| D10 | PR #701 makes writing-quality-10 pass on an originality warning, not a block (KAN-176 audit) | P1 | KAN-171 | KAN-171 to assert the intended severity or document why a warning is right |
 
 ## 5. Owner actions
 
@@ -272,7 +274,10 @@ deploy/minikube/observability/prometheus/README.md, "Turn it on":
 (`get_editorial_inventory`, seo:read), or by hand per docs/seo/EDITORIAL_AUTOMATION.md, "Editorial inventory": a
 SELECT-only role, then `DATABASE_URL=postgres://inventory_ro:…@host/db npm run inventory:editorial -- --site-dir
 ../jithendar.com --out editorial-inventory`. Attach `report.md` to KAN-170 and decide each `owner` finding in the
-admin. No code applies the plan.
+admin. No code applies the plan. The reconciliation already on KAN-170 (Jira comment 10291) lists the decisions
+waiting today: 9 Git articles marked ready in the repository but unscheduled in review, 2 topics published twice, 6
+groups of overlapping drafts and 7 items past their slot. Nothing is deleted, regenerated, republished or
+rescheduled for you.
 
 **O4. One manual discovery or validation run (KAN-169, KAN-160).** Creates topics: owner's decision. The finder
 stays paused. If the owner starts one manual refresh, its Details list every candidate and the counts add up; a
@@ -328,4 +333,5 @@ MCP at fixed times. After: a report with the real numbers on KAN-178.
 
 ## 7. Change log of this report
 
-- Version 1, 2026-12-16 11:40 UTC, checked on master `28850bf`.
+- Version 1, 2026-12-16 11:40 UTC, checked on master `28850bf`; rebased on `00bd182` with KAN-170's reconciliation
+  (A7, D9) and KAN-176's audit (D10).
