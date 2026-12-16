@@ -39,7 +39,7 @@ Last updated: 2026-12-16 04:05 UTC.
 | 09 | Content-aware visual generation | In progress | #586 |
 | 10 | Engineering Lab verification | Deployed | #595, #602, #607, #629, #638 |
 | 11 | Content quality and factual accuracy | In progress | #598 |
-| 12 | Enterprise publishing governance | In progress | #605, #630, #648 |
+| 12 | Enterprise publishing governance | In progress | #605, #630, #648, #654, #656 |
 | 13 | Self-maintaining technical content | Not started | None |
 | 14 | SEO intelligence and continuous improvement | Not started | None |
 | 15 | Enterprise production readiness | In progress | #615, #621 |
@@ -580,22 +580,27 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   and failing follow-ups, duplicate callbacks and rollbacks, and interruptions inside a rollback or a live check.
 - **Outstanding requirements:** governance statuses are shown by the API only.
 - **Related PR numbers:** #605 (merged), #630 (merged), #648 (merged, checks after publication), #654 (merged,
-  governed rollback), resilience tests (open, draft)
-- **Commit SHA:** #605 b2e09699; #630 f2886342 (squash of head 171f66b7); #648 98166cb5 (squash of head c949c87a); #654 b9d6c0eb (squash of head 58fb3d9d)
+  governed rollback), #656 (merged, resilience tests)
+- **Commit SHA:** #605 b2e09699; #630 f2886342 (squash of head 171f66b7); #648 98166cb5 (squash of head c949c87a); #654 b9d6c0eb (squash of head 58fb3d9d);
+  #656 4da7a4fc (squash of head 2d8f2e4e)
 - **Tests executed:** #605: full local run 274 files, 3242 passed, 1 skipped; typecheck clean; lint 0 errors;
   `npm run build` passes. #630: full local run 3373 passed, 1 skipped, typecheck, lint, build. #648: editorial
   publication tests 49 passed; full local run 3425 passed, 1 skipped, 2 failed in files it does not touch (the same
   two failed on master then); typecheck, lint, `npm run build` pass. #654: full local run 3442 passed, 1 skipped;
-  typecheck, lint, build. Resilience tests: see its PR.
+  typecheck, lint, build. #656: `tests/editorial-publication.test.ts` 67 passed; typecheck, lint; the full suite ran
+  in CI.
 - **CI status:** #605 green (both workflows) before merge; release run 49704869304 passed. #630 was merged at
   171f66b7 while `test (4/4)` was red: the 0107 rollback keeps its archive table, which
   `tests/seo-v2-drafts.test.ts` ("migration 0012 … touching only its own tables") does not expect; the Phase 15
   thread owns that test fix. #648 green (both workflows, run 49716278754: test 1-4, check, seo-agent) before
-  merge. #654 green on 58fb3d9d (test 1-4, check, seo-agent, hygiene) before merge.
+  merge. #654 green on 58fb3d9d (test 1-4, check, seo-agent, hygiene) before merge. #656 green on 2d8f2e4e (run
+  49722927610 and repository checks 49722927774) before merge.
 - **Deployment status:** #605 deployed (release run 49704869304: `publish` and `rollout` succeeded, 03:02 UTC).
   #630: its release run 49711627884 was cancelled (D-362: only the newest master commit is released), so it rolls out
-  with the next master release; not confirmed yet. #648's release run 49716689326 was cancelled the same way. The
-  release run for master be8a54b1 (#651, which carries #630 and #648) is 49717965934; not confirmed yet.
+  with the next master release. #648's release run 49716689326 was cancelled the same way. #630, #648 and #654 are
+  deployed: release run 49722722181 (master b9d6c0eb) built the website images, `publish` and `rollout` succeeded at
+  05:10 UTC. #656 changes tests and docs only; its release run 49723664951 was cancelled for a newer master commit
+  and there is nothing of it to deploy.
 - **Production verification:** None
 - **Remaining risks:** Existing Git items without a confirmable `posts:write` push now need one approval; scheduled
   ones wait at their time instead of publishing. A queued publish request publishes images that finished while it
