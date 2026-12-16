@@ -54,8 +54,8 @@
      paused on budget stops at generation_failed), stale approval (an edit after approval: approval_stale), failed
      publishing (five attempts with backoff to publish_failed, then a person's Retry publishes). Each failure then runs
      every automatic path for two simulated days and asserts the post is not live and no attempt published it.
-  2. The key assertion: each of the six critical checks failed, with the quality gate on and off, found before and
-     after the post was scheduled (24 cases), under the most permissive automation (auto policy, no approval required,
+  2. The key assertion: each of the seven critical checks failed, with the quality gate on and off, found before and
+     after the post was scheduled (28 cases), under the most permissive automation (auto policy, no approval required,
      approved anyway): eligibility holds it (`quality_failed`, kind hold) in schedule and publish mode, and no
      automatic path publishes it. Also a person's Publish queued while the checks ran is not carried out once a
      critical check fails.
@@ -75,8 +75,8 @@
   jobs, the Lab transcript (as draft_topic_flow sends it), the package registry and the live site (a localhost
   origin). Not covered, and not faked: the agent's own flows and crews, real model output, the real Lab sandbox,
   real image models and the real public site; those are seo-agent's pytest suite, the browser job and the owner's
-  production checks. The 24 key cases mark the run's stored check row failed rather than trip each check from
-  content, so all six critical checks are covered the same way; four of them (claim_evidence, execution_evidence,
+  production checks. The 28 key cases mark the run's stored check row failed rather than trip each check from
+  content, so all seven critical checks are covered the same way; four of them (claim_evidence, execution_evidence,
   research_sources, factual_evidence) are also tripped from real input in the scenarios above.
 - **Seen on the way.** A paraphrased evidence sentence with the same three numbers ("A 90-day certificate is renewed at
   60 days by default, which leaves 30 days to notice a failure.") judged the claim "Rotating every 90 days, with

@@ -168,7 +168,7 @@ Numbers D-125, D-129, D-133, D-135–D-137, D-186 and D-187 have no entry (taken
 ## The whole editorial workflow tested end to end in isolation (D-397 part 2, 2026-12-16)
 
 - `tests/editorial-workflow-e2e.test.ts` (new): one topic from discovery to maintenance, the review's failure
-  scenarios, no automatic publication with any failed critical check (24 cases) and controls.
+  scenarios, no automatic publication with any failed critical check (28 cases) and controls.
 - `src/lib/editorial/quality/facts.ts` (`contentHash` leaves the publication time out; `contentHashes`,
   `isCurrentHash` accept a run stored before), `service.ts` (`currentHashes`), `gate.ts`, `report.ts`,
   `claim-review.ts`, `src/lib/editorial/pipeline.ts`: a scheduled post's checks no longer go stale.

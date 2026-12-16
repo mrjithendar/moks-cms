@@ -517,12 +517,15 @@ Decision D-397. No migration.
 
 - **Change.** `tests/editorial-workflow-e2e.test.ts`: one topic from Discovery to Maintenance through the web app's
   entry points (PGlite; agent, storage, Lab and live site stubbed); the eleven failure scenarios; the key assertion
-  (six critical checks × gate on and off × before and after scheduling = 24 cases, plus a queued Publish: no automatic
+  (seven critical checks × gate on and off × before and after scheduling = 28 cases, plus a queued Publish: no automatic
   path publishes); controls that publish when nothing failed.
 - **Found and fixed.** With the quality gate on, a scheduled post never published by itself: the publication time was
   in the quality content hash, scheduling set it, and the checks went stale with nothing to run them again. The time
   is now left out; old runs stay current (`quality/facts.ts` `contentHashes`).
-- **Tests.** 42 pass locally; 15 of the 41 workflow tests fail on the code before the fix. CI: pending on #714.
+- **Tests.** 46 pass locally after merging master; 15 of the 41 original workflow tests fail on the code before the
+  fix. The first CI run on #714 failed 30 of them because master gained KAN-172 (a research claim needs the
+  agent's support record) and KAN-171 (source copying is a seventh critical check): the fixture claims now carry
+  `support: "supported"` as the agent sends it, and the key assertion covers seven checks (28 cases). CI: pending on #714.
 - **Not covered, not faked.** The agent's own flows and crews, real model output, the real Lab sandbox, real image
   models, the real public site.
 - **Reported to KAN-164.** A paraphrase carrying the same three numbers was judged to contradict its claim.

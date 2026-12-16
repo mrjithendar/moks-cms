@@ -168,8 +168,8 @@ const brief = (calendarId: string, over: Record<string, unknown> = {}) => ({
   summary: "cert-manager renews certificates before they expire.",
   findings: [{ statement: "Renewal is automatic", sourceIds: ["s1"], confidence: 0.9 }],
   claims: [
-    { id: "c1", claim: "cert-manager renews a certificate before it expires", evidence: "renewBefore sets when renewal starts", sourceIds: ["s1"], verified: true, confidence: 0.9 },
-    { id: "c2", claim: NUMBERS, evidence: NUMBERS, sourceIds: ["s1"], verified: true, confidence: 0.9 },
+    { id: "c1", claim: "cert-manager renews a certificate before it expires", evidence: "renewBefore sets when renewal starts", sourceIds: ["s1"], verified: true, support: "supported", confidence: 0.9 },
+    { id: "c2", claim: NUMBERS, evidence: NUMBERS, sourceIds: ["s1"], verified: true, support: "supported", confidence: 0.9 },
   ],
   sources: [
     { id: "s1", url: DOC, title: "Certificate resource", publisher: "cert-manager", publishedAt: "2026-11-30", reliability: "high", kind: "official_docs" },
@@ -428,7 +428,7 @@ describe("failure scenarios: nothing that failed is published automatically (KAN
 
   it("contradictory sources: evidence that says the opposite of a claim fails claim evidence", async () => {
     const opposite = "Rotating every 90 days, with renewal at 60 days, does not leave 30 days to notice a failure.";
-    const w = await writtenItem({ research: { claims: [{ id: "c2", claim: NUMBERS, evidence: opposite, sourceIds: ["s1"], verified: true, confidence: 0.9 }], conflicts: [{ topic: "Renewal window", positions: [{ claim: NUMBERS, sourceIds: ["s2"] }, { claim: opposite, sourceIds: ["s1"] }], note: "The sources disagree." }] } });
+    const w = await writtenItem({ research: { claims: [{ id: "c2", claim: NUMBERS, evidence: opposite, sourceIds: ["s1"], verified: true, support: "supported", confidence: 0.9 }], conflicts: [{ topic: "Renewal window", positions: [{ claim: NUMBERS, sourceIds: ["s2"] }, { claim: opposite, sourceIds: ["s1"] }], note: "The sources disagree." }] } });
     await checkQuality(w.calendarId);
     expect(await failedChecks(w.calendarId)).toContain("claim_evidence");
     expect((await item(w.calendarId)).pipeline_state).toBe("validation_failed");
@@ -582,8 +582,8 @@ describe("failure scenarios: nothing that failed is published automatically (KAN
 
 /**
  * A stored check run whose critical check failed. The row is the one the check run already wrote for the post as it is
- * now; only its status changes, as when the check finds a problem (the scenarios above produce four of the six from
- * real input; this covers all six the same way, so none depends on how a fixture happens to trip it).
+ * now; only its status changes, as when the check finds a problem (the scenarios above produce four of the seven from
+ * real input; this covers all seven the same way, so none depends on how a fixture happens to trip it).
  */
 async function failCritical(calendarId: string, checkId: string) {
   const run = (await qstore.latestRun(db, { calendarId }))!;
@@ -595,9 +595,10 @@ describe("no failed critical quality check can lead to automatic publication (KA
   const { CRITICAL_CHECKS } = await import("@/lib/editorial/quality/checks");
   const cases = [...CRITICAL_CHECKS].flatMap((checkId) => [true, false].flatMap((gate) => (["before scheduling", "after scheduling"] as const).map((when) => ({ checkId, gate, when }))));
 
-  it("covers the six critical checks", () => {
-    expect([...CRITICAL_CHECKS].sort()).toEqual(["citation_validity", "claim_evidence", "execution_evidence", "factual_evidence", "research_sources", "software_versions"]);
-    expect(cases).toHaveLength(24);
+  it("covers every critical check (seven since KAN-171 added source copying)", () => {
+    // A new critical check fails this test until it is listed here, so the cases below always cover all of them.
+    expect([...CRITICAL_CHECKS].sort()).toEqual(["citation_validity", "claim_evidence", "execution_evidence", "factual_evidence", "research_sources", "software_versions", "source_copying"]);
+    expect(cases).toHaveLength(28);
   });
 
   it.each(cases)("$checkId failed, quality gate $gate, found $when: the auto policy, the publish tick, queued requests and the sweep never publish it", async ({ checkId, gate, when }) => {

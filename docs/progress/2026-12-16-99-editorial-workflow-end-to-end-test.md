@@ -4,7 +4,7 @@ D-397. Enterprise hardening requirement 22 (epic KAN-158), the independent revie
 
 - New: `tests/editorial-workflow-e2e.test.ts`. One topic runs Discovery → Validation → Content decision → Scheduling →
   Research → Writing → Images → Lab → Quality → Approval → Publishing → Live verification → Maintenance through the
-  web app's entry points; the review's eleven failure scenarios; the key assertion (each of the six critical checks
+  web app's entry points; the review's eleven failure scenarios; the key assertion (each of the seven critical checks
   failed, gate on and off, before and after scheduling: no automatic path publishes); a queued Publish; controls that
   show the same automation publishes when nothing failed; a hash regression test.
 - Found: with the quality gate on, a scheduled post never published by itself, because scheduling set the publication
