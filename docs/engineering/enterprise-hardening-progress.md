@@ -605,6 +605,11 @@ Decision D-397. No migration.
   the repository but unscheduled in review; 2 topics published twice (the only orphans); 6 groups of overlapping
   drafts; 7 items past their slot. Open question for engineering: the 35 Git items in review show pipeline state
   `calendar_created`.
+- Second pass, 2026-12-16 about 12:55 UTC, read only (independent review 2, section 3): root cause, owner action and
+  article ids for each finding in the report's "Second pass" section and Jira comment 10302. No code change needed
+  for F1, F2, F3 or F5. F4 showed the overdue flag compared dates only, so slots that passed earlier the same day were
+  not flagged: `pastPlannedSlot()` in `src/lib/seo-intel/calendar.ts` now compares the planned time too (an item
+  with no time is overdue from the next day, as before). Regression test in `tests/seo-intel-cms.test.ts`.
 
 ### KAN-173 (24) Measure content ROI, organic search performance, content decay, conversions and cost per organic click
 
