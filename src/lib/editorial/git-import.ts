@@ -282,6 +282,9 @@ const reportSchema = z.object({
   // D-291: the lab's recordings of the commands (D-202 evidence entries), kept so the weekly re-verification can run the
   // ones that passed again once the article is live.
   evidence: z.array(z.record(z.string(), z.unknown())).max(50).default([]),
+  // D-349 (Phase 10): one verification record per marked block (seo-agent execution/verification_record.py), read by the
+  // article's "How we tested this" section (verification-summary.ts).
+  records: z.array(z.record(z.string(), z.unknown())).max(50).default([]),
 });
 
 /**
@@ -310,6 +313,9 @@ export async function gitLabReportCallback(calendarId: string, body: unknown) {
   await setLab(db, r.id, { ...lab, status: "done", runId: b.runId, at: new Date().toISOString(), detail: b.detail, transcript }, flags);
   if (b.evidence.length) {
     await db.execute(sql`update seo_drafts set document = jsonb_set(coalesce(document, '{}'::jsonb), '{lab_evidence}', ${JSON.stringify(b.evidence)}::jsonb, true) where id = ${r.id}`);
+  }
+  if (b.records.length) {
+    await db.execute(sql`update seo_drafts set document = jsonb_set(coalesce(document, '{}'::jsonb), '{verification_records}', ${JSON.stringify(b.records)}::jsonb, true) where id = ${r.id}`);
   }
   let bodyUpdated = false;
   if (b.body.trim() && b.body !== r.body && ["draft", "review"].includes(r.status)) {
