@@ -32,7 +32,8 @@
      (inside both publishing transactions: no publication without its record), `approval_cleared`,
      `publish_requested`, `publish_request_withdrawn`, `publication_cancelled`, `publish_refused` (refused inside the
      transaction), `verified`, `verification_failed`, `follow_up_done` (once per attempt), `follow_up_failed`,
-     `unpublished`. A trigger refuses UPDATE, DELETE and TRUNCATE; no foreign keys, so history outlives a deleted item;
+     `unpublished`. A trigger refuses DELETE, TRUNCATE and every UPDATE except a personal-data erasure replacing who
+     acted (actor, actor_id, an address in the detail) with "erased user"; no foreign keys, so history outlives a deleted item;
      backups restore it as `append`. The general `audit_log` entries stay as they were.
   4. *Governance status* (`governanceStatus`). The ten statuses (Draft, Awaiting review, Changes requested, Approved,
      Scheduled, Publishing, Published, Failed, Withdrawn, Archived) are derived from the stored lifecycle; no new state

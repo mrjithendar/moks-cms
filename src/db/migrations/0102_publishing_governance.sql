@@ -4,8 +4,9 @@
 --
 -- seo_publication_audit: one row per governance event of a calendar publication (approval, approval cleared, publish
 --   request, request withdrawn, published, refused inside the publishing transaction, live check, follow-up work,
---   unpublished), with the post version and editorial_content_hash at that moment. Rows are never changed or deleted:
---   a trigger refuses UPDATE, DELETE and TRUNCATE. No foreign keys, so deleting a calendar item or a post keeps its
+--   unpublished), with the post version and editorial_content_hash at that moment. Rows are never deleted and never
+--   changed, except by a personal-data erasure replacing who acted with "erased user": a trigger refuses DELETE,
+--   TRUNCATE and every other UPDATE. No foreign keys, so deleting a calendar item or a post keeps its
 --   history. Backups restore it as `append` (lib/backup/catalog.ts).
 -- editorial_text_hash(post id): editorial_content_hash without the images (the cover, the social image and the image
 --   lines the image steps insert into the body). A person's publish request is bound to it (row 24 of the Phase 01
@@ -35,6 +36,19 @@ CREATE INDEX IF NOT EXISTS "seo_publication_audit_post" ON "seo_publication_audi
 CREATE OR REPLACE FUNCTION "seo_publication_audit_immutable"() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
+  -- The one change allowed: a personal-data erasure (lib/privacy/service.ts) replacing who acted with "erased user"
+  -- and redacting their address in the detail. What happened, to which version and when never changes.
+  IF TG_OP = 'UPDATE'
+    AND NEW."id" = OLD."id" AND NEW."calendar_id" = OLD."calendar_id" AND NEW."post_id" IS NOT DISTINCT FROM OLD."post_id"
+    AND NEW."publication_id" IS NOT DISTINCT FROM OLD."publication_id" AND NEW."event" = OLD."event"
+    AND NEW."post_version" IS NOT DISTINCT FROM OLD."post_version" AND NEW."content_hash" IS NOT DISTINCT FROM OLD."content_hash"
+    AND NEW."created_at" = OLD."created_at"
+    AND (NEW."actor" = OLD."actor" OR NEW."actor" = 'erased user')
+    AND (NEW."actor_id" IS NOT DISTINCT FROM OLD."actor_id" OR NEW."actor_id" IS NULL)
+    AND (NEW."detail" = OLD."detail" OR NEW."detail"::text LIKE '%erased user%')
+    AND (NEW."actor" = 'erased user' OR NEW."actor_id" IS NULL OR NEW."detail" <> OLD."detail") THEN
+    RETURN NEW;
+  END IF;
   RAISE EXCEPTION 'seo_publication_audit is append-only: % is not allowed', TG_OP USING ERRCODE = 'insufficient_privilege';
 END;
 $$;--> statement-breakpoint

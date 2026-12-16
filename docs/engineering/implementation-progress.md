@@ -458,15 +458,16 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   set again on every push. Row 24 (G-QC-4): a queued publish request is bound to the post's text hash, checked by the
   tick and again inside the publishing transaction. Append-only publication audit (`seo_publication_audit`, migration
   0102) with revision and content hash, written in the same transaction as approvals and publications. Governance
-  status (ten statuses) derived from the existing lifecycle and returned by the publication API. D-351.
+  status (ten statuses) derived from the existing lifecycle and returned by the publication API. A personal-data
+  erasure may only replace who acted in those records. D-351.
 - **Outstanding requirements:** Row 25 (optimization drafts still publish through `seo-intel/publish.ts`); Lab
   evidence and citation gates from Phases 10 and 11 beyond today's fact-check and Lab blocking flags; sitemap,
   internal-link and promotion checks after publication; one governed rollback action (today: restore a revision in
   the editor, approve, publish).
 - **Related PR numbers:** Pending
 - **Commit SHA:** Pending
-- **Tests executed:** `tests/publishing-governance.test.ts` 17 passed; `tests/article-quality.test.ts` 28 passed;
-  editorial publication, readiness, Git import, backup catalogue and migration 0099 suites passed (114 tests, local).
+- **Tests executed:** Full local run: 274 files, 3242 passed, 1 skipped (`tests/publishing-governance.test.ts` 18,
+  `tests/privacy.test.ts` erasure with publishing records); typecheck clean; lint 0 errors; `npm run build` passes.
 - **CI status:** Pending
 - **Deployment status:** Not deployed
 - **Production verification:** None

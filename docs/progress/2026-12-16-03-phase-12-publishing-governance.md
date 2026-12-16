@@ -9,10 +9,12 @@ G-QC-4 (row 24) closed. Decision: `docs/seo/decisions/D-351-publishing-governanc
   it, and the publishing transaction checks it again with the row locked.
 - `seo_publication_audit` (migration 0102): append-only governance records (approved, published, refused, withdrawn,
   verified, follow-ups, unpublished), each with the post version and content hash; approval and publication records
-  commit with the act itself.
+  commit with the act itself. A personal-data erasure may only replace who acted with "erased user" (the trigger
+  refuses every other change); `lib/privacy/service.ts`, the inventory and `docs/PRIVACY.md` cover it.
 - `governanceStatus()` maps the lifecycle to the ten statuses; the publication API returns it with the newest records.
-- Tests: `tests/publishing-governance.test.ts` (17: status mapping, revision-bound approval, immutability, simultaneous
+- Tests: `tests/publishing-governance.test.ts` (18: status mapping, revision-bound approval, immutability, simultaneous
   publishes, stale approval, request binding, in-transaction refusal, Git rights incl. revocation, migration 0102 up /
-  down / backfill, text hash), `tests/article-quality.test.ts` (Git with and without rights), `tests/backup-catalog.test.ts`.
+  down / backfill, text hash), `tests/article-quality.test.ts` (Git with and without rights), `tests/backup-catalog.test.ts`,
+  `tests/privacy.test.ts` (erasure anonymises the publishing record). Full local run: 3242 passed, 1 skipped; build passes.
 - Migration 0102 is additive; existing Git items without a confirmable `posts:write` push now need one approval.
   Rollback: `src/db/rollback/0102_publishing_governance.down.sql`.

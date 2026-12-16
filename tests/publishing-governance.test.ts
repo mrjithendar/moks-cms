@@ -86,8 +86,8 @@ async function runningImage(postId: string) {
 const finishJob = (id: string) => db.update(schema.mediaGenerationJob).set({ status: "completed", completedAt: new Date() }).where(eq(schema.mediaGenerationJob.id, id));
 const postOf = async (id: string) => rowsOf<{ status: string; body: string; version: number }>(await db.execute(sql`select status, body, version from post where id = ${id}`))[0]!;
 const auditOf = async (calendarId: string) =>
-  rowsOf<{ event: string; actor: string; post_version: number | null; content_hash: string | null; publication_id: string | null; detail: Record<string, unknown> }>(
-    await db.execute(sql`select event, actor, post_version, content_hash, publication_id, detail from seo_publication_audit where calendar_id = ${calendarId} order by created_at, id`),
+  rowsOf<{ event: string; actor: string; actor_id: string | null; post_version: number | null; content_hash: string | null; publication_id: string | null; detail: Record<string, unknown> }>(
+    await db.execute(sql`select event, actor, actor_id, post_version, content_hash, publication_id, detail from seo_publication_audit where calendar_id = ${calendarId} order by created_at, id`),
   );
 const textHash = async (postId: string) => rowsOf<{ h: string }>(await db.execute(sql`select editorial_text_hash(${postId}::uuid) as h`))[0]!.h;
 const requestOf = async (id: string) => rowsOf<{ at: string | null; text_hash: string | null }>(await db.execute(sql`select publish_request_at as at, publish_request_text_hash as text_hash from seo_editorial_calendar where id = ${id}`))[0]!;
@@ -142,7 +142,20 @@ describe("the immutable publication audit", () => {
     expect(await refusal(db.execute(sql`update seo_publication_audit set actor = 'someone else' where calendar_id = ${id}`))).toMatch(/append-only: UPDATE/);
     expect(await refusal(db.execute(sql`delete from seo_publication_audit where calendar_id = ${id}`))).toMatch(/append-only: DELETE/);
     expect(await refusal(db.execute(sql`truncate seo_publication_audit`))).toMatch(/append-only: TRUNCATE/);
+    expect(await refusal(db.execute(sql`update seo_publication_audit set event = 'published' where calendar_id = ${id}`))).toMatch(/append-only: UPDATE/);
+    expect(await refusal(db.execute(sql`update seo_publication_audit set actor = 'erased user', content_hash = 'other' where calendar_id = ${id}`))).toMatch(/append-only: UPDATE/);
+    expect(await refusal(db.execute(sql`update seo_publication_audit set actor = 'erased user', created_at = now() - interval '1 day' where calendar_id = ${id}`))).toMatch(/append-only: UPDATE/);
     expect(await auditOf(id)).toHaveLength(1);
+  });
+
+  it("allows only a personal-data erasure to replace who acted; what happened stays", async () => {
+    const { id } = await readyItem();
+    await publication.approvePublication(id, ADMIN);
+    const [before] = await auditOf(id);
+    await db.execute(sql`update seo_publication_audit set actor_id = null, actor = 'erased user' where calendar_id = ${id}`);
+    await db.execute(sql`update seo_publication_audit set detail = jsonb_set(detail, '{note}', '"erased user"') where calendar_id = ${id}`);
+    const [after] = await auditOf(id);
+    expect(after).toMatchObject({ event: before!.event, actor: "erased user", actor_id: null, content_hash: before!.content_hash, post_version: before!.post_version });
   });
 
   it("two simultaneous publishes of one post leave one publication and one published record", async () => {
