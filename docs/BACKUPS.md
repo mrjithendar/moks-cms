@@ -301,23 +301,199 @@ manifest recorded and that every restored file's SHA-256, read back from the buc
 `checksums/SHA256SUMS`.
 
 **On the real archive (owner, in an isolated environment).** The archive is encrypted and signed with a key derived
-from `SETTINGS_ENCRYPTION_KEY`, which only the cluster holds, so this runs where that key already is. Never point
-it at the production database or the production media bucket.
+from `SETTINGS_ENCRYPTION_KEY`, which only the cluster holds, so this runs in the cluster, in its own namespace
+`restore-rehearsal`, with its own empty PostgreSQL and its own MinIO bucket. It never receives the production database
+or bucket credentials, and a NetworkPolicy lets its pods reach only each other and DNS, so nothing there can write to
+production, send email or call an outside service. Run from a workstation with `kubectl` (production context), `jq`,
+`openssl`, the AWS CLI with a read-only R2 profile, and the MinIO client `mc`.
 
-1. Create a disposable namespace, for example `restore-rehearsal`, with its own empty PostgreSQL database and its own
-   empty bucket (a new R2 bucket or a MinIO pod). Neither may be the production database or bucket.
-2. Copy `SETTINGS_ENCRYPTION_KEY`, `BETTER_AUTH_SECRET` and `ADMIN_BOOTSTRAP_TOKEN` from `jithendar-com-env` into a
-   Secret there, and give the site the disposable database and bucket credentials. Do not copy the production
-   database or bucket credentials.
-3. Copy the archive and its `.json` sidecar into the disposable bucket under `jithendar/backups/` (read-only on the
-   production bucket: `rclone copy` or `aws s3 cp` from it).
-4. Deploy the same site version there, sign in with the bootstrap token, point Settings → Backups at the disposable
-   bucket, then Admin → Backups → the archive → Restore…, database and files ticked.
-5. Check: the restore's Details page shows Verified and no errors; the row count of each table matches
-   `database/schema.json` in a downloaded copy; and `sha256sum` of each restored file in the disposable bucket matches
-   `checksums/SHA256SUMS`. Record the archive name, the counts and the result in
-   `docs/engineering/production-readiness-report.md` (section 8).
-6. Delete the namespace, the database and the bucket.
+1. Namespace, isolation, database and bucket.
+
+   ```sh
+   NS=restore-rehearsal
+   ARCHIVE=jithendar-com-backup-2026-12-16-054642-full.zip   # the archive to rehearse
+   kubectl create namespace $NS
+   kubectl label namespace $NS istio-injection=disabled
+   PGPW=$(openssl rand -hex 24); MINIOPW=$(openssl rand -hex 24)
+   kubectl -n $NS create secret generic rehearsal-store \
+     --from-literal=POSTGRES_PASSWORD=$PGPW \
+     --from-literal=DATABASE_URL=postgres://rehearsal:$PGPW@postgres:5432/rehearsal \
+     --from-literal=MINIO_ROOT_USER=rehearsal --from-literal=MINIO_ROOT_PASSWORD=$MINIOPW \
+     --from-literal=S3_ACCESS_KEY_ID=rehearsal --from-literal=S3_SECRET_ACCESS_KEY=$MINIOPW
+   # Only the three keys a restore needs, copied without writing them to disk.
+   kubectl -n jithendar get secret jithendar-com-env -o json \
+     | jq '{apiVersion:"v1",kind:"Secret",type:"Opaque",metadata:{name:"rehearsal-env",namespace:"restore-rehearsal"},
+            data:(.data|{SETTINGS_ENCRYPTION_KEY,BETTER_AUTH_SECRET,ADMIN_BOOTSTRAP_TOKEN})}' \
+     | kubectl apply -f -
+   kubectl -n jithendar get configmap jithendar-com-site -o json \
+     | jq '{apiVersion:"v1",kind:"ConfigMap",metadata:{name:"jithendar-com-site",namespace:"restore-rehearsal"},data:.data}' \
+     | kubectl apply -f -
+   # The image production runs now, by digest.
+   IMAGE=$(kubectl -n jithendar get pods -l app=jithendar-com \
+     -o jsonpath='{.items[0].status.containerStatuses[?(@.name=="web")].imageID}' | sed 's|^docker-pullable://||')
+   echo "$IMAGE"
+   ```
+
+2. Apply the rehearsal (PostgreSQL, MinIO and the site, all on throwaway volumes).
+
+   ```sh
+   cat <<EOF | kubectl -n $NS apply -f -
+   apiVersion: networking.k8s.io/v1
+   kind: NetworkPolicy
+   metadata: { name: isolate }
+   spec:
+     podSelector: {}
+     policyTypes: [Ingress, Egress]
+     ingress: [ { from: [ { podSelector: {} } ] } ]
+     egress:
+     - to: [ { podSelector: {} } ]
+     - to: [ { namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } } } ]
+       ports: [ { port: 53, protocol: UDP }, { port: 53, protocol: TCP } ]
+   ---
+   apiVersion: v1
+   kind: Pod
+   metadata: { name: postgres, labels: { app: postgres } }
+   spec:
+     containers:
+     - name: postgres
+       image: postgres:17
+       env:
+       - { name: POSTGRES_USER, value: rehearsal }
+       - { name: POSTGRES_DB, value: rehearsal }
+       - { name: POSTGRES_PASSWORD, valueFrom: { secretKeyRef: { name: rehearsal-store, key: POSTGRES_PASSWORD } } }
+       volumeMounts: [ { name: data, mountPath: /var/lib/postgresql/data } ]
+     volumes: [ { name: data, emptyDir: { sizeLimit: 4Gi } } ]
+   ---
+   apiVersion: v1
+   kind: Service
+   metadata: { name: postgres }
+   spec: { selector: { app: postgres }, ports: [ { port: 5432 } ] }
+   ---
+   apiVersion: v1
+   kind: Pod
+   metadata: { name: minio, labels: { app: minio } }
+   spec:
+     containers:
+     - name: minio
+       image: minio/minio:latest
+       args: [server, /data]
+       envFrom: [ { secretRef: { name: rehearsal-store } } ]
+       volumeMounts: [ { name: data, mountPath: /data } ]
+     volumes: [ { name: data, emptyDir: { sizeLimit: 8Gi } } ]
+   ---
+   apiVersion: v1
+   kind: Service
+   metadata: { name: minio }
+   spec: { selector: { app: minio }, ports: [ { port: 9000 } ] }
+   ---
+   apiVersion: v1
+   kind: Pod
+   metadata: { name: site, labels: { app: site } }
+   spec:
+     securityContext: { runAsUser: 1000, runAsGroup: 1000, runAsNonRoot: true }
+     containers:
+     - name: web
+       image: $IMAGE
+       env:
+       - { name: APP_ENV, value: rehearsal }          # not "production": plain-http sign-in, no search-engine pings
+       - { name: SITE_URL, value: "http://localhost:3000" }
+       - { name: WEB_ROLE, value: all }               # pages and the backup job loop in one pod
+       - { name: S3_REGION, value: us-east-1 }
+       - { name: S3_BUCKET, value: jithendar }
+       - { name: S3_ENDPOINT, value: "http://minio:9000" }
+       - { name: DATABASE_URL, valueFrom: { secretKeyRef: { name: rehearsal-store, key: DATABASE_URL } } }
+       - { name: S3_ACCESS_KEY_ID, valueFrom: { secretKeyRef: { name: rehearsal-store, key: S3_ACCESS_KEY_ID } } }
+       - { name: S3_SECRET_ACCESS_KEY, valueFrom: { secretKeyRef: { name: rehearsal-store, key: S3_SECRET_ACCESS_KEY } } }
+       envFrom: [ { secretRef: { name: rehearsal-env } } ]
+       ports: [ { containerPort: 3000 } ]
+       volumeMounts:
+       - { name: tmp, mountPath: /tmp }
+       - { name: next-cache, mountPath: /app/.next/cache }
+       - { name: empty, mountPath: /app/content }
+       - { name: site, mountPath: /app/site }
+     volumes:
+     - { name: tmp, emptyDir: { sizeLimit: 64Mi } }
+     - { name: next-cache, emptyDir: { sizeLimit: 256Mi } }
+     - { name: empty, emptyDir: { sizeLimit: 1Mi } }
+     - name: site
+       configMap:
+         name: jithendar-com-site
+         items:
+         - { key: site.json, path: site.json }
+         - { key: config.gone.json, path: config/gone.json }
+         - { key: config.hire-me-profile.json, path: config/hire-me-profile.json }
+         - { key: config.redirects.json, path: config/redirects.json }
+   EOF
+   kubectl -n $NS wait --for=condition=Ready pod/postgres pod/minio --timeout=180s
+   ```
+
+   The site pod starts after PostgreSQL and runs the migrations on its empty database (`kubectl -n $NS logs site`
+   shows "database ready"). If it stops on a missing variable, the log names it.
+
+3. Copy the archive in, read-only on production. The archive and its sidecar go from R2 to the workstation, then
+   into MinIO under the same key. Use an R2 API token with Object Read only (profile `r2-readonly` below); no
+   production credential enters the namespace.
+
+   ```sh
+   R2=https://<account-id>.r2.cloudflarestorage.com
+   aws s3 cp s3://jithendar/jithendar/backups/$ARCHIVE      . --endpoint-url $R2 --profile r2-readonly
+   aws s3 cp s3://jithendar/jithendar/backups/$ARCHIVE.json . --endpoint-url $R2 --profile r2-readonly
+   kubectl -n $NS port-forward pod/minio 9000:9000 &
+   mc alias set rehearsal http://localhost:9000 rehearsal "$MINIOPW"
+   mc mb rehearsal/jithendar
+   mc cp $ARCHIVE $ARCHIVE.json rehearsal/jithendar/jithendar/backups/
+   ```
+
+4. Restore.
+
+   ```sh
+   kubectl -n $NS port-forward pod/site 3000:3000 &
+   ```
+
+   Open http://localhost:3000/setup, create the first admin with the bootstrap token (the same token as production;
+   use your usual admin email so the `user` count matches). Settings → System & operations → Backups: turn the
+   destination on with bucket `jithendar` (the MinIO bucket) and save. Then Admin → Backups: the archive is listed. Open it →
+   Restore…, tick database and files, type RESTORE. When it finishes, its Details page must show Verified, signature
+   valid, and no error.
+
+5. Check row counts against the manifest. Download a plain copy of the archive from the rehearsal site (Admin →
+   Backups → the archive → Download), then:
+
+   ```sh
+   mkdir check && cd check && unzip -q ../plain-copy.zip && cd */
+   jq -r '.database.perTable[] | "\(.name) \(.rows)"' manifest.json | sort > ../../expected.txt
+   kubectl -n $NS exec postgres -- psql -U rehearsal -d rehearsal -Atc \
+     "select table_name from information_schema.tables where table_schema='public' and table_type='BASE TABLE'" \
+     | while read t; do
+         printf '%s %s\n' "$t" "$(kubectl -n $NS exec postgres -- psql -U rehearsal -d rehearsal -Atc "select count(*) from \"$t\"")"
+       done | sort > ../../restored.txt
+   cd ../.. && join expected.txt restored.txt | awk '$2 != $3 { print "DIFFERENT:", $0 }'
+   ```
+
+   No output means every table matches. Only `audit_log`, `backup_run` and `job` may be higher (the restore writes
+   to them), and `user` by one if the setup admin's email differs from every archived admin.
+
+6. Check the restored files against the archive's checksums.
+
+   ```sh
+   mkdir -p check/restored/uploads
+   mc mirror --quiet --exclude "jithendar/backups/*" rehearsal/jithendar check/restored/uploads
+   cd check/restored
+   grep '  uploads/' ../*/checksums/SHA256SUMS | sha256sum -c --quiet && echo "all files match"
+   cd ../..
+   ```
+
+   `sha256sum -c` prints each file that is missing or different; "all files match" means none. Record the archive
+   name, the row-count result and the file count in `docs/engineering/production-readiness-report.md`, section 8.
+
+7. Clean up. Everything in the namespace is on throwaway volumes.
+
+   ```sh
+   kill %1 %2                       # the two port-forwards
+   kubectl delete namespace restore-rehearsal
+   mc alias remove rehearsal
+   rm -rf check expected.txt restored.txt plain-copy.zip $ARCHIVE $ARCHIVE.json   # the plain copy holds personal data
+   ```
 
 ## Alerts
 
