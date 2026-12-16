@@ -57,6 +57,9 @@ GRANT SELECT (id, role, banned) ON "user" TO seo_agent;
 -- …and notes when a grant was last used. It cannot create, widen or un-revoke a grant.
 GRANT SELECT ON seo_mcp_grants TO seo_agent;
 GRANT UPDATE (last_used_at) ON seo_mcp_grants TO seo_agent;
+-- D-406 (KAN-192): the Lab Manager reads linux-lab's switches (enabled, maintenance, concurrency, timeout) that an admin
+-- sets in the CMS. Read only: it never writes a target, and where Lab pods run is not read from the row.
+GRANT SELECT (id, enabled, maintenance, concurrency, timeout_seconds) ON lab_target TO seo_agent;
 
 -- Append only: MCP tool calls are written to the site's audit log and can never be changed or removed from here.
 GRANT INSERT ON audit_log TO seo_agent;

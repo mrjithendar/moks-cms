@@ -160,6 +160,10 @@ async def test_the_manager_runs_one_research_job_and_closes_its_tools(tmp_path: 
     assert env["LAB_RESEARCH_MCP_URL"].startswith("http://seo-agent:8080/internal/lab/research-mcp/")
     assert "What changed in Kubernetes 1.36?" in env["LAB_COMMAND"]
     assert mgr._research == {} and mgr._pending == {} and kube.deleted  # the run's tools close with it
+    # D-406: a research Job is pinned to the dedicated Lab worker like every Lab Job.
+    from app.execution.lab_placement import placement_problems
+
+    assert placement_problems({**kube.created[0], "kind": "Job"}) == []
 
 
 def test_the_research_tools_answer_only_the_runs_own_token() -> None:

@@ -236,6 +236,17 @@ Numbers D-125, D-129, D-133, D-135–D-137, D-186 and D-187 have no entry (taken
   acceptance criterion is open, every ticket of the epic listed once.
 - `docs/engineering/enterprise-hardening-progress.md`: KAN-181 row and section.
 
+## Lab targets live in the CMS and every Lab Job is pinned to linux-lab with no fallback (D-406, 2026-12-16)
+
+- Migration 0119 (table `lab_target`, rollback in `src/db/rollback/`): linux-lab seeded and the only target that can
+  be enabled; admin-only, audit-logged API and Settings → AI & SEO → Lab → Execution targets (probe, enable, disable,
+  maintenance); credential references never shown. 0118's `lab_runner` is linked, not changed.
+- seo-agent: `execution/lab_placement.py` (selector, toleration, refusal before create), a bounded queue in the Lab
+  Manager (`SEO_LAB_QUEUE_WAIT_SECONDS`, `SEO_LAB_DISPATCH_PAUSED`), node and CPU-type failover skipped, lost pods
+  ended, discovery and probe endpoints (`/internal/lab/targets`). Alerts `LabWorkerUnavailable`,
+  `LabRunsQueueExpired`, `LabPlacementRefused`.
+- Tests: `tests/lab-targets.test.ts`, `seo-agent/tests/test_lab_placement.py`.
+
 ## The Lab runs as Kubernetes Jobs on linux-lab, a dedicated tainted K3s worker (D-405, 2026-12-16)
 
 - Supersedes D-404 and the runner parts of D-403 after the owner's new plan in Jira (KAN-188). The standalone runner,

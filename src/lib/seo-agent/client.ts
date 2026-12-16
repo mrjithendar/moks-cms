@@ -284,6 +284,46 @@ export type LabSettings = {
 };
 export const labSettings = (deps?: AgentDeps) => call<LabSettings>("GET", "/internal/lab/settings", undefined, deps, 8_000);
 
+/** D-406 (KAN-192, KAN-203): the Lab target as the agent discovers it from the Kubernetes API. No addresses. */
+export type LabNodeView = {
+  name: string;
+  ready: boolean;
+  cordoned: boolean;
+  labels_ok: boolean;
+  taint_ok: boolean;
+  schedulable: boolean;
+  reason: string | null;
+  other_taints: string[];
+  pressure: string[];
+  os: string;
+  arch: string;
+  kubelet: string;
+  allocatable: Record<string, string>;
+};
+export type LabWorkerView = { available: boolean; known: boolean; reason: string | null; nodes: LabNodeView[] };
+export type LabDispatchView = { target: string; enabled: boolean; maintenance: boolean; concurrency: number; timeout_s: number | null; known: boolean };
+export type LabTargetsDiscovery = {
+  configured: boolean;
+  target: string;
+  policy: { node_selector: Record<string, string>; toleration: Record<string, string>; fallback: boolean };
+  health: string;
+  worker: LabWorkerView | null;
+  dispatch: LabDispatchView | null;
+  queue: { active: number; waiting: number; wait_s: number; paused: boolean } | null;
+};
+export type LabTargetProbe = {
+  target: string;
+  health: string;
+  worker: LabWorkerView;
+  capabilities: { id: string; ok: boolean; detail: string }[];
+  probe: { exit_code: number | null; stderr: string | null; not_started: boolean | null; timed_out: boolean | null; queued: string | null; node: string | null } | null;
+  dispatch: LabDispatchView;
+  checked_at: string;
+};
+export const labTargetsDiscovery = (deps?: AgentDeps) => call<LabTargetsDiscovery>("GET", "/internal/lab/targets", undefined, deps, 8_000);
+/** A probe runs one short Lab Job, so it may take as long as a pod start (it does not wait in the queue). */
+export const probeLabTarget = (id: string, deps?: AgentDeps) => call<LabTargetProbe>("POST", `/internal/lab/targets/${encodeURIComponent(id)}/probe`, {}, deps, 300_000);
+
 /** The skill registry (D-177): versioned SKILL.md packages in the agent's image. Text is never edited from the admin. */
 export type RegistrySkill = {
   name: string;

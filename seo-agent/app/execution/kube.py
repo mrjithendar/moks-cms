@@ -2,7 +2,9 @@
 
 Its Role allows, in the runs namespace only: jobs create, get, list, delete; pods get, list. D-302 (KAN-130): in the lab's
 vCluster namespace (moks-lab) only, Role seo-agent-vcluster: services, secrets and deployments create, get, list,
-delete; pods get, list (the generic *_object calls below). Nothing else is called."""
+delete; pods get, list (the generic *_object calls below). D-406 (KAN-193): nodes get, list (cluster-scoped, read only),
+to see whether the dedicated linux-lab worker can take a Lab Job; a 403 there is tolerated (the Job's selector still
+keeps it on the worker). Nothing else is called."""
 
 from __future__ import annotations
 
@@ -84,6 +86,20 @@ class Kube:
         """One pod, or None when it does not exist (404)."""
         try:
             return await self._request("GET", f"/api/v1/namespaces/{namespace}/pods/{name}")
+        except KubeError as e:
+            if e.status == 404:
+                return None
+            raise
+
+    async def list_nodes(self, selector: str) -> list[dict[str, Any]]:
+        """Nodes matching a label selector (D-406: the Lab worker's labels). Read only."""
+        out = await self._request("GET", "/api/v1/nodes", params={"labelSelector": selector})
+        return list(out.get("items") or [])
+
+    async def get_node(self, name: str) -> dict[str, Any] | None:
+        """One node, or None when it does not exist (404)."""
+        try:
+            return await self._request("GET", f"/api/v1/nodes/{name}")
         except KubeError as e:
             if e.status == 404:
                 return None

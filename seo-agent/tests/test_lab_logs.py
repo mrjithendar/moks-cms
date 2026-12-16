@@ -241,7 +241,7 @@ async def test_a_pod_that_does_not_start_logs_why(tmp_path, caplog: pytest.LogCa
         res = await mgr.run(mode="sandbox", command="true")
     assert res["not_started"]
     last = [r for r in caplog.records if getattr(r, "event", "").startswith("lab_")][-1]
-    assert last.event == "lab_run_not_started" and "no node can take the lab pod" in last.why  # type: ignore[attr-defined]
+    assert last.event == "lab_run_not_started" and "linux-lab could not take the Lab pod" in last.why and "no other worker" in last.why  # type: ignore[attr-defined]
 
 
 def test_httpx_request_lines_are_off_at_info(monkeypatch: pytest.MonkeyPatch) -> None:

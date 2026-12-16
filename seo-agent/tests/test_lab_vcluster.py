@@ -178,6 +178,10 @@ async def test_a_cluster_run_gets_its_vcluster_and_it_is_deleted_after(tmp_path:
     lab = kube.jobs[-1]["spec"]["template"]["spec"]["containers"][0]
     assert {e["name"]: e.get("value") for e in lab["env"]}["LAB_KUBECONFIG"] == KUBECONFIG
     assert lab["resources"]["limits"] == {"cpu": "2", "memory": "2Gi"}
+    # D-406: the cluster's control plane pods and the lab pod run on the dedicated Lab worker only.
+    from app.execution.lab_placement import placement_problems
+
+    assert placement_problems(dep) == [] and placement_problems({**kube.jobs[-1], "kind": "Job"}) == []
     assert ("moks-lab-1", "services", name) in kube.deleted and not kube.objects
     # A run without the tag gets no cluster and no kubeconfig.
     res = await mgr.run(mode="sandbox", command="echo hi")

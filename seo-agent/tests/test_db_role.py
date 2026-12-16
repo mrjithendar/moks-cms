@@ -50,6 +50,8 @@ BY_COLUMN: dict[str, dict[str, set[str]]] = {
     "user": {"SELECT": {"id", "role", "banned"}},
     "seo_mcp_grants": {"UPDATE": {"last_used_at"}},
     "seo_flow_schedules": {"UPDATE": {"last_slot", "last_fired_at", "last_status", "last_run_id", "last_error"}},
+    # D-406: the Lab Manager reads linux-lab's switches, never the selector, the credential reference or who edited it.
+    "lab_target": {"SELECT": {"id", "enabled", "maintenance", "concurrency", "timeout_seconds"}},
 }
 # Created by the agent itself (app/index.py) and owned by its role.
 OWNED = ("seo_article_chunks", "seo_article_chunks_next")

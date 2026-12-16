@@ -23,7 +23,7 @@ async def test_qemu_runs_the_other_cpu_types_build_on_a_node_of_this_type(tmp_pa
 
     # Under qemu the runner reports the guest's CPU type: the manager must not learn worker-1 = arm64 from it.
     answer = {"exit_code": 0, "stdout": "aarch64", "stderr": "", "node": "worker-1", "arch": "arm64"}
-    plan = [_pod_on("worker-1", "waiting", reason="ErrImagePull"), _pod_on("worker-2", "waiting", reason="ErrImagePull"), _pod_on("worker-1", "running", image_id=ARM)]
+    plan = [_pod_on("worker-1", "waiting", reason="ErrImagePull"), _pod_on("worker-1", "running", image_id=ARM)]
     kube = _FailoverKube(plan, answer)
     mgr = _failover_mgr(tmp_path, kube, ("node", "qemu"))
     mgr._arch_image = resolve
@@ -31,13 +31,15 @@ async def test_qemu_runs_the_other_cpu_types_build_on_a_node_of_this_type(tmp_pa
     res = await mgr.run(mode="sandbox", command="uname -m")
     assert (res["exit_code"], res["stdout"]) == (0, "aarch64")
     assert asked == [("moks-cms-lab:test", "arm64")]
-    assert res["failover_tried"] == ["another node (not worker-1): did not start", "the other CPU type under qemu (arm64 on amd64): started"]
+    # D-406: the node layer is skipped (one dedicated worker); qemu reruns on the same worker.
+    assert res["failover_tried"] == ["another node: skipped (Lab Jobs run only on the dedicated worker linux-lab, D-406)", "the other CPU type under qemu (arm64 on amd64): started"]
     assert res["failover"] == ["the other CPU type under qemu (arm64 on amd64)"]
     assert res["emulation"] == "ran under qemu emulation (arm64 on amd64)"
-    job = kube.jobs[2]
+    job = kube.jobs[1]
     assert job["spec"]["template"]["spec"]["containers"][0]["image"] == ARM
     # Any node of the host's type, the failed one too; never a real arm64 node (that would not be emulation).
     assert _affinity(job) == [{"key": "kubernetes.io/arch", "operator": "NotIn", "values": ["arm64"]}]
+    assert job["spec"]["template"]["spec"]["nodeSelector"]["moks.io/workload"] == "lab"
     assert mgr._node_arch == {"worker-1": "amd64", "worker-2": "amd64"} and mgr._good_image == ""
     # The same time limit as any run (no limit of its own for emulated runs: the owner's, unset).
     assert job["spec"]["activeDeadlineSeconds"] == kube.jobs[0]["spec"]["activeDeadlineSeconds"]

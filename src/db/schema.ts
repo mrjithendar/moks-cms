@@ -1485,3 +1485,36 @@ export const labRunner = pgTable(
   },
   (t) => [uniqueIndex("lab_runner_one_registered").on(sql`(true)`).where(sql`${t.status} <> 'unregistered'`)],
 );
+
+/**
+ * Lab execution targets (KAN-192, KAN-203, D-406, migration 0119). `linux-lab`, the dedicated K3s worker, is the only
+ * target that can be enabled (a CHECK in the migration). `selector` is shown and validated against the fixed policy;
+ * the Lab Manager never reads it (placement is code). `credential_ref` is an opaque reference, never a secret, and is
+ * not shown in the admin. `health` and `capabilities` come from Kubernetes discovery and probes, never from the host.
+ */
+export const labTarget = pgTable("lab_target", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  /** linux | windows (windows: recorded only, unsupported) */
+  os: text("os").notNull().default("linux"),
+  /** kubernetes-node | external (external: recorded only, unsupported) */
+  connection: text("connection").notNull().default("kubernetes-node"),
+  selector: jsonb("selector").$type<Record<string, string>>().notNull().default({}),
+  hostname: text("hostname"),
+  credentialRef: text("credential_ref"),
+  capabilities: jsonb("capabilities").$type<{ id: string; ok: boolean; detail: string }[]>().notNull().default([]),
+  concurrency: integer("concurrency").notNull().default(2),
+  timeoutSeconds: integer("timeout_seconds").notNull().default(1800),
+  enabled: boolean("enabled").notNull().default(false),
+  maintenance: boolean("maintenance").notNull().default(false),
+  /** unknown | ready | not_ready | cordoned | absent | misconfigured | unsupported */
+  health: text("health").notNull().default("unknown"),
+  healthDetail: jsonb("health_detail").$type<Record<string, unknown>>().notNull().default({}),
+  healthCheckedAt: ts("health_checked_at"),
+  /** The 0118 runner row this target was reconciled from, if any (history; no foreign key, lab_runner is not backed up). */
+  legacyRunnerId: uuid("legacy_runner_id"),
+  createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+  createdAt: ts("created_at").notNull().defaultNow(),
+  updatedBy: text("updated_by").references(() => user.id, { onDelete: "set null" }),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+});

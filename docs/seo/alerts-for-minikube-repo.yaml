@@ -203,6 +203,28 @@ groups:
     annotations:
       summary: 'Ask the Blog: more than 20% of answers fail (kill switch: ASK_BLOG_ENABLED=false)'
       runbook_url: https://github.com/moks-tech/moks-cms/blob/master/docs/seo/RAG.md#operations
+  - alert: LabWorkerUnavailable
+    expr: max(seo_lab_worker_available{job="seo-agent"}) == 0
+    for: 10m
+    labels:
+      severity: warning
+    annotations:
+      summary: 'The dedicated Lab worker linux-lab cannot take Lab Jobs: Lab runs are queued, none runs on another worker'
+      runbook_url: https://github.com/moks-tech/moks-cms/blob/master/docs/seo/decisions/D-406-lab-targets-and-linux-lab-routing.md#operations
+  - alert: LabRunsQueueExpired
+    expr: sum by (reason) (increase(seo_lab_runs_queue_expired_total{job="seo-agent"}[30m])) > 0
+    labels:
+      severity: warning
+    annotations:
+      summary: Lab runs did not start after waiting in the queue ({{ $labels.reason }}); nothing ran elsewhere
+      runbook_url: https://github.com/moks-tech/moks-cms/blob/master/docs/seo/decisions/D-406-lab-targets-and-linux-lab-routing.md#operations
+  - alert: LabPlacementRefused
+    expr: sum by (where) (increase(seo_lab_placement_refused_total{job="seo-agent"}[1h])) > 0
+    labels:
+      severity: critical
+    annotations:
+      summary: 'A Lab object was not pinned to the dedicated worker ({{ $labels.where }}): check templates and node labels'
+      runbook_url: https://github.com/moks-tech/moks-cms/blob/master/docs/seo/decisions/D-406-lab-targets-and-linux-lab-routing.md#operations
 - name: jithendar-com-seo-ml
   rules:
   - alert: SeoMlFlowFailing

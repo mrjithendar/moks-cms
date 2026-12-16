@@ -90,6 +90,14 @@ LAB_FALLBACKS = Counter(
     ["layer", "to"],
     registry=REGISTRY,
 )
+# D-406 (KAN-193): Lab Jobs run only on the dedicated linux-lab worker. Fixed label sets: LAB_QUEUE_REASONS.
+LAB_QUEUE_REASONS = {"paused", "target_disabled", "maintenance", "worker_unavailable", "capacity", "unschedulable", "quota"}
+LAB_WORKER_AVAILABLE = Gauge("seo_lab_worker_available", "1 when the dedicated Lab worker (linux-lab) can take a Lab Job, 0 when it is absent, NotReady, cordoned or misconfigured, -1 when the nodes could not be read.", registry=REGISTRY)
+LAB_QUEUED = Counter("seo_lab_runs_queued_total", "Lab runs that had to wait for the dedicated worker, by reason (no fallback to other workers, D-406).", ["reason"], registry=REGISTRY)
+LAB_QUEUE_EXPIRED = Counter("seo_lab_runs_queue_expired_total", "Lab runs that waited their whole queue time and did not start, by reason (D-406).", ["reason"], registry=REGISTRY)
+LAB_QUEUE_DEPTH = Gauge("seo_lab_runs_waiting", "Lab runs waiting for the dedicated worker now (this replica).", registry=REGISTRY)
+LAB_PLACEMENT_REFUSED = Counter("seo_lab_placement_refused_total", "Lab objects the manager refused to create because they were not pinned to the dedicated worker, or pods that landed elsewhere (D-406).", ["where"], registry=REGISTRY)
+LAB_RUNS_INTERRUPTED = Counter("seo_lab_runs_interrupted_total", "Lab runs whose pod was lost before it answered (node lost, pod failed), D-406.", registry=REGISTRY)
 FLOW_RUNS = Counter("seo_flow_runs_total", "Flow runs by final status.", ["flow", "status"], registry=REGISTRY)
 FLOW_DURATION = Histogram("seo_flow_duration_seconds", "Flow run wall-clock duration.", ["flow"], buckets=_BUCKETS, registry=REGISTRY)
 # D-176 workflows: attempts that ended in a retry (by the kind of failure), and the starts of workflows waiting for a run.

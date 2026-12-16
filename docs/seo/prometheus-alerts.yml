@@ -217,6 +217,32 @@ groups:
         annotations:
           summary: 'Ask the Blog: more than 20% of answers fail (kill switch: ASK_BLOG_ENABLED=false)'
           runbook_url: 'https://github.com/moks-tech/moks-cms/blob/master/docs/seo/RAG.md#operations'
+      # D-406 (KAN-193): Lab Jobs run only on the dedicated linux-lab worker, with no fallback. While it is absent,
+      # NotReady, cordoned or misconfigured, Lab runs queue and then do not start (drafts keep those blocks unverified).
+      - alert: LabWorkerUnavailable
+        expr: max(seo_lab_worker_available{job="seo-agent"}) == 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'The dedicated Lab worker linux-lab cannot take Lab Jobs: Lab runs are queued, none runs on another worker'
+          runbook_url: 'https://github.com/moks-tech/moks-cms/blob/master/docs/seo/decisions/D-406-lab-targets-and-linux-lab-routing.md#operations'
+      # Runs gave up in the queue (worker down or full, target disabled or in maintenance, dispatch paused).
+      - alert: LabRunsQueueExpired
+        expr: sum by (reason) (increase(seo_lab_runs_queue_expired_total{job="seo-agent"}[30m])) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Lab runs did not start after waiting in the queue ({{ $labels.reason }}); nothing ran elsewhere'
+          runbook_url: 'https://github.com/moks-tech/moks-cms/blob/master/docs/seo/decisions/D-406-lab-targets-and-linux-lab-routing.md#operations'
+      # The Lab Manager refused to create a Lab object not pinned to linux-lab, or stopped a pod placed elsewhere.
+      - alert: LabPlacementRefused
+        expr: sum by (where) (increase(seo_lab_placement_refused_total{job="seo-agent"}[1h])) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: 'A Lab object was not pinned to the dedicated worker ({{ $labels.where }}): check templates and node labels'
+          runbook_url: 'https://github.com/moks-tech/moks-cms/blob/master/docs/seo/decisions/D-406-lab-targets-and-linux-lab-routing.md#operations'
   # v5: SEO-side ML and RAG quality (docs/seo/ML.md, RAG.md). Gauges come from the database (restart-safe).
   - name: jithendar-com-seo-ml
     rules:
