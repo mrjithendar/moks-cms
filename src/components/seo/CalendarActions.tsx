@@ -24,6 +24,8 @@ export type CalendarActionItem = {
   reviewComments?: ReviewComment[];
   /** D-223: pushed from Git. The crew never writes or rewrites it: no Generate or Regenerate. */
   fromGit?: boolean;
+  /** D-366: a Git article waiting with no images or checks yet: "Add images and check" starts them. */
+  gitParked?: boolean;
 };
 
 export type LinkablePostOption = { id: string; title: string; status: string; slug: string };
@@ -101,6 +103,9 @@ export function CalendarActions({ item, linkablePosts = [], today }: { item: Cal
   return (
     <div className="mt-4 space-y-3 border-t border-line pt-4">
       <div className="flex flex-wrap items-center gap-2">
+        {item.fromGit && item.gitParked && !published && (
+          <ApiButton url={`${base}/git-prepare`} label="Add images and check" variant="primary" confirm="Add images to this article and run its checks? This uses the AI models (images, lab check, fact check)." />
+        )}
         {item.fromGit && !published && <span className="text-sm text-fg-muted">Pushed from Git: change the file in the repository and push it again.</span>}
         {!item.fromGit && ["none", "outline", "failed"].includes(item.draft) && (
           <ApiButton url={`${base}/draft`} label={item.draft === "failed" ? "Generate again" : "Generate draft"} variant="primary" confirm={item.draft === "none" ? undefined : "Start the SEO agent on this draft?"} />

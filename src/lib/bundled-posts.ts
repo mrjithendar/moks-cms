@@ -13,6 +13,10 @@ import { log } from "./log";
  * A file is only ever turned into a post once: the bundled_import ledger remembers it, so a post an editor
  * deleted permanently is not created again on the next start. Nothing is published automatically: every
  * import is a draft with no publish date, whatever the file's frontmatter says.
+ *
+ * D-366: each new draft also gets its calendar item with source `git`, parked (git-import.ts parkGitItem): it shows in
+ * the calendar as a GitHub article and waits there with nothing spent until its file is pushed again with a change, or
+ * a person chooses "Add images and check". A failure there leaves the plain draft, as before.
  */
 export type BundledImport = { collection: string; slug: string; id: string };
 
@@ -51,6 +55,7 @@ export async function syncBundledPosts(): Promise<BundledImport[]> {
       if (row) {
         imported.push({ collection: article.collection, slug: article.slug, id: row.id });
         await auditSafe(SYSTEM, "post.import", k, { from: `content/${k}.mdx`, automatic: true });
+        await parkImported(row.id, article.collection, article.slug, admin.id);
       }
     }
     // Also recorded for files whose post already existed (setup, earlier manual imports).
@@ -61,4 +66,17 @@ export async function syncBundledPosts(): Promise<BundledImport[]> {
     log.info("bundled posts imported as drafts", { event: "bundled_posts_imported", count: imported.length, posts: imported.map((i) => `${i.collection}/${i.slug}`) });
   }
   return imported;
+}
+
+/** D-366: the new draft's parked Git item in the calendar; a failure is logged and leaves the plain draft. */
+async function parkImported(postId: string, collection: string, slug: string, adminId: string): Promise<void> {
+  try {
+    const db = await getDb();
+    const [post] = await db.select({ id: schema.post.id, title: schema.post.title, collection: schema.post.collection, slug: schema.post.slug, category: schema.post.category }).from(schema.post).where(eq(schema.post.id, postId));
+    if (!post) return;
+    const { parkGitItem } = await import("./editorial/git-import");
+    await parkGitItem(post, { id: adminId, role: "admin", label: SYSTEM.label }, "content_sync", db);
+  } catch (err) {
+    log.warn("bundled post not added to the editorial calendar", { operation: "bundled_posts", post: `${collection}/${slug}`, err });
+  }
 }

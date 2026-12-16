@@ -268,6 +268,7 @@ function CalendarRecord({ data, tz, today, topicPart }: { data: CalendarData; tz
         item={{
           id: item.id,
           fromGit: item.source === "git",
+          gitParked: item.source === "git" && typeof item.brief.git_parked === "string" && (item.pipelineState === "calendar_created" || item.pipelineState === "topic_selected"),
           draft: item.draft,
           postId: item.postId,
           postPath: item.postPath,

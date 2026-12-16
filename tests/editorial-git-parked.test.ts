@@ -1,0 +1,145 @@
+/**
+ * D-366: every draft from the site's repository is in the calendar with source git, so Source = GitHub finds it.
+ *
+ * - REAL: PostgreSQL (PGlite), pushPostFile, the calendar and its workspace list, the editorial tick.
+ * - MOCKED: the SEO agent (fetch stub: kickoffs are recorded, nothing runs), R2.
+ */
+import { sql } from "drizzle-orm";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { schema, setDbForTests, type Db } from "@/db";
+import { rowsOf } from "@/db/rows";
+import { fakeR2 } from "./fake-r2";
+import { freshDb } from "./db-helpers";
+
+vi.mock("server-only", () => ({}));
+vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
+vi.mock("next/cache", () => ({ revalidatePath: () => {}, revalidateTag: () => {} }));
+const r2 = fakeR2();
+vi.mock("@/lib/storage", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/storage")>()), ...r2 }));
+
+const { pushPostFile } = await import("@/lib/post-files");
+const git = await import("@/lib/editorial/git-import");
+const pipeline = await import("@/lib/editorial/pipeline");
+const posts = await import("@/lib/posts");
+const cal = await import("@/lib/seo-intel/calendar");
+const { queryWorkspace } = await import("@/lib/editorial/workspace");
+
+const ADMIN = { id: "admin", role: "admin" as const, label: "admin@example.com" };
+const AUTH = { actor: ADMIN, canPublish: false };
+let db: Db;
+let kickoffs: { path: string; body: Record<string, unknown> }[] = [];
+const env = { ...process.env };
+
+const BODY = "Intro paragraph.\n\n## Why rotate\n\nCertificates expire, and a renewal that nobody watches fails quietly.\n";
+const mdx = (slug: string, body = BODY) =>
+  `---\ntitle: Rotating cert-manager certificates for ${slug}\nslug: ${slug}\ndescription: A description that is comfortably longer than fifty characters for the schema of ${slug}.\nauthor: admin\ncategory: kubernetes\ncontentType: tutorial\nstatus: draft\n---\n${body}`;
+
+beforeEach(async () => {
+  db = await freshDb();
+  kickoffs = [];
+  process.env.SEO_ORCHESTRATOR = "crewai";
+  process.env.SEO_AGENT_URL = "http://agent.test";
+  process.env.SEO_AGENT_TOKEN = "test-token";
+  await db.insert(schema.user).values({ id: "admin", name: "Admin", email: "admin@example.com", role: "admin" });
+  await db.insert(schema.authorProfile).values({ userId: "admin", slug: "admin", displayName: "Admin" });
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    kickoffs.push({ path: new URL(String(url)).pathname, body: init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {} });
+    return new Response(JSON.stringify({ run_id: crypto.randomUUID(), status: "queued", existing: false }), { status: 202, headers: { "Content-Type": "application/json" } });
+  });
+});
+afterEach(() => {
+  setDbForTests(undefined);
+  process.env = { ...env };
+  vi.unstubAllGlobals();
+});
+
+/** A draft made from its file without a calendar item, as the content sync and pushes before D-199 made them. */
+async function plainDraft(slug: string) {
+  const out = await pushPostFile(AUTH, "blog", slug, mdx(slug));
+  await db.execute(sql`delete from seo_drafts where calendar_id = ${out.calendar!.id}`);
+  await db.execute(sql`delete from seo_editorial_calendar where id = ${out.calendar!.id}`);
+  await db.insert(schema.bundledImport).values({ collection: "blog", slug }).onConflictDoNothing();
+  kickoffs = [];
+  const [p] = await db.select().from(schema.post).where(sql`id = ${out.id}`);
+  return p!;
+}
+
+const itemsOf = async (postId: string) =>
+  rowsOf<{ id: string; pipeline_state: string; status: string; brief: Record<string, unknown>; pipeline_note: string | null }>(
+    await db.execute(sql`select id, pipeline_state, status, brief, pipeline_note from seo_editorial_calendar where post_id = ${postId} and status <> 'dropped'`),
+  );
+const gitRows = async () => (await queryWorkspace({ status: "active", source: "git" }, db)).rows.map((r) => r.postId);
+
+describe("a draft from the repository without a calendar item", () => {
+  it("enters the calendar as a Git article when its file is pushed again with a change", async () => {
+    const p = await plainDraft("old-draft");
+    expect(await itemsOf(p.id)).toEqual([]);
+    const out = await pushPostFile(AUTH, "blog", "old-draft", mdx("old-draft", BODY.replace("fails quietly", "fails without a sound")));
+    expect(out).toMatchObject({ action: "updated", calendar: { state: "article_drafted" } });
+    const [it1] = await itemsOf(p.id);
+    expect(it1).toMatchObject({ id: out.calendar!.id, pipeline_state: "article_drafted", status: "in_review", brief: expect.objectContaining({ source: "git", collection: "blog", slug: "old-draft" }) });
+    expect((await cal.getItem(it1!.id))?.source).toBe("git");
+    expect(kickoffs.map((k) => k.path)).toEqual(["/flows/add_images_to_draft_flow/kickoff"]);
+    expect(await gitRows()).toContain(p.id);
+  });
+
+  it("is left alone by a push that changes nothing", async () => {
+    const p = await plainDraft("same-draft");
+    const out = await pushPostFile(AUTH, "blog", "same-draft", mdx("same-draft"));
+    expect(out.action).toBe("unchanged");
+    expect(out.calendar).toBeUndefined();
+    expect(kickoffs).toEqual([]);
+    expect(await itemsOf(p.id)).toEqual([]);
+  });
+
+  it("keeps its own calendar item when it is a crew draft: the push only updates the post", async () => {
+    const p = await plainDraft("crew-draft");
+    const id = await cal.createItemWithMeta({ title: "Crew draft" }, { fingerprint: "crew:1", source: "discovery" }, db);
+    await db.execute(sql`update seo_editorial_calendar set post_id = ${p.id} where id = ${id}`);
+    const out = await pushPostFile(AUTH, "blog", "crew-draft", mdx("crew-draft", BODY.replace("quietly", "silently")));
+    expect(out.action).toBe("updated");
+    expect(out.calendar).toBeUndefined();
+    expect((await itemsOf(p.id)).map((i) => i.id)).toEqual([id]);
+    expect(kickoffs).toEqual([]);
+  });
+});
+
+describe("a parked Git item (D-366)", () => {
+  it("shows under Source = GitHub, waits through the tick with nothing started, and is prepared on Add images and check", async () => {
+    const p = await plainDraft("parked-draft");
+    const id = await git.parkGitItem(p, ADMIN, "content_sync", db);
+    expect(id).toBeTruthy();
+    const [it1] = await itemsOf(p.id);
+    expect(it1).toMatchObject({ pipeline_state: "calendar_created", status: "in_review", pipeline_note: git.GIT_PARKED_NOTE, brief: expect.objectContaining({ source: "git", git_parked: "content_sync", git_publish_rights: false }) });
+    expect(await gitRows()).toContain(p.id);
+    // Still listed in Posts: it is not being prepared.
+    expect((await posts.listPosts(ADMIN, { status: "draft" })).map((x) => x.id)).toContain(p.id);
+    // A second park of the same file adds nothing.
+    expect(await git.parkGitItem(p, ADMIN, "content_sync", db)).toBeNull();
+
+    await pipeline.editorialTick();
+    expect((await itemsOf(p.id))[0]!.pipeline_state).toBe("calendar_created");
+    expect(kickoffs).toEqual([]);
+
+    const r = await git.prepareParkedGitItem(id!, ADMIN, db);
+    expect(r).toMatchObject({ calendarId: id, state: "article_drafted" });
+    expect(kickoffs.map((k) => k.path)).toEqual(["/flows/add_images_to_draft_flow/kickoff"]);
+    // Prepared, it is no longer parked: a second press is refused.
+    await expect(git.prepareParkedGitItem(id!, ADMIN, db)).rejects.toMatchObject({ status: 409 });
+  });
+
+  it("is prepared when its file is pushed again with a change", async () => {
+    const p = await plainDraft("parked-push");
+    const id = await git.parkGitItem(p, ADMIN, "migration_0108", db);
+    const out = await pushPostFile(AUTH, "blog", "parked-push", mdx("parked-push", BODY.replace("quietly", "silently")));
+    expect(out).toMatchObject({ action: "updated", calendar: { id, state: "article_drafted" } });
+    expect(kickoffs.map((k) => k.path)).toEqual(["/flows/add_images_to_draft_flow/kickoff"]);
+    expect(await itemsOf(p.id)).toHaveLength(1);
+  });
+
+  it("refuses Add images and check for an item that is not a parked Git article", async () => {
+    const id = await cal.createItemWithMeta({ title: "Manual idea" }, { source: "manual" }, db);
+    await expect(git.prepareParkedGitItem(id!, ADMIN, db)).rejects.toMatchObject({ status: 409 });
+    await expect(git.prepareParkedGitItem(crypto.randomUUID(), ADMIN, db)).rejects.toMatchObject({ status: 404 });
+  });
+});

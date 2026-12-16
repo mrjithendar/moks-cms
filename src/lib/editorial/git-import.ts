@@ -139,6 +139,68 @@ export async function enterCalendar(post: PostLike, actor: Actor, db?: Db, opts:
   return { calendarId, state: "article_drafted", draftId, imagesRunId: await startImages(calendarId, draftId, post.id, actor) };
 }
 
+/**
+ * D-366: why a Git article is in the calendar without its images and checks yet (`brief.git_parked`). `content_sync`:
+ * the server made its draft from the site's content at start (bundled-posts.ts); `migration_0108`: it was a draft from
+ * the repository before every Git draft got a calendar item. Such an item waits at "Planned" (`calendar_created`, no
+ * date) with nothing to spend: the tick drafts no item that already has a written post (startDueDrafts), never sends a
+ * Git item back to Topics (calendar-leftovers.ts) and moves only drafted items on (advanceReady). It is prepared like a
+ * new push (enterCalendar: images, lab check, quality check) the next time its file is pushed with a change, or when a
+ * person chooses "Add images and check" (`prepareParkedGitItem`).
+ */
+export const GIT_PARKED = "git_parked";
+export type GitParkedReason = "content_sync" | "migration_0108";
+export const GIT_PARKED_NOTE = "From Git, not prepared yet: images and checks start when its file is pushed again with a change, or when you choose Add images and check.";
+
+/** True for a Git item that is waiting with no images or checks yet (it has no `git_import` draft row). */
+export const isParkedGitItem = (item: { state: string; draftId: string | null }) => item.draftId === null && (item.state === "calendar_created" || item.state === "topic_selected");
+
+/**
+ * A Git article's calendar item with no work started (D-366): source git, linked to the post, the topic counted as
+ * validated as for a push, no publish rights (a person approves it, D-354). Returns the item, or null when the file
+ * already has an item linked to another post (left as it is).
+ */
+export async function parkGitItem(post: Pick<PostLike, "id" | "title" | "collection" | "slug" | "category">, actor: Actor, reason: GitParkedReason, db?: Db): Promise<string | null> {
+  db ??= await getDb();
+  const { createItemWithMeta } = await import("../seo-intel/calendar");
+  const fingerprint = gitFingerprint(post.collection, post.slug);
+  const id = await createItemWithMeta(
+    { title: post.title.slice(0, 200), category: post.category ?? undefined },
+    { fingerprint, source: GIT_SOURCE, actor: GIT_SOURCE, brief: { collection: post.collection, slug: post.slug, file: `${post.collection}/${post.slug}.mdx`, [GIT_PARKED]: reason } },
+    db,
+  );
+  if (!id) return null;
+  await db.execute(sql`
+    update seo_editorial_calendar set post_id = ${post.id}, owner_id = coalesce(owner_id, ${actor.id}), status = 'in_review', pipeline_note = ${GIT_PARKED_NOTE},
+      validation_override_by = ${GIT_SOURCE}, validation_override_at = now(), validation_override_reason = ${GIT_VALIDATION_REASON}, updated_at = now()
+    where id = ${id}`);
+  await recordPushRights(db, id, false, actor);
+  return id;
+}
+
+/**
+ * "Add images and check" on a parked Git item (D-366): the same path as a new push (enterCalendar), without publish
+ * rights, so a person approves it. Refused for any other item.
+ */
+export async function prepareParkedGitItem(calendarId: string, actor: Actor, db?: Db): Promise<GitCalendar> {
+  db ??= await getDb();
+  const [r] = rowsOf<{ post_id: string | null; state: string; source: string | null; fingerprint: string | null; draft_id: string | null }>(
+    await db.execute(sql`
+      select c.post_id, c.pipeline_state as state, c.brief ->> 'source' as source, c.fingerprint,
+        (select d.id from seo_drafts d where d.calendar_id = c.id and d.kind = ${GIT_DRAFT_KIND} limit 1) as draft_id
+      from seo_editorial_calendar c where c.id = ${calendarId} and c.status <> 'dropped'`),
+  );
+  const { CalendarError } = await import("../seo-intel/calendar");
+  if (!r) throw new CalendarError("Calendar item not found.", 404);
+  if (r.source !== GIT_SOURCE || !isParkedGitItem({ state: r.state, draftId: r.draft_id })) throw new CalendarError("Only a Git article that is waiting for its images and checks can be prepared here.", 409);
+  const [post] = rowsOf<PostLike & { status: string }>(
+    await db.execute(sql`select id, title, collection, slug, category, version, body, status from post where id = ${r.post_id} and deleted_at is null`),
+  );
+  if (!post || !["draft", "review"].includes(post.status)) throw new CalendarError("Its post is not a draft any more.", 409);
+  if (r.fingerprint !== gitFingerprint(post.collection, post.slug)) throw new CalendarError("Its post was moved to another address: push the file again.", 409);
+  return enterCalendar({ ...post, version: Number(post.version) }, actor, db, { publishRights: false });
+}
+
 /** add_images_to_draft_flow for a Git article; null when it did not start (the tick plans the images instead). */
 async function startImages(calendarId: string, draftId: string, postId: string, actor: Actor, key = `git-images:${draftId}`): Promise<string | null> {
   try {
