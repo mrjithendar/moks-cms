@@ -225,7 +225,10 @@ describe("the same article pushed again", () => {
     expect(out).toMatchObject({ action: "updated", id: created.id, calendar: { state: "article_drafted" } });
     const items = rowsOf<{ post_id: string; brief: { source?: string } }>(await db.execute(sql`select post_id, brief from seo_editorial_calendar where post_id = ${created.id} and status <> 'dropped'`));
     expect(items).toEqual([expect.objectContaining({ post_id: created.id, brief: expect.objectContaining({ source: "git" }) })]);
-    expect((await posts.listPosts(ADMIN, { status: "draft" })).map((x) => x.id)).toContain(created.id);
+    // It stays a draft, and like any Git article it is out of the Posts list while its images and checks run.
+    expect(rowsOf<{ status: string }>(await db.execute(sql`select status from post where id = ${created.id}`))[0]!.status).toBe("draft");
+    expect((await posts.listPosts(ADMIN, { status: "draft" })).map((x) => x.id)).not.toContain(created.id);
+    expect(await git.preparingFromGitCount()).toBe(1);
   });
 });
 
