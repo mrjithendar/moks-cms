@@ -694,6 +694,207 @@ describe("rollback to an earlier published version (D-354)", () => {
   });
 });
 
+describe("Phase 12 resilience: time zones, changed schedules, provider failures, duplicate callbacks, interruptions", () => {
+  const published = async (id: string) => (await attempts(id)).filter((a) => a.status === "published");
+
+  describe("time zone boundaries", () => {
+    it("publishes at the scheduled instant to the millisecond, not before", async () => {
+      const { id, postId } = await readyItem();
+      await schedule(postId); // 2027-07-01 11:00 in Asia/Kolkata = 05:30 UTC
+      expect(await posts.publishDuePosts(new Date("2027-07-01T05:29:59.999Z"))).toEqual([]);
+      expect((await post(postId)).status).toBe("scheduled");
+      expect(await posts.publishDuePosts(new Date("2027-07-01T05:30:00.000Z"))).toEqual([postId]);
+      expect(await published(id)).toHaveLength(1);
+    });
+
+    it("a local time just after midnight is published on the previous UTC day", async () => {
+      const at = pipeline.publishAtOf("2027-07-01", "02:00", "Asia/Kolkata");
+      expect(at.toISOString()).toBe("2027-06-30T20:30:00.000Z");
+      const { id, postId } = await readyItem();
+      await posts.publishPost(ADMIN, postId, { publishedAt: at.toISOString() }, { approvalSource: "schedule" }, NOW);
+      expect(await posts.publishDuePosts(new Date("2027-06-30T20:29:59.999Z"))).toEqual([]);
+      expect(await posts.publishDuePosts(new Date("2027-06-30T20:30:00.000Z"))).toEqual([postId]);
+      expect(new Date((await post(postId)).published_at!).toISOString()).toBe("2027-06-30T20:30:00.000Z");
+      expect(await published(id)).toHaveLength(1);
+    });
+
+    it("around daylight saving, a skipped or repeated local hour resolves to one instant and publishes once", async () => {
+      // America/New_York: 2028-03-12 02:30 does not exist (clocks jump to 03:00); 2027-11-07 01:30 happens twice.
+      expect(pipeline.publishAtOf("2028-03-12", "02:30", "America/New_York").toISOString()).toBe("2028-03-12T06:30:00.000Z");
+      const repeated = pipeline.publishAtOf("2027-11-07", "01:30", "America/New_York");
+      expect(repeated.toISOString()).toBe("2027-11-07T05:30:00.000Z"); // the earlier one (EDT)
+      const { id, postId } = await readyItem();
+      await posts.publishPost(ADMIN, postId, { publishedAt: repeated.toISOString() }, { approvalSource: "schedule" }, NOW);
+      expect(await posts.publishDuePosts(plus(repeated, -1))).toEqual([]);
+      expect(await posts.publishDuePosts(repeated)).toEqual([postId]);
+      // The second 01:30 (EST, an hour later) publishes nothing more.
+      expect(await posts.publishDuePosts(plus(repeated, 3_600_000))).toEqual([]);
+      expect(await published(id)).toHaveLength(1);
+    });
+  });
+
+  describe("changed scheduling", () => {
+    it("a time moved later after the approval: nothing at the old time, one publication at the new one, approval kept", async () => {
+      const { id, postId } = await readyItem();
+      await schedule(postId);
+      const later = new Date("2027-07-02T05:30:00.000Z");
+      await posts.updatePost(ADMIN, postId, { publishedAt: later.toISOString() });
+      expect((await lc.lifecycleSnapshot(id))!.snapshot.approvalCurrent).toBe(true);
+      expect(await posts.publishDuePosts(DUE)).toEqual([]);
+      expect((await post(postId)).status).toBe("scheduled");
+      expect(await posts.publishDuePosts(later)).toEqual([postId]);
+      expect(await posts.publishDuePosts(plus(later, 60_000))).toEqual([]);
+      expect(await published(id)).toHaveLength(1);
+    });
+
+    it("a time moved earlier publishes at the new time, once", async () => {
+      const { id, postId } = await readyItem();
+      await schedule(postId);
+      const earlier = new Date("2027-06-30T05:30:00.000Z");
+      await posts.updatePost(ADMIN, postId, { publishedAt: earlier.toISOString() });
+      expect(await posts.publishDuePosts(earlier)).toEqual([postId]);
+      expect(await posts.publishDuePosts(DUE)).toEqual([]);
+      expect(await published(id)).toHaveLength(1);
+    });
+
+    it("turning the approval requirement on after scheduling holds an unapproved post at its time", async () => {
+      await setSettings({ requireApproval: false });
+      const { id, postId } = await readyItem();
+      await posts.publishPost(ADMIN, postId, { publishedAt: "2027-07-01T05:30:00.000Z" }, {}, NOW);
+      await db.execute(sql`update seo_editorial_calendar set approved_by = null, approved_at = null, approved_content_hash = null, approval_source = null where id = ${id}`);
+      await setSettings({ requireApproval: true });
+      expect(await posts.publishDuePosts(DUE)).toEqual([]);
+      expect((await post(postId)).status).toBe("scheduled");
+      expect(await published(id)).toHaveLength(0);
+    });
+  });
+
+  describe("provider failures", () => {
+    it("a live page that cannot be reached is retried, never published again, and alerts after the last try", async () => {
+      const { id, postId } = await readyItem();
+      await schedule(postId);
+      await posts.publishDuePosts(DUE);
+      livePage = () => {
+        throw new Error("connect ECONNREFUSED");
+      };
+      let t = DUE;
+      for (const delay of publication.VERIFY_DELAYS_MS) {
+        t = plus(t, delay + 1_000);
+        expect((await publication.publicationSweep(t)).verified).toBe(1);
+      }
+      const [a] = await attempts(id);
+      expect(a!.verification).toMatchObject({ state: "failed", attempts: publication.VERIFY_DELAYS_MS.length });
+      expect((a!.verification as unknown as { checks: { key: string; ok: boolean }[] }).checks.find((c) => c.key === "fetch")).toMatchObject({ ok: false });
+      expect(await audits("seo.calendar.publication_verification_failed")).toHaveLength(1);
+      expect((await post(postId)).status).toBe("published");
+      expect(await published(id)).toHaveLength(1);
+    });
+
+    it("a follow-up provider that fails is recorded, retried by the sweep without publishing again, and finished once it recovers", async () => {
+      const { id, postId } = await readyItem();
+      await schedule(postId);
+      await db.execute(sql.raw(`create or replace function fail_calendar_url() returns trigger language plpgsql as $$ begin if new.publication_url is not null then raise exception 'provider unavailable'; end if; return new; end $$`));
+      await db.execute(sql.raw(`create trigger fail_calendar_url before update on seo_editorial_calendar for each row execute function fail_calendar_url()`));
+      expect(await posts.publishDuePosts(DUE)).toEqual([postId]);
+      const state = async () => rowsOf<{ at: string | null; error: string | null; n: number }>(await db.execute(sql`select after_publish_at as at, after_publish_error as error, after_publish_attempts as n from seo_publications where calendar_id = ${id}`))[0]!;
+      expect(await state()).toMatchObject({ at: null, error: expect.stringContaining("public URL") });
+      const version = (await post(postId)).version;
+      const later = plus(DUE, publication.AFTER_PUBLISH_GRACE_MS + 60_000);
+      await db.execute(sql`update seo_publications set published_at = ${plus(DUE, -publication.AFTER_PUBLISH_GRACE_MS).toISOString()} where calendar_id = ${id}`);
+      await publication.publicationSweep(later);
+      expect((await state()).at).toBeNull();
+      await db.execute(sql.raw(`drop trigger fail_calendar_url on seo_editorial_calendar`));
+      await publication.publicationSweep(plus(later, 60_000));
+      expect((await state()).at).not.toBeNull();
+      expect((await post(postId)).version).toBe(version);
+      expect(await published(id)).toHaveLength(1);
+      const events = rowsOf<{ event: string }>(await db.execute(sql`select event from seo_publication_audit where calendar_id = ${id} and event like 'follow_up%' order by created_at`)).map((r) => r.event);
+      expect(events.filter((e) => e === "follow_up_done")).toHaveLength(1);
+      expect(events).toContain("follow_up_failed");
+    });
+  });
+
+  describe("duplicate callbacks", () => {
+    async function publishedByFlow() {
+      agentTakes = true;
+      const { id, postId } = await readyItem();
+      await schedule(postId);
+      await posts.publishDuePosts(await dueNow(postId));
+      const [a] = await attempts(id);
+      await callback(a!.id, "claim", { runId: "run-1" });
+      expect(await callback(a!.id, "publish", { runId: "run-1" })).toMatchObject({ status: 200 });
+      const p = rowsOf<{ title: string; collection: string; slug: string; description: string }>(await db.execute(sql`select title, collection, slug, description from post where id = ${postId}`))[0]!;
+      livePage = () => ({ status: 200, body: goodPage(p.title, `https://jithendar.com/${p.collection}/${p.slug}`, p.description) });
+      return { id, postId, pubId: a!.id };
+    }
+
+    it("a claim that arrives again after the publication changes nothing", async () => {
+      const { id, pubId } = await publishedByFlow();
+      expect(await callback(pubId, "claim", { runId: "run-1" })).toMatchObject({ status: 200, body: { claimed: false, status: "published" } });
+      expect(await callback(pubId, "claim", { runId: "run-2" })).toMatchObject({ status: 200, body: { claimed: false } });
+      expect((await attempts(id))[0]).toMatchObject({ status: "published", run_id: "run-1" });
+    });
+
+    it("the same live-check callback twice stores one result and publishes nothing", async () => {
+      const { id, postId, pubId } = await publishedByFlow();
+      const version = (await post(postId)).version;
+      const [a, b] = await Promise.all([callback(pubId, "verify", { attempt: 1, final: false }), callback(pubId, "verify", { attempt: 1, final: false })]);
+      expect([a.status, b.status]).toEqual([200, 200]);
+      expect((await attempts(id))[0]!.verification).toMatchObject({ state: "passed", attempts: 1 });
+      expect((await post(postId)).version).toBe(version);
+      expect(await published(id)).toHaveLength(1);
+    });
+
+    it("a rollback sent twice (a double click or a retried request) rolls back once", async () => {
+      const { id, postId } = await readyItem();
+      await schedule(postId);
+      await posts.publishDuePosts(DUE);
+      const v1 = (await post(postId)).version;
+      await posts.updatePost(ADMIN, postId, { body: "## Changed\n\nA live edit." });
+      const input = { version: v1, expectedVersion: v1 + 1, reason: "Take the edit back." };
+      await publication.rollbackToVersion(id, ADMIN, input);
+      await expect(publication.rollbackToVersion(id, ADMIN, input)).rejects.toMatchObject({ status: 409 });
+      expect((await post(postId)).version).toBe(v1 + 2);
+      expect(rowsOf(await db.execute(sql`select 1 from seo_publication_audit where calendar_id = ${id} and event = 'rolled_back'`))).toHaveLength(1);
+    });
+  });
+
+  describe("interrupted execution", () => {
+    it("a rollback interrupted inside its transaction changes nothing: no new version, approval or record", async () => {
+      const { id, postId } = await readyItem();
+      await schedule(postId);
+      await posts.publishDuePosts(DUE);
+      const v1 = (await post(postId)).version;
+      await posts.updatePost(ADMIN, postId, { body: "## Changed\n\nA live edit." });
+      const before = rowsOf<{ body: string; approved_at: string | null }>(await db.execute(sql`select p.body, c.approved_at from post p join seo_editorial_calendar c on c.post_id = p.id where p.id = ${postId}`))[0]!;
+      await db.execute(sql.raw(`create or replace function fail_rollback() returns trigger language plpgsql as $$ begin if new.event = 'rolled_back' then raise exception 'connection reset'; end if; return new; end $$`));
+      await db.execute(sql.raw(`create trigger fail_rollback before insert on seo_publication_audit for each row execute function fail_rollback()`));
+      await expect(publication.rollbackToVersion(id, ADMIN, { version: v1, expectedVersion: v1 + 1, reason: "Take the edit back." })).rejects.toThrow();
+      const after = rowsOf<{ body: string; approved_at: string | null; version: number }>(await db.execute(sql`select p.body, p.version, c.approved_at from post p join seo_editorial_calendar c on c.post_id = p.id where p.id = ${postId}`))[0]!;
+      expect(after).toMatchObject({ body: before.body, version: v1 + 1 });
+      expect(String(after.approved_at)).toBe(String(before.approved_at));
+      expect(rowsOf(await db.execute(sql`select 1 from revision where entity = 'post' and entity_id = ${postId} and reason = 'rollback'`))).toHaveLength(0);
+      await db.execute(sql.raw(`drop trigger fail_rollback on seo_publication_audit`));
+      // Once the failure is gone, the same rollback goes through.
+      expect(await publication.rollbackToVersion(id, ADMIN, { version: v1, expectedVersion: v1 + 1, reason: "Take the edit back." })).toMatchObject({ restoredVersion: v1 });
+    });
+
+    it("a live check interrupted half-way is taken up again by the sweep", async () => {
+      const { id, postId } = await readyItem();
+      await schedule(postId);
+      await posts.publishDuePosts(DUE);
+      // As if the process stopped while checking: the attempt still says pending, with its due time passed.
+      const [a] = await attempts(id);
+      expect(a!.verification).toMatchObject({ state: "pending" });
+      const p = rowsOf<{ title: string; collection: string; slug: string; description: string }>(await db.execute(sql`select title, collection, slug, description from post where id = ${postId}`))[0]!;
+      livePage = () => ({ status: 200, body: goodPage(p.title, `https://jithendar.com/${p.collection}/${p.slug}`, p.description) });
+      expect((await publication.publicationSweep(plus(DUE, publication.VERIFY_DELAYS_MS[0] + 1_000))).verified).toBe(1);
+      expect((await attempts(id))[0]!.verification).toMatchObject({ state: "passed" });
+      expect(await published(id)).toHaveLength(1);
+    });
+  });
+});
+
 describe("duplicate prevention", () => {
   it("allows one attempt in progress per item and one published attempt per post", async () => {
     const { id, postId } = await readyItem();
