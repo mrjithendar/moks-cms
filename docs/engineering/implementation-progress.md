@@ -530,8 +530,8 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 - **Tests executed:** #605: full local run 274 files, 3242 passed, 1 skipped; typecheck clean; lint 0 errors;
   `npm run build` passes. Follow-up: see its PR.
 - **CI status:** #605 green (both workflows) before merge; release run 49704869304 passed
-- **Deployment status:** #605 deployed (release run 49704869304: `publish` and `rollout` succeeded, 03:02 UTC);
-  migration 0104 ran with the rollout. Follow-up: pending
+- **Deployment status:** #605 deployed (release run 49704869304: `publish` and `rollout` succeeded, 03:02 UTC).
+  Follow-up: pending
 - **Production verification:** None
 - **Remaining risks:** Existing Git items without a confirmable `posts:write` push now need one approval; scheduled
   ones wait at their time instead of publishing. A queued publish request publishes images that finished while it
