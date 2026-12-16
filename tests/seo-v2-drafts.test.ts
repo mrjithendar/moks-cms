@@ -134,12 +134,20 @@ describe("migration 0012", () => {
     const later = fs.readdirSync(path.resolve(migrationsDir(), "../rollback")).filter((f) => f > "0012_seo_drafts.down.sql").sort().reverse();
     const v2 = ["seo_drafts", "seo_llm_usage", "seo_llm_batches"];
     const laterTables = new Set<string>();
-    for (const f of later) for (const m of fs.readFileSync(path.resolve(migrationsDir(), "../rollback", f), "utf8").matchAll(/DROP TABLE IF EXISTS "([a-z0-9_]+)"/g)) laterTables.add(m[1]!);
+    // A rollback may keep an archive of the rows the older schema cannot hold (0107 keeps
+    // seo_publication_audit_0107_archive). Those tables are expected after the rollback; the operator drops them later.
+    const archives = new Set<string>();
+    for (const f of later) {
+      const text = fs.readFileSync(path.resolve(migrationsDir(), "../rollback", f), "utf8");
+      for (const m of text.matchAll(/DROP TABLE IF EXISTS "([a-z0-9_]+)"/g)) laterTables.add(m[1]!);
+      for (const m of text.matchAll(/CREATE TABLE IF NOT EXISTS "([a-z0-9_]+_archive)"/g)) archives.add(m[1]!);
+    }
     for (const f of [...later, "0012_seo_drafts.down.sql"]) {
       const down = fs.readFileSync(path.resolve(migrationsDir(), "../rollback", f), "utf8").split("--> statement-breakpoint").map((x) => x.trim()).filter(Boolean);
       for (const stmt of down) await clean.execute(sql.raw(stmt));
     }
-    expect(await tables()).toEqual(before.filter((t) => !v2.includes(t) && !laterTables.has(t)));
+    expect(await tables()).toEqual([...before.filter((t) => !v2.includes(t) && !laterTables.has(t)), ...archives].sort());
+    for (const t of archives) await clean.execute(sql.raw(`DROP TABLE "${t}"`));
     expect((await migrateDb(clean))[0]).toBe("0012_seo_drafts.sql");
     expect(await tables()).toEqual(before);
     await pg.close();
