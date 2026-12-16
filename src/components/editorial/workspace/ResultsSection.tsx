@@ -29,6 +29,7 @@ import { sourceLabel } from "@/lib/editorial/source-labels";
 import { calendarSectionHref, COVERAGE_PAGE_KEY, RESULTS_KEYS } from "@/lib/editorial/calendar-address-keys";
 import { topicCoveragePage, type CoveragePage } from "@/lib/seo-intel/topic-coverage";
 import { COVERAGE_PAGE_SIZE, TopicCoverageCard } from "./TopicCoverageCard";
+import { PROVIDER_LABEL, type ArticleCitations } from "@/lib/seo-intel/ai-citations";
 
 type Raw = Record<string, string | string[] | undefined>;
 const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
@@ -128,6 +129,24 @@ function modelWords(m: TopicModelRow) {
   const diff = typeof a === "number" && typeof b === "number" ? Math.round((a - b) * 1000) / 1000 : null;
   const vs = diff === null ? "was not compared with your weights" : diff > 0 ? `beat your weights by ${diff.toFixed(3)} AUC` : `did not beat your weights (${Math.abs(diff).toFixed(3)} AUC ${diff === 0 ? "difference" : "lower"})`;
   return `v${m.version} ${vs}, ${m.active ? "active" : "not used"}`;
+}
+
+/** How AI assistants cited the article (D-360): counts and who, and any citation lost, with the suggested check. */
+function AiCitationLine({ c }: { c: ArticleCitations }) {
+  const who = c.providers.map((p) => PROVIDER_LABEL[p]).join(", ");
+  return (
+    <span className="mt-1 block text-xs text-fg-muted">
+      Cited by AI in {c.citedAnswers} of {c.answers} answers
+      {who ? ` (${who})` : ""}
+      {c.lastCitedOn ? `, last on ${dayLabel(c.lastCitedOn)}` : ""}.
+      {c.lost.map((l) => (
+        <span key={`${l.provider}-${l.prompt}`} className="block">
+          <span className="mr-2 inline-block rounded-full bg-warning-soft px-2 py-0.5 font-medium text-warning">Check freshness</span>
+          {PROVIDER_LABEL[l.provider]} stopped citing it for &ldquo;{l.prompt}&rdquo; after {dayLabel(l.lastCitedOn)}.
+        </span>
+      ))}
+    </span>
+  );
 }
 
 export type ResultsData = { q: ResultsQuery; view: Awaited<ReturnType<typeof resultsView>>; /** Topic coverage (D-359); absent where only the articles' results were loaded. */ coverage?: CoveragePage; coveragePage?: number };
@@ -317,6 +336,7 @@ export function ResultsSection({ data, raw, timeZone: tz }: { data: ResultsData;
                             </span>
                           );
                         })()}
+                        {v.aiCitations[r.calendarId] && <AiCitationLine c={v.aiCitations[r.calendarId]!} />}
                         {r.cost.runs > 0 && (
                           <span className="mt-1 block text-xs text-fg-subtle" title="Model spend LiteLLM reported on the flow runs linked to this item; site-wide jobs are not counted.">
                             AI cost {usd(r.cost.generationUsd)} to write{r.cost.refreshUsd > 0 ? `, ${usd(r.cost.refreshUsd)} on refreshes` : ""}

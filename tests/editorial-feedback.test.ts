@@ -371,11 +371,58 @@ describe("Results CSV export (D-216)", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("text/csv");
     const lines = (await res.text()).trim().split("\n");
-    expect(lines[0]).toContain("title,path,published_at,collection,category,sources,predicted,method,vs_prediction,suggested_action,generation_cost_usd,refresh_cost_usd,d7_start,d7_end,d7_clicks");
+    expect(lines[0]).toContain("title,path,published_at,collection,category,sources,predicted,method,vs_prediction,suggested_action,generation_cost_usd,refresh_cost_usd,ai_cited_answers,ai_answers,ai_citations_lost,d7_start,d7_end,d7_clicks");
     expect(lines[0]).toContain(",d90_start,d90_end,d90_clicks,d90_impressions,d90_ctr,d90_position,d90_sessions,d90_engaged_sessions,d90_key_events,d90_ranking_keywords");
     expect(lines).toHaveLength(2); // only the article found on X
     expect(lines[1]).toMatch(/^"'=HYPERLINK\(""x""\) Article one",/);
-    expect(lines[1]).toContain(",x_trend news,0.72,weights,,,0,0,2027-03-02,2027-03-08,14,350,");
+    expect(lines[1]).toContain(",x_trend news,0.72,weights,,,0,0,0,0,0,2027-03-02,2027-03-08,14,350,");
     currentUser = null;
+  });
+});
+
+describe("AI citations per article (D-360)", () => {
+  const P = (n: number, provider = "claude") => ({ promptId: `p${n}`, prompt: `prompt ${n}`, provider: provider as "claude", runOn: "", cited: false });
+
+  it("summarizes the answers and reports a lost citation only with enough history", async () => {
+    const { summarizeCitations } = await import("@/lib/seo-intel/ai-citations");
+    const weeks = (cited: boolean[], base = P(1)) => cited.map((c, i) => ({ ...base, runOn: `2027-03-0${i + 1}`, cited: c }));
+    // Cited twice, then left out twice: lost, with the last citing day.
+    const lost = summarizeCitations([...weeks([true, true, false, false]), ...weeks([false, true], P(2, "perplexity"))]);
+    expect(lost).toMatchObject({ citedAnswers: 3, answers: 6, prompts: 2, providers: ["claude", "perplexity"], lastCitedOn: "2027-03-02" });
+    expect(lost.lost).toEqual([{ prompt: "prompt 1", provider: "claude", lastCitedOn: "2027-03-02" }]);
+    // One earlier citation, or only one answer without it: not enough to say.
+    expect(summarizeCitations(weeks([true, false, false])).lost).toEqual([]);
+    expect(summarizeCitations(weeks([true, true, false])).lost).toEqual([]);
+    expect(summarizeCitations(weeks([true, true, false, true])).lost).toEqual([]);
+  });
+
+  it("matches cited URLs to articles by path, ignores errors and other pages, and shows it in Results and the CSV", async () => {
+    const a = await published("Kubernetes 1.36 removes in-tree volume plugins", "2027-03-01T09:00:00Z");
+    const b = await published("Migrating off in-tree volume plugins", "2027-03-01T09:00:00Z", null);
+    await gsc([a.url, b.url], "2027-03-01", "2027-04-01");
+    await feedback.captureTopicOutcomes(new Date("2027-04-02T00:00:00Z"));
+    const [p] = rowsOf<{ id: string }>(await db.execute(sql`insert into seo_ai_prompts (prompt) values ('how to migrate in-tree volumes') returning id`));
+    const answer = (provider: string, day: string, urls: string[], error: string | null = null) =>
+      db.execute(sql`insert into seo_ai_answers (prompt_id, provider, run_on, cited, cited_urls, error) values (${p!.id}, ${provider}, ${day}, ${urls.length > 0}, ${JSON.stringify(urls)}::jsonb, ${error})`);
+    // Claude cited article a (with a query string and a trailing slash) for two weeks, then not for two: lost.
+    await answer("claude", "2027-03-05", [`${a.url}/?utm=x`]);
+    await answer("claude", "2027-03-12", [`${a.url}#intro`]);
+    await answer("claude", "2027-03-19", []);
+    await answer("claude", "2027-03-26", ["https://jithendar.com/about"]);
+    // Perplexity cited it once; Google errored (not an answer); an old answer is outside the window.
+    await answer("perplexity", "2027-03-26", [a.url.replace("https://", "http://")]);
+    await answer("google_ai_overview", "2027-03-26", [a.url], "no_ai_overview");
+    await answer("chatgpt", "2026-12-01", [a.url]);
+
+    const v = await feedback.resultsView({ period: "all", source: "", category: "", collection: "", metric: "clicks", sort: "published", dir: "desc" }, new Date("2027-04-02T00:00:00Z"));
+    expect(v.aiCitations[b.id]).toBeUndefined();
+    expect(v.aiCitations[a.id]).toMatchObject({ citedAnswers: 3, answers: 5, prompts: 1, providers: ["claude", "perplexity"], lastCitedOn: "2027-03-26" });
+    expect(v.aiCitations[a.id]!.lost).toEqual([{ prompt: "how to migrate in-tree volumes", provider: "claude", lastCitedOn: "2027-03-12" }]);
+
+    const { ResultsSection } = await import("@/components/editorial/workspace/ResultsSection");
+    const html = renderToStaticMarkup(ResultsSection({ data: { q: v.query, view: v }, raw: {}, timeZone: "UTC" }));
+    expect(html).toContain("Cited by AI in 3 of 5 answers (Claude, Perplexity), last on 26 Mar 2027.");
+    expect(html).toContain("Check freshness");
+    expect(html).toContain("Claude stopped citing it for “how to migrate in-tree volumes” after 12 Mar 2027.");
   });
 });

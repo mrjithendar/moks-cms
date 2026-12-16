@@ -20,6 +20,9 @@ Settings: Settings → AI & drafts → AI visibility.
   site name, host or a `brandNames` entry appears as a whole word), cost and any error.
 - **Page**: cited share per assistant with a weekly trend, the prompt × assistant grid, "Not cited anywhere" (answered
   by at least one assistant, cited by none) with **Send to editorial calendar**, and the domains cited instead.
+- **Per article** (D-360): Calendar → Results shows under each published article how many answers cited it, by which
+  assistants, when last, and "Check freshness" where an assistant stopped citing it (two citations, then two answers
+  without). The CSV export has the counts.
 
 | Assistant | API | Key (Secret `jithendar-com-env`) | Sources are | Cost counted |
 |---|---|---|---|---|
