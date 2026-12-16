@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DISCOVERY_DECISIONS } from "./discovery-decisions-policy";
 import { DISCOVERY_SOURCES } from "./discovery-policy";
 
 /**
@@ -23,8 +24,17 @@ export const discoveryLedgerSchema = z.object({
   costs: z.record(z.string().max(40), z.number().min(0)).default({}),
   failures: z.partialRecord(source, z.string().max(300)).default({}),
   errors: z.array(z.string().max(300)).max(5).default([]),
-  /** Raw candidates with no recorded outcome; 0 when every candidate is placed. */
-  unaccounted: count,
+  /**
+   * Raw candidates with no recorded outcome; 0 when every candidate is placed. Signed since KAN-169 (D-378): a negative
+   * number means candidates counted twice, shown rather than clamped to 0.
+   */
+  unaccounted: z.number().int().default(0),
+  /** KAN-169: how many raw candidates got each decision (seo_discovery_decisions holds each one for 30 days). */
+  decisions: z.partialRecord(z.enum(DISCOVERY_DECISIONS), count).optional(),
+  /** KAN-169: whether every raw candidate has exactly one decision; a run that fails it is an accounting error. */
+  accounting: z.object({ ok: z.boolean(), problems: z.array(z.string().max(300)).max(5).default([]) }).optional(),
+  /** KAN-169: for a run that made no new topic, why each source gave none, in words. */
+  zeroResult: z.partialRecord(source, z.string().max(600)).optional(),
   /** The content sources in this run (absent when no source was due for fetching). */
   news: z
     .object({ fetched: count, new: count, notModified: count, skippedInterval: count, sourceErrors: count, robotsBlocked: count })
@@ -63,5 +73,17 @@ export function ledgerSentence(l: DiscoveryLedger | null): string {
   }
   if (l.costUsd !== null && l.costUsd > 0) parts.push(`Provider cost ${usd(l.costUsd)}.`);
   if (l.unaccounted > 0) parts.push(`${plural(l.unaccounted, "candidate")} with no recorded outcome (unaccounted).`);
+  if (l.unaccounted < 0) parts.push(`${plural(-l.unaccounted, "candidate")} counted twice in the funnel.`);
+  if (l.accounting && !l.accounting.ok) parts.push(`Accounting error: ${l.accounting.problems.join("; ") || "the decisions do not add up"}.`);
   return parts.join(" ");
+}
+
+/**
+ * KAN-169: why a run that made no new topic got nothing from each source, as "Source: reason" lines in the order of
+ * the sources (off, not due, provider limit, failed, returned nothing, or found candidates that were all filtered).
+ * Empty for a run that made topics or recorded no reasons. Pure.
+ */
+export function zeroResultLines(l: DiscoveryLedger | null, labels: Record<string, string>): string[] {
+  if (!l?.zeroResult) return [];
+  return DISCOVERY_SOURCES.filter((k) => l.zeroResult?.[k]).map((k) => `${labels[k] ?? k}: ${l.zeroResult![k]}`);
 }

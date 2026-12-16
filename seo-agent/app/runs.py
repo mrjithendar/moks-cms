@@ -1443,6 +1443,11 @@ def view(r: dict[str, Any], *, with_state: bool = False) -> dict[str, Any]:
             article_ids=list(r.get("article_ids") or []),
             trigger_run_id=str(r["trigger_run_id"]) if r.get("trigger_run_id") else None,
         )
+    led = ((out["outputs"].get("result") or {}).get("ledger") or {}) if isinstance(out["outputs"], dict) and isinstance(out["outputs"].get("result"), dict) else {}
+    if isinstance(led, dict) and isinstance(led.get("decisions"), dict):  # KAN-169: a discovery run's candidates by decision
+        out["discovery_decisions"] = {str(k): int(v or 0) for k, v in led["decisions"].items()}
+        if isinstance(led.get("accounting"), dict):
+            out["discovery_accounting"] = led["accounting"]
     if r.get("executor"):  # isolated execution: where it ran and what it was made of
         out["executor"] = r["executor"]
         out["parent_run_id"] = str(r["parent_run_id"]) if r.get("parent_run_id") else None

@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { schema, setDbForTests, type Db } from "@/db";
+import { rowsOf } from "@/db/rows";
 import { enqueue, runDueJobs } from "@/lib/jobs";
 import { auditRetentionDays, pruneOperationalTables } from "@/lib/retention";
 import { freshDb } from "./db-helpers";
@@ -142,11 +143,15 @@ describe("daily clean-up", () => {
       { actor: "a@example.com", action: "auth.login", createdAt: daysAgo(10) },
     ]);
 
-    expect(await pruneOperationalTables(now, {})).toEqual({ jobs: 2, rateLimits: 1, auditLog: 0 });
+    // KAN-169: a discovery run's per-candidate decisions are kept 30 days
+    await db.execute(sql`insert into seo_discovery_decisions (run_id, candidate_key, decision, created_at) values ('old-run', 'k1', 'created', ${daysAgo(31).toISOString()}::timestamptz), ('new-run', 'k1', 'unusable', ${daysAgo(29).toISOString()}::timestamptz)`);
+
+    expect(await pruneOperationalTables(now, {})).toEqual({ jobs: 2, rateLimits: 1, auditLog: 0, discoveryDecisions: 1 });
     expect((await db.select().from(schema.job)).map((j) => j.status).sort()).toEqual(["done", "queued", "running"]);
     expect((await db.select().from(schema.rateLimit)).map((r) => r.id).sort()).toEqual(["day", "new"]);
     expect(await db.select().from(schema.auditLog)).toHaveLength(2); // the audit log is kept unless a retention is set
-    expect(await pruneOperationalTables(now, {})).toEqual({ jobs: 0, rateLimits: 0, auditLog: 0 });
+    expect(rowsOf(await db.execute(sql`select run_id from seo_discovery_decisions`))).toEqual([{ run_id: "new-run" }]);
+    expect(await pruneOperationalTables(now, {})).toEqual({ jobs: 0, rateLimits: 0, auditLog: 0, discoveryDecisions: 0 });
   });
 
   it("removes audit entries only when AUDIT_LOG_RETENTION_DAYS says so, and never with less than 30 days", async () => {

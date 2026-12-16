@@ -311,7 +311,9 @@ export function evidenceOf(input: { research: Record<string, unknown> | null; do
   for (const e of excerpts) {
     const status = str(e.status);
     const text = str(e.excerpt).trim();
-    if (!text || (status && status !== "supported" && status !== "partial")) continue;
+    // KAN-161: an excerpt the research found to contradict a claim is kept too, so the article's claim is checked
+    // against it (claims.ts reads its polarity; it never counts as support for the opposite statement).
+    if (!text || (status && status !== "supported" && status !== "partial" && status !== "contradicted")) continue;
     evidence.push({ kind: "excerpt", ref: `evidence:${str(e.id) || evidence.length}`, text, url: str(e.url) || urlOf(e.sourceId), version: str(e.version) || versionOf(e.sourceId), stale: e.stale === true || staleOf(e.sourceId), versionMismatch: e.versionMismatch === true, retrievedAt: str(e.retrievedAt) || null });
   }
   const transcript = labTranscriptOf(input.document);

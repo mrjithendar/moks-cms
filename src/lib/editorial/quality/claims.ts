@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { normalizePolarity, polarityContradiction, polarityReason, type PolarityConflict } from "./polarity";
 import type { ClaimConfidence, ClaimDecision, ClaimKind, ClaimVerdict, EvaluatedClaim, EvidenceItem } from "./types";
 
 /**
@@ -15,7 +16,13 @@ import type { ClaimConfidence, ClaimDecision, ClaimKind, ClaimVerdict, Evaluated
  *    quoted evidence, the excerpts research retrieved from its sources, the Lab's output of commands that passed, and
  *    the author's notes. A claim is supported only when the evidence states its figures and most of its words.
  *
- * Verdicts: supported, contradicted (the evidence states the same thing with other figures), unsupported (nothing on
+ * 3. Before anything counts as support, every evidence item is checked for a polarity contradiction (KAN-161, D-376,
+ *    polarity.ts): the same statement with the opposite direction, state, bound, order or a negation ("reduces" /
+ *    "increases", "supports" / "does not support"). Such a claim is contradicted with high confidence, and an item
+ *    that contradicts a claim never supports it.
+ *
+ * Verdicts: supported, contradicted (the evidence states the same thing with other figures, or with the opposite
+ * meaning), unsupported (nothing on
  * record states it), outdated (the evidence is stale, or names a newer version), opinion, needs_review (a person has to
  * judge it: a cited page whose text was not retrieved, a first-hand claim in an article a person wrote).
  */
@@ -224,18 +231,40 @@ const cmpVersion = (a: string, b: string) => {
 
 const STRENGTH: Record<EvidenceItem["kind"], number> = { lab: 4, excerpt: 3, research: 2, author_notes: 1 };
 
-type Verdict = { verdict: ClaimVerdict; confidence: ClaimConfidence; method: string; evidence: Match | null; reason: string; applicableVersion: string | null };
+type Verdict = { verdict: ClaimVerdict; confidence: ClaimConfidence; method: string; evidence: Match | null; reason: string; applicableVersion: string | null; excerpt?: string };
 
 function judge(c: ExtractedClaim, ctx: ClaimContext): Verdict {
   if (c.opinion) return { verdict: "opinion", confidence: "high", method: "opinion_marker", evidence: null, reason: "Framed as the writer's opinion.", applicableVersion: null };
   const hasNumbers = numbersOf(c.text).size > 0;
   const firstHand = c.kinds.includes("first_hand");
   const pool = firstHand && ctx.aiDrafted ? ctx.evidence.filter((e) => e.kind === "lab" || e.kind === "author_notes") : ctx.evidence;
+  // KAN-161: every item on record is checked for the same statement with the opposite meaning; one that contradicts
+  // the claim never supports it.
+  const conflicts = new Map<EvidenceItem, PolarityConflict>();
+  for (const e of ctx.evidence) {
+    const got = polarityContradiction(c.text, e.text);
+    if (got) conflicts.set(e, got);
+  }
   const matches = pool.map((e) => match(c.text, e)).sort((a, b) => STRENGTH[b.item.kind] - STRENGTH[a.item.kind] || b.overlap - a.overlap);
-  const supportedBy = (m: Match) => (hasNumbers ? m.numbersOk && m.overlap >= 0.3 : m.overlap >= 0.5);
+  const supportedBy = (m: Match) => !conflicts.has(m.item) && (hasNumbers ? m.numbersOk && m.overlap >= 0.3 : m.overlap >= 0.5);
   const best = matches.find(supportedBy) ?? null;
   const versions = versionsOf(c.text);
   const applicableVersion = versions.length ? versions.map((v) => `${v.product ? `${v.product} ` : ""}${v.version}`).join(", ") : null;
+
+  if (conflicts.size) {
+    const [item, conflict] = [...conflicts].sort(([a, x], [b, y]) => STRENGTH[b.kind] - STRENGTH[a.kind] || y.overlap - x.overlap)[0]!;
+    const others = best ? ` ${cap(KIND_WORDS[best.item.kind])} states it as written: a person decides which is right.` : "";
+    return {
+      verdict: "contradicted",
+      // Deterministic, so high; medium when other evidence on record states it as written (the sources disagree).
+      confidence: best ? "medium" : "high",
+      method: `polarity_${conflict.kind}`,
+      evidence: match(c.text, item),
+      reason: `${cap(KIND_WORDS[item.kind])} contradicts it. ${polarityReason(conflict)}${others}`,
+      applicableVersion,
+      excerpt: item.text.length <= 400 ? item.text : conflictExcerpt(item.text, conflict.evidenceClause),
+    };
+  }
 
   // A newer version of the same product in the evidence: the article is behind.
   for (const v of versions.filter((x) => x.product)) {
@@ -266,6 +295,13 @@ function judge(c: ExtractedClaim, ctx: ClaimContext): Verdict {
   return { verdict: "unsupported", confidence: "high", method: "no_evidence", evidence: null, reason: "No research, source excerpt, Lab output or author's note states it.", applicableVersion };
 }
 
+/** The sentence of an evidence item that holds the contradicting clause (the item can be longer than the excerpt shown). */
+function conflictExcerpt(text: string, clause: string): string {
+  const sentences = text.split(/(?<=[.!?])\s+|\n+/);
+  const words = clause.split(" ").slice(0, 4).join(" ");
+  return sentences.find((s) => normalizePolarity(s).includes(words)) ?? text;
+}
+
 const KIND_WORDS: Record<EvidenceItem["kind"], string> = { lab: "the Lab's output", excerpt: "a retrieved source excerpt", research: "the research brief's evidence", author_notes: "the author's notes" };
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -275,11 +311,14 @@ export const PROBLEM_VERDICTS: ReadonlySet<ClaimVerdict> = new Set(["unsupported
 /**
  * Whether a claim blocks approval. A person's rejection always does (the claim is wrong: fix it). Otherwise a material
  * claim with a problem verdict blocks in an article the crew wrote, until a person accepts it. In an article a person
- * wrote, the author is its source: problem claims are listed for the reviewer, not blocking (D-355).
+ * wrote, the author is its source: problem claims are listed for the reviewer, not blocking (D-355), except a claim the
+ * evidence on record contradicts with high confidence (KAN-161: it states the opposite), which blocks there too until
+ * a person accepts it.
  */
-export function claimBlocks(c: Pick<EvaluatedClaim, "material" | "verdict" | "review">, aiDrafted: boolean): boolean {
+export function claimBlocks(c: Pick<EvaluatedClaim, "material" | "verdict" | "review"> & Partial<Pick<EvaluatedClaim, "confidence">>, aiDrafted: boolean): boolean {
   if (c.review?.decision === "rejected") return true;
   if (c.review?.decision === "accepted") return false;
+  if (c.material && c.verdict === "contradicted" && c.confidence === "high") return true;
   return aiDrafted && c.material && PROBLEM_VERDICTS.has(c.verdict);
 }
 
@@ -302,7 +341,7 @@ export function evaluateClaims(body: string, ctx: ClaimContext): EvaluatedClaim[
       evidenceRef: e?.item.ref ?? null,
       sourceUrl: e?.item.url ?? c.links.find((l) => /^https?:\/\//i.test(l)) ?? null,
       applicableVersion: v.applicableVersion,
-      evidence: e ? { kind: e.item.kind, excerpt: e.item.text.slice(0, 400), overlap: Math.round(e.overlap * 100) / 100, retrievedAt: e.item.retrievedAt, stale: e.item.stale } : null,
+      evidence: e ? { kind: e.item.kind, excerpt: (v.excerpt ?? e.item.text).slice(0, 400), overlap: Math.round(e.overlap * 100) / 100, retrievedAt: e.item.retrievedAt, stale: e.item.stale } : null,
       review,
       blocking: false,
     };

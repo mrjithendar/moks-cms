@@ -14,6 +14,8 @@ const r2 = fakeR2();
 vi.mock("@/lib/storage", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/storage")>()), ...r2 }));
 
 const claims = await import("@/lib/editorial/quality/claims");
+const polarity = await import("@/lib/editorial/quality/polarity");
+const { evidenceOf } = await import("@/lib/editorial/quality/facts");
 const checks = await import("@/lib/editorial/quality/checks");
 const store = await import("@/lib/editorial/quality/store");
 const service = await import("@/lib/editorial/quality/service");
@@ -50,6 +52,28 @@ describe("the claim patterns shared with the writing check", () => {
       expect([c.text, claims.PRODUCTION.test(c.text)]).toEqual([c.text, c.production]);
       expect([c.text, claims.NUMBER_CLAIMS.test(c.text)]).toEqual([c.text, c.number]);
     }
+  });
+});
+
+describe("polarity contradictions shared with the research evidence check (KAN-161)", () => {
+  type PolarityCase = { claim: string; evidence: string; conflict: string | null; claimWord?: string; evidenceWord?: string };
+  const fixture = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../seo-agent/tests/fixtures/claim_polarity.json"), "utf8")) as { cases: PolarityCase[] };
+
+  it("match the fixture the Python tests read too: every kind both ways, and the controls stay consistent", () => {
+    expect(fixture.cases.length).toBeGreaterThanOrEqual(30);
+    const kinds = new Set(fixture.cases.map((c) => c.conflict));
+    for (const k of ["negation", "direction", "state", "bound", "order", "truth", null]) expect(kinds.has(k as string | null)).toBe(true);
+    for (const c of fixture.cases) {
+      const got = polarity.polarityContradiction(c.claim, c.evidence);
+      const want = c.conflict ? { kind: c.conflict, claimWord: c.claimWord, evidenceWord: c.evidenceWord } : null;
+      expect([c.claim, c.evidence, got && { kind: got.kind, claimWord: got.claimWord, evidenceWord: got.evidenceWord }]).toEqual([c.claim, c.evidence, want]);
+    }
+  });
+
+  it("names both words in the reason a reviewer reads", () => {
+    expect(polarity.polarityReason({ kind: "direction", claimWord: "reduces", evidenceWord: "increases" })).toBe('The evidence says "increases"; the article says "reduces".');
+    expect(polarity.polarityReason({ kind: "negation", claimWord: "", evidenceWord: "not" })).toContain('negates it ("not")');
+    expect(polarity.polarityReason({ kind: "negation", claimWord: "never", evidenceWord: "" })).toContain('The article negates it ("never")');
   });
 });
 
@@ -134,6 +158,89 @@ describe("verdicts (deterministic: evidence text, never a model's word)", () => 
     expect(one(text, ctx({ evidence: [ev({ text: "The proxy handles 5,000 requests per second in benchmarks." })] })).verdict).toBe("unsupported");
     expect(one(text, ctx({ evidence: [ev({ kind: "author_notes", ref: "brief:notes", text: "I benchmarked the proxy at 5,000 requests per second on one node." })] }))).toMatchObject({ verdict: "supported", method: "author_notes" });
     expect(one(text, ctx({ evidence: [ev({ kind: "lab", ref: "lab:1", text: "$ bench proxy\nproxy: 5,000 requests per second" })] }))).toMatchObject({ verdict: "supported", confidence: "high" });
+  });
+
+  // KAN-161: the factual regression set's tests 1 and 2 (both "supported" before: every word but one matched).
+  it("contradicted: the evidence states the same thing with the opposite direction or a negation (high confidence, blocks)", () => {
+    const t1 = one("The database reduces memory consumption by 30%.", ctx({ evidence: [ev({ kind: "excerpt", ref: "evidence:e1", text: "The database increases memory consumption by 30%." })] }));
+    expect(t1).toMatchObject({ verdict: "contradicted", confidence: "high", method: "polarity_direction", blocking: true, evidenceRef: "evidence:e1" });
+    expect(t1.reason).toContain('"increases"');
+    expect(t1.reason).toContain('"reduces"');
+    expect(t1.evidence?.excerpt).toContain("increases memory consumption");
+    const t2 = one("Kubernetes 1.30 supports automatic database replication.", ctx({ evidence: [ev({ text: "Kubernetes 1.30 does not support automatic database replication." })] }));
+    expect(t2).toMatchObject({ verdict: "contradicted", confidence: "high", method: "polarity_negation", blocking: true });
+    expect(t2.reason).toContain('"not"');
+  });
+
+  it("contradicted by polarity: enabled/disabled, minimum/maximum and before/after; an opposite item never supports", () => {
+    const pairs: [string, string, string][] = [
+      ["Pod security admission is enabled by default since version 1.25.", "Pod security admission is disabled by default since version 1.25.", "polarity_state"],
+      ["The service needs a minimum of three replicas for 99.9% availability.", "The service needs a maximum of three replicas for 99.9% availability.", "polarity_bound"],
+      ["The controller drains each node before it terminates the instance in 2024.", "The controller drains each node after it terminates the instance in 2024.", "polarity_order"],
+    ];
+    for (const [claim, evidence, method] of pairs) expect(one(claim, ctx({ evidence: [ev({ text: evidence })] }))).toMatchObject({ verdict: "contradicted", method, blocking: true });
+  });
+
+  it("contradicted with medium confidence when other evidence states it as written (the sources disagree)", () => {
+    const c = one("The database reduces memory consumption by 30%.", ctx({ evidence: [ev({ text: "The database reduces memory consumption by 30%." }), ev({ kind: "excerpt", ref: "evidence:e2", text: "The database increases memory consumption by 30%." })] }));
+    expect(c).toMatchObject({ verdict: "contradicted", confidence: "medium", method: "polarity_direction", evidenceRef: "evidence:e2", blocking: true });
+    expect(c.reason).toContain("a person decides which is right");
+  });
+
+  it("shows the contradicting sentence of a long evidence item", () => {
+    const filler = "Unrelated setup notes about the cluster and its namespaces. ".repeat(10);
+    const c = one("The database reduces memory consumption by 30%.", ctx({ evidence: [ev({ kind: "excerpt", text: `${filler}In our tests the database increases memory consumption by 30%. ${filler}` })] }));
+    expect(c.verdict).toBe("contradicted");
+    expect(c.evidence?.excerpt).toBe("In our tests the database increases memory consumption by 30%.");
+  });
+
+  it("stays supported for the same polarity, a paraphrase and 'not only … but also'", () => {
+    expect(one("Kubernetes 1.30 supports automatic database replication.", ctx({ evidence: [ev({ text: "Kubernetes 1.30 supports automatic database replication for StatefulSets." })] })).verdict).toBe("supported");
+    expect(one("The proxy not only caches 40% of responses but also compresses them.", ctx({ evidence: [ev({ text: "The proxy caches 40% of responses and compresses them." })] })).verdict).toBe("supported");
+    expect(one("Legacy clients are not unsupported in version 2.4.", ctx({ evidence: [ev({ text: "Legacy clients are supported in version 2.4." })] })).verdict).not.toBe("contradicted");
+  });
+
+  it("a high-confidence contradiction blocks an article a person wrote too; a figures-only contradiction does not", () => {
+    const human = ctx({ aiDrafted: false, evidence: [ev({ kind: "author_notes", ref: "notes", text: "The database increases memory consumption by 30%." })] });
+    expect(one("The database reduces memory consumption by 30%.", human)).toMatchObject({ verdict: "contradicted", confidence: "high", blocking: true });
+    expect(one("Cold starts dropped by 40% after enabling the cache.", ctx({ aiDrafted: false, evidence: [ev({ text: "Cold starts dropped by 15% after enabling the cache." })] }))).toMatchObject({ verdict: "contradicted", confidence: "low", blocking: false });
+    expect(claims.claimBlocks({ material: true, verdict: "contradicted", confidence: "high", review: { decision: "accepted", by: "a", at: "t", note: null } }, false)).toBe(false);
+    expect(claims.claimBlocks({ material: true, verdict: "contradicted", review: null }, true)).toBe(true);
+    expect(claims.claimBlocks({ material: false, verdict: "contradicted", confidence: "high", review: null }, false)).toBe(false);
+  });
+
+  it("judges a whole article with mixed evidence claim by claim", () => {
+    const body = [
+      "## Memory",
+      "",
+      "The database reduces memory consumption by 30%. Kubernetes 1.30 supports automatic database replication.",
+      "",
+      "Cold starts dropped by 40% after enabling the cache. The scheduler places 20% of pods on spot nodes.",
+    ].join("\n");
+    const out = claims.evaluateClaims(body, ctx({
+      evidence: [
+        ev({ kind: "excerpt", ref: "evidence:1", text: "The database increases memory consumption by 30%." }),
+        ev({ kind: "excerpt", ref: "evidence:2", text: "Kubernetes 1.30 does not support automatic database replication." }),
+        ev({ kind: "excerpt", ref: "evidence:3", text: "Cold starts dropped by 40% after enabling the cache." }),
+      ],
+    }));
+    expect(out.map((c) => [c.verdict, c.method, c.blocking])).toEqual([
+      ["contradicted", "polarity_direction", true],
+      ["contradicted", "polarity_negation", true],
+      ["supported", "excerpt", false],
+      ["unsupported", "no_evidence", true],
+    ]);
+    const claimCheck = checks.evidenceChecks(facts({ body, claimContext: ctx() }), out).find((r) => r.checkId === "claim_evidence")!;
+    expect(claimCheck).toMatchObject({ status: "failed", evidence: { polarity: { polarity_direction: 1, polarity_negation: 1 }, verdicts: { contradicted: 2, supported: 1, unsupported: 1 } } });
+  });
+
+  it("keeps the research's contradicting excerpts as evidence, so the article's claim is checked against them", () => {
+    const research = { claims: [], sources: [], details: { evidence: [
+      { id: "e1", status: "contradicted", excerpt: "The database increases memory consumption by 30%.", url: "https://example.org/a" },
+      { id: "e2", status: "unsupported", excerpt: "Something else entirely.", url: "https://example.org/b" },
+    ] } };
+    const got = evidenceOf({ research, document: null, brief: null });
+    expect(got.evidence.map((e) => e.ref)).toEqual(["evidence:e1"]);
   });
 
   it("a person's decision: accepting unblocks, rejecting always blocks", () => {
@@ -331,6 +438,21 @@ describe("stored claims and a person's decision", () => {
     await db.execute(sql`update post set body = replace(body, ${CLAIM}, 'Gateway API made our routing rules easier to read.'), saved_at = now() where id = ${postId}`);
     const after = await publicationEligibility(id, { mode: "schedule", db });
     expect(after.reasons.some((r) => r.message.startsWith("Critical quality failures"))).toBe(false);
+  });
+
+  it("KAN-161: a crew draft that states the opposite of the author's notes stores a contradicted claim and approval is refused", async () => {
+    const { id, postId } = await crewDraft();
+    await db.execute(sql`update seo_editorial_calendar set brief = coalesce(brief, '{}'::jsonb) || ${JSON.stringify({ authorNotes: "Measured on staging: the database increases memory consumption by 30%." })}::jsonb where id = ${id}`);
+    await db.execute(sql`update post set body = replace(body, ${CLAIM}, 'The database reduces memory consumption by 30%.'), saved_at = now() where id = ${postId}`);
+    await service.startQualityRun({ calendarId: id, postId }, { trigger: "manual", actor: ADMIN, db });
+    const page = await review.listClaims(id, {}, db);
+    expect(page.claims[0]).toMatchObject({ verdict: "contradicted", confidence: "high", method: "polarity_direction", blocking: true, evidenceRef: "notes" });
+    expect(page.claims[0]!.reason).toContain('"increases"');
+    expect(page.claims[0]!.evidence?.excerpt).toContain("increases memory consumption");
+    expect((await approvalBlockers({ calendarId: id, postId }, db)).map((b) => b.checkId)).toContain("claim_evidence");
+    // With Quality review off it still holds publishing: a critical blocker.
+    const { publicationEligibility } = await import("@/lib/editorial/eligibility");
+    expect((await publicationEligibility(id, { mode: "schedule", db })).reasons.some((r) => r.code === "quality_failed")).toBe(true);
   });
 
   it("a deleted post removes its claims and decisions", async () => {
