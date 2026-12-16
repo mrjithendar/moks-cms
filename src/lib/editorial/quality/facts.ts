@@ -228,14 +228,36 @@ export async function loadImages(db: Db, post: PostFacts): Promise<ImageFact[]> 
   return out;
 }
 
-/** What the checks are about, as one hash: a change to any of it makes earlier results and approvals stale. */
-export function contentHash(post: PostFacts, images: ImageFact[]): string {
+function hashOf(post: PostFacts, images: ImageFact[], publishedAt: string | null): string {
   const subject = {
     v: 1,
-    post: { ...post, version: undefined, updatedAt: undefined, status: undefined, url: undefined },
+    post: { ...post, version: undefined, updatedAt: undefined, status: undefined, url: undefined, publishedAt },
     images: images.map((i) => ({ k: i.key, s: i.src, a: i.alt, c: i.caption, cr: i.credit, w: i.width, h: i.height, b: i.bytes, m: i.mediaId, d: i.description })),
   };
   return createHash("sha256").update(JSON.stringify(subject)).digest("hex");
+}
+
+/**
+ * What the checks are about, as one hash: a change to any of it makes earlier results and approvals stale.
+ * The publication time is not content (KAN-167, D-397): scheduling a post sets it, and when it counted, scheduling
+ * made the checks stale, so a scheduled post waited for checks that nothing runs again. The status, version and
+ * update time are left out for the same reason, and so is the publication approval's hash (editorial_content_hash).
+ * A post with no publication time hashes exactly as before.
+ */
+export function contentHash(post: PostFacts, images: ImageFact[]): string {
+  return hashOf(post, images, null);
+}
+
+/** The hashes a stored run may carry for the post as it is now: today's, and the one runs stored before D-397 (with the publication time in it). */
+export function contentHashes(post: PostFacts, images: ImageFact[]): string[] {
+  const now = contentHash(post, images);
+  const before = post.publishedAt === null ? now : hashOf(post, images, post.publishedAt);
+  return before === now ? [now] : [now, before];
+}
+
+/** Whether a run's stored hash is about the post as it is now. */
+export function isCurrentHash(hashes: readonly string[] | null | undefined, stored: string | null | undefined): boolean {
+  return !!hashes && !!stored && hashes.includes(stored);
 }
 
 async function tableExists(db: Db, name: string): Promise<boolean> {
@@ -413,7 +435,7 @@ function requestedOf(brief: Record<string, unknown> | null): RequestedImage[] {
   }));
 }
 
-export type GatheredFacts = { facts: QualityFacts; hash: string; calendar: CalendarRow | null };
+export type GatheredFacts = { facts: QualityFacts; hash: string; hashes: string[]; calendar: CalendarRow | null };
 
 /** The facts for one post (and its calendar item, when it has one). Null when the post is gone. */
 export async function gatherFacts(db: Db, target: { postId: string; calendarId?: string | null }, settings: QualitySettings, now = new Date()): Promise<GatheredFacts | null> {
@@ -422,6 +444,7 @@ export async function gatherFacts(db: Db, target: { postId: string; calendarId?:
   const calendar = await loadCalendar(db, target.calendarId ? { calendarId: target.calendarId } : { postId: post.id });
   const images = await loadImages(db, post);
   const hash = contentHash(post, images);
+  const hashes = contentHashes(post, images);
   const [{ findDuplicatePosts, duplicateIssues }, { publishIssues }, { getValidationSettings }, { aiLabels }, { parseCustomJsonLd }] = await Promise.all([
     import("@/lib/post-duplicates"),
     import("@/lib/posts"),
@@ -466,5 +489,5 @@ export async function gatherFacts(db: Db, target: { postId: string; calendarId?:
     lab: { transcript: ev.transcript, resolvedBlocks },
     researchSources: ev.researchSources,
   };
-  return { facts, hash, calendar };
+  return { facts, hash, hashes, calendar };
 }

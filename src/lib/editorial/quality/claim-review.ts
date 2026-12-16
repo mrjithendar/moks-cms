@@ -3,7 +3,7 @@ import type { Actor } from "@/lib/posts";
 import { isGitItem } from "../git-import";
 import { canApprove } from "../eligibility";
 import { claimsOf, evidenceChecks } from "./checks";
-import { gatherFacts, loadCalendar } from "./facts";
+import { gatherFacts, isCurrentHash, loadCalendar } from "./facts";
 import { QualityError } from "./service";
 import { getQualitySettings } from "./settings";
 import { gateRequired } from "./gate";
@@ -40,9 +40,9 @@ export async function listClaims(calendarId: string, opts: { runId?: string | nu
   const offset = Math.max(opts.offset ?? 0, 0);
   const run = await runOf(db, calendarId, opts.runId);
   if (!run) return { runId: null, current: false, claims: [], total: 0, counts: {}, limit, offset };
-  const { currentHash } = await import("./service");
-  const [page, hash] = await Promise.all([runClaims(db, run, { verdict: opts.verdict ?? null, limit, offset }), currentHash(db, run.postId)]);
-  return { runId: run.id, current: !!hash && hash === run.contentHash, ...page, limit, offset };
+  const { currentHashes } = await import("./service");
+  const [page, hashes] = await Promise.all([runClaims(db, run, { verdict: opts.verdict ?? null, limit, offset }), currentHashes(db, run.postId)]);
+  return { runId: run.id, current: isCurrentHash(hashes, run.contentHash), ...page, limit, offset };
 }
 
 const RECHECK_FROM = ["validation_failed", "ready_for_review"] as const;
@@ -73,7 +73,7 @@ export async function reviewClaims(
   // Judge the run's claims again with the decision (rules only), then store the claims, the claim checks and the
   // readiness together. Facts are read outside the transaction (they read many tables).
   const gathered = await gatherFacts(db, { postId, calendarId }, await getQualitySettings(db));
-  const current = !!gathered && gathered.hash === run.contentHash;
+  const current = !!gathered && isCurrentHash(gathered.hashes, run.contentHash);
   let blocking = 0;
   if (gathered && current) {
     const claims = claimsOf(gathered.facts);

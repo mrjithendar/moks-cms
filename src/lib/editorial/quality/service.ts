@@ -1,7 +1,7 @@
 import { getDb, type Db } from "@/db";
 import { log } from "@/lib/log";
 import { auditRow, claimsOf, missingAsUnverified, ruleChecks, visualChecks } from "./checks";
-import { contentHash, gatherFacts, loadImages, loadPost } from "./facts";
+import { contentHash, contentHashes, gatherFacts, loadImages, loadPost } from "./facts";
 import { getQualitySettings } from "./settings";
 import { getRun, insertRun, runningRuns, setAgentRun, settleSource, writeAudits, writeChecks, writeClaims } from "./store";
 import type { AgentSource, QualityRun } from "./types";
@@ -170,4 +170,11 @@ export async function currentHash(db: Db, postId: string): Promise<string | null
   const post = await loadPost(db, postId);
   if (!post) return null;
   return contentHash(post, await loadImages(db, post));
+}
+
+/** Every hash a run about the post as it is now may carry (facts.ts contentHashes). Null when the post is gone. */
+export async function currentHashes(db: Db, postId: string): Promise<string[] | null> {
+  const post = await loadPost(db, postId);
+  if (!post) return null;
+  return contentHashes(post, await loadImages(db, post));
 }

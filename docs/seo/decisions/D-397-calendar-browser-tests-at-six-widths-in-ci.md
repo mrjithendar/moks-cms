@@ -34,3 +34,53 @@
 - **No migration.** Rollback: delete the `e2e` job (or revert the commit).
 - **Tests.** `tests/e2e-browser-coverage.test.ts` (six widths, config built from them, seed and CI job wired, actions
   pinned, release not waiting on the job) fails on master and passes here. Browser results come only from the CI job.
+
+### Part 2: the whole editorial workflow, end to end, in isolation (the independent review's section 4)
+
+- **Why.** Each stage had its own tests, but nothing ran one topic from discovery to maintenance, so a fault between
+  stages could ship unseen. The review asked for the whole path with representative fixtures, its failure scenarios,
+  and proof that no failed critical quality check can lead to automatic publication.
+- **What changed.** `tests/editorial-workflow-e2e.test.ts` (vitest, PGlite with every migration) runs one topic through
+  Discovery, Validation, Content decision, Scheduling, Research, Writing, Images, Lab, Quality, Approval, Publishing,
+  Live verification and Maintenance through the web app's own entry points: the callbacks each agent flow calls, the
+  worker ticks (`editorialTick`, `publishDuePosts`, `publishRequestsTick`, `publicationSweep`) and a person's actions.
+  Then the review's failure scenarios, the key assertion and controls:
+  1. Missing research evidence (research gives up: research_failed; a draft from an insufficient brief: research_sources
+     fails), contradictory sources (claim_evidence contradicted), fabricated personal experience (a first-hand claim
+     with no Lab run or author note: claim_evidence), incorrect technical instructions (the reviewer's major technical
+     issue and the crew's fact-check error: technical_accuracy and factual_evidence), failed Lab execution
+     (execution_evidence), interrupted writing then Resume from the research checkpoint, duplicate callbacks (schedule
+     commit, draft save, check result), budget exhaustion (a check stopped by its budget is unverified; a drafting run
+     paused on budget stops at generation_failed), stale approval (an edit after approval: approval_stale), failed
+     publishing (five attempts with backoff to publish_failed, then a person's Retry publishes). Each failure then runs
+     every automatic path for two simulated days and asserts the post is not live and no attempt published it.
+  2. The key assertion: each of the six critical checks failed, with the quality gate on and off, found before and
+     after the post was scheduled (24 cases), under the most permissive automation (auto policy, no approval required,
+     approved anyway): eligibility holds it (`quality_failed`, kind hold) in schedule and publish mode, and no
+     automatic path publishes it. Also a person's Publish queued while the checks ran is not carried out once a
+     critical check fails.
+  3. Controls: with nothing failed, the same automation does publish (gate on and off, and the queued Publish), so the
+     blocking tests are not passing by doing nothing.
+- **What it found.** With the quality gate on, a scheduled post never published by itself. The quality content hash
+  (`quality/facts.ts contentHash`) included the post's publication time, and scheduling sets it, so every check run
+  became stale the moment the post was scheduled; eligibility then waited (`quality_pending`, "they run again") but
+  nothing runs the checks again for a scheduled item. With the gate off, the stored run was ignored after scheduling
+  and the rules ran again in memory. Fix: the publication time is not content, like the status, version and update
+  time the hash already left out, and like the publication approval's own hash (`editorial_content_hash`). A post
+  with no publication time hashes exactly as before, so runs made before scheduling stay current; a run stored while
+  the post already had a publication time is still accepted (`contentHashes`, `isCurrentHash`), so nothing that was
+  current becomes stale. Every content change still makes both stale.
+- **Isolation and what is not covered.** Real: the database and all web-app code. Stubbed: the SEO agent (a fetch stub
+  records each kickoff; the test calls the callback the flow would call), LiteLLM's model list, R2, finished image
+  jobs, the Lab transcript (as draft_topic_flow sends it), the package registry and the live site (a localhost
+  origin). Not covered, and not faked: the agent's own flows and crews, real model output, the real Lab sandbox,
+  real image models and the real public site; those are seo-agent's pytest suite, the browser job and the owner's
+  production checks. The 24 key cases mark the run's stored check row failed rather than trip each check from
+  content, so all six critical checks are covered the same way; four of them (claim_evidence, execution_evidence,
+  research_sources, factual_evidence) are also tripped from real input in the scenarios above.
+- **Seen on the way.** A paraphrased evidence sentence with the same three numbers ("A 90-day certificate is renewed at
+  60 days by default, which leaves 30 days to notice a failure.") judged the claim "Rotating every 90 days, with
+  renewal at 60 days, leaves 30 days to notice a failure." contradicted (quantity_compare). Reported to KAN-164; the
+  fixture uses the claim's own words as evidence and the code was not changed here.
+- **Safety.** No production access, no network but stubs, no credentials. No migration. Rollback: revert the commit
+  (the hash change is backward compatible both ways for posts without a publication time).

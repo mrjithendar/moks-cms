@@ -152,6 +152,15 @@ Numbers D-125, D-129, D-133, D-135–D-137, D-186 and D-187 have no entry (taken
 - `seo-agent/app/skill_registry/registry.py` (`preview_admin`), `app/main.py` (`POST /skills/admin/preview`).
 - Tests: `tests/skill-versions.test.ts`, `seo-agent/tests/test_agent_admin.py`.
 
+## The whole editorial workflow tested end to end in isolation (D-397 part 2, 2026-12-16)
+
+- `tests/editorial-workflow-e2e.test.ts` (new): one topic from discovery to maintenance, the review's failure
+  scenarios, no automatic publication with any failed critical check (24 cases) and controls.
+- `src/lib/editorial/quality/facts.ts` (`contentHash` leaves the publication time out; `contentHashes`,
+  `isCurrentHash` accept a run stored before), `service.ts` (`currentHashes`), `gate.ts`, `report.ts`,
+  `claim-review.ts`, `src/lib/editorial/pipeline.ts`: a scheduled post's checks no longer go stale.
+- Docs: decision D-397, enterprise hardening tracker row 22, production readiness report.
+
 ## Calendar browser tests run at six widths in CI (D-397, 2026-12-16)
 
 - `e2e/viewports.ts` (new), `playwright.config.ts`: one project per width, 375 to 1920 px.
