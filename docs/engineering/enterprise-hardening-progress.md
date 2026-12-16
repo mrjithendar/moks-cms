@@ -24,7 +24,7 @@ Several agents share master, so migration and decision numbers are reserved per 
 | 03  | [KAN-169](https://jithendardharmapuri.atlassian.net/browse/KAN-169) | P0       | 04 (KAN-146)                             | None. Finder stays paused; verification uses the manual refresh only with owner approval. | Deployed | KAN-169-discovery-decision-accounting | [#674](https://github.com/mrjithendar/moks-cms/pull/674) | ed2d846 | Green | Yes (2026-12-16 08:35 UTC) | Blocked: finder paused by owner |
 | 04  | [KAN-172](https://jithendardharmapuri.atlassian.net/browse/KAN-172) | P0       | 07 (KAN-149)                             | KAN-161 (contradicted verdicts feed corroboration).                                       | To Do  |        |     |           |     |          |                     |
 | 05  | [KAN-175](https://jithendardharmapuri.atlassian.net/browse/KAN-175) | P0       | 07 (KAN-149); 11 (KAN-153)               | KAN-161 and KAN-164.                                                                      | To Do  |        |     |           |     |          |                     |
-| 06  | [KAN-179](https://jithendardharmapuri.atlassian.net/browse/KAN-179) | P0       | 09 (KAN-151)                             | None.                                                                                     | Implemented | KAN-179-fake-evidence-images |     |           |     |          |                     |
+| 06  | [KAN-179](https://jithendardharmapuri.atlassian.net/browse/KAN-179) | P0       | 09 (KAN-151)                             | None.                                                                                     | Deployed | KAN-179-fake-evidence-images | [#672](https://github.com/mrjithendar/moks-cms/pull/672) | 2c0b941 | Green | 2026-12-16, release of master d054a6b | Pending: read media jobs after the next draft |
 | 07  | [KAN-182](https://jithendardharmapuri.atlassian.net/browse/KAN-182) | P0       | 10 (KAN-152)                             | None. KAN-132 runtime work stays separate (Phase 16).                                     | Deployed | claude/project-thread-ofxv3s | [#676](https://github.com/mrjithendar/moks-cms/pull/676) | 1400791 | Green | 2026-12-16 08:53 UTC | Pending: needs a post's next lab run (Re-verify) |
 | 08  | [KAN-184](https://jithendardharmapuri.atlassian.net/browse/KAN-184) | P0       | 12 (KAN-154); 02 (KAN-144)               | KAN-161 for contradicted blockers.                                                        | To Do  |        |     |           |     |          |                     |
 | 09  | [KAN-185](https://jithendardharmapuri.atlassian.net/browse/KAN-185) | P0       | 15 (KAN-157)                             | Owner step: key access and namespace creation.                                            | Implemented | claude/project-thread-iiopud | [#667](https://github.com/mrjithendar/moks-cms/pull/667) |           |     |          | Blocked: owner restores the real archive (cluster key) |
@@ -162,6 +162,9 @@ Not started.
   come from a real run".
 - **Not built.** A code-rendered SVG from a verified CI record (no CI-run record store exists).
 - **Rollback.** Revert the PR (no migration, no setting).
+- **Merged and deployed.** PR #672 merged as 2c0b941 after every check on its last commit passed. Its own release
+  run skipped because KAN-177 merged next; release run 49757808285 for master d054a6b (contains 2c0b941) published
+  both images and rolled out. Production check pending: read the media job list after the next draft.
 
 ### KAN-182 (07) Strengthen Lab evidence integrity, authenticity, reproducibility and environment isolation
 
