@@ -7,6 +7,8 @@ converted them), this site's articles, registry answers and the knowledge-base p
 
 - supported: the claim's quoted excerpt is found in the retrieved text (normalised: case, quotes, dashes, whitespace,
   markdown), or a passage of the text carries the claim's words and every number and version the claim states;
+- contradicted: a passage states the same thing with the opposite meaning: a negation, the opposite direction, state,
+  bound, order or truth ("does not support", "increases" for "reduces"; KAN-161, polarity_contradiction);
 - partial: the text shares part of the claim but not enough (or misses a number or version the claim states);
 - unsupported: the source was retrieved and does not say it;
 - not_retrieved: the run never read that source's text (a URL it was only given, or a search result).
@@ -149,6 +151,185 @@ def polarity_conflict(claim: str, passage: str) -> bool:
     return bool(not (c & NEGATIONS) and (p & NEGATIONS))
 
 
+# --- polarity contradictions (KAN-161, D-376) ----------------------------------------------------------------------------
+# The same rules as moks-cms src/lib/editorial/quality/polarity.ts; tests/fixtures/claim_polarity.json drives both.
+
+# Axis → (kind, words of the positive pole, words of the negative pole). The first conflicting axis wins.
+_AXES: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] = (
+    (
+        "amount",
+        "direction",
+        tuple("increase increases increased increasing raise raises raised raising grow grows grew grown growing rise rises rose risen more higher larger bigger boost boosts boosted".split()),
+        tuple(
+            "decrease decreases decreased decreasing reduce reduces reduced reducing reduction lower lowers lowered lowering less fewer smaller shrink shrinks shrank shrunk shrinking decline declines declined".split()
+        ),
+    ),
+    ("speed", "direction", ("faster", "quicker"), ("slower",)),
+    ("quality", "direction", tuple("improve improves improved improving improvement better".split()), tuple("degrade degrades degraded degrading degradation worse worsen worsens worsened".split())),
+    ("enabled", "state", ("enable", "enables", "enabled", "enabling"), ("disable", "disables", "disabled", "disabling")),
+    ("supported", "state", ("support", "supports", "supported", "supporting"), ("unsupported",)),
+    ("required", "state", ("require", "requires", "required", "requiring", "mandatory"), ("optional",)),
+    (
+        "allowed",
+        "state",
+        ("allow", "allows", "allowed", "allowing", "permit", "permits", "permitted"),
+        tuple("deny denies denied denying forbid forbids forbidden disallow disallows disallowed prohibit prohibits prohibited".split()),
+    ),
+    ("available", "state", ("available",), ("unavailable",)),
+    ("lifecycle", "state", ("introduce", "introduces", "introduced", "added"), ("deprecate", "deprecates", "deprecated", "removed")),
+    ("bound", "bound", ("minimum", "min"), ("maximum", "max")),
+    ("order", "order", ("before",), ("after",)),
+    ("truth", "truth", ("always", "true"), ("false",)),
+)
+_LEXICON: dict[str, tuple[str, int]] = {w: (axis, pole) for axis, _k, pos, neg in _AXES for pole, words in ((1, pos), (-1, neg)) for w in words}
+_KIND_OF: dict[str, str] = {axis: kind for axis, kind, _p, _n in _AXES}
+_IGNORED = re.compile(r"\b(?:not only|not just|not merely|not simply|whether or not|if not|or not)\b")
+_PHRASES: tuple[tuple[re.Pattern[str], tuple[str, int] | str | None], ...] = (
+    (_IGNORED, None),
+    (re.compile(r"\b(?:no|not) (?:more|greater|higher|larger) than\b"), ("bound", -1)),
+    (re.compile(r"\b(?:no|not) (?:less|fewer|lower|smaller) than\b"), ("bound", 1)),
+    (re.compile(r"\bat most\b|\bup to\b"), ("bound", -1)),
+    (re.compile(r"\bat least\b"), ("bound", 1)),
+    (re.compile(r"\bprior to\b"), ("order", 1)),
+    (re.compile(r"\bno longer\b"), "negation"),
+)
+_NEGATION_WORDS = frozenset("not no never cannot without neither none nothing nobody".split())
+_CLAUSE_SPLIT = re.compile(r",?\s+(?:but|however|whereas|although|though|yet)\s+|;\s*|:\s+|\s+-\s+")
+POLARITY_OVERLAP = 0.5  # share of a claim clause's content words an evidence clause must state before polarity is compared
+_MIN_CONTENT_WORDS = 2
+
+
+@dataclass
+class PolarityConflict:
+    kind: str  # negation | direction | state | bound | order | truth
+    claim_word: str  # the word that flips the claim's meaning ("" for the side without a negation)
+    evidence_word: str
+    overlap: float = 0.0
+    claim_clause: str = ""
+    evidence_clause: str = ""
+
+    def reason(self, subject: str = "the claim") -> str:
+        if self.kind == "negation":
+            if self.evidence_word:
+                return f'The source negates it ("{self.evidence_word}"); {subject} states it as true.'
+            return f'{subject[:1].upper() + subject[1:]} negates it ("{self.claim_word}"); the source states it as true.'
+        return f'The source says "{self.evidence_word}"; {subject} says "{self.claim_word}".'
+
+
+@dataclass
+class _Markers:
+    negations: list[str]
+    axes: dict[str, dict[int, str]]
+    content: set[str]
+
+
+def _polarity_text(text: str) -> str:
+    t = unicodedata.normalize("NFKC", text or "").translate(_QUOTES).lower()
+    return " ".join(_MARKDOWN.sub(" ", t).split())
+
+
+def polarity_clauses(text: str) -> list[str]:
+    """Sentences of a text split into clauses ("…, but …", "…; …"), normalised."""
+    t = _IGNORED.sub(" ", _polarity_text(text))
+    out: list[str] = []
+    for sentence in re.split(r"(?<=[.!?])\s+|\n+", t):
+        out += [c.strip() for c in _CLAUSE_SPLIT.split(sentence) if c.strip()]
+    return out
+
+
+def polarity_of(clause: str) -> _Markers:
+    """The negations, polarity words by axis and content words (stemmed) of one normalised clause."""
+    axes: dict[str, dict[int, str]] = {}
+    negations: list[str] = []
+
+    def mark(axis: str, pole: int, word: str) -> None:
+        axes.setdefault(axis, {}).setdefault(pole, word)
+
+    rest = f" {clause} "
+    for pat, what in _PHRASES:
+
+        def sub(m: re.Match[str], what: tuple[str, int] | str | None = what) -> str:
+            if what == "negation":
+                negations.append(m.group(0))
+            elif isinstance(what, tuple):
+                mark(what[0], what[1], m.group(0))
+            return " "
+
+        rest = pat.sub(sub, rest)
+    content: set[str] = set()
+    for w in re.findall(r"[a-z0-9]+(?:['.][a-z0-9]+)*", rest):
+        if w in _NEGATION_WORDS or w.endswith("n't"):
+            negations.append(w)
+            continue
+        if w in _LEXICON:
+            mark(*_LEXICON[w], w)
+            continue
+        if w in STOPWORDS:
+            continue
+        version = bool(re.fullmatch(r"v?\d+(?:\.\d+)+", w))
+        if not version and (w.isdigit() or len(w) <= 2):
+            continue
+        for part in [w] if version else re.split(r"['.]", w):
+            if len(part) > 2 and part not in STOPWORDS:
+                content.add(part if version else _stem(part))
+    return _Markers(negations, axes, content)
+
+
+def _single(m: dict[int, str] | None) -> tuple[int, str] | None:
+    return next(iter(m.items())) if m and len(m) == 1 else None
+
+
+def compare_polarity(claim: _Markers, evidence: _Markers) -> PolarityConflict | None:
+    """Whether two clauses about the same thing state it with opposite meanings (two flips cancel)."""
+    neg_c, neg_e = len(claim.negations) % 2 == 1, len(evidence.negations) % 2 == 1
+    explained = False
+    for axis, kind in _KIND_OF.items():
+        a, b = _single(claim.axes.get(axis)), _single(evidence.axes.get(axis))
+        if not a or not b:
+            continue
+        if a[0] != b[0]:
+            if neg_c == neg_e:
+                return PolarityConflict(kind, a[1], b[1])
+            explained = True  # "not unsupported" is "supported"
+    if explained or neg_c == neg_e:
+        return None
+    cw = claim.negations[0] if neg_c else ""
+    ew = evidence.negations[0] if neg_e else ""
+
+    def always(m: _Markers) -> bool:
+        t = _single(m.axes.get("truth"))
+        return bool(t and t[1] == "always")
+
+    if (ew == "never" and always(claim)) or (cw == "never" and always(evidence)):
+        return PolarityConflict("truth", cw or "always", ew or "always")
+    return PolarityConflict("negation", cw, ew)
+
+
+def polarity_contradiction(claim: str, passage: str) -> PolarityConflict | None:
+    """The first contradiction between a claim and a passage: for each claim clause (two content words or more), the
+    passage clause that carries most of its content words is compared when it carries at least POLARITY_OVERLAP."""
+    ev = [(c, polarity_of(c)) for c in polarity_clauses(passage)]
+    if not ev:
+        return None
+    for clause in polarity_clauses(claim):
+        cm = polarity_of(clause)
+        if len(cm.content) < _MIN_CONTENT_WORDS:
+            continue
+        best: tuple[str, _Markers] | None = None
+        best_share = 0.0
+        for e in ev:
+            share = len(cm.content & e[1].content) / len(cm.content)
+            if share > best_share:
+                best, best_share = e, share
+        if best is None or best_share < POLARITY_OVERLAP:
+            continue
+        got = compare_polarity(cm, best[1])
+        if got:
+            got.overlap, got.claim_clause, got.evidence_clause = round(best_share, 2), clause, best[0]
+            return got
+    return None
+
+
 def numbers(text: str) -> set[str]:
     """The numbers and versions a text states (1.29, 6.69.1, 5000, 99.9): single digits are left out, since prose says
     "two" as often as "2"."""
@@ -204,8 +385,8 @@ def _densest(claim: str, passage: str) -> str:
     return max(_sentences(passage) or [passage], key=lambda s: len(want & content_words(s)))
 
 
-SUPPORTED, PARTIAL, UNSUPPORTED, NOT_RETRIEVED, NO_SOURCE = "supported", "partial", "unsupported", "not_retrieved", "no_source"
-SUPPORT_STATUSES = (SUPPORTED, PARTIAL, UNSUPPORTED, NOT_RETRIEVED, NO_SOURCE)
+SUPPORTED, CONTRADICTED, PARTIAL, UNSUPPORTED, NOT_RETRIEVED, NO_SOURCE = "supported", "contradicted", "partial", "unsupported", "not_retrieved", "no_source"
+SUPPORT_STATUSES = (SUPPORTED, CONTRADICTED, PARTIAL, UNSUPPORTED, NOT_RETRIEVED, NO_SOURCE)
 QUOTE_OVERLAP = 0.25  # a found quote must share this much of the claim's words to back it (else it is about something else)
 MATCH_SUPPORTED = 0.75  # a passage found by the claim's own words (all of them for a claim of four words or fewer)
 MATCH_PARTIAL = 0.5
@@ -219,6 +400,7 @@ class Support:
     score: float = 0.0
     method: str = ""  # quote | match
     missing_numbers: list[str] = field(default_factory=list)
+    conflict: PolarityConflict | None = None  # why it is contradicted (KAN-161)
 
 
 def check_support(claim: str, quote: str, text: str) -> Support:
@@ -229,6 +411,10 @@ def check_support(claim: str, quote: str, text: str) -> Support:
     parts = _excerpts(quote)
     if parts and all(normalize(p) in doc for p in parts):
         joined = " … ".join(parts)
+        conflict = polarity_contradiction(claim, joined)
+        if conflict:  # the researcher's own quote says the opposite
+            overlap = len(content_words(claim) & content_words(joined)) / max(1, len(content_words(claim)))
+            return Support(CONTRADICTED, joined[:1500], round(overlap, 3), "quote", conflict=conflict)
         overlap = len(content_words(claim) & content_words(joined)) / max(1, len(content_words(claim)))
         missing = sorted(nums - numbers(joined))
         if not missing and overlap >= QUOTE_OVERLAP and not polarity_conflict(claim, joined):
@@ -239,6 +425,10 @@ def check_support(claim: str, quote: str, text: str) -> Support:
             return found
         return Support(PARTIAL, joined[:1500], round(overlap, 3), "quote", missing)
     passage, share, has_nums = best_window(claim, text)
+    if passage and share >= MATCH_PARTIAL:
+        conflict = polarity_contradiction(claim, passage)
+        if conflict:
+            return Support(CONTRADICTED, passage, round(share, 3), "match", sorted(nums - numbers(passage)), conflict=conflict)
     need = 1.0 if len(content_words(claim)) <= SHORT_CLAIM_WORDS else MATCH_SUPPORTED
     if passage and share >= need and has_nums and not polarity_conflict(claim, _densest(claim, passage)):
         return Support(SUPPORTED, passage, round(share, 3), "match")
@@ -433,6 +623,7 @@ def assess(
                 "retrievedAt": meta["retrievedAt"],
                 "version": meta["version"],
                 **({"missingNumbers": sup.missing_numbers} if sup.missing_numbers else {}),
+                **({"conflict": {"kind": sup.conflict.kind, "claimWord": sup.conflict.claim_word, "evidenceWord": sup.conflict.evidence_word, "reason": sup.conflict.reason()}} if sup.conflict else {}),
                 **({"versionMismatch": mismatch} if mismatch else {}),
             }
             if sup.excerpt:
@@ -447,6 +638,9 @@ def assess(
         supported = [r for r in per if r["status"] == SUPPORTED and not r.get("versionMismatch")]
         if not per:
             status = NO_SOURCE
+        elif any(r["status"] == CONTRADICTED for r in per):
+            # KAN-161: a source that states the opposite outweighs one that agrees: a person decides, never the run.
+            status, supported = CONTRADICTED, []
         elif supported:
             status = SUPPORTED
         else:

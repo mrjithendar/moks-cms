@@ -22,6 +22,7 @@ import {
 
 const SUPPORT_CLS: Record<ClaimView["support"], string> = {
   supported: "bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200",
+  contradicted: "bg-red-100 text-red-900 dark:bg-red-950 dark:text-red-200",
   partial: "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200",
   unsupported: "bg-red-100 text-red-900 dark:bg-red-950 dark:text-red-200",
   not_retrieved: "bg-red-100 text-red-900 dark:bg-red-950 dark:text-red-200",

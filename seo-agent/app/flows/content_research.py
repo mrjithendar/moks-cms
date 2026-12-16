@@ -372,7 +372,7 @@ def brief_body(
                     "support": support,
                     "evidenceIds": evidence_ids[:10],
                     "confidence": f.confidence,
-                    "note": SUPPORT_NOTES.get(support, ""),
+                    "note": _support_note(support, [records[e] for e in evidence_ids if e in records]),
                 }
             )
         for g in out.findings:
@@ -438,12 +438,20 @@ def brief_body(
 
 SUPPORT_NOTES = {
     "supported": "",
+    "contradicted": "A source this run read states the opposite: not verified.",
     "partial": "The source's text shares part of this claim but not all of it (or not its numbers): not verified.",
     "unsupported": "The text of the cited source does not say this: not verified.",
     "not_retrieved": "The cited source was never read in this run (a URL alone is not evidence): not verified.",
     "no_source": "No source: not verified.",
 }
 EVIDENCE_RECORDS_MAX = 200
+
+
+def _support_note(support: str, records: list[dict[str, Any]]) -> str:
+    """The claim's note: why it is not verified, with the source's words when a source contradicts it (KAN-161)."""
+    note = SUPPORT_NOTES.get(support, "")
+    reason = next((str(r["conflict"].get("reason") or "") for r in records if r.get("status") == "contradicted" and isinstance(r.get("conflict"), dict)), "")
+    return f"{note} {reason}".strip()[:500] if reason else note
 
 
 def enrich_sources(sources: list[dict[str, Any]], ev: dict[str, Any]) -> list[dict[str, Any]]:
@@ -648,6 +656,7 @@ class ContentResearchFlow(SeoFlow[ContentResearchState]):
                         k: es[k]
                         for k in (
                             "supported",
+                            "contradicted",
                             "partial",
                             "unsupported",
                             "not_retrieved",
@@ -663,13 +672,14 @@ class ContentResearchFlow(SeoFlow[ContentResearchState]):
             log.log(
                 logging.INFO if es["supported"] else logging.WARNING,
                 f"Evidence check: {es['supported']} of {count(es['claims'], 'fact')} supported by the text of a source this run read"
+                + (f", {es['contradicted']} contradicted by a source" if es["contradicted"] else "")
                 + (f", {es['partial']} partly" if es["partial"] else "")
                 + (f", {es['unsupported']} not said by the source cited" if es["unsupported"] else "")
                 + (f", {es['not_retrieved']} cited to a source never read" if es["not_retrieved"] else "")
                 + (f", {es['no_source']} with no source" if es["no_source"] else "")
                 + (f"; {count(es['staleSources'], 'stale source')}" if es["staleSources"] else "")
                 + (f"; {count(es['versionMismatches'], 'version mismatch', 'version mismatches')}" if es["versionMismatches"] else ""),
-                extra={"event": "research_evidence", **{k: es[k] for k in ("supported", "partial", "unsupported", "not_retrieved", "no_source")}},
+                extra={"event": "research_evidence", **{k: es[k] for k in ("supported", "contradicted", "partial", "unsupported", "not_retrieved", "no_source")}},
             )
             log.info(
                 f"The researcher returned {count(len(o.facts), 'fact')} ({sum(1 for f in o.facts if f.source_url)} with a source), {count(len(o.sources), 'source')}, {count(len(o.conflicts), 'conflict')} and {count(len(o.open_questions), 'open question')}",

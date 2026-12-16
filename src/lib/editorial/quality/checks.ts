@@ -697,7 +697,10 @@ export function evidenceChecks(f: QualityFacts, claims: EvaluatedClaim[]): Check
     const material = claims.filter((c) => c.material);
     const blocking = claims.filter((c) => c.blocking);
     const open = material.filter((c) => !c.blocking && c.verdict !== "supported" && c.review?.decision !== "accepted");
-    const ev = { claims: claims.length, material: material.length, verdicts: byVerdict(claims), blocking: blocking.map((c) => c.key).slice(0, 50), aiDrafted: ai };
+    // KAN-161: contradictions found by polarity (polarity_negation, polarity_direction, …), counted by method.
+    const polarity: Record<string, number> = {};
+    for (const c of claims) if (c.method.startsWith("polarity_")) polarity[c.method] = (polarity[c.method] ?? 0) + 1;
+    const ev = { claims: claims.length, material: material.length, verdicts: byVerdict(claims), polarity, blocking: blocking.map((c) => c.key).slice(0, 50), aiDrafted: ai };
     if (!material.length) out.push(r("claim_evidence", "skipped", claims.length ? `Only opinions: ${plural(claims.length, "sentence")} framed as the writer's view.` : "No material factual claim (a figure, version, date, production or first-hand claim) found.", ev));
     else if (blocking.length) out.push(r("claim_evidence", "failed", `${plural(blocking.length, "claim")} of ${material.length} without evidence or a person's acceptance: ${list(blocking.map(line), 3)}`, ev));
     else if (open.length) out.push(r("claim_evidence", "warning", `Written by a person: ${plural(open.length, "claim")} with no evidence on record for the reviewer to confirm: ${list(open.map(line), 3)}`, ev));

@@ -6,6 +6,9 @@
 /** Phase 07 (D-347): the priority order of evidence; a brief lists its sources in this order. */
 export const SOURCE_TIERS = ["official_docs", "release_notes", "original_research", "publication", "internal_knowledge", "site_article", "other"] as const;
 export type SourceTier = (typeof SOURCE_TIERS)[number];
-/** Phase 07: whether the text a research run retrieved supports a claim (seo-agent app/research_evidence.py). */
-export const CLAIM_SUPPORT = ["supported", "partial", "unsupported", "not_retrieved", "no_source"] as const;
+/**
+ * Phase 07: whether the text a research run retrieved supports a claim (seo-agent app/research_evidence.py). Since
+ * KAN-161 "contradicted": the source states the same thing with the opposite meaning ("does not support").
+ */
+export const CLAIM_SUPPORT = ["supported", "contradicted", "partial", "unsupported", "not_retrieved", "no_source"] as const;
 export type ClaimSupport = (typeof CLAIM_SUPPORT)[number];
