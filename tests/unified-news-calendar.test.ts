@@ -71,8 +71,8 @@ afterEach(() => {
 });
 
 describe("unified News -> Editorial Calendar -> Draft -> Featured Image (publishing follows the policy, D-148)", () => {
-  it("schedules a discovered news topic onto the Editorial Calendar and kicks off its research (content_research_agent_flow)", async () => {
-    const now = new Date("2027-06-15T04:30:00Z"); // 10:00 IST; no limits set → proposed for 10:02 IST (the 2-minute lead)
+  it("a news story becomes a topic: validated, then ranked and dated by schedule_topic_flow, which starts its research (D-353)", async () => {
+    const now = new Date("2027-06-15T04:30:00Z"); // 10:00 IST; no limits set → the earliest slot after the 2-minute lead
     const res = await newsCb.newsScheduleToCalendar(
       {
         jobId: "44444444-4444-4444-8444-444444444444",
@@ -91,28 +91,30 @@ describe("unified News -> Editorial Calendar -> Draft -> Featured Image (publish
       },
       now,
     );
+    // Nothing is dated or drafted yet: the story waits for validation like any discovered topic.
+    expect(res).toMatchObject({ existing: false, outcome: "validating", calendarId: null, targetDate: null, runId: null });
+    expect(agentCalls.some((c) => c.path === "/flows/validate_calendar_topic_flow/kickoff")).toBe(true);
+    expect(agentCalls.some((c) => c.path === "/flows/content_research_agent_flow/kickoff")).toBe(false);
 
-    expect(res.calendarId).toBeTruthy();
-    expect(res.existing).toBe(false);
-    expect(res.runId).toBeTruthy();
-    expect(res.targetDate).toBe("2027-06-15");
-    expect(res.targetTime).toBe("10:02");
+    // Validated (the strategist's verdict is stored by validationResultCallback; here directly), it is ranked with the others.
+    await db.execute(sql`update seo_topic_candidates set validation_status = 'valid', validation_score = 0.8 where id = ${res.candidateId}`);
+    const flows = await import("@/lib/editorial/topic-flows");
+    const listed = await flows.scheduleCandidatesCallback({ runId: "sched-1" }, now);
+    const topic = listed.topics.find((t) => t.id === res.candidateId)!;
+    expect(topic).toMatchObject({ timeSensitive: true, sourceKinds: ["news"] });
+    expect(topic.signals).toMatchObject({ news_source_count: 1 });
 
-    const item = await cal.getItem(res.calendarId!);
-    expect(item).toMatchObject({
-      title: "Kubernetes 1.35 stabilizes in-place pod resource resize",
-      source: "news",
-      targetDate: "2027-06-15",
-      targetTime: "10:02",
-      phase: "scheduled",
-      pipelineState: "article_research",
-    });
+    const committed = await flows.scheduleCommitCallback(
+      { runId: "sched-1", method: "weights-v1", ranked: [{ candidateId: res.candidateId!, score: 0.8, factors: {}, contributions: {}, explanation: "Top of this run." }], selected: [res.candidateId!] },
+      now,
+    );
+    expect(committed.scheduled).toHaveLength(1);
+    const item = await cal.getItem(committed.scheduled[0]!.calendarId);
+    expect(item).toMatchObject({ title: "Kubernetes 1.35 stabilizes in-place pod resource resize", phase: "scheduled", pipelineState: "article_research" });
     expect(item!.brief).toMatchObject({ collection: "news" });
     expect(item!.brief.autoPublish).toBeUndefined();
-
-    const [post] = rowsOf<{ collection: string; status: string }>(
-      await db.execute(sql`select collection, status from post where id = ${item!.postId}`),
-    );
+    expect((item!.brief.sources as { url: string }[]).map((s) => s.url)).toContain("https://kubernetes.io/blog/k8s-1-35");
+    const [post] = rowsOf<{ collection: string; status: string }>(await db.execute(sql`select collection, status from post where id = ${item!.postId}`));
     expect(post).toEqual({ collection: "news", status: "draft" });
     expect(agentCalls.some((c) => c.path === "/flows/content_research_agent_flow/kickoff")).toBe(true);
   });
