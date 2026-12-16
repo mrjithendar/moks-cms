@@ -111,11 +111,12 @@ async function main() {
         await page.waitForLoadState(arg === "networkidle" ? "networkidle" : "load");
         emit({ event: "action", verb, ok: true, ms: Date.now() - t0 });
       } else if (verb === "expect_text") {
+        // innerText follows CSS, so a heading styled uppercase reads "EXAMPLE DOMAIN": compare without case.
         const body = await page.locator("body").innerText();
-        const ok = body.includes(arg);
+        const ok = body.toLowerCase().includes(String(arg).toLowerCase());
         failed ||= !ok;
         // On a miss, keep the page title (capped) so a failure can be told apart from a challenge or error page.
-        emit({ event: "action", verb, ok, ...(ok ? {} : { title: (await page.title()).slice(0, 200) }), ms: Date.now() - t0 });
+        emit({ event: "action", verb, ok, ...(ok ? {} : { title: (await page.title()).slice(0, 200), text: body.slice(0, 120) }), ms: Date.now() - t0 });
       } else if (verb === "expect_title") {
         const title = await page.title();
         const ok = title.includes(arg);

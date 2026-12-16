@@ -254,7 +254,8 @@ def _run_step(ctx: Context, step: Mapping[str, Any]) -> StepResult:
             if bad and isinstance(bad.get("title"), str) and not (done or {}).get("error"):
                 # The page's title is untrusted text: keep plain characters only, capped, as a hint for the reader.
                 hint = re.sub(r"[^A-Za-z0-9 .,:'()-]", "", bad["title"])[:80]
-                why = f"{why} (page title: {hint or 'empty'})"
+                start = re.sub(r"[^A-Za-z0-9 .,:'()-]", " ", str(bad.get("text") or ""))[:80].strip()
+                why = f"{why} (page title: {hint or 'empty'}; page starts: {start or 'empty'})"
             res.detail = str(why or ("screenshots not written: " + ", ".join(missing) if missing else f"browser step exited {code}"))
         shutil.rmtree(profile, ignore_errors=True)
     elif step["kind"] == "claude_code":
