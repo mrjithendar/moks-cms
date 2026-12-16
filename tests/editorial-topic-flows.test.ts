@@ -613,3 +613,42 @@ describe("Phase 06: the per-run limit on the web side and the drafting guard", (
     expect(later.every((x) => x.deferred === "true" && x.note === flows.DRAFTING_LATER_NOTE)).toBe(true);
   });
 });
+
+describe("Phase 06: a news job's story on the Calendar", () => {
+  async function newsTopic(output: "news" | "article", author: string | null) {
+    const [id] = await validTopics(1);
+    const signals = { newsJob: { jobId: "job-1", jobName: "Kubernetes news", runId: "nr-1", clusterIds: ["c1"], mode: "single", output, author, score: 0.8 } };
+    await db.execute(sql`update seo_topic_candidates set signals = signals || ${JSON.stringify(signals)}::jsonb, time_sensitive = ${output === "news"} where id = ${id!}`);
+    return id!;
+  }
+  const item = async (calendarId: string) =>
+    rowsOf<{ source: string; owner_id: string | null; news_job: { jobId: string; output: string } | null }>(
+      await db.execute(sql`select brief ->> 'source' as source, owner_id, brief -> 'newsJob' as news_job from seo_editorial_calendar where id = ${calendarId}`),
+    )[0]!;
+
+  it("a news post shows as News desk and the job's author owns it", async () => {
+    await db.execute(sql`insert into "user" (id, name, email, email_verified, role) values ('u-ana', 'Ana', 'ana@example.com', true, 'author')`);
+    await db.execute(sql`insert into author_profile (user_id, slug, display_name) values ('u-ana', 'ana', 'Ana')`);
+    const id = await newsTopic("news", "ana");
+    const r = await commit("n1", [id], [id]);
+    expect(r.scheduled).toHaveLength(1);
+    expect(await item(r.scheduled[0]!.calendarId)).toMatchObject({ source: "news", owner_id: "u-ana", news_job: { jobId: "job-1", output: "news" } });
+    // The editorial tick and the drafting after scheduling write the draft as the entry's owner.
+    const { automationActor } = await import("@/lib/editorial/pipeline");
+    expect((await automationActor(db, ["u-ana"])).id).toBe("u-ana");
+  });
+
+  it("an article job's story stays a discovery topic, and an author who is not a user leaves no owner", async () => {
+    await db.execute(sql`insert into "user" (id, name, email, email_verified, role) values ('u-reader', 'Reader', 'reader@example.com', true, 'user')`);
+    await db.execute(sql`insert into author_profile (user_id, slug, display_name) values ('u-reader', 'reader', 'Reader')`);
+    const id = await newsTopic("article", "reader");
+    const r = await commit("n2", [id], [id]);
+    expect(await item(r.scheduled[0]!.calendarId)).toMatchObject({ source: "discovery", owner_id: null, news_job: { jobId: "job-1", output: "article" } });
+  });
+
+  it("a topic from topic discovery keeps the source discovery and no owner", async () => {
+    const [id] = await validTopics(1);
+    const r = await commit("n3", [id!], [id!]);
+    expect(await item(r.scheduled[0]!.calendarId)).toMatchObject({ source: "discovery", owner_id: null, news_job: null });
+  });
+});
