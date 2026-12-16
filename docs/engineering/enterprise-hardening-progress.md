@@ -32,7 +32,7 @@ Several agents share master, so migration and decision numbers are reserved per 
 | 11  | [KAN-163](https://jithendardharmapuri.atlassian.net/browse/KAN-163) | P1       | 05 (KAN-147); 13 (KAN-155); 14 (KAN-156) | KAN-160.                                                                                  | Deployed | claude/project-thread-1jg6lj | [#691](https://github.com/mrjithendar/moks-cms/pull/691) | 8fb06ba | Green | 2026-12-16 11:10 UTC (release 979313d) | Pending: read decisions with list_calendar after the next daily maintenance scan; new fields live and empty |
 | 12  | [KAN-166](https://jithendardharmapuri.atlassian.net/browse/KAN-166) | P1       | 06 (KAN-148)                             | KAN-159 (cost estimate per article).                                                      | Deployed | KAN-166-capacity-aware-scheduling | [#690](https://github.com/mrjithendar/moks-cms/pull/690) | 124e06b | Green on 8b11fe9 | 2026-12-16 10:26 UTC (release b4fb357) | Pending: owner OK to read the next scheduling run's capacity summary |
 | 13  | [KAN-168](https://jithendardharmapuri.atlassian.net/browse/KAN-168) | P1       | 08 (KAN-150)                             | KAN-161 for judge changes.                                                                | In Review | KAN-168-author-experiences | [#682](https://github.com/mrjithendar/moks-cms/pull/682) | c88763b | Green | 2026-12-16 09:37 UTC | Pending: owner adds an experience |
-| 14  | [KAN-171](https://jithendardharmapuri.atlassian.net/browse/KAN-171) | P1       | 08 (KAN-150); 11 (KAN-153)               | None.                                                                                     | Implemented | KAN-171-originality | [#701](https://github.com/mrjithendar/moks-cms/pull/701) |           | Pending |          |                     |
+| 14  | [KAN-171](https://jithendardharmapuri.atlassian.net/browse/KAN-171) | P1       | 08 (KAN-150); 11 (KAN-153)               | None.                                                                                     | Deployed | KAN-171-originality | [#701](https://github.com/mrjithendar/moks-cms/pull/701) | e845fa5 | Green on ac145a2 | 2026-12-16 11:54 UTC ([run 49788801510](https://github.com/mrjithendar/moks-cms/actions/runs/49788801510)) | Pending: owner runs the read-only originality baseline |
 | 15  | [KAN-174](https://jithendardharmapuri.atlassian.net/browse/KAN-174) | P1       | 09 (KAN-151); 08 (KAN-150)               | KAN-179.                                                                                  | Deployed | KAN-174-image-requirements | [#694](https://github.com/mrjithendar/moks-cms/pull/694) | c4359d1 | Green on d2312bb | 2026-12-16 10:41 UTC | Pending: media jobs of the next draft with image requirements |
 | 16  | [KAN-177](https://jithendardharmapuri.atlassian.net/browse/KAN-177) | P1       | 02 (KAN-144)                             | KAN-180 (timeline shows stages).                                                          | Implemented | claude/project-thread-8s3opl | [#668](https://github.com/mrjithendar/moks-cms/pull/668) |           | Green |          |                     |
 | 17  | [KAN-180](https://jithendardharmapuri.atlassian.net/browse/KAN-180) | P1       | 03 (KAN-145)                             | KAN-159.                                                                                  | Deployed | KAN-180-execution-timeline | [#692](https://github.com/mrjithendar/moks-cms/pull/692) | eb73de2 | Green on 4cf7d2a ([run 49769621779](https://github.com/mrjithendar/moks-cms/actions/runs/49769621779)) | 2026-12-16 10:41 UTC ([run 49773535513](https://github.com/mrjithendar/moks-cms/actions/runs/49773535513)) | No (owner, read-only) |
@@ -325,7 +325,8 @@ Merged from branch KAN-160-intent-overlap, PR [#685](https://github.com/mrjithen
 
 ### KAN-171 (14) Content originality evaluation and detection of repetitive, generic and derivative content
 
-Implemented (D-389, no migration), not yet merged or deployed. Merges after KAN-172 (both edit `checks.ts`).
+Deployed (D-389, no migration). Merged as e845fa5 (PR #701) at 11:44 UTC after KAN-172 (#700, 4f8b482), released by
+run 49788801510, rollout finished 11:54 UTC. Jira In Review. Production verification pending (owner, read only).
 
 - **Problem.** Originality was the reviewer's opinion only; a paragraph copied word for word from a research source and
   a generic, filler-heavy article could both pass.
@@ -334,13 +335,22 @@ Implemented (D-389, no migration), not yet merged or deployed. Merges after KAN-
   check `originality_score` 0–100 (source, own corpus, boilerplate, repetition, contributions), a warning below the
   minimum (default 60) or with a generic introduction; score stored in the check's evidence in the quality run.
   Thresholds in Settings → Quality review → Originality. The writer is sent back once with a `copied` issue.
-  `QUALITY_VERSION` quality-v3, so earlier runs are not judged on the new checks.
-- **Evidence.** `tests/originality.test.ts` (37) fails on master (modules missing) and passes on the branch;
-  `seo-agent/tests/test_shingles.py` (7). Lint, typecheck, docs:check, ruff and mypy clean. E2E "score in Calendar
-  detail" not run: the sandbox cannot download Playwright browsers.
+  `QUALITY_VERSION` quality-v3, so earlier runs are not judged on the new checks. Editor finding "Generic wording"
+  (`generic_content`, warning, editor scope only, so stored audit scores do not change).
+- **Regression dataset.** writing-quality-10 (generic filler) passes with its original input and assertion (the
+  `generic_content` finding is reported); its known-failure marker is off. A warning, not a blocker, is the intended
+  outcome under the ticket's acceptance criteria ("Generic intro flagged"; "below threshold is a warning, copying a
+  source above X% is a blocker"); the case and D-400 say so. New cases 12 (copied paragraph blocks), 13 (the same
+  paragraph quoted passes), 14 (filler through the quality run: Originality score warns), 15 (specific writing: no
+  Generic wording).
+- **Evidence.** `tests/originality.test.ts` (43) fails on master (modules missing) and passes;
+  `seo-agent/tests/test_shingles.py` (7). On the branch rebased onto KAN-172: vitest 4023 passed, 1 skipped; pytest,
+  ruff, mypy, lint, typecheck, docs:check and build pass. CI on ac145a2 (rebased on e0a6a1b) all green, including e2e
+  "Calendar, six widths"; not run locally (the sandbox cannot download Playwright browsers).
 - **Production check (read only).** `npx tsx scripts/originality-baseline.ts` over published articles, in a read-only
   transaction; the owner runs it (cluster access). Nothing in production was changed to test it.
-- **Rollback.** Revert the PR; stored checks stay as history.
+- **Rollback.** Revert e845fa5; stored quality-v3 checks stay as history, the saved `originality` setting key is
+  ignored by the older code.
 
 ### KAN-174 (15) Image consistency, writer-to-image-planner integration, visual relevance and existing asset reuse
 
