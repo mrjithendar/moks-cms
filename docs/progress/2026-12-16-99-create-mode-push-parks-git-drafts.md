@@ -1,4 +1,4 @@
-# 2026-12-16: a create-mode push parks Git drafts with no calendar item (D-369)
+## A create-mode push parks Git drafts with no calendar item (D-369, 2026-12-16)
 
 - Production check after D-366 (#639, #643) went live: Source = GitHub shows 5 active items. Migration 0108 parked the
   3 drafts in the content ledger; 32 drafts pushed through the API have files in jithendar.com's `content/` but no
