@@ -44,7 +44,7 @@ export type OutcomeWindow = {
   keyEvents: number | null;
   /**
    * Distinct Search Console queries the article showed for in the window (D-351). Absent on windows measured before
-   * migration 0102: read it with `?? null`.
+   * migration 0103: read it with `?? null`.
    */
   rankingKeywords?: number | null;
 };

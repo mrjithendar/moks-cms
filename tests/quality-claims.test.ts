@@ -28,7 +28,7 @@ type Stored = import("@/lib/editorial/quality/types").StoredCheck;
 type Result = import("@/lib/editorial/quality/types").CheckResult;
 
 /**
- * Phase 11 (D-350): claim-to-evidence. Every material factual claim of an article is matched against the evidence on
+ * Phase 11 (D-355): claim-to-evidence. Every material factual claim of an article is matched against the evidence on
  * record (research quotes, retrieved source excerpts, Lab output, the author's notes), classified, and — in an article
  * the crew wrote — holds approval until it is backed, fixed or accepted by a person. A model's opinion is never evidence.
  */

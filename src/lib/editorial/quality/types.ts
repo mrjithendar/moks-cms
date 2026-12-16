@@ -97,14 +97,14 @@ export type QualityGate = {
   checkedAt: string | null;
   failures: GateFailure[];
   /**
-   * Phase 11 (D-350): critical blockers of the latest run of the current version (claims without evidence, invented
+   * Phase 11 (D-355): critical blockers of the latest run of the current version (claims without evidence, invented
    * citations, failed Lab runs, wrong versions, fact-check errors, no research). They hold even when the gate is off.
    */
   critical: GateFailure[];
   approval: { by: string; at: string; runId: string } | null;
 };
 
-// --- Claim-to-evidence (Phase 11, D-350) -----------------------------------------------------------------------------
+// --- Claim-to-evidence (Phase 11, D-355) -----------------------------------------------------------------------------
 
 /** What a material claim's evidence says about it (claims.ts). */
 export const CLAIM_VERDICTS = ["supported", "contradicted", "unsupported", "outdated", "opinion", "needs_review"] as const;

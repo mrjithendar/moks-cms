@@ -18,7 +18,7 @@ export type QualityReport = {
   categories: { category: StoredCheck["category"]; checks: (StoredCheck | { checkId: string; label: string; category: StoredCheck["category"]; mandatory: boolean; source: StoredCheck["source"]; status: "pending" })[] }[];
   audits: VisualAuditRow[];
   /**
-   * Phase 11 (D-350): the critical blockers of the latest run (no score overrides them), the score beside them, and the
+   * Phase 11 (D-355): the critical blockers of the latest run (no score overrides them), the score beside them, and the
    * run's claims (the first page; the rest through GET …/claims).
    */
   blockers: GateFailure[];
@@ -56,7 +56,7 @@ export async function getQualityReport(calendarId: string): Promise<QualityRepor
   };
 }
 
-/** The post editor's line on quality (Phase 11, D-350): the latest check of the post, its critical blockers, score and blocking claims. */
+/** The post editor's line on quality (Phase 11, D-355): the latest check of the post, its critical blockers, score and blocking claims. */
 export type QualitySummary = { calendarId: string | null; current: boolean; readiness: QualityRun["readiness"]; status: QualityRun["status"]; score: number | null; blockers: GateFailure[]; blockingClaims: number; checkedAt: string };
 
 export async function qualitySummaryForPost(postId: string): Promise<QualitySummary | null> {

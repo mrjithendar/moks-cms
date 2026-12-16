@@ -279,7 +279,7 @@ async function loadDraft(db: Db, calendarId: string | null, postId: string): Pro
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 
 /**
- * Phase 11 (D-350): the evidence on record for an article's claims, read from what earlier steps stored: the research
+ * Phase 11 (D-355): the evidence on record for an article's claims, read from what earlier steps stored: the research
  * brief's quoted evidence (claims research marked verified or supported) and the excerpts it retrieved from its
  * sources (Phase 07, when present), the Lab output of the draft's commands that passed, and the author's notes on the
  * calendar item. A model's verdict alone is never evidence: only text a source, the Lab or the author gave.

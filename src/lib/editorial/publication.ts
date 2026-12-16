@@ -193,7 +193,7 @@ async function itemOrThrow(calendarId: string, db: Db) {
  * (approvalFromQualityReview).
  */
 /**
- * Phase 11 (D-350): no approval while a critical quality check fails on the post as it is now (claims without
+ * Phase 11 (D-355): no approval while a critical quality check fails on the post as it is now (claims without
  * evidence, invented citations, failed Lab runs, wrong versions, fact-check errors, no research). No score and no
  * switch overrides this; both approval paths ask it.
  */

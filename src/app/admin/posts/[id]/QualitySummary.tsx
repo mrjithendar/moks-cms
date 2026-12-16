@@ -3,7 +3,7 @@ import { Alert } from "@/components/ui/form";
 import type { QualitySummary as Summary } from "@/lib/editorial/quality/report";
 
 /**
- * The post's latest quality check in one box (Phase 11, D-350): critical failures first (they hold approval and
+ * The post's latest quality check in one box (Phase 11, D-355): critical failures first (they hold approval and
  * publishing whatever the score), then the score and the claims that still block. The full report, the claims and the
  * section rewrites are on the Calendar record.
  */
