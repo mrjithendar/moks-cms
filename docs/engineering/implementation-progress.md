@@ -29,7 +29,7 @@ Last updated: 2026-12-16 03:10 UTC.
 | Phase | Name | Status | PRs |
 | --- | --- | --- | --- |
 | 01 | Editorial architecture audit | CI verified | #570 |
-| 02 | Editorial workflow reliability | Deployed | #574, #577, #578, #581, #585, #588, #589, #591, #593, #596, #612 |
+| 02 | Editorial workflow reliability | Deployed | #574, #577, #578, #581, #585, #588, #589, #591, #593, #596, #612, #624 |
 | 03 | Unified editorial calendar | Deployed | #580 |
 | 04 | Intelligent topic discovery | In progress | #575, #579 |
 | 05 | Topic validation and ranking | Deployed | #582, #592, #603 |
@@ -102,13 +102,15 @@ Last updated: 2026-12-16 03:10 UTC.
     holds runs back, and the agent logs once when the pod limit is 0 (#596).
   - G-OBS-3: one email as soon as items enter a failed step, on by default, can be turned off under Stuck items
     (#612).
+  - Release workflow (from the Phase 15 review): only the newest `master` commit is released, one release at a time,
+    and `:latest` never moves to an older commit (#624, D-362).
 - **Outstanding requirements:**
   - Backlog row 5, G-RUN-1 (automatic retries): kept off on the owner's call on 2026-12-16, since retries spend model
     budget. Only discovery and scheduling are retryable and `FLOW_RETRY_ATTEMPTS` defaults to 0.
   - "Flow pods at once" left unchanged on the owner's call (2026-12-16); 2 or 3 is the estimated range that fits.
   - G-RUN-3: stuck items are notified, never recovered automatically. The 2026-12-18 item at `research_failed`
     needs a new research run, which spends model budget; not rerun, on the owner's call (2026-12-16).
-- **Related PR numbers:** #574, #577, #578, #581, #585, #588, #589, #591, #593, #596, #612
+- **Related PR numbers:** #574, #577, #578, #581, #585, #588, #589, #591, #593, #596, #612, #624
 - **Commit SHA:** 043be1b7 (#574), 320d92bc (#577), a0d3d47a (#578), 3c691039 (#581), 4ffec5ef (#585), 03a0ff2d (#588), 3d047271 (#589), cb3c0d67 (#591), 0f2e3455 (#593), 5b8f0a00 (#596), 001fae32 (#612)
 - **Tests executed:** #574: vitest full suite (3120 passed; 2 failures in `tests/admin-nav.test.tsx` that failed on
   master too and passed after rebase), `tsc`, eslint, `docs:check`, `next build`; seo-agent ruff, mypy, pytest (1809
@@ -120,7 +122,8 @@ Last updated: 2026-12-16 03:10 UTC.
   Postgres-backed tests run only in CI (no pgvector locally).
 - **CI status:** #574 passed (run 49580757308). #577 passed (run 49632900316). #578 passed (runs 49632975858 and
   49632975987 on the PR). #581 passed. #585 passed (runs 49639936989, 49639936979 on the PR). #588 passed on the PR. #589 passed on the PR (test 1-4, seo-agent, check, website images). #591 passed on the PR
-  (run 49688065241). #593 passed on the PR. #596 passed on the PR. #612 passed on the PR (run 49699683925).
+  (run 49688065241). #593 passed on the PR. #596 passed on the PR. #612 passed on the PR (run 49699683925). #624: open
+  (`scripts/tests` 27 passed locally, actionlint clean).
 - **Deployment status:** #574 deployed (run 49580757308: `publish` and `rollout` succeeded). #577 changed only a
   test: nothing to deploy. #578 deployed (run 49634604797: `publish` and `rollout` succeeded, rollout finished
   20:14 UTC). #585 deployed (run 49640966612: `publish` and `rollout` succeeded, rollout finished 20:42 UTC). #588 deployed (run 49645583181, rollout

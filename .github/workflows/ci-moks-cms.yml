@@ -43,8 +43,17 @@ on:
 permissions:
   contents: read
 
+# Releases (a pull request merged into the default branch, or a manual run from it) share one group per environment
+# (D-362): one release at a time, never cancelled half way. A newer release waiting replaces an older one that has not
+# started, and job `scope` releases nothing when its commit is no longer the newest of the default branch, so only the
+# newest commit is released; publish never moves :latest to a commit older than the one it holds.
 concurrency:
-  group: moks-cms-${{ github.event.pull_request.number || github.ref }}${{ github.event.action == 'closed' && '-closed' || '' }}
+  group: >-
+    ${{ ((github.event_name == 'pull_request' && github.event.action == 'closed' && github.event.pull_request.merged &&
+    github.event.pull_request.base.ref == github.event.repository.default_branch) ||
+    (github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch)) &&
+    'moks-cms-release-jithendar' ||
+    format('moks-cms-{0}{1}', github.event.pull_request.number || github.ref, github.event.action == 'closed' && '-closed' || '') }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action != 'closed' }}
 
 jobs:
@@ -386,9 +395,66 @@ jobs:
           grep -qx 'website=true\|crews=true\|lab=true' "$RUNNER_TEMP/pr-images.txt" && image=true
           echo "image=$image" >> "$GITHUB_OUTPUT"
           echo "Pull request #$PR changes an image: $image ($(paste -sd ' ' "$RUNNER_TEMP/pr-images.txt"))" >> "$GITHUB_STEP_SUMMARY"
+      - name: Is this the newest commit of the default branch?
+        id: newest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT: ${{ github.event.repository.default_branch }}
+        run: |
+          set -uo pipefail
+          tip="$(gh api "repos/$GITHUB_REPOSITORY/commits/$DEFAULT" --jq .sha 2>/dev/null || true)"
+          out="$(python3 scripts/release-guard.py newest --release "$RELEASE_SHA" --tip "$tip")"
+          echo "$out" | tee -a "$GITHUB_OUTPUT"
+          echo "Release of \`${RELEASE_SHA:0:7}\`: $(sed -n 's/^reason=//p' <<<"$out")." >> "$GITHUB_STEP_SUMMARY"
+      - name: Which images to release
+        id: images
+        env:
+          CHOICE: ${{ github.event.inputs.images || 'changed' }}
+          NEWEST: ${{ steps.newest.outputs.newest }}
+          NOT_NEWEST: ${{ steps.newest.outputs.reason }}
+        run: |
+          set -euo pipefail
+          website=false crews=false lab=false
+          declare -A repo=([website]=ghcr.io/mrjithendar/moks-cms [crews]=ghcr.io/mrjithendar/moks-cms-runner [lab]=ghcr.io/mrjithendar/moks-cms-lab)
+          declare -A why=()
+          # A merged pull request that changes no image still releases what is not live yet (an earlier release that
+          # failed, or one replaced while it waited); an image whose code is unchanged since its :latest is skipped.
+          if [[ "$NEWEST" == false ]]; then
+            why[website]="$NOT_NEWEST"; why[crews]="${why[website]}"; why[lab]="${why[website]}"
+          else
+            for name in website crews lab; do
+              build=false
+              case "$CHOICE" in
+                all|"$name") build=true why[$name]="asked for (manual run: $CHOICE)" ;;
+                both)
+                  if [[ "$name" == website || "$name" == crews ]]; then build=true why[$name]="asked for (manual run: $CHOICE)"
+                  else why[$name]="not asked for (manual run: $CHOICE)"; fi ;;
+                website|crews|lab) why[$name]="not asked for (manual run: $CHOICE)" ;;
+                *)
+                  sha="$(scripts/published-sha.sh "${repo[$name]}")"
+                  if [[ -z "$sha" ]] || ! git cat-file -e "$sha^{commit}" 2>/dev/null; then
+                    build=true why[$name]="the commit of ${repo[$name]}:latest is unknown (${sha:-unreadable})"
+                  elif git diff --name-only "$sha" "$RELEASE_SHA" | node scripts/changed-images.mjs | grep -qx "$name=true"; then
+                    build=true why[$name]="changed since its :latest (${sha:0:7})"
+                  else
+                    why[$name]="unchanged since its :latest (${sha:0:7})"
+                  fi ;;
+              esac
+              if [[ "$name" == website ]]; then website=$build; elif [[ "$name" == crews ]]; then crews=$build; else lab=$build; fi
+            done
+          fi
+          image=false; [[ "$website" == true || "$crews" == true || "$lab" == true ]] && image=true
+          printf 'website=%s\ncrews=%s\nlab=%s\nimage=%s\n' "$website" "$crews" "$lab" "$image" | tee -a "$GITHUB_OUTPUT"
+          {
+            echo "### Images (commit \`${RELEASE_SHA:0:7}\`)"
+            echo
+            echo "- website (moks-cms): **$([[ $website == true ]] && echo release || echo skip)**: ${why[website]}"
+            echo "- crews (moks-cms-runner): **$([[ $crews == true ]] && echo release || echo skip)**: ${why[crews]}"
+            echo "- lab (moks-cms-lab): **$([[ $lab == true ]] && echo release || echo skip)**: ${why[lab]}"
+          } >> "$GITHUB_STEP_SUMMARY"
       # Wait only while check, test, or seo-agent in the PR's run are still in progress (never wait for throwaway PR image builds).
       - name: Wait for the pull request's check/test jobs to finish
-        if: steps.files.outputs.image == 'true'
+        if: steps.images.outputs.image == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -428,6 +494,8 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           THIS_RUN: ${{ github.run_id }}
           TEST_SHARDS: 4
+          PR_IMAGE: ${{ steps.files.outputs.image }}
+          IMAGE: ${{ steps.images.outputs.image }}
         run: |
           set -uo pipefail
           verified=false
@@ -458,57 +526,18 @@ jobs:
             [[ -n "$newest" ]] || newest="run $run: check passed: $check, seo-agent passed: $agent, test shards passed: $tests of $TEST_SHARDS${other:+, not successful: $other}"
           done
           [[ "$verified" == true || -z "$newest" ]] || reason="$newest"
+          # The pull request's own checks cover only what it changed: images released for earlier merges are tested here.
+          earlier=false
+          if [[ "$IMAGE" == true && "$PR_IMAGE" != true ]]; then
+            verified=false earlier=true reason="the pull request changes no image; the images released carry earlier merges"
+          fi
           echo "verified=$verified" >> "$GITHUB_OUTPUT"
           if [[ "$verified" == true ]]; then
             echo "Pull request #$PR, head ${HEAD_SHA:0:7}: $reason. The release skips lint and the tests." | tee -a "$GITHUB_STEP_SUMMARY"
           else
-            echo "::warning::Pull request #$PR was merged without passing checks on its head commit ${HEAD_SHA:0:7} ($reason). The release runs lint and the tests itself."
+            [[ "$earlier" == true ]] || echo "::warning::Pull request #$PR was merged without passing checks on its head commit ${HEAD_SHA:0:7} ($reason). The release runs lint and the tests itself."
             echo "Pull request #$PR, head ${HEAD_SHA:0:7}: checks not verified ($reason). The release runs lint and the tests itself." >> "$GITHUB_STEP_SUMMARY"
           fi
-      - name: Which images to release
-        id: images
-        env:
-          EVENT: ${{ github.event_name }}
-          CHOICE: ${{ github.event.inputs.images || 'changed' }}
-          PR_IMAGE: ${{ steps.files.outputs.image }}
-        run: |
-          set -euo pipefail
-          website=false crews=false lab=false
-          declare -A repo=([website]=ghcr.io/mrjithendar/moks-cms [crews]=ghcr.io/mrjithendar/moks-cms-runner [lab]=ghcr.io/mrjithendar/moks-cms-lab)
-          declare -A why=()
-          if [[ "$EVENT" == pull_request && "$PR_IMAGE" != true ]]; then
-            why[website]="the pull request changes no image"; why[crews]="${why[website]}"; why[lab]="${why[website]}"
-          else
-            for name in website crews lab; do
-              build=false
-              case "$CHOICE" in
-                all|"$name") build=true why[$name]="asked for (manual run: $CHOICE)" ;;
-                both)
-                  if [[ "$name" == website || "$name" == crews ]]; then build=true why[$name]="asked for (manual run: $CHOICE)"
-                  else why[$name]="not asked for (manual run: $CHOICE)"; fi ;;
-                website|crews|lab) why[$name]="not asked for (manual run: $CHOICE)" ;;
-                *)
-                  sha="$(scripts/published-sha.sh "${repo[$name]}")"
-                  if [[ -z "$sha" ]] || ! git cat-file -e "$sha^{commit}" 2>/dev/null; then
-                    build=true why[$name]="the commit of ${repo[$name]}:latest is unknown (${sha:-unreadable})"
-                  elif git diff --name-only "$sha" "$RELEASE_SHA" | node scripts/changed-images.mjs | grep -qx "$name=true"; then
-                    build=true why[$name]="changed since its :latest (${sha:0:7})"
-                  else
-                    why[$name]="unchanged since its :latest (${sha:0:7})"
-                  fi ;;
-              esac
-              if [[ "$name" == website ]]; then website=$build; elif [[ "$name" == crews ]]; then crews=$build; else lab=$build; fi
-            done
-          fi
-          image=false; [[ "$website" == true || "$crews" == true || "$lab" == true ]] && image=true
-          printf 'website=%s\ncrews=%s\nlab=%s\nimage=%s\n' "$website" "$crews" "$lab" "$image" | tee -a "$GITHUB_OUTPUT"
-          {
-            echo "### Images (commit \`${RELEASE_SHA:0:7}\`)"
-            echo
-            echo "- website (moks-cms): **$([[ $website == true ]] && echo release || echo skip)**: ${why[website]}"
-            echo "- crews (moks-cms-runner): **$([[ $crews == true ]] && echo release || echo skip)**: ${why[crews]}"
-            echo "- lab (moks-cms-lab): **$([[ $lab == true ]] && echo release || echo skip)**: ${why[lab]}"
-          } >> "$GITHUB_STEP_SUMMARY"
 
   # Parallel release builds: website, crews, and lab build, smoke-test, update BuildKit registry caches, and push
   # their <tag>-<arch> images simultaneously on native arm64 and amd64 runners.
@@ -760,11 +789,46 @@ jobs:
       PR_TAG: ${{ github.event_name == 'workflow_dispatch' && format('manual-{0}', github.run_number) || format('pr-{0}', github.event.pull_request.number) }}
       RELEASE_SHA: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+          ref: ${{ env.RELEASE_SHA }}
+          sparse-checkout: |
+            scripts/published-sha.sh
+            scripts/release-guard.py
+          sparse-checkout-cone-mode: false
+      # D-362: :latest only ever moves forward along the default branch. The run is the only release in progress (the
+      # workflow's release group), so nothing moves :latest between this check and the move below.
+      - name: May :latest move to this commit? (never to an older one)
+        id: latest
+        run: |
+          set -euo pipefail
+          declare -A repo=([website]="$REGISTRY_IMAGE" [crews]="$RUNNER_IMAGE" [lab]="$LAB_IMAGE")
+          declare -A built=([website]="$WEBSITE" [crews]="$CREWS" [lab]="$LAB")
+          { echo "### :latest (commit \`${RELEASE_SHA:0:7}\`)"; echo; } >> "$GITHUB_STEP_SUMMARY"
+          for name in website crews lab; do
+            move=false
+            if [[ "${built[$name]}" == true ]]; then
+              live="$(scripts/published-sha.sh "${repo[$name]}")"
+              out="$(python3 scripts/release-guard.py publish --release "$RELEASE_SHA" --live "$live")"
+              move="$(sed -n 's/^publish=//p' <<<"$out")"
+              reason="$(sed -n 's/^reason=//p' <<<"$out")"
+              echo "- $name (${repo[$name]}): $reason" >> "$GITHUB_STEP_SUMMARY"
+              [[ "$move" == true ]] || echo "::warning::${repo[$name]}: $reason"
+            fi
+            echo "$name=$move" >> "$GITHUB_OUTPUT"
+          done
       - name: Log in to GitHub's container registry
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
       - name: Join both architectures under the release tags
+        env:
+          LATEST_WEBSITE: ${{ steps.latest.outputs.website }}
+          LATEST_CREWS: ${{ steps.latest.outputs.crews }}
+          LATEST_LAB: ${{ steps.latest.outputs.lab }}
         run: |
           set -euo pipefail
           pids=()
@@ -772,30 +836,37 @@ jobs:
             (
               docker buildx imagetools create -t "$RUNNER_IMAGE:$PR_TAG" -t "$RUNNER_IMAGE:sha-$RELEASE_SHA" \
                 "$RUNNER_IMAGE:$PR_TAG-arm64" "$RUNNER_IMAGE:$PR_TAG-amd64"
-              docker buildx imagetools create -t "$RUNNER_IMAGE:latest" "$RUNNER_IMAGE:$PR_TAG"
+              [[ "$LATEST_CREWS" != true ]] || docker buildx imagetools create -t "$RUNNER_IMAGE:latest" "$RUNNER_IMAGE:$PR_TAG"
             ) & pids+=($!)
           fi
           if [[ "$LAB" == true ]]; then
             (
               docker buildx imagetools create -t "$LAB_IMAGE:$PR_TAG" "$LAB_IMAGE:$PR_TAG-arm64" "$LAB_IMAGE:$PR_TAG-amd64"
-              docker buildx imagetools create -t "$LAB_IMAGE:latest" "$LAB_IMAGE:$PR_TAG"
+              [[ "$LATEST_LAB" != true ]] || docker buildx imagetools create -t "$LAB_IMAGE:latest" "$LAB_IMAGE:$PR_TAG"
             ) & pids+=($!)
           fi
           if [[ "$WEBSITE" == true ]]; then
             (
               docker buildx imagetools create -t "$REGISTRY_IMAGE:$PR_TAG" "$REGISTRY_IMAGE:$PR_TAG-arm64" "$REGISTRY_IMAGE:$PR_TAG-amd64"
-              docker buildx imagetools create -t "$REGISTRY_IMAGE:latest" "$REGISTRY_IMAGE:$PR_TAG"
+              [[ "$LATEST_WEBSITE" != true ]] || docker buildx imagetools create -t "$REGISTRY_IMAGE:latest" "$REGISTRY_IMAGE:$PR_TAG"
             ) & pids+=($!)
           fi
           for pid in "${pids[@]}"; do wait "$pid"; done
       - name: Check that every tag holds both architectures
+        env:
+          LATEST_WEBSITE: ${{ steps.latest.outputs.website }}
+          LATEST_CREWS: ${{ steps.latest.outputs.crews }}
+          LATEST_LAB: ${{ steps.latest.outputs.lab }}
         run: |
           set -euo pipefail
           failed=0
           refs=()
-          [[ "$WEBSITE" != true ]] || refs+=("$REGISTRY_IMAGE:$PR_TAG" "$REGISTRY_IMAGE:latest")
-          [[ "$CREWS" != true ]] || refs+=("$RUNNER_IMAGE:$PR_TAG" "$RUNNER_IMAGE:sha-$RELEASE_SHA" "$RUNNER_IMAGE:latest")
-          [[ "$LAB" != true ]] || refs+=("$LAB_IMAGE:$PR_TAG" "$LAB_IMAGE:latest")
+          [[ "$WEBSITE" != true ]] || refs+=("$REGISTRY_IMAGE:$PR_TAG")
+          [[ "$CREWS" != true ]] || refs+=("$RUNNER_IMAGE:$PR_TAG" "$RUNNER_IMAGE:sha-$RELEASE_SHA")
+          [[ "$LAB" != true ]] || refs+=("$LAB_IMAGE:$PR_TAG")
+          [[ "$LATEST_WEBSITE" != true ]] || refs+=("$REGISTRY_IMAGE:latest")
+          [[ "$LATEST_CREWS" != true ]] || refs+=("$RUNNER_IMAGE:latest")
+          [[ "$LATEST_LAB" != true ]] || refs+=("$LAB_IMAGE:latest")
           for ref in "${refs[@]}"; do
             platforms="$(docker buildx imagetools inspect --format '{{json .Manifest}}' "$ref" |
               jq -r '[.manifests[]?.platform | select(. != null and .os != "unknown") | "\(.os)/\(.architecture)"] | sort | join(" ")')"
@@ -807,6 +878,10 @@ jobs:
           done
           exit "$failed"
       - name: Record image
+        env:
+          LATEST_WEBSITE: ${{ steps.latest.outputs.website }}
+          LATEST_CREWS: ${{ steps.latest.outputs.crews }}
+          LATEST_LAB: ${{ steps.latest.outputs.lab }}
         run: |
           set -euo pipefail
           digest() { docker buildx imagetools inspect --format '{{json .Manifest}}' "$1" | jq -r .digest; }
@@ -815,17 +890,17 @@ jobs:
             echo
             if [[ "$PR_TAG" == pr-* ]]; then source="pull request #${PR_TAG#pr-}"; else source="manual run #${PR_TAG#manual-}"; fi
             if [[ "$WEBSITE" == true ]]; then
-              echo "- Website: \`$REGISTRY_IMAGE:$PR_TAG\` and \`:latest\` ($source, commit \`$RELEASE_SHA\`), linux/arm64 + linux/amd64, digest \`$REGISTRY_IMAGE@$(digest "$REGISTRY_IMAGE:$PR_TAG")\`"
+              echo "- Website: \`$REGISTRY_IMAGE:$PR_TAG\`$([[ $LATEST_WEBSITE == true ]] && echo " and \`:latest\`" || echo " (\`:latest\` not moved, see :latest above)") ($source, commit \`$RELEASE_SHA\`), linux/arm64 + linux/amd64, digest \`$REGISTRY_IMAGE@$(digest "$REGISTRY_IMAGE:$PR_TAG")\`"
             else
               echo "- Website: not built (unchanged); its \`:latest\` stays as it was."
             fi
             if [[ "$CREWS" == true ]]; then
-              echo "- Crews: \`$RUNNER_IMAGE:$PR_TAG\`, \`:sha-$RELEASE_SHA\` and \`:latest\`, digest \`$RUNNER_IMAGE@$(digest "$RUNNER_IMAGE:$PR_TAG")\`"
+              echo "- Crews: \`$RUNNER_IMAGE:$PR_TAG\` and \`:sha-$RELEASE_SHA\`$([[ $LATEST_CREWS == true ]] && echo " and \`:latest\`" || echo " (\`:latest\` not moved, see :latest above)"), digest \`$RUNNER_IMAGE@$(digest "$RUNNER_IMAGE:$PR_TAG")\`"
             else
               echo "- Crews: not built (unchanged); its \`:latest\` stays as it was."
             fi
             if [[ "$LAB" == true ]]; then
-              echo "- Lab: \`$LAB_IMAGE:$PR_TAG\` and \`:latest\`, digest \`$LAB_IMAGE@$(digest "$LAB_IMAGE:$PR_TAG")\`"
+              echo "- Lab: \`$LAB_IMAGE:$PR_TAG\`$([[ $LATEST_LAB == true ]] && echo " and \`:latest\`" || echo " (\`:latest\` not moved, see :latest above)"), digest \`$LAB_IMAGE@$(digest "$LAB_IMAGE:$PR_TAG")\`"
             else
               echo "- Lab: not built (unchanged); its \`:latest\` stays as it was."
             fi
@@ -859,7 +934,7 @@ jobs:
   # Kubernetes rolls the pods by the workload's own strategy (jithendar: a new pod ready before an old one goes). A
   # workload already running that digest, and one running neither image (the practice executor), keeps its pods. The
   # web app goes first and must be ready before the agent moves: it applies the migrations the agent needs.
-  # Both images are resolved from :latest every time, whichever this release built: concurrency replaces a waiting job
+  # Every image is resolved from :latest, which publish only moves forward (D-362), whichever this release built: concurrency replaces a waiting job
   # with a newer one, and the newer one must still bring the image the older one was for. The lab image's run pods are
   # made per run, but deploy/lab-tool-cache (the tool cache and package mirrors, jithendar.com
   # kubernetes/seo-agent-45-lab-tool-cache.yaml) runs it too: it goes last, pinned like the others, so cache fixes go

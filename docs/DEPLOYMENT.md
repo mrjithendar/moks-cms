@@ -92,6 +92,12 @@ access log's `ip` field shows the decision: after a deploy, check that it is you
 
 Merge a pull request into `master`. CI's `release` jobs build `linux/arm64` and `linux/amd64` (one native runner each) with `GIT_SHA` baked in, and `publish` joins them under `moks-cms:pr-<number>` and `:latest`. Job `rollout` (D-167) then reads what `moks-cms:latest` and `moks-cms-runner:latest` are by digest, lists the Deployments, StatefulSets and DaemonSets in namespace `jithendar` from the cluster, and sets the containers that run either image to `<image>@sha256:<digest>` with `kubectl set image` (`scripts/rollout-update.py`): a rolling update, one new pod ready before an old one goes. The web app goes first and must be ready before the agent moves (it applies the migrations). A workload whose pods already run that digest, and one running neither image (the practice executor), is not touched. Nothing else to do. `kubectl -n jithendar get deploy -o wide` shows the digest that is live; `kubectl -n jithendar rollout undo deploy/jithendar-com` goes back one release. A pod that restarts later gets the same image again, whatever has been pushed since. jithendar.com's own deploy applies its manifests (`:latest`) and restarts everything, as before.
 
+**Only the newest commit is released (D-362).** Releases run one at a time (concurrency group
+`moks-cms-release-jithendar`); a newer merge waiting replaces an older one. A release whose merge commit is no longer the
+newest commit of `master` builds nothing, because the newer merge's release carries it, and every release builds each
+image whose code changed since its `:latest`, even after a merge that changes no image. `publish` moves `:latest` only
+forward along `master` (`scripts/release-guard.py`): a `:latest` that holds a newer commit is kept and the job warns.
+
 **Lint and tests on a release.** They run on the pull request, one stage at a time: `check`, then `test` in two
 shards, then the `image` build (at most two runner pods at once; the mk4 workers are small, see the top of
 `ci-moks-cms.yml`). The release skips them only when job `scope` finds, through the Actions API, that the pull
