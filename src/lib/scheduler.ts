@@ -54,6 +54,17 @@ export async function workerTick(now = new Date()) {
   await calendarSyncTick();
   await llmSpendTick(now);
   await agentHealthTick(now);
+  await dispatcherHealthTick(now);
+}
+
+/** Phase 15 (D-356): an email when enabled schedules stop being started by the dispatcher, or a schedule cannot start its flow. */
+async function dispatcherHealthTick(now: Date) {
+  try {
+    const { dispatcherAlertTick } = await import("./seo-agent/dispatcher-alert");
+    await dispatcherAlertTick(now);
+  } catch (error) {
+    log.warn("schedule dispatch check failed", { operation: "dispatcher_alert", err: error });
+  }
 }
 
 /** Phase 02 (G-RUN-7): an email when the SEO agent stays down and the site falls back to the legacy path, and when it is back. */

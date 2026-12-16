@@ -9,7 +9,7 @@ How the names were found: every `process.env.X`, `env.X` / `env?.X` / `e.X` on a
 `process.env[name]` (runtime-settings.ts field table, integrations.ts `${PREFIX}_CLIENT_ID`), `get("X")` in
 video-destinations.ts, and every `env: "X"` field in `src/lib/runtime-settings.ts`, in `src/`, `cache-handler.mjs`,
 `next.config.ts` (none), `src/instrumentation.ts`, plus `scripts/use-site.mjs` (runs before dev/build) and the Dockerfile.
-Tests (`*.test.ts[x]`) excluded. 153 names are read by the web app's code, plus 4 named in `.env.example` that only a
+Tests (`*.test.ts[x]`) excluded. 154 names are read by the web app's code, plus 4 named in `.env.example` that only a
 library or a build script reads (AWS_*, SITE, SITE_DIR) = 157 rows.
 
 ## Legend
@@ -196,6 +196,7 @@ library or a build script reads (AWS_*, SITE, SITE_DIR) = 157 rows.
 | LITELLM_PRACTICE_API_KEY | The Practice tutor's own LiteLLM key (its own budget) | the web key | None | src/lib/llm-gateway.ts | Secret jithendar-com-env (issue-litellm-keys.sh) | restart |
 | LITELLM_MODEL_DEFAULT / LITELLM_MODEL_FAST / LITELLM_MODEL_PRACTICE | The aliases asked for (drafting and crews / classifying, Ask, enrichment / the tutor) | cms-claude-sonnet-latest / ops-claude-haiku-latest / the fast alias | None | src/lib/llm-gateway.ts; seo-agent/app/config.py | Deployment env | restart |
 | LITELLM_UI_URL | Link to LiteLLM's Admin UI on the LLM settings page | none = no link | None | src/app/admin/(growth)/automation/sections/llm.tsx | Deployment env | restart |
+| BACKUP_ALERT_MAX_AGE_HOURS | Hours without a completed backup before the backup health check emails the editorial alert recipients, 1 to 1440 (D-357) | 36 daily, 180 weekly | None | src/lib/backup/health.ts | not set | restart |
 | LLM_SPEND_ALERT_THRESHOLDS | Fractions of a LiteLLM budget's maximum at which the spend check emails the editorial alert recipients, comma-separated (D-345) | 0.8,0.9,0.95,1 | None | src/lib/seo-agent/llm-spend-alert.ts | not set | restart |
 | OPENAI_API_KEY | OpenAI key: SEO LLM (openai), AI visibility ChatGPT, practice tutor | none | Store: SEO LLM sealed key wins (settings.ts:438-440); practice AI key wins (practice/settings.ts:95-96); AI visibility env only (ai-visibility.ts:97) | src/lib/seo-intel/settings.ts:439; ai-visibility.ts:150; practice/settings.ts:96 | Secret env (set-ai-visibility-config.sh:20, optional) | restart (admin keys: live) |
 | GEMINI_API_KEY | Gemini key: editor images/video, SEO LLM (gemini), AI visibility Gemini, practice tutor | none | INT for images/video (integrations.ts:148-153); Store for SEO LLM and practice (as above); AI visibility env only | src/lib/gemini.ts:59; seo-intel/settings.ts:439; ai-visibility.ts:101; practice/settings.ts:96 | Secret env (set-media-config.sh:32 and set-ai-visibility-config.sh:20: two scripts write the same key) | restart (admin: live) |

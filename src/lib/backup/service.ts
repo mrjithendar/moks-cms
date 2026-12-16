@@ -581,12 +581,19 @@ export async function backupScheduleTick(now = new Date()): Promise<string | nul
   return runId;
 }
 
-/** One tick of the backup loop (lib/scheduler.ts): the schedule, then at most one backup job. */
+/** One tick of the backup loop (lib/scheduler.ts): the schedule, backup health (lost runs, alerts), then at most one backup job. */
 export async function backupWorkerTick(now = new Date()) {
   try {
     await backupScheduleTick(now);
   } catch (error) {
     log.warn("backup schedule tick failed", { operation: "backup_schedule", err: error });
+  }
+  // Before the job: a backup job runs for minutes on this replica, and the round must not wait for it (Phase 15, D-357).
+  try {
+    const { backupHealthTick } = await import("./health");
+    await backupHealthTick(now);
+  } catch (error) {
+    log.warn("backup health check failed", { operation: "backup_health", err: error });
   }
   const { runDueJobs } = await import("../jobs");
   await runDueJobs({ [BACKUP_JOB]: backupJobHandler }, now, 1, { kinds: [BACKUP_JOB] });
