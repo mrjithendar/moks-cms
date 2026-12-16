@@ -25,7 +25,9 @@
     "check:content": "vitest run tests/editor-workflow.test.ts -t \"content fidelity\"",
     "push-post": "tsx scripts/push-post.ts",
     "docs:index": "node scripts/docs-index.mjs",
-    "docs:check": "node scripts/check-doc-ids.mjs"
+    "docs:check": "node scripts/check-doc-ids.mjs",
+    "e2e": "playwright test",
+    "e2e:ci": "scripts/e2e-ci.sh"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.1189.0",
