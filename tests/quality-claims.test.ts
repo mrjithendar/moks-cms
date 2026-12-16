@@ -1,0 +1,347 @@
+import fs from "node:fs";
+import path from "node:path";
+import { sql } from "drizzle-orm";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { schema, setDbForTests, type Db } from "@/db";
+import { rowsOf } from "@/db/rows";
+import { fakeR2 } from "./fake-r2";
+import { freshDb } from "./db-helpers";
+
+vi.mock("server-only", () => ({}));
+vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
+vi.mock("next/cache", () => ({ revalidatePath: () => {}, revalidateTag: () => {} }));
+const r2 = fakeR2();
+vi.mock("@/lib/storage", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/storage")>()), ...r2 }));
+
+const claims = await import("@/lib/editorial/quality/claims");
+const checks = await import("@/lib/editorial/quality/checks");
+const store = await import("@/lib/editorial/quality/store");
+const service = await import("@/lib/editorial/quality/service");
+const review = await import("@/lib/editorial/quality/claim-review");
+const { approvalBlockers } = await import("@/lib/editorial/quality/gate");
+const { getQualityReport, qualitySummaryForPost } = await import("@/lib/editorial/quality/report");
+const cal = await import("@/lib/seo-intel/calendar");
+
+type Ctx = import("@/lib/editorial/quality/claims").ClaimContext;
+type Evidence = import("@/lib/editorial/quality/types").EvidenceItem;
+type Stored = import("@/lib/editorial/quality/types").StoredCheck;
+type Result = import("@/lib/editorial/quality/types").CheckResult;
+
+/**
+ * Phase 11 (D-350): claim-to-evidence. Every material factual claim of an article is matched against the evidence on
+ * record (research quotes, retrieved source excerpts, Lab output, the author's notes), classified, and — in an article
+ * the crew wrote — holds approval until it is backed, fixed or accepted by a person. A model's opinion is never evidence.
+ */
+
+const ev = (over: Partial<Evidence> = {}): Evidence => ({ kind: "research", ref: "research:1", text: "", url: "https://example.org/a", version: null, stale: false, versionMismatch: false, retrievedAt: null, ...over });
+const ctx = (over: Partial<Ctx> = {}): Ctx => ({ aiDrafted: true, evidence: [], unverified: [], reviews: {}, ...over });
+const one = (body: string, c: Ctx) => {
+  const out = claims.evaluateClaims(body, c);
+  expect(out).toHaveLength(1);
+  return out[0]!;
+};
+
+describe("the claim patterns shared with the writing check", () => {
+  it("match the fixture the Python tests read too", () => {
+    const fixture = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../seo-agent/tests/fixtures/claim_patterns.json"), "utf8")) as { cases: { text: string; first_person: boolean; production: boolean; number: boolean }[] };
+    expect(fixture.cases.length).toBeGreaterThanOrEqual(10);
+    for (const c of fixture.cases) {
+      expect([c.text, claims.FIRST_PERSON.test(c.text)]).toEqual([c.text, c.first_person]);
+      expect([c.text, claims.PRODUCTION.test(c.text)]).toEqual([c.text, c.production]);
+      expect([c.text, claims.NUMBER_CLAIMS.test(c.text)]).toEqual([c.text, c.number]);
+    }
+  });
+});
+
+describe("claim extraction", () => {
+  it("finds figures, versions, dates, production and first-hand claims in prose, with their section, and skips code, tables and plain steps", () => {
+    const body = [
+      "Intro without a claim, just context for the reader.",
+      "",
+      "## Results",
+      "",
+      "Cold starts dropped by 40% after the change. Create a Gateway first and then the routes.",
+      "",
+      "- Kubernetes 1.29 removed the old flag.",
+      "",
+      "```bash",
+      "echo 'this is 99% fast and released in 2020'",
+      "```",
+      "",
+      "| tool | speed |",
+      "| a | 50% |",
+      "",
+      "## Background",
+      "",
+      "The project was released in 2019 and is used in production by large teams. We migrated three clusters to it.",
+    ].join("\n");
+    const out = claims.extractClaims(body);
+    expect(out.map((c) => [c.section, c.kinds])).toEqual([
+      ["Results", ["number"]],
+      ["Results", ["version"]],
+      ["Background", ["date", "production"]],
+      ["Background", ["first_hand"]],
+    ]);
+    expect(out.map((c) => c.position)).toEqual([0, 1, 2, 3]);
+    // The key is the normalised sentence: formatting does not change it, a word does.
+    expect(claims.claimKeyOf("Cold starts dropped by **40%**.")).toBe(claims.claimKeyOf("cold  starts dropped by 40%."));
+    expect(claims.claimKeyOf("Cold starts dropped by 40%.")).not.toBe(claims.claimKeyOf("Cold starts dropped by 45%."));
+  });
+
+  it("marks opinions as not material", () => {
+    const [c] = claims.extractClaims("I think it is about 30% easier to read than the old config.");
+    expect(c).toMatchObject({ opinion: true, material: false });
+    expect(one("I think it is about 30% easier to read than the old config.", ctx()).verdict).toBe("opinion");
+  });
+});
+
+describe("verdicts (deterministic: evidence text, never a model's word)", () => {
+  const BODY = "Cold starts dropped by 40% after enabling the cache.";
+
+  it("supported: the evidence states it with the same figures", () => {
+    const c = one(BODY, ctx({ evidence: [ev({ text: "Enabling the cache, cold starts dropped by 40% in the benchmark." })] }));
+    expect(c).toMatchObject({ verdict: "supported", confidence: "medium", method: "research", blocking: false, sourceUrl: "https://example.org/a" });
+    expect(c.evidence?.kind).toBe("research");
+    // A retrieved excerpt or Lab output is stronger evidence than the research brief's quote.
+    expect(one(BODY, ctx({ evidence: [ev({ kind: "excerpt", text: "cold starts dropped by 40% after enabling the cache" })] })).confidence).toBe("high");
+  });
+
+  it("contradicted: the same statement with other figures (low confidence: a person confirms)", () => {
+    const c = one(BODY, ctx({ evidence: [ev({ text: "Cold starts dropped by 15% after enabling the cache." })] }));
+    expect(c).toMatchObject({ verdict: "contradicted", confidence: "low", blocking: true });
+  });
+
+  it("unsupported: nothing states it, or the research flagged it as not verified", () => {
+    expect(one(BODY, ctx())).toMatchObject({ verdict: "unsupported", method: "no_evidence", blocking: true });
+    expect(one(BODY, ctx({ unverified: ["Cold starts dropped by 40% after enabling the cache"] }))).toMatchObject({ verdict: "unsupported", method: "research_unverified" });
+  });
+
+  it("outdated: the evidence names a newer version of the same product, or the source is stale", () => {
+    const c = one("Kubernetes 1.27 adds the sidecar containers feature.", ctx({ evidence: [ev({ text: "Kubernetes 1.29 adds the sidecar containers feature as beta." })] }));
+    expect(c).toMatchObject({ verdict: "outdated", method: "version_compare", applicableVersion: "kubernetes 1.27" });
+    expect(one(BODY, ctx({ evidence: [ev({ text: "cold starts dropped by 40% after enabling the cache", stale: true })] })).verdict).toBe("outdated");
+  });
+
+  it("requires human review: first-hand statements and unretrieved citations in an article a person wrote", () => {
+    const human = ctx({ aiDrafted: false });
+    expect(one("We migrated three clusters to Gateway API last spring.", human)).toMatchObject({ verdict: "needs_review", blocking: false });
+    expect(one(BODY, human)).toMatchObject({ verdict: "needs_review", blocking: false });
+    expect(one(`${BODY.slice(0, -1)} ([report](https://example.org/r)).`, ctx())).toMatchObject({ verdict: "needs_review", method: "cited_not_retrieved", sourceUrl: "https://example.org/r" });
+  });
+
+  it("a first-hand claim in a crew draft needs Lab output or the author's notes, not research", () => {
+    const text = "We benchmarked the proxy at 5,000 requests per second.";
+    expect(one(text, ctx({ evidence: [ev({ text: "The proxy handles 5,000 requests per second in benchmarks." })] })).verdict).toBe("unsupported");
+    expect(one(text, ctx({ evidence: [ev({ kind: "author_notes", ref: "brief:notes", text: "I benchmarked the proxy at 5,000 requests per second on one node." })] }))).toMatchObject({ verdict: "supported", method: "author_notes" });
+    expect(one(text, ctx({ evidence: [ev({ kind: "lab", ref: "lab:1", text: "$ bench proxy\nproxy: 5,000 requests per second" })] }))).toMatchObject({ verdict: "supported", confidence: "high" });
+  });
+
+  it("a person's decision: accepting unblocks, rejecting always blocks", () => {
+    const key = claims.claimKeyOf(BODY);
+    const at = "2027-06-15T00:00:00Z";
+    expect(one(BODY, ctx({ reviews: { [key]: { decision: "accepted", by: "a@example.com", at, note: null } } })).blocking).toBe(false);
+    expect(one(BODY, ctx({ aiDrafted: false, reviews: { [key]: { decision: "rejected", by: "a@example.com", at, note: "Wrong figure" } } })).blocking).toBe(true);
+  });
+});
+
+// --- checks -----------------------------------------------------------------------------------------------------------
+
+/** Minimal facts for the evidence checks: each test sets what it needs. */
+function facts(over: Partial<import("@/lib/editorial/quality/checks").QualityFacts> & { body?: string; aiDrafted?: boolean } = {}) {
+  const { body = "Create a Gateway, then one HTTPRoute per Ingress rule.", aiDrafted = true, ...rest } = over;
+  return {
+    now: new Date("2027-06-15T04:30:00Z"),
+    post: { id: "p1", collection: "blog", slug: "s", path: "/blog/s", url: "https://example.com/blog/s", title: "T", description: "D", body, category: "k", tags: [], contentType: "article", seoTitle: null, seoDescription: null, focusKeyphrase: null, canonicalUrl: null, featuredImage: null, socialImage: null, socialTitle: null, socialDescription: null, customJsonLd: null, noindex: false, sources: [{ title: "Docs", url: "https://gateway-api.sigs.k8s.io/" }], status: "draft", version: 1, publishedAt: null, updatedAt: null },
+    calendar: null,
+    draft: aiDrafted ? { id: "d1", calendarId: "c1", flags: [], sources: ["https://gateway-api.sigs.k8s.io/"], kind: "new_article" } : null,
+    research: null,
+    topic: null,
+    topicGateOn: false,
+    images: [],
+    requested: [],
+    duplicates: [],
+    similar: null,
+    internalLinks: [],
+    cannibalization: [],
+    siblings: { sameTopic: [], samePost: [], sameTitle: [] },
+    publishIssues: [],
+    outline: false,
+    customJsonLdError: null,
+    aiLabelsOn: true,
+    earlierApproval: null,
+    settings: { enabled: true, images: { minWidth: null, minHeight: null, maxBytes: null }, duplicateSimilarity: null },
+    claimContext: ctx({ aiDrafted }),
+    researchSources: [],
+    ...rest,
+  } as unknown as import("@/lib/editorial/quality/checks").QualityFacts;
+}
+const status = (results: Result[], id: string) => results.find((r) => r.checkId === id)?.status;
+const stored = (results: Result[]) => results.map((r) => ({ ...r, ...checks.CHECK_BY_ID.get(r.checkId)! })) as unknown as Stored[];
+
+describe("the Phase 11 checks", () => {
+  it("claim evidence: fails on an unbacked claim in a crew draft, warns in a person's article, passes with no claim", () => {
+    const body = "Cold starts dropped by 40% after enabling the cache.";
+    expect(status(checks.ruleChecks(facts({ body })), "claim_evidence")).toBe("failed");
+    expect(status(checks.ruleChecks(facts({ body, aiDrafted: false })), "claim_evidence")).toBe("warning");
+    expect(status(checks.ruleChecks(facts()), "claim_evidence")).toBe("skipped");
+    const backed = facts({ body, claimContext: ctx({ evidence: [ev({ text: "Cold starts dropped by 40% after enabling the cache." })] }) });
+    expect(status(checks.ruleChecks(backed), "claim_evidence")).toBe("passed");
+  });
+
+  it("citation validity: a made-up or malformed link in a crew draft fails; another page of a known source warns", () => {
+    expect(status(checks.ruleChecks(facts({ body: "Read the [docs](https://gateway-api.sigs.k8s.io/) first." })), "citation_validity")).toBe("passed");
+    expect(status(checks.ruleChecks(facts({ body: "Read the [guide](https://gateway-api.sigs.k8s.io/guides/) first." })), "citation_validity")).toBe("warning");
+    expect(status(checks.ruleChecks(facts({ body: "Read the [guide](https://totally-made-up-docs.io/guide) first." })), "citation_validity")).toBe("failed");
+    expect(status(checks.ruleChecks(facts({ body: "Read the [guide](https://your-docs/guide) first." })), "citation_validity")).toBe("failed");
+    // A person's own links are only checked for form.
+    expect(status(checks.ruleChecks(facts({ aiDrafted: false, body: "Read the [guide](https://totally-made-up-docs.io/guide) first." })), "citation_validity")).toBe("passed");
+  });
+
+  it("execution evidence: a verify-marked block with no Lab run is unverified", () => {
+    const body = "Run it:\n\n```bash verify=\"sandbox\"\nkubectl get gateways\n```\n";
+    expect(status(checks.ruleChecks(facts({ body })), "execution_evidence")).toBe("unverified");
+    expect(status(checks.ruleChecks(facts({ body: "Run `kubectl get gateways`." })), "execution_evidence")).toBe("skipped");
+  });
+
+  it("accessibility and references: vague link text and a footnote with no note warn", () => {
+    expect(status(checks.ruleChecks(facts({ body: "Details are [here](/blog/x)." })), "accessibility")).toBe("warning");
+    expect(status(checks.ruleChecks(facts({ body: "A claim with a note.[^1]" })), "references")).toBe("warning");
+  });
+
+  it("critical blockers outrank the score: a high score still has its blocker", () => {
+    const results = checks.ruleChecks(facts({ body: "Cold starts dropped by 40% after enabling the cache." }));
+    const s = stored(results);
+    const blockers = checks.criticalBlockers(s);
+    expect(blockers.map((b) => b.checkId)).toContain("claim_evidence");
+    const score = checks.qualityScore(s)!;
+    expect(score).toBeGreaterThan(0);
+    expect(checks.readinessOf(s).readiness).toBe("blocked");
+    // Only failed counts as critical; an unverified check blocks readiness but is not a critical blocker by itself.
+    expect(checks.criticalBlockers([{ ...s[0]!, checkId: "claim_evidence", status: "unverified" }])).toEqual([]);
+  });
+
+  it("runs of the earlier check version are not blocked by checks added later", () => {
+    const missing = checks.blockingFailures([], "quality-v1").map((f) => f.checkId);
+    expect(missing).not.toContain("claim_evidence");
+    expect(checks.blockingFailures([]).map((f) => f.checkId)).toContain("claim_evidence");
+    expect(checks.qualityScore([])).toBeNull();
+  });
+});
+
+// --- database: stored claims, decisions, approval ------------------------------------------------------------------
+
+const ADMIN = { id: "admin", role: "admin" as const, label: "admin@example.com" };
+const env = { ...process.env };
+let db: Db;
+
+beforeEach(async () => {
+  db = await freshDb();
+  process.env.SEO_ORCHESTRATOR = "crewai";
+  process.env.SEO_AGENT_URL = "http://agent.test";
+  process.env.SEO_AGENT_TOKEN = "test-token";
+  await db.insert(schema.user).values({ id: "admin", name: "Admin", email: "admin@example.com", role: "admin" });
+  await db.insert(schema.authorProfile).values({ userId: "admin", slug: "admin", displayName: "Admin" });
+  // The agents are never reached in these tests: every kickoff is accepted and nothing reports back.
+  vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ run_id: crypto.randomUUID(), status: "queued", existing: false }), { status: 202, headers: { "Content-Type": "application/json" } }));
+});
+
+afterEach(() => {
+  setDbForTests(undefined);
+  process.env = { ...env };
+  vi.unstubAllGlobals();
+});
+
+const CLAIM = "Gateway API cut our p99 latency by 40% in production.";
+
+/** A crew draft whose body makes one unbacked first-hand figure claim. */
+async function crewDraft() {
+  const id = (await cal.createItemWithMeta({ title: "Migrating to Gateway API", category: "kubernetes", targetDate: "2027-07-01", targetTime: "11:00" }, { source: "manual", brief: {} }))!;
+  const { postId } = await cal.createDraftFromItem(id, ADMIN);
+  await db.execute(sql`
+    update post set body = ${`Gateway API replaces most Ingress features.\n\n## Results\n\n${CLAIM} Create one HTTPRoute per Ingress rule.`},
+      sources = ${JSON.stringify([{ title: "Gateway API", url: "https://gateway-api.sigs.k8s.io/" }])}::jsonb
+    where id = ${postId}`);
+  const [p] = rowsOf<{ version: number }>(await db.execute(sql`select version from post where id = ${postId}`));
+  await db.execute(sql`
+    insert into seo_drafts (article_id, collection, kind, trigger, status, base_version, calendar_id, base_snapshot, flags, document)
+    values (${postId}, 'blog', 'new_article', 'calendar', 'applied', ${p!.version}, ${id}, '{}'::jsonb, '[]'::jsonb, '{}'::jsonb)`);
+  return { id, postId: postId as string };
+}
+
+describe("stored claims and a person's decision", () => {
+  it("a check run stores the claims; the claim blocks approval until an admin accepts it, and a rejection needs a note", async () => {
+    const { id, postId } = await crewDraft();
+    await service.startQualityRun({ calendarId: id, postId }, { trigger: "manual", actor: ADMIN, db });
+    const run = (await store.latestRun(db, { calendarId: id }))!;
+
+    const page = await review.listClaims(id, {}, db);
+    expect(page).toMatchObject({ runId: run.id, current: true, total: 1, counts: { unsupported: 1, blocking: 1 } });
+    const [c] = page.claims;
+    expect(c).toMatchObject({ claim: CLAIM, section: "Results", verdict: "unsupported", blocking: true, kinds: ["number"] });
+    expect((await review.listClaims(id, { verdict: "supported" }, db)).claims).toEqual([]);
+    expect((await review.listClaims(id, { verdict: "blocking", limit: 500 }, db)).limit).toBe(100);
+
+    // Approval is refused while the claim blocks, whatever else passed.
+    const blockers = await approvalBlockers({ calendarId: id, postId }, db);
+    expect(blockers.map((b) => b.checkId)).toContain("claim_evidence");
+    const rep = await getQualityReport(id);
+    expect(rep.blockers.map((b) => b.checkId)).toContain("claim_evidence");
+    expect(rep.claims.total).toBe(1);
+    expect(typeof rep.score).toBe("number");
+    expect(await qualitySummaryForPost(postId)).toMatchObject({ calendarId: id, current: true, blockingClaims: 1 });
+
+    // Who may decide, and on what.
+    await expect(review.reviewClaims(id, { id: "bot", role: "admin", label: "automation" }, { claimKeys: [c!.key], decision: "accepted" }, db)).rejects.toMatchObject({ status: 403 });
+    await expect(review.reviewClaims(id, { id: "a2", role: "author", label: "author@example.com" }, { claimKeys: [c!.key], decision: "accepted" }, db)).rejects.toMatchObject({ status: 403 });
+    await expect(review.reviewClaims(id, ADMIN, { claimKeys: ["0".repeat(32)], decision: "accepted" }, db)).rejects.toMatchObject({ status: 409 });
+    await expect(review.reviewClaims(id, ADMIN, { claimKeys: [c!.key], decision: "rejected" }, db)).rejects.toMatchObject({ status: 400 });
+
+    // Accepting: the claim checks are judged again at once, with no model.
+    const accepted = await review.reviewClaims(id, ADMIN, { claimKeys: [c!.key], decision: "accepted" }, db);
+    expect(accepted).toMatchObject({ changed: 1, runId: run.id, blocking: 0 });
+    const after = await review.listClaims(id, {}, db);
+    expect(after.claims[0]).toMatchObject({ blocking: false, review: { decision: "accepted", by: "admin@example.com" } });
+    const claimCheck = (await store.runChecks(db, run.id)).find((x) => x.checkId === "claim_evidence");
+    expect(claimCheck?.status).toBe("passed");
+    expect((await approvalBlockers({ calendarId: id, postId }, db)).map((b) => b.checkId)).not.toContain("claim_evidence");
+    const [audit] = rowsOf<{ action: string }>(await db.execute(sql`select action from audit_log where action = 'seo.calendar.quality_claims' and target = ${id}`));
+    expect(audit).toBeTruthy();
+
+    // Rejecting blocks again; clearing returns to the rules' verdict.
+    expect((await review.reviewClaims(id, ADMIN, { claimKeys: [c!.key], decision: "rejected", note: "Not measured by us" }, db)).blocking).toBe(1);
+    expect((await review.reviewClaims(id, ADMIN, { claimKeys: [c!.key], decision: "clear" }, db)).blocking).toBe(1);
+    expect(rowsOf(await db.execute(sql`select 1 from seo_quality_claim_reviews where post_id = ${postId}`))).toHaveLength(0);
+
+    // A decision is kept by sentence: a new run of the same text keeps it, an edited sentence asks again.
+    await review.reviewClaims(id, ADMIN, { claimKeys: [c!.key], decision: "accepted" }, db);
+    await service.startQualityRun({ calendarId: id, postId }, { trigger: "manual", actor: ADMIN, db });
+    expect((await review.listClaims(id, {}, db)).claims[0]).toMatchObject({ blocking: false, review: { decision: "accepted" } });
+    await db.execute(sql`update post set body = replace(body, '40%', '45%'), saved_at = now() where id = ${postId}`);
+    await service.startQualityRun({ calendarId: id, postId }, { trigger: "manual", actor: ADMIN, db });
+    expect((await review.listClaims(id, {}, db)).claims[0]).toMatchObject({ blocking: true, review: null });
+  });
+
+  it("with Quality review off, an unbacked claim in a crew draft still holds publishing (rules only, nothing written)", async () => {
+    const { id, postId } = await crewDraft();
+    const { publicationEligibility } = await import("@/lib/editorial/eligibility");
+    const elig = await publicationEligibility(id, { mode: "schedule", db });
+    expect(elig.reasons.find((r) => r.message.startsWith("Critical quality failures"))).toMatchObject({ code: "quality_failed", kind: "hold" });
+    expect(rowsOf(await db.execute(sql`select 1 from seo_quality_runs where post_id = ${postId}`))).toHaveLength(0);
+    // The sentence changed to what the evidence supports (here: no figure): nothing critical is left.
+    await db.execute(sql`update post set body = replace(body, ${CLAIM}, 'Gateway API made our routing rules easier to read.'), saved_at = now() where id = ${postId}`);
+    const after = await publicationEligibility(id, { mode: "schedule", db });
+    expect(after.reasons.some((r) => r.message.startsWith("Critical quality failures"))).toBe(false);
+  });
+
+  it("a deleted post removes its claims and decisions", async () => {
+    const { id, postId } = await crewDraft();
+    await service.startQualityRun({ calendarId: id, postId }, { trigger: "manual", actor: ADMIN, db });
+    const [c] = (await review.listClaims(id, {}, db)).claims;
+    await review.reviewClaims(id, ADMIN, { claimKeys: [c!.key], decision: "accepted" }, db);
+    await db.execute(sql`update seo_editorial_calendar set post_id = null where id = ${id}`);
+    await db.execute(sql`delete from seo_drafts where article_id = ${postId}`);
+    await db.execute(sql`delete from post where id = ${postId}`);
+    expect(rowsOf(await db.execute(sql`select 1 from seo_quality_claims where post_id = ${postId}`))).toHaveLength(0);
+    expect(rowsOf(await db.execute(sql`select 1 from seo_quality_claim_reviews where post_id = ${postId}`))).toHaveLength(0);
+  });
+});

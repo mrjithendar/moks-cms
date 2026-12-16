@@ -1,0 +1,20 @@
+{
+  "_comment": "Shared by seo-agent/app/flows/writing.py (FIRST_PERSON, PRODUCTION, NUMBER_CLAIMS) and moks-cms src/lib/editorial/quality/claims.ts (Phase 11, D-350). Both test suites read this file: change a pattern in one place and this file tells you where the other differs.",
+  "cases": [
+    { "text": "In my experience the controller restarts cleanly after an upgrade.", "first_person": true, "production": false, "number": false },
+    { "text": "We migrated three clusters to Gateway API last spring.", "first_person": true, "production": false, "number": false },
+    { "text": "I've tested this on a single-node cluster.", "first_person": true, "production": false, "number": false },
+    { "text": "We run it in production for every tenant.", "first_person": true, "production": false, "number": false },
+    { "text": "Envoy is widely used in production by large platforms.", "first_person": false, "production": true, "number": false },
+    { "text": "The tool is trusted by thousands of companies.", "first_person": false, "production": true, "number": false },
+    { "text": "Fortune 500 leaders rely on it for billing.", "first_person": false, "production": true, "number": false },
+    { "text": "Cold starts dropped by 40% after the change.", "first_person": false, "production": false, "number": true },
+    { "text": "The new parser is 3x faster than the old one.", "first_person": false, "production": false, "number": true },
+    { "text": "p99 latency stays under 250 ms at peak.", "first_person": false, "production": false, "number": true },
+    { "text": "The cluster costs $1,200 a month to run.", "first_person": false, "production": false, "number": true },
+    { "text": "It handles 5,000 requests per second on one node.", "first_person": false, "production": false, "number": true },
+    { "text": "Create a Gateway, then one HTTPRoute per Ingress rule.", "first_person": false, "production": false, "number": false },
+    { "text": "Version 1.2.3 of the chart is on the release page.", "first_person": false, "production": false, "number": false },
+    { "text": "Our team prefers small pull requests.", "first_person": false, "production": false, "number": false }
+  ]
+}

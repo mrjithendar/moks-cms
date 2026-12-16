@@ -30,6 +30,8 @@ export type CheckDef = {
   version: string;
   /** One line for the panel: what the check looks at. */
   about: string;
+  /** The quality version that added the check (absent: since the first). Runs of older versions do not need it. */
+  since?: string;
 };
 
 export type CheckResult = { checkId: string; status: CheckStatus; explanation: string; evidence: Record<string, unknown> };
@@ -94,5 +96,62 @@ export type QualityGate = {
   runId: string | null;
   checkedAt: string | null;
   failures: GateFailure[];
+  /**
+   * Phase 11 (D-350): critical blockers of the latest run of the current version (claims without evidence, invented
+   * citations, failed Lab runs, wrong versions, fact-check errors, no research). They hold even when the gate is off.
+   */
+  critical: GateFailure[];
   approval: { by: string; at: string; runId: string } | null;
+};
+
+// --- Claim-to-evidence (Phase 11, D-350) -----------------------------------------------------------------------------
+
+/** What a material claim's evidence says about it (claims.ts). */
+export const CLAIM_VERDICTS = ["supported", "contradicted", "unsupported", "outdated", "opinion", "needs_review"] as const;
+export type ClaimVerdict = (typeof CLAIM_VERDICTS)[number];
+export const CLAIM_VERDICT_LABELS: Record<ClaimVerdict, string> = {
+  supported: "Supported",
+  contradicted: "Contradicted",
+  unsupported: "Unsupported",
+  outdated: "Outdated",
+  opinion: "Opinion",
+  needs_review: "Requires human review",
+};
+export type ClaimKind = "number" | "version" | "date" | "production" | "first_hand";
+export type ClaimConfidence = "high" | "medium" | "low";
+export const CLAIM_DECISIONS = ["accepted", "rejected"] as const;
+export type ClaimDecision = (typeof CLAIM_DECISIONS)[number];
+
+/** One piece of evidence on record for an article: what a claim is matched against. */
+export type EvidenceItem = {
+  kind: "research" | "excerpt" | "lab" | "author_notes";
+  /** Where it is kept: "research:<claim id>", "evidence:<id>", "lab:<block>", "notes". */
+  ref: string;
+  text: string;
+  url: string | null;
+  version: string | null;
+  stale: boolean;
+  versionMismatch: boolean;
+  retrievedAt: string | null;
+};
+
+export type EvaluatedClaim = {
+  key: string;
+  position: number;
+  section: string | null;
+  claim: string;
+  kinds: ClaimKind[];
+  material: boolean;
+  verdict: ClaimVerdict;
+  confidence: ClaimConfidence;
+  /** How the verdict was reached (lab, excerpt, research, author_notes, version_compare, no_evidence, …). */
+  method: string;
+  reason: string;
+  evidenceRef: string | null;
+  sourceUrl: string | null;
+  applicableVersion: string | null;
+  evidence: { kind: EvidenceItem["kind"]; excerpt: string; overlap: number; retrievedAt: string | null; stale: boolean } | null;
+  review: { decision: ClaimDecision; by: string; at: string; note: string | null } | null;
+  /** It blocks approval (claims.ts claimBlocks). */
+  blocking: boolean;
 };

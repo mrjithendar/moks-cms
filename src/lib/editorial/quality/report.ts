@@ -1,11 +1,11 @@
 import { getDb } from "@/db";
-import { CHECK_BY_ID, CHECKS } from "./checks";
+import { appliesTo, CHECK_BY_ID, CHECKS, criticalBlockers, qualityScore } from "./checks";
 import { loadCalendar, loadPost } from "./facts";
 import { qualityGate } from "./gate";
 import { QualityError, currentHash } from "./service";
 import { getQualitySettings } from "./settings";
-import { recentRuns, runAudits, runChecks } from "./store";
-import { CHECK_CATEGORIES, type QualityGate, type QualityRun, type StoredCheck, type VisualAuditRow } from "./types";
+import { recentRuns, runAudits, runChecks, runClaims } from "./store";
+import { CHECK_CATEGORIES, type ClaimVerdict, type EvaluatedClaim, type GateFailure, type QualityGate, type QualityRun, type StoredCheck, type VisualAuditRow } from "./types";
 
 /** The quality report of one calendar item (Editorial → Pipeline → the item): what the reviewer reads. */
 
@@ -17,6 +17,13 @@ export type QualityReport = {
   /** Every check of the latest run by category, in the catalogue's order. A check not reported yet is listed as pending. */
   categories: { category: StoredCheck["category"]; checks: (StoredCheck | { checkId: string; label: string; category: StoredCheck["category"]; mandatory: boolean; source: StoredCheck["source"]; status: "pending" })[] }[];
   audits: VisualAuditRow[];
+  /**
+   * Phase 11 (D-350): the critical blockers of the latest run (no score overrides them), the score beside them, and the
+   * run's claims (the first page; the rest through GET …/claims).
+   */
+  blockers: GateFailure[];
+  score: number | null;
+  claims: { total: number; counts: Partial<Record<ClaimVerdict | "blocking", number>>; first: EvaluatedClaim[] };
   history: { id: string; startedAt: string; finishedAt: string | null; trigger: QualityRun["trigger"]; status: QualityRun["status"]; readiness: QualityRun["readiness"]; summary: QualityRun["summary"]; approvedBy: string | null; approvedAt: string | null; current: boolean }[];
 };
 
@@ -27,11 +34,11 @@ export async function getQualityReport(calendarId: string): Promise<QualityRepor
   const post = item.post_id ? await loadPost(db, item.post_id) : null;
   const [settings, gate, runs, hash] = await Promise.all([getQualitySettings(db), qualityGate({ calendarId, postId: item.post_id }, db), recentRuns(db, { calendarId }, 10), item.post_id ? currentHash(db, item.post_id) : Promise.resolve(null)]);
   const latest = runs[0] ?? null;
-  const [checks, audits] = latest ? await Promise.all([runChecks(db, latest.id), runAudits(db, latest.id)]) : [[], []];
+  const [checks, audits, claimPage] = latest ? await Promise.all([runChecks(db, latest.id), runAudits(db, latest.id), runClaims(db, latest, { limit: 25 })]) : [[], [], { claims: [], total: 0, counts: {} }];
   const by = new Map(checks.map((c) => [c.checkId, c]));
   const categories = CHECK_CATEGORIES.map((category) => ({
     category,
-    checks: CHECKS.filter((d) => d.category === category).map((d) => by.get(d.id) ?? { checkId: d.id, label: d.label, category: d.category, mandatory: d.mandatory, source: d.source, status: "pending" as const }),
+    checks: CHECKS.filter((d) => d.category === category && appliesTo(d, latest?.version)).map((d) => by.get(d.id) ?? { checkId: d.id, label: d.label, category: d.category, mandatory: d.mandatory, source: d.source, status: "pending" as const }),
   }));
   // A check id the catalogue no longer has (an older version) still shows, at the end of its category.
   for (const c of checks) if (!CHECK_BY_ID.has(c.checkId)) categories.find((x) => x.category === c.category)?.checks.push(c);
@@ -42,6 +49,29 @@ export async function getQualityReport(calendarId: string): Promise<QualityRepor
     run: latest ? { ...latest, current: !!hash && hash === latest.contentHash } : null,
     categories: latest ? categories : [],
     audits,
+    blockers: latest ? criticalBlockers(checks, latest.version) : [],
+    score: latest ? qualityScore(checks) : null,
+    claims: { total: claimPage.total, counts: claimPage.counts, first: claimPage.claims },
     history: runs.map((r) => ({ id: r.id, startedAt: r.startedAt, finishedAt: r.finishedAt, trigger: r.trigger, status: r.status, readiness: r.readiness, summary: r.summary, approvedBy: r.approvedBy, approvedAt: r.approvedAt, current: !!hash && hash === r.contentHash })),
+  };
+}
+
+/** The post editor's line on quality (Phase 11, D-350): the latest check of the post, its critical blockers, score and blocking claims. */
+export type QualitySummary = { calendarId: string | null; current: boolean; readiness: QualityRun["readiness"]; status: QualityRun["status"]; score: number | null; blockers: GateFailure[]; blockingClaims: number; checkedAt: string };
+
+export async function qualitySummaryForPost(postId: string): Promise<QualitySummary | null> {
+  const db = await getDb();
+  const [run] = await recentRuns(db, { postId }, 1);
+  if (!run) return null;
+  const [checks, hash, claims] = await Promise.all([runChecks(db, run.id), currentHash(db, postId), runClaims(db, run, { verdict: "blocking", limit: 1 })]);
+  return {
+    calendarId: run.calendarId,
+    current: !!hash && hash === run.contentHash,
+    readiness: run.readiness,
+    status: run.status,
+    score: qualityScore(checks),
+    blockers: criticalBlockers(checks, run.version),
+    blockingClaims: claims.total,
+    checkedAt: run.startedAt,
   };
 }

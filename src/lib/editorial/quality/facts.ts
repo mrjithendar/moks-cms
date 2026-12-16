@@ -8,6 +8,10 @@ import { OUTLINE_MARKER } from "@/lib/seo-intel/calendar";
 import type { ImageRole } from "./types";
 import { LINKED_BY } from "../calendar-topics";
 import type { ImageFact, PostFacts, QualityFacts, QualitySettings, RequestedImage } from "./checks";
+import { labBlockForFlag, labTranscriptOf, type LabBlock } from "../lab-transcript";
+import { aiDrafted } from "./checks";
+import { claimReviews } from "./store";
+import type { EvidenceItem } from "./types";
 
 /**
  * Article quality validation (D-180): everything the rules look at, read from the database for one post as it is now.
@@ -238,11 +242,8 @@ async function tableExists(db: Db, name: string): Promise<boolean> {
   return !!r?.t;
 }
 
-async function loadResearch(db: Db, calendarId: string): Promise<QualityFacts["research"]> {
-  if (!(await tableExists(db, "public.seo_editorial_research"))) return null;
-  const [row] = rowsOf<{ r: Record<string, unknown> }>(await db.execute(sql`select to_jsonb(x) as r from seo_editorial_research x where x.calendar_id = ${calendarId} order by x.created_at desc limit 1`));
-  if (!row) return null;
-  const r = json<Record<string, unknown>>(row.r);
+function researchFacts(r: Record<string, unknown> | null): QualityFacts["research"] {
+  if (!r) return null;
   const sources = Array.isArray(r.sources) ? r.sources.length : 0;
   const claims = Array.isArray(r.claims) ? (r.claims as { claim?: unknown; verified?: unknown }[]) : [];
   return { status: String(r.status ?? ""), sources, unverifiedClaims: claims.filter((c) => c.verified === false).map((c) => String(c.claim ?? "")).filter(Boolean) };
@@ -258,18 +259,75 @@ async function loadTopic(db: Db, calendarId: string): Promise<QualityFacts["topi
   return { status, overridden: !!validation.override };
 }
 
-async function loadDraft(db: Db, calendarId: string | null, postId: string): Promise<QualityFacts["draft"]> {
-  const [d] = rowsOf<{ id: string; calendar_id: string | null; flags: unknown; document: unknown }>(
+async function loadDraft(db: Db, calendarId: string | null, postId: string): Promise<{ draft: QualityFacts["draft"]; document: Record<string, unknown> | null }> {
+  const [d] = rowsOf<{ id: string; calendar_id: string | null; kind: string; flags: unknown; document: unknown }>(
     await db.execute(sql`
-      select id, calendar_id, flags, document from seo_drafts
+      select id, calendar_id, kind, flags, document from seo_drafts
       where kind in ('new_article', 'git_import') and (${calendarId}::uuid is not null and calendar_id = ${calendarId}::uuid or article_id = ${postId}::uuid)
       order by created_at desc limit 1`),
   );
-  if (!d) return null;
+  if (!d) return { draft: null, document: null };
   const flags = (json<unknown[]>(d.flags) ?? []).filter((x): x is { code: string; severity: string; message: string; resolved?: unknown } => !!x && typeof x === "object");
-  const doc = json<{ sources?: unknown } | null>(d.document) ?? {};
+  const doc = json<Record<string, unknown> | null>(d.document) ?? {};
   const sources = Array.isArray(doc.sources) ? (doc.sources as { url?: unknown }[]).map((s) => String(s?.url ?? "")).filter(Boolean) : [];
-  return { id: String(d.id), calendarId: d.calendar_id ? String(d.calendar_id) : null, flags: flags.map((x) => ({ code: String(x.code ?? ""), severity: String(x.severity ?? ""), message: String(x.message ?? ""), resolved: !!x.resolved })), sources };
+  return {
+    draft: { id: String(d.id), calendarId: d.calendar_id ? String(d.calendar_id) : null, kind: d.kind, flags: flags.map((x) => ({ code: String(x.code ?? ""), severity: String(x.severity ?? ""), message: String(x.message ?? ""), resolved: !!x.resolved })), sources },
+    document: doc,
+  };
+}
+
+const str = (v: unknown) => (typeof v === "string" ? v : "");
+
+/**
+ * Phase 11 (D-350): the evidence on record for an article's claims, read from what earlier steps stored: the research
+ * brief's quoted evidence (claims research marked verified or supported) and the excerpts it retrieved from its
+ * sources (Phase 07, when present), the Lab output of the draft's commands that passed, and the author's notes on the
+ * calendar item. A model's verdict alone is never evidence: only text a source, the Lab or the author gave.
+ */
+export function evidenceOf(input: { research: Record<string, unknown> | null; document: Record<string, unknown> | null; brief: Record<string, unknown> | null }): { evidence: EvidenceItem[]; unverified: string[]; researchSources: string[]; transcript: LabBlock[] } {
+  const evidence: EvidenceItem[] = [];
+  const r = input.research ?? {};
+  const sources = (Array.isArray(r.sources) ? r.sources : []) as Record<string, unknown>[];
+  const sourceBy = new Map(sources.map((x) => [str(x.id), x]));
+  const urlOf = (id: unknown) => str(sourceBy.get(str(id))?.url) || null;
+  const staleOf = (id: unknown) => sourceBy.get(str(id))?.stale === true;
+  const versionOf = (id: unknown) => str(sourceBy.get(str(id))?.version) || null;
+  const claims = (Array.isArray(r.claims) ? r.claims : []) as Record<string, unknown>[];
+  const unverified: string[] = [];
+  for (const c of claims) {
+    const support = str(c.support);
+    const ok = support ? support === "supported" || support === "partial" : c.verified === true;
+    const ids = Array.isArray(c.sourceIds) ? c.sourceIds : Array.isArray(c.citedSourceIds) ? c.citedSourceIds : [];
+    if (!ok) {
+      if (str(c.claim)) unverified.push(str(c.claim));
+      continue;
+    }
+    const quote = str(c.evidence).trim();
+    if (!quote) continue;
+    evidence.push({ kind: "research", ref: `research:${str(c.id) || evidence.length}`, text: quote, url: urlOf(ids[0]), version: versionOf(ids[0]), stale: ids.length > 0 && ids.every(staleOf), versionMismatch: false, retrievedAt: str(sourceBy.get(str(ids[0]))?.accessedAt) || null });
+  }
+  const details = (r.details && typeof r.details === "object" ? r.details : {}) as Record<string, unknown>;
+  const excerpts = (Array.isArray(r.evidence) ? r.evidence : Array.isArray(details.evidence) ? details.evidence : []) as Record<string, unknown>[];
+  for (const e of excerpts) {
+    const status = str(e.status);
+    const text = str(e.excerpt).trim();
+    if (!text || (status && status !== "supported" && status !== "partial")) continue;
+    evidence.push({ kind: "excerpt", ref: `evidence:${str(e.id) || evidence.length}`, text, url: str(e.url) || urlOf(e.sourceId), version: str(e.version) || versionOf(e.sourceId), stale: e.stale === true || staleOf(e.sourceId), versionMismatch: e.versionMismatch === true, retrievedAt: str(e.retrievedAt) || null });
+  }
+  const transcript = labTranscriptOf(input.document);
+  for (const b of transcript) {
+    if (b.outcome !== "passed" || b.timedOut) continue;
+    evidence.push({ kind: "lab", ref: `lab:${b.block}`, text: `${b.command}\n${b.stdout}`, url: null, version: null, stale: false, versionMismatch: false, retrievedAt: null });
+  }
+  const notes = str(input.brief?.authorNotes).trim();
+  if (notes) evidence.push({ kind: "author_notes", ref: "notes", text: notes, url: null, version: null, stale: false, versionMismatch: false, retrievedAt: null });
+  return { evidence, unverified, researchSources: sources.map((x) => str(x.url)).filter(Boolean), transcript };
+}
+
+async function loadResearchRow(db: Db, calendarId: string): Promise<Record<string, unknown> | null> {
+  if (!(await tableExists(db, "public.seo_editorial_research"))) return null;
+  const [row] = rowsOf<{ r: Record<string, unknown> }>(await db.execute(sql`select to_jsonb(x) as r from seo_editorial_research x where x.calendar_id = ${calendarId} order by x.created_at desc limit 1`));
+  return row ? json<Record<string, unknown>>(row.r) : null;
 }
 
 async function loadInternalLinks(db: Db, body: string): Promise<QualityFacts["internalLinks"]> {
@@ -373,12 +431,15 @@ export async function gatherFacts(db: Db, target: { postId: string; calendarId?:
         await db.execute(sql`select approved_by, approved_at from seo_quality_runs where calendar_id = ${calendar.id} and approved_at is not null and content_hash <> ${hash} order by approved_at desc limit 1`),
       )
     : [];
+  const [{ draft, document }, researchRow] = await Promise.all([loadDraft(db, calendar?.id ?? null, post.id), calendar ? loadResearchRow(db, calendar.id) : Promise.resolve(null)]);
+  const ev = evidenceOf({ research: researchRow, document, brief: calendar?.brief ?? null });
+  const resolvedBlocks = (draft?.flags ?? []).filter((x) => x.resolved).map((x) => labBlockForFlag(x.message, ev.transcript)).filter((b): b is number => b !== null);
   const facts: QualityFacts = {
     now,
     post,
     calendar: calendar ? { id: calendar.id, title: calendar.title, status: calendar.status, pipelineState: calendar.pipeline_state, targetDate: calendar.target_date, postId: calendar.post_id } : null,
-    draft: await loadDraft(db, calendar?.id ?? null, post.id),
-    research: calendar ? await loadResearch(db, calendar.id) : null,
+    draft,
+    research: researchFacts(researchRow),
     topic: calendar ? await loadTopic(db, calendar.id) : null,
     topicGateOn: (await getValidationSettings(db)).enabled,
     images,
@@ -394,6 +455,9 @@ export async function gatherFacts(db: Db, target: { postId: string; calendarId?:
     aiLabelsOn: await aiLabels(),
     earlierApproval: earlier ? { by: earlier.approved_by, at: new Date(earlier.approved_at).toISOString() } : null,
     settings,
+    claimContext: { aiDrafted: aiDrafted({ draft }), evidence: ev.evidence, unverified: ev.unverified, reviews: await claimReviews(db, post.id) },
+    lab: { transcript: ev.transcript, resolvedBlocks },
+    researchSources: ev.researchSources,
   };
   return { facts, hash, calendar };
 }

@@ -1,9 +1,9 @@
 import { getDb, type Db } from "@/db";
 import { log } from "@/lib/log";
-import { auditRow, missingAsUnverified, ruleChecks, visualChecks } from "./checks";
+import { auditRow, claimsOf, missingAsUnverified, ruleChecks, visualChecks } from "./checks";
 import { contentHash, gatherFacts, loadImages, loadPost } from "./facts";
 import { getQualitySettings } from "./settings";
-import { getRun, insertRun, runningRuns, setAgentRun, settleSource, writeAudits, writeChecks } from "./store";
+import { getRun, insertRun, runningRuns, setAgentRun, settleSource, writeAudits, writeChecks, writeClaims } from "./store";
 import type { AgentSource, QualityRun } from "./types";
 
 /**
@@ -88,7 +88,10 @@ export async function startQualityRun(target: { postId: string; calendarId?: str
   const { facts, hash, calendar } = gathered;
   const sources: AgentSource[] = ["visual", "editorial"];
   let run = await insertRun(db, { calendarId: calendar?.id ?? null, postId: facts.post.id, contentHash: hash, postVersion: facts.post.version, trigger: opts.trigger, requestedBy: opts.actor.label, pending: sources });
-  await writeChecks(db, run.id, ruleChecks(facts));
+  // Phase 11: the claims are judged once, stored for the report, and read by the claim checks.
+  const claims = claimsOf(facts);
+  await writeClaims(db, run.id, facts.post.id, claims);
+  await writeChecks(db, run.id, ruleChecks(facts, claims));
   const agentOn = await (deps.agentOn ?? defaultAgentOn)();
   const kickoff = deps.kickoff ?? (agentOn ? await defaultKickoff() : null);
   for (const source of sources) {

@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import type { Db } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { CHECK_BY_ID, QUALITY_VERSION, readinessOf, summaryOf } from "./checks";
-import type { AgentSource, CheckResult, QualityRun, StoredCheck, VisualAuditRow } from "./types";
+import type { AgentSource, CheckResult, ClaimDecision, ClaimVerdict, EvaluatedClaim, QualityRun, StoredCheck, VisualAuditRow } from "./types";
 
 /** Article quality validation (D-180): the runs, their checks and the visual audits (migration 0077). */
 
@@ -174,8 +174,8 @@ export async function settleSource(db: Db, runId: string, source: AgentSource): 
 
 /** Finish a run: its readiness from the stored checks (a mandatory check without a result blocks). */
 export async function completeRun(db: Db, runId: string): Promise<QualityRun | null> {
-  const checks = await runChecks(db, runId);
-  const { readiness } = readinessOf(checks);
+  const [checks, run] = await Promise.all([runChecks(db, runId), getRun(db, runId)]);
+  const { readiness } = readinessOf(checks, run?.version);
   await db.execute(sql`
     update seo_quality_runs set status = 'complete', readiness = ${readiness}, summary = ${JSON.stringify(summaryOf(checks))}::jsonb, finished_at = now(), pending = '{}'
     where id = ${runId} and status = 'running'`);
@@ -187,4 +187,122 @@ export async function recordApproval(db: Db, runId: string, by: string, note: st
     await db.execute(sql`update seo_quality_runs set approved_by = ${by}, approved_at = now(), approval_note = ${note} where id = ${runId} and status = 'complete' and readiness = 'ready_for_review' and approved_at is null returning id`),
   );
   return rows.length > 0;
+}
+
+// --- Claim-to-evidence (Phase 11, D-350; migration 0101) ------------------------------------------------------------
+
+/** Store a run's claims (a claim stored twice keeps the later verdict). */
+export async function writeClaims(db: Db, runId: string, postId: string, claims: EvaluatedClaim[]): Promise<void> {
+  for (const c of claims) {
+    await db.execute(sql`
+      insert into seo_quality_claims (run_id, post_id, claim_key, position, section, claim, kinds, material, verdict, confidence, method, reason, evidence_ref, source_url, applicable_version, evidence, blocking)
+      values (${runId}, ${postId}, ${c.key}, ${c.position}, ${c.section?.slice(0, 300) ?? null}, ${c.claim.slice(0, 1000)}, ${c.kinds.length ? sql`array[${sql.join(c.kinds.map((k) => sql`${k}`), sql`, `)}]::text[]` : sql`'{}'::text[]`},
+        ${c.material}, ${c.verdict}, ${c.confidence}, ${c.method}, ${c.reason.slice(0, 500)}, ${c.evidenceRef}, ${c.sourceUrl?.slice(0, 2000) ?? null}, ${c.applicableVersion?.slice(0, 200) ?? null},
+        ${c.evidence ? JSON.stringify(c.evidence) : null}::jsonb, ${c.blocking})
+      on conflict (run_id, claim_key) do update set position = excluded.position, section = excluded.section, verdict = excluded.verdict, confidence = excluded.confidence,
+        method = excluded.method, reason = excluded.reason, evidence_ref = excluded.evidence_ref, source_url = excluded.source_url, applicable_version = excluded.applicable_version,
+        evidence = excluded.evidence, blocking = excluded.blocking`);
+  }
+}
+
+type ClaimRow = {
+  claim_key: string; position: number; section: string | null; claim: string; kinds: string[] | string; material: boolean; verdict: ClaimVerdict; confidence: EvaluatedClaim["confidence"];
+  method: string; reason: string; evidence_ref: string | null; source_url: string | null; applicable_version: string | null; evidence: unknown; blocking: boolean;
+  decision: ClaimDecision | null; note: string | null; decided_by: string | null; decided_at: string | null;
+};
+
+export const CLAIM_PAGE_MAX = 100;
+
+/**
+ * One page of a run's claims in reading order, with each claim's current review (a person's decision on the same
+ * sentence of the same post), and the counts by verdict. Server-side pagination: limit ≤ 100.
+ */
+export async function runClaims(
+  db: Db,
+  run: Pick<QualityRun, "id" | "postId">,
+  opts: { verdict?: ClaimVerdict | "blocking" | null; limit?: number; offset?: number } = {},
+): Promise<{ claims: EvaluatedClaim[]; total: number; counts: Partial<Record<ClaimVerdict | "blocking", number>> }> {
+  const limit = Math.min(Math.max(opts.limit ?? 50, 1), CLAIM_PAGE_MAX);
+  const offset = Math.max(opts.offset ?? 0, 0);
+  const filter = opts.verdict === "blocking" ? sql`and c.blocking` : opts.verdict ? sql`and c.verdict = ${opts.verdict}` : sql``;
+  const rows = rowsOf<ClaimRow>(
+    await db.execute(sql`
+      select c.claim_key, c.position, c.section, c.claim, c.kinds, c.material, c.verdict, c.confidence, c.method, c.reason, c.evidence_ref, c.source_url, c.applicable_version, c.evidence, c.blocking,
+        r.decision, r.note, r.decided_by, r.decided_at
+      from seo_quality_claims c left join seo_quality_claim_reviews r on r.post_id = c.post_id and r.claim_key = c.claim_key
+      where c.run_id = ${run.id} ${filter} order by c.position limit ${limit} offset ${offset}`),
+  );
+  const tallies = rowsOf<{ verdict: string; n: number | string; blocking: number | string }>(
+    await db.execute(sql`select verdict, count(*) as n, count(*) filter (where blocking) as blocking from seo_quality_claims where run_id = ${run.id} group by verdict`),
+  );
+  const counts: Partial<Record<ClaimVerdict | "blocking", number>> = {};
+  let all = 0;
+  let blocking = 0;
+  for (const t of tallies) {
+    counts[t.verdict as ClaimVerdict] = Number(t.n);
+    all += Number(t.n);
+    blocking += Number(t.blocking);
+  }
+  if (blocking) counts.blocking = blocking;
+  const total = opts.verdict === "blocking" ? blocking : opts.verdict ? (counts[opts.verdict] ?? 0) : all;
+  return {
+    total,
+    counts,
+    claims: rows.map((r) => ({
+      key: r.claim_key,
+      position: Number(r.position),
+      section: r.section,
+      claim: r.claim,
+      kinds: arr(r.kinds) as EvaluatedClaim["kinds"],
+      material: Boolean(r.material),
+      verdict: r.verdict,
+      confidence: r.confidence,
+      method: r.method,
+      reason: r.reason,
+      evidenceRef: r.evidence_ref,
+      sourceUrl: r.source_url,
+      applicableVersion: r.applicable_version,
+      evidence: obj<EvaluatedClaim["evidence"]>(r.evidence, null),
+      review: r.decision && r.decided_by ? { decision: r.decision, by: r.decided_by, at: iso(r.decided_at)!, note: r.note } : null,
+      blocking: Boolean(r.blocking),
+    })),
+  };
+}
+
+/** People's decisions on the claims of a post, by claim key. */
+export async function claimReviews(db: Db, postId: string): Promise<Record<string, { decision: ClaimDecision; by: string; at: string; note: string | null }>> {
+  const rows = rowsOf<{ claim_key: string; decision: ClaimDecision; note: string | null; decided_by: string; decided_at: string }>(
+    await db.execute(sql`select claim_key, decision, note, decided_by, decided_at from seo_quality_claim_reviews where post_id = ${postId}`),
+  );
+  return Object.fromEntries(rows.map((r) => [r.claim_key, { decision: r.decision, by: r.decided_by, at: iso(r.decided_at)!, note: r.note }]));
+}
+
+/** Record (or clear, with decision null) a person's decision on claims of a post. Returns how many rows changed. */
+export async function setClaimReviews(db: Db, postId: string, keys: string[], decision: ClaimDecision | null, by: string, note: string | null): Promise<number> {
+  let n = 0;
+  for (const key of keys) {
+    const rows = decision
+      ? rowsOf(
+          await db.execute(sql`
+            insert into seo_quality_claim_reviews (post_id, claim_key, decision, note, decided_by)
+            values (${postId}, ${key}, ${decision}, ${note}, ${by.slice(0, 200)})
+            on conflict (post_id, claim_key) do update set decision = excluded.decision, note = excluded.note, decided_by = excluded.decided_by, decided_at = now()
+            returning id`),
+        )
+      : rowsOf(await db.execute(sql`delete from seo_quality_claim_reviews where post_id = ${postId} and claim_key = ${key} returning id`));
+    n += rows.length;
+  }
+  return n;
+}
+
+/** A complete run's readiness and summary again, from its stored checks (after a person's decision on a claim). */
+export async function refreshReadiness(db: Db, run: Pick<QualityRun, "id" | "version">): Promise<void> {
+  const checks = await runChecks(db, run.id);
+  const { readiness } = readinessOf(checks, run.version);
+  await db.execute(sql`update seo_quality_runs set readiness = ${readiness}, summary = ${JSON.stringify(summaryOf(checks))}::jsonb where id = ${run.id} and status = 'complete'`);
+}
+
+/** Every claim key of a run. */
+export async function claimKeys(db: Db, runId: string): Promise<string[]> {
+  return rowsOf<{ claim_key: string }>(await db.execute(sql`select claim_key from seo_quality_claims where run_id = ${runId}`)).map((r) => r.claim_key);
 }
