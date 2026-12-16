@@ -23,7 +23,7 @@ DataForSEO.
 - Backlinks: the Backlinks API has its own monthly minimum at DataForSEO. Switch `backlinks.enabled` on only once that
   subscription is active, or the job fails with DataForSEO's access error.
 - All three use the market in Settings: `locationCode` (2840 United States, 2356 India, 2826 United Kingdom) and
-  `languageCode`. Since D-351 (migration 0102) keyword metrics are keyed by query **and market**: changing the market
+  `languageCode`. Since D-351 (migration 0103) keyword metrics are keyed by query **and market**: changing the market
   buys the keywords for the new market and keeps the old market's rows; switching back finds them still fresh. Every
   reader goes through `keywordMetricsSql()` (`src/lib/seo-intel/keyword-metrics-sql.ts`), one row per query, the
   configured market's when it exists, else the newest of another market.

@@ -18,7 +18,7 @@ export const QUALITY_VERSION = "quality-v2";
 export const versionNumber = (v: string | null | undefined) => Number(/(\d+)$/.exec(v ?? "")?.[1] ?? 1) || 1;
 
 const def = (id: string, category: CheckDef["category"], label: string, mandatory: boolean, source: CheckDef["source"], about: string, version = "1", since?: string): CheckDef => ({ id, category, label, mandatory, source, version, about, ...(since ? { since } : {}) });
-/** Phase 11 (D-350): checks added in quality-v2. A run made under quality-v1 is not blocked by their absence. */
+/** Phase 11 (D-355): checks added in quality-v2. A run made under quality-v1 is not blocked by their absence. */
 const v2 = (id: string, category: CheckDef["category"], label: string, mandatory: boolean, about: string): CheckDef => def(id, category, label, mandatory, "rules", about, "1", "quality-v2");
 
 export const CHECKS: readonly CheckDef[] = [
@@ -175,7 +175,7 @@ export type QualityFacts = {
   /** A person approved an earlier version of this item (a run whose content hash is not the current one). */
   earlierApproval: { by: string; at: string } | null;
   settings: QualitySettings;
-  /** Phase 11 (D-350): the evidence on record for the article's claims (claims.ts). Absent: none. */
+  /** Phase 11 (D-355): the evidence on record for the article's claims (claims.ts). Absent: none. */
   claimContext?: ClaimContext;
   /** Phase 11: the draft's Lab transcript, and the blocks whose failure a person marked fixed. */
   lab?: { transcript: LabBlock[]; resolvedBlocks: number[] };
@@ -625,7 +625,7 @@ export function visualChecks(rows: VisualAuditRow[], error: string | null): Chec
   return out;
 }
 
-// --- Phase 11: evidence, citations, execution, versions, references, accessibility, freshness (D-350) ----------------
+// --- Phase 11: evidence, citations, execution, versions, references, accessibility, freshness (D-355) ----------------
 
 const VERDICT_WORDS: Record<EvaluatedClaim["verdict"], string> = { supported: "supported", contradicted: "contradicted", unsupported: "unsupported", outdated: "outdated", opinion: "opinion", needs_review: "needs a person's review" };
 const clip = (s: string, n = 90) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
@@ -847,7 +847,7 @@ export function summaryOf(checks: Pick<StoredCheck, "status">[]): Partial<Record
 }
 
 /**
- * Critical publication blockers (Phase 11, D-350): the failures no score and no switch overrides: unsupported or
+ * Critical publication blockers (Phase 11, D-355): the failures no score and no switch overrides: unsupported or
  * contradicted claims, invented or broken citations, failed Lab runs and wrong versions, the crew's fact-check errors
  * and missing research. They block a person's approval even when the quality gate is off.
  */
@@ -856,7 +856,7 @@ export const CRITICAL_CHECKS: ReadonlySet<string> = new Set(["claim_evidence", "
 /**
  * The critical blockers among a run's checks: a critical check that failed (not one that could not be made). Missing
  * research counts only for a crew draft that states material claims: evidence is mandatory where there is something
- * to evidence, and a person's own article has its author as its source (D-350).
+ * to evidence, and a person's own article has its author as its source (D-355).
  */
 export function criticalBlockers(checks: (Pick<StoredCheck, "checkId" | "status" | "explanation"> & { evidence?: Record<string, unknown> })[], version: string = QUALITY_VERSION): GateFailure[] {
   const claimEv = checks.find((c) => c.checkId === "claim_evidence")?.evidence ?? {};

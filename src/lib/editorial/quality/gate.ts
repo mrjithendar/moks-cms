@@ -73,7 +73,7 @@ export async function visualAuditGate(target: Target, db?: Db): Promise<QualityG
 }
 
 /**
- * Phase 11 (D-350): the critical blockers of the post as it is now, for a person's approval (one approval path: the
+ * Phase 11 (D-355): the critical blockers of the post as it is now, for a person's approval (one approval path: the
  * Calendar's Approve and the quality review's Approve both ask this). From the latest check run when it is about the
  * current version; otherwise the rules are run in memory (no model, no record written).
  */

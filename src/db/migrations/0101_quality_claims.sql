@@ -1,4 +1,4 @@
--- Phase 11 (D-350): claim-to-evidence records.
+-- Phase 11 (D-355): claim-to-evidence records.
 -- seo_quality_claims: each material factual claim a quality check run found in the article, with the evidence it was
 --   matched against, its verdict (supported / contradicted / unsupported / outdated / opinion / needs_review) and how
 --   sure the match is. Written by the run's rules (lib/editorial/quality/claims.ts); deleted with its run.

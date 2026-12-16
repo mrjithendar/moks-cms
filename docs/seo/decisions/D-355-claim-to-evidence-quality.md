@@ -1,4 +1,4 @@
-## D-350 Claim-to-evidence quality checks (Phase 11, 2026-12-16)
+## D-355 Claim-to-evidence quality checks (Phase 11, 2026-12-16)
 
 - **Why.** The owner's Phase 11 asked for one quality evaluation built on the existing checks, research evidence, RAG
   and the Lab: every material factual claim linked to its evidence and classified (supported, contradicted,
