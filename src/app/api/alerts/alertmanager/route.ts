@@ -9,7 +9,7 @@ const answer = (r: { status: number; body: string }) => new Response(r.body, { s
 
 /**
  * POST /api/alerts/alertmanager: Alertmanager webhook notifications (payload version 4), one email each to the
- * editorial alert recipients (D-373). Off (404) unless ALERTMANAGER_WEBHOOK_TOKEN is set; `Authorization: Bearer
+ * editorial alert recipients (D-374). Off (404) unless ALERTMANAGER_WEBHOOK_TOKEN is set; `Authorization: Bearer
  * <token>` required (401). See lib/alerts/alertmanager.ts and docs/OBSERVABILITY.md, Alerts.
  */
 export async function POST(req: Request) {

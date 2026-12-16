@@ -8,7 +8,7 @@ import { sendSeoAlertResult, type SeoAlertResult } from "../seo-intel/notify";
 import { claimRound } from "../tick-claim";
 
 /**
- * Alertmanager webhook receiver (D-373, G-OBS-1): `POST /api/alerts/alertmanager`.
+ * Alertmanager webhook receiver (D-374, G-OBS-1): `POST /api/alerts/alertmanager`.
  *
  * Prometheus rules fire in the cluster; Alertmanager (configured in the cluster repository) groups them and POSTs one
  * notification (webhook payload version "4") here. Each notification becomes one email through the site's existing

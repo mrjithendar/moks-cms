@@ -1,4 +1,4 @@
-## D-373 Alertmanager delivers Prometheus alerts to a webhook that emails them (Phase 15, G-OBS-1, 2026-12-16)
+## D-374 Alertmanager delivers Prometheus alerts to a webhook that emails them (Phase 15, G-OBS-1, 2026-12-16)
 
 - **Why.** The Prometheus rules fire, but nothing delivered them (G-OBS-1): the only alerts that reached anyone were
   the ones the web worker sends itself (D-345, D-357). The owner chose Alertmanager over adding more worker-side

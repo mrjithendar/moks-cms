@@ -140,7 +140,7 @@ configured (`docs/cache-bus/prometheus-alerts.yml`; the site still works, edits 
 They show in Prometheus → Alerts. Each has a `runbook_url` pointing at a section below. Until Alertmanager is applied in
 the cluster (below), nothing delivers them.
 
-Alertmanager webhook (D-373): Alertmanager, added in the cluster repository (k8s-deployments, the prometheus chart),
+Alertmanager webhook (D-374): Alertmanager, added in the cluster repository (k8s-deployments, the prometheus chart),
 delivers its notifications to the web app at `POST /api/alerts/alertmanager` (`src/app/api/alerts/alertmanager/route.ts`,
 `src/lib/alerts/alertmanager.ts`), and each notification goes out as **one email** through the same path as the
 worker's own alerts (`sendSeoAlert`: the editorial alert recipients, Settings → Email & notifications → Sender &

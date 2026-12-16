@@ -4,7 +4,7 @@ import { setDbForTests, type Db } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { freshDb } from "./db-helpers";
 
-/** D-373: Alertmanager's webhook (POST /api/alerts/alertmanager) becomes one email through sendSeoAlert. */
+/** D-374: Alertmanager's webhook (POST /api/alerts/alertmanager) becomes one email through sendSeoAlert. */
 
 vi.mock("server-only", () => ({}));
 const mail = vi.hoisted(() => ({ sent: [] as { to: string; subject: string; text: string }[], ok: true, configured: true }));

@@ -288,7 +288,7 @@ library or a build script reads (AWS_*, SITE, SITE_DIR) = 157 rows.
 | OTEL_EXPORTER_OTLP_ENDPOINT | OTLP/HTTP collector; unset = spans recorded, not exported (also read implicitly by @vercel/otel, as may other standard OTEL_* names: unverified) | none | None | src/instrumentation.ts:26; health.ts:154 | yaml:74 `http://otel-collector.observability:4318` | startup |
 | OTEL_SERVICE_NAME | Trace service name | `jithendar-com` (site-specific default in a generic CMS) | None | src/instrumentation.ts:19 | yaml:76 `jithendar-com` | startup |
 | METRICS_PORT | Prometheus listener port; 0 = off | 9464 | None | src/lib/metrics.ts:383 | not set (container port 9464, yaml:186-188) | startup |
-| ALERTMANAGER_WEBHOOK_TOKEN | Bearer token Alertmanager sends to `POST /api/alerts/alertmanager`; unset or empty = the route answers 404 (D-373, added after this inventory) | none (off) | None | src/lib/alerts/alertmanager.ts (`webhookToken`); src/app/api/alerts/alertmanager/route.ts | not set (requires manual configuration: a Secret key, the same value in Alertmanager) | restart |
+| ALERTMANAGER_WEBHOOK_TOKEN | Bearer token Alertmanager sends to `POST /api/alerts/alertmanager`; unset or empty = the route answers 404 (D-374, added after this inventory) | none (off) | None | src/lib/alerts/alertmanager.ts (`webhookToken`); src/app/api/alerts/alertmanager/route.ts | not set (requires manual configuration: a Secret key, the same value in Alertmanager) | restart |
 | GIT_SHA | Build version in /api/health, logs, metrics, backups, crewconfig exports | `dev` | None | src/app/api/health/route.ts:7; log.ts:72; metrics.ts:360 | image (Dockerfile:109, 117, build arg) | build |
 
 ## CI/build only (6)

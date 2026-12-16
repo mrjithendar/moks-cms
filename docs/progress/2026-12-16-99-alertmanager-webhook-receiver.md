@@ -1,4 +1,4 @@
-## Alertmanager webhook receiver (D-373, Phase 15 G-OBS-1, 2026-12-16)
+## Alertmanager webhook receiver (D-374, Phase 15 G-OBS-1, 2026-12-16)
 
 - **What changed.** New route `POST /api/alerts/alertmanager`: Alertmanager's webhook notifications (payload version 4)
   are validated and each becomes one plain-text email to the editorial alert recipients through `sendSeoAlert`.
@@ -8,7 +8,7 @@
 - **Files.** `src/app/api/alerts/alertmanager/route.ts`, `src/lib/alerts/alertmanager.ts`,
   `src/lib/seo-intel/notify.ts` (`sendSeoAlertResult`), `src/lib/metrics.ts`, `src/lib/user-guide-settings.ts`,
   `tests/alertmanager-webhook.test.ts`, `.env.example`, `docs/OBSERVABILITY.md`, `docs/settings/environment.md`,
-  `docs/engineering/implementation-progress.md`, `docs/engineering/phase-01-reconciliation.md`, D-373.
+  `docs/engineering/implementation-progress.md`, `docs/engineering/phase-01-reconciliation.md`, D-374.
 - **Commands.** `npx vitest run tests/alertmanager-webhook.test.ts` 13 passed; with `tests/user-guide.test.ts`,
   `observability`, `llm-spend-alert`, `backup-health`, `agent-down-alert` and `dispatcher-alert`: 7 files, 71 passed;
   the whole suite (`npx vitest run`): 293 files passed, 1 skipped, 3,450 tests passed, 1 skipped. `npm run -s lint`

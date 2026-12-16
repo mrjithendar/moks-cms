@@ -735,7 +735,7 @@ export function renderPageCache(): string[] {
   ];
 }
 
-// --- Alertmanager webhook (src/lib/alerts/alertmanager.ts, D-373) -----------------------------------------
+// --- Alertmanager webhook (src/lib/alerts/alertmanager.ts, D-374) -----------------------------------------
 // One fixed label: outcome (sent | duplicate | no_recipients | failed | unauthorized | invalid).
 
 export const ALERTMANAGER_OUTCOMES = ["sent", "duplicate", "no_recipients", "failed", "unauthorized", "invalid"] as const;
