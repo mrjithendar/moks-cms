@@ -611,7 +611,7 @@ export async function recordVerificationRun(db: Db, postId: string, runId: strin
 
 // --- The daily job --------------------------------------------------------------------------------------------------
 
-export type MaintenanceRun = { posts: number; scanned: number; lookups: number; dependencyChanges: number; statuses: Partial<Record<MaintenanceStatus, number>>; requested: number; corrections: number; failed: number };
+export type MaintenanceRun = { posts: number; scanned: number; lookups: number; dependencyChanges: number; statuses: Partial<Record<MaintenanceStatus, number>>; requested: number; corrections: number; failed: number; decisions?: number };
 
 /**
  * The daily content maintenance scan (SEO job `content_maintenance`): every published article's inventory, the
@@ -646,6 +646,13 @@ export async function runContentMaintenance(opts: { db?: Db; now?: Date; lookup?
     }
   }
   await db.execute(sql`delete from seo_post_maintenance_events where created_at < ${new Date(now.getTime() - EVENT_RETENTION_DAYS * 86_400_000).toISOString()}`);
+  // KAN-163 (D-386): each published Calendar article's content decision, from the statuses just written. Never fails the scan.
+  try {
+    const { refreshArticleDecisions } = await import("./decision-store");
+    out.decisions = (await refreshArticleDecisions(db, now)).changed;
+  } catch (e) {
+    log.warn("content decisions could not be refreshed", { operation: "content_maintenance", err: e });
+  }
   log.info("content maintenance scan done", { operation: "content_maintenance", ...out, statuses: JSON.stringify(out.statuses) });
   return out;
 }

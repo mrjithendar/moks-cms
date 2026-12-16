@@ -849,7 +849,7 @@ export function recordAlertmanagerNotification(outcome: AlertmanagerOutcome) {
 // --- Lab attestation checks (KAN-182, D-382) ----------------------------------------------------------
 // Labels: reason (a fixed set from verification-summary.ts ATTESTATION_FAILURES) and where (page | import).
 
-const gl = globalThis as unknown as { __labAttestationMetrics?: Counter };
+const gl = globalThis as unknown as { __labAttestationMetrics?: Counter; __contentDecisionMetrics?: Counter; __contentDecisionProposalMetrics?: Counter };
 function labAttestationCounter(): Counter {
   gl.__labAttestationMetrics ??= new Counter(
     "moks_lab_attestation_failures_total",
@@ -860,6 +860,25 @@ function labAttestationCounter(): Counter {
 
 export function recordLabAttestationFailure(reason: string, where: "page" | "import") {
   labAttestationCounter().inc({ reason, where });
+}
+
+// KAN-163 (D-386): content decisions made (topics at validation, articles at the daily maintenance scan) and the
+// proposals people made, confirmed or dismissed from the Calendar.
+function contentDecisionCounter(): Counter {
+  gl.__contentDecisionMetrics ??= new Counter("moks_editorial_content_decision_total", "Content decisions made or changed, by subject (topic, article) and decision (create, update, merge, expand, refresh, retire).");
+  return gl.__contentDecisionMetrics;
+}
+function contentDecisionProposalCounter(): Counter {
+  gl.__contentDecisionProposalMetrics ??= new Counter("moks_editorial_content_decision_proposals_total", "Content decision proposals from the Calendar, by decision and action (propose, confirm, dismiss).");
+  return gl.__contentDecisionProposalMetrics;
+}
+
+export function recordContentDecision(subject: "topic" | "article", decision: string) {
+  contentDecisionCounter().inc({ subject, decision });
+}
+
+export function recordContentDecisionProposal(decision: string, action: "propose" | "confirm" | "dismiss") {
+  contentDecisionProposalCounter().inc({ decision, action });
 }
 
 // --- Exposition --------------------------------------------------------------------------------------
@@ -888,6 +907,8 @@ export async function renderMetrics(): Promise<string> {
     ...renderPageCache(),
     alertmanagerCounter().render(),
     labAttestationCounter().render(),
+    contentDecisionCounter().render(),
+    contentDecisionProposalCounter().render(),
     await databaseGauges(),
   ];
   r.loop.reset();

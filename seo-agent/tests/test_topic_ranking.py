@@ -187,3 +187,30 @@ def test_capacity_of_reads_the_web_apps_payload_and_ignores_a_bad_one() -> None:
     assert tr.capacity_of({"cap": None, "limitedBy": None}) is not None
     for bad in (None, [], {"cap": -1}, {"cap": "3"}, {"cap": True}):
         assert tr.capacity_of(bad) is None
+
+
+# --- KAN-163 (D-386): strategies map onto one content decision ---------------------------------------------------------
+
+
+def test_every_strategy_maps_to_one_content_decision() -> None:
+    from app.topic_ranking import CONTENT_DECISION_OF_STRATEGY, STRATEGIES, decision_of
+
+    assert set(CONTENT_DECISION_OF_STRATEGY) == set(STRATEGIES)
+    decisions = {"create", "update", "merge", "expand", "refresh", "retire"}
+    assert all(decision_of(s) in decisions for s in STRATEGIES)
+    assert decision_of("content_refresh") == "update"
+    assert decision_of("breaking_news") == "create"
+    assert decision_of("unknown") == "create"
+
+
+def test_strategy_decisions_match_the_web_app() -> None:
+    """The web app's FROM_STRATEGY table (src/lib/editorial/decision.ts) holds the same mapping."""
+    import re
+    from pathlib import Path
+
+    from app.topic_ranking import CONTENT_DECISION_OF_STRATEGY
+
+    ts = (Path(__file__).resolve().parents[2] / "src/lib/editorial/decision.ts").read_text()
+    block = ts.split("export const FROM_STRATEGY", 1)[1].split("};", 1)[0]
+    web = dict(re.findall(r"(\w+): \"(\w+)\"", block))
+    assert web == CONTENT_DECISION_OF_STRATEGY

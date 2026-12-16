@@ -70,6 +70,9 @@ def _item(x: dict[str, Any]) -> dict[str, Any]:
     for key, cap in (("title", 300), ("notes", 2000), ("primary_keyword", 200), ("post_title", 300)):
         if key in out:
             out[key] = untrusted_value(out.get(key), cap)
+    # KAN-163 (D-386): the content decision's reason quotes article titles, so it is wrapped too (when there is one).
+    if out.get("content_decision_reason") is not None:
+        out["content_decision_reason"] = untrusted_value(out.get("content_decision_reason"), 600)
     return out
 
 
@@ -103,7 +106,8 @@ def register_calendar(mcp: FastMCP, web: Any, guard: Guard, caller: Any) -> None
     ) -> dict[str, Any]:
         """The content calendar: items planned between two dates (YYYY-MM-DD, site time) plus the unscheduled topics, or
         every item with one status. Each item has its title, status, planned date, primary keyword, notes, where its
-        draft stands and its post, if any."""
+        draft stands and its post, if any, and its content decision (create, update, merge, expand, refresh or retire)
+        with the reason and whether it was proposed or confirmed."""
         try:
             r = await web.calendar_list({"from": date_from, "to": date_to, "status": status, "limit": limit})
         except WebAppError as e:

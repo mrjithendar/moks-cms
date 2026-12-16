@@ -4,7 +4,7 @@ import { getDb, type Db } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { audit } from "../audit";
 import { log } from "../log";
-import { recordEditorialIntentOverlap, recordEditorialTopicValidation, recordSeoRecommendations } from "../metrics";
+import { recordContentDecision, recordEditorialIntentOverlap, recordEditorialTopicValidation, recordSeoRecommendations } from "../metrics";
 import { CallbackError } from "../seo-agent/callbacks";
 import { isNearDuplicateTitle, themeOf } from "../seo-intel/editorial";
 import { siteOrigin } from "../seo-intel/urls";
@@ -19,6 +19,8 @@ import { fitTitle, personsTopic, TITLE_MAX, titleTooLong } from "./titles";
 import { judge, loadArticleUrls, loadSearchConsole, pageHits, queryKey, recommendationFor, researchRecommendation, storedVerdict, topicQueries, type ArticleRef, type QueryRow, type SearchConsoleIndex, type Verdict } from "./validation";
 import { keywordMetricsSql } from "../seo-intel/keyword-metrics-sql";
 import { TOP_POSITIONS } from "../seo-intel/rules";
+import { decideTopic } from "./decision";
+import { topicDecisionColumns } from "./decision-store";
 
 /**
  * The web side of the editorial topic flows (D-178). Topics live in seo_topic_candidates; the flows in the SEO agent
@@ -628,6 +630,8 @@ export async function validationResultCallback(raw: unknown, now = new Date(), d
       runId,
       at: now.toISOString(),
     };
+    // KAN-163 (D-386): the topic's content decision (create, update, merge or retire), with its reason and inputs.
+    const contentDecision = decideTopic({ status, validationStatus: outcome, verdict: verdict?.outcome ?? null, merged, intentOverlap, routedTo: status === "routed" ? (verdict?.outcome === "technical" ? "technical" : "content_audit") : null });
     const done = rowsOf<{ id: string }>(
       await db.execute(sql`
         update seo_topic_candidates set validation_status = ${outcome}, status = ${status},
@@ -635,7 +639,7 @@ export async function validationResultCallback(raw: unknown, now = new Date(), d
           improved_keywords = ${textArray(b.keywords)}::text[], validation_score = ${b.score}, validation_explanation = ${reason || null},
           validation_evidence = ${JSON.stringify(b.evidence)}::jsonb, validation_model = ${JSON.stringify(b.model)}::jsonb, validation_error = ${outcome === "failed" ? b.error || reason || "failed" : null},
           validation = ${JSON.stringify(detail)}::jsonb, validated_at = ${now.toISOString()}::timestamptz, recommendation_id = coalesce(${recommendationId}::uuid, recommendation_id),
-          decided_at = case when ${status} <> 'new' then ${now.toISOString()}::timestamptz else decided_at end,
+          decided_at = case when ${status} <> 'new' then ${now.toISOString()}::timestamptz else decided_at end, ${topicDecisionColumns(contentDecision)}
           validation_claimed_by = null, validation_claimed_at = null, updated_at = now()
         where id = ${t.id} and validation_claimed_by = ${runId} and status = 'new'
         returning id`),
@@ -654,6 +658,7 @@ export async function validationResultCallback(raw: unknown, now = new Date(), d
     }
     if (done.length && (outcome === "valid" || outcome === "held") && status === "new") open?.push({ id: t.id, title: b.improvedTitle || t.title, original: t.title, firstSeenAt: t.first_seen_at, status, validationStatus: outcome });
     if (done.length) recordEditorialTopicValidation(outcome);
+    if (done.length && contentDecision) recordContentDecision("topic", contentDecision.decision);
     if (done.length && outcome === "valid" && status === "new" && personsTopic(t)) mine.push(t.id);
     out.push({ candidateId: t.id, stored: done.length > 0, outcome, status: done.length ? status : t.status, recommendationId, reason });
   }

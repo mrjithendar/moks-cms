@@ -34,6 +34,8 @@ import { itemCost, type ItemCost } from "@/lib/editorial/costs";
 import { ItemCostDetails, money } from "./CostParts";
 import { timelineOf, type TimelinePage } from "@/lib/editorial/timeline";
 import { TimelineSection } from "./TimelineSection";
+import { DecisionPart, decisionTitle } from "./DecisionPart";
+import { loadDecision, type StoredDecision } from "@/lib/editorial/decision-store";
 import { actionHref, actionPlace } from "@/lib/editorial/outcome-actions";
 import { rowDetailRecords, summarizeStages, type StageSummary, type WorkspaceRow } from "@/lib/editorial/workspace";
 
@@ -443,7 +445,8 @@ export function ItemResults({ outcome, today }: { outcome: ItemOutcome; today: s
 
 /** `cost`: the item's AI cost over its whole lineage (KAN-159, D-394); null for a topic with no Calendar item, or when it could not be read. */
 /** `timeline` (KAN-180, D-392): the newest page of the row's execution timeline, `key` the row's key for paging it. */
-export type RecordDetailsData = { calendar: CalendarData | null; topic: TopicRow | null; categories: Option[]; stages: StageSummary[]; cost?: ItemCost | null; timeline?: TimelinePage | null; key?: string };
+/** `decision`: the content decision (KAN-163, D-386), the item's own or the topic's; null when none was made yet. */
+export type RecordDetailsData = { calendar: CalendarData | null; topic: TopicRow | null; categories: Option[]; stages: StageSummary[]; cost?: ItemCost | null; timeline?: TimelinePage | null; key?: string; decision?: StoredDecision | null };
 
 /** What one open row's details need: two queries for its runs and events, then its item or topic (only for that row). */
 export async function loadRecordDetails(row: WorkspaceRow): Promise<RecordDetailsData> {
@@ -491,11 +494,13 @@ export async function loadRecordDetails(row: WorkspaceRow): Promise<RecordDetail
   const cost = item ? await itemCost(item.id, db).catch(() => null) : null;
   // KAN-180 (D-392): the newest page of the execution timeline (runs with cost, lifecycle, pipeline, admin actions).
   const timeline = await timelineOf({ calendarId: row.calendarId, topicId: row.topicId }, { page: null }, db).catch(() => null);
-  return { calendar, topic, categories, stages: summarizeStages(records.runs, records.events), cost, timeline, key: row.key };
+  // KAN-163 (D-386): the content decision and its reason. Read-only here; its actions are in DecisionPart.
+  const decision = await loadDecision({ calendarId: item ? item.id : null, topicId: row.topicId }, db).catch(() => null);
+  return { calendar, topic, categories, stages: summarizeStages(records.runs, records.events), cost, timeline, key: row.key, decision };
 }
 
 export function RecordDetails({ data, tz, today }: { data: RecordDetailsData; tz: string; today: string }) {
-  const { calendar, topic, categories, stages, cost, timeline, key } = data;
+  const { calendar, topic, categories, stages, cost, timeline, key, decision } = data;
   // The topic: its discovery evidence, the validation verdict and reason, and its ranking score.
   const topicPart = topic && (
     <Part title={calendar ? "Discovery evidence, validation and ranking" : "Discovery evidence, validation, ranking and actions"} open={!calendar}>
@@ -504,6 +509,11 @@ export function RecordDetails({ data, tz, today }: { data: RecordDetailsData; tz
   );
   return (
     <div className="space-y-3">
+      {decision && (
+        <Part title={decisionTitle(decision)} open={decision.proposal?.state === "awaiting_confirmation"}>
+          <DecisionPart calendarId={calendar?.item.id ?? null} d={decision} tz={tz} />
+        </Part>
+      )}
       {calendar ? <CalendarRecord data={calendar} tz={tz} today={today} topicPart={topicPart} /> : topicPart}
       {!calendar && !topic && <p>This item is no longer there. Reload the page.</p>}
       <Part title={`Execution history (${stages.length})`} open={stages.some((s) => s.status === "failed" || s.status === "running")}>
