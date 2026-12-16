@@ -7,8 +7,6 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-import pytest
-
 from app.index import Hit
 from app.main import memory_container
 from app.moks_rag import RagChunk
@@ -132,21 +130,16 @@ async def test_version_follows_the_stored_posts_and_survives_a_brief_outage() ->
     assert "unknown" in await MoksRagIndex(FakeRag(fail_list=True)).version()  # type: ignore[arg-type]
 
 
-async def test_reindex_asks_the_web_app_to_sync_every_post_or_the_ones_named() -> None:
-    web = RagWeb()
-    idx = MoksRagIndex(FakeRag(), web)  # type: ignore[arg-type]
+async def test_a_rebuild_that_changed_the_collection_drops_cached_answers() -> None:
+    """D-363: the full rebuild (app/flows/rag_reindex.py) calls changed(); the index no longer queues posts itself."""
+    idx = MoksRagIndex(FakeRag(), RagWeb())  # type: ignore[arg-type]
     before = await idx.version()
-    assert await idx.reindex() == {"articles": 5, "queued": 5, "to_index": 3, "to_remove": 2}
-    assert len(web.rag_queued) == 5 and await idx.version() != before  # cached answers of the old index are dropped
-    web.rag_queued.clear()
-    web.rag_rows.append({"collection": "blog", "slug": "ingress-tls", "docId": "blog:ingress-tls", "action": "index"})
-    assert await idx.reindex([ARTICLE]) == {"articles": 1, "queued": 1, "to_index": 1, "to_remove": 0}
-    assert web.rag_queued == [{"collection": "blog", "slug": "ingress-tls"}]
-    with pytest.raises(RuntimeError, match="Hybrid RAG is off"):
-        await MoksRagIndex(FakeRag(), RagWeb(rag_configured=False)).reindex()  # type: ignore[arg-type]
+    assert not hasattr(idx, "reindex")
+    idx.changed()
+    assert await idx.version() != before and idx._articles_cache is None
 
 
-async def test_the_service_reindexes_and_reports_the_index_through_moks_rag(llm: FakeLlm) -> None:
+async def test_the_service_reports_the_index_through_moks_rag(llm: FakeLlm) -> None:
     from fastapi.testclient import TestClient
 
     from app.main import create_app
@@ -154,7 +147,6 @@ async def test_the_service_reindexes_and_reports_the_index_through_moks_rag(llm:
     web = RagWeb()
     idx = MoksRagIndex(FakeRag(chunks=list(CHUNKS)), web)  # type: ignore[arg-type]
     c = memory_container(settings(), llm=llm, web=web, retriever=idx)
-    assert await c.reindex() == {"articles": 5, "queued": 5, "to_index": 3, "to_remove": 2}
     with TestClient(create_app(c)) as client:
         r = client.get("/article-index", headers={"Authorization": f"Bearer {c.settings.agent_token}"})
         assert r.status_code == 200

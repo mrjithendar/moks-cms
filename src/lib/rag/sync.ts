@@ -10,17 +10,20 @@ import { deleteDocument, ingestDocument, queryCollection, RagError, type RagClie
 
 /**
  * Published content in the shared Hybrid RAG service (moks-rag, collection cms_content), kept in step with the posts
- * table (D-104):
- * - every committed post change (lib/posts.ts afterChange) queues one `rag_sync` job per address it had before and has
- *   now. The job reads the post when it runs: readers can see it → POST /ingest (replaces its chunks); otherwise
- *   (draft, review, scheduled, archived, trashed, deleted, renamed away, noindex) → DELETE /documents/{doc_id};
- * - the jobs run in the background worker (lib/scheduler.ts), never in the request: saving and publishing never wait
- *   for, or fail because of, rag-api. A failed job retries with the queue's backoff (1, 2, 4 … 60 min, 8 attempts);
- * - Admin → Integrations → Hybrid RAG → "Reindex all posts" (the backfill, which also removes drafts and unpublished
- *   posts that are still in the collection) starts the SEO agent's Hybrid RAG reindex flow (seo-agent
- *   app/flows/rag_reindex.py): it reads `ragReindexPlan()`, then has this server sync one post at a time
- *   (`ragSyncNow`, the job's own code) through the callback API (lib/rag/callbacks.ts), and its run page says what
- *   happened to each post. Without the SEO agent the button queues one job per post instead (`queueRagReindex`).
+ * table (D-104). Two paths write it, no more (D-363), both through `syncPost` below:
+ * - every change: each committed post change (lib/posts.ts afterChange, publishing included) queues one `rag_sync`
+ *   job per address it had before and has now. The job reads the post when it runs: readers can see it → POST /ingest
+ *   (replaces its chunks); otherwise (draft, review, scheduled, archived, trashed, deleted, renamed away, noindex) →
+ *   DELETE /documents/{doc_id}. The jobs run in the background (the SEO agent's rag_sync_flow drains them, D-171, or
+ *   lib/scheduler.ts), never in the request: saving and publishing never wait for, or fail because of, rag-api. A
+ *   failed job retries with the queue's backoff (1, 2, 4 … 60 min, 8 attempts);
+ * - the full rebuild, which also removes drafts and unpublished posts that are still in the collection: the SEO
+ *   agent's rag_reindex_flow (Admin → Integrations → Hybrid RAG → "Reindex all posts") and reindex_flow (the site's
+ *   weekly index pipeline, the Reindex button) run the same code (seo-agent app/flows/rag_reindex.py): it reads
+ *   `ragReindexPlan()`, then has this server sync one post at a time (`ragSyncNow`, the job's own code) through the
+ *   callback API (lib/rag/callbacks.ts), and its run page says what happened to each post. When rag-api stops
+ *   answering it hands the rest to the queue. Without the SEO agent the button queues one job per post instead
+ *   (`queueRagReindex`). publish_flow's own reindex step and reindex_flow's "queue every post" were removed (D-363).
  * Off (nothing queued, nothing sent) until RAG_BEARER_TOKEN is set, in the deployment or in that section.
  *
  * What is sent is what every reader can see, like the SEO agent's article index (seo-agent/callbacks.ts
@@ -271,6 +274,8 @@ export async function queueRagReindex(): Promise<{ queued: number; total: number
 
 /** One post as the reindex flow plans it: what it will do with it and why. Titles of posts readers cannot see stay in the run's own log. */
 export type RagPlanPost = {
+  /** The post's id: reindex_flow's `article_ids` name posts by it (D-363). */
+  postId: string;
   collection: string;
   slug: string;
   docId: string;
@@ -286,7 +291,7 @@ export type RagPlanPost = {
 export type RagReindexPlan = { destination: Omit<RagConfig, "token">; posts: RagPlanPost[] };
 
 /**
- * The reindex flow's plan (GET /internal/seo-agent/rag/posts): where posts go (never the token) and every post in the
+ * The full rebuild's plan (GET /internal/seo-agent/rag/posts): where posts go (never the token) and every post in the
  * database, the ones to index first (newest first), then the ones to remove (by address). Null when RAG sync is off.
  */
 export async function ragReindexPlan(now = new Date()): Promise<RagReindexPlan | null> {
@@ -300,6 +305,7 @@ export async function ragReindexPlan(now = new Date()): Promise<RagReindexPlan |
     const reason = notIndexedBecause(row, now);
     const doc = reason === null ? ragDocument(row, env) : null;
     return {
+      postId: row.id,
       collection: row.collection,
       slug: row.slug,
       docId: ragDocId(row),

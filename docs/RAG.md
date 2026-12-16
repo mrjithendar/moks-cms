@@ -33,6 +33,11 @@ Rotating rag-api's token means updating this copy too (or saving the new one in 
 
 ## What is synced, and when
 
+Two paths write the collection, both through the same code (`syncPost` in `src/lib/rag/sync.ts`; D-363): the **change
+queue** below, for every committed post change, publishing included, and the **full rebuild** under
+[Backfill](#backfill). Nothing else does: publish_flow's own reindex step and reindex_flow's "queue every post" were
+removed in D-363.
+
 The doc_id is `<collection>:<slug>` (e.g. `blog:istio-ambient-mesh`; no `/`, because rag-api's
 `DELETE /documents/{doc_id}` takes one path segment).
 
@@ -97,6 +102,10 @@ its own token, through the callback API (`src/lib/rag/callbacks.ts`):
   agent's stderr → Loki.
 - The flow can also be started from AI & SEO → Flows → Hybrid RAG reindex (Run) or given a schedule there (no built-in
   one).
+- `reindex_flow` (the site's weekly index pipeline, Sun 03:17 UTC; the Reindex button, `POST /api/admin/seo/agent/reindex`)
+  runs the same four steps and code under its old name (D-363). Its `article_ids` input limits the run to those posts
+  (the plan carries each post's `postId`); `full` and `force` change nothing.
+- A run that changed the collection drops Ask the Blog's cached answers (the agent's index version moves).
 
 Without the SEO agent, the button queues one sync job per post instead (`queueRagReindex`); they run in the background
 over the next minutes and the Sync card shows how many went through.

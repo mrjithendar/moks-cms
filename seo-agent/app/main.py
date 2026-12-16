@@ -215,7 +215,6 @@ class Container:
     sync_pool: Any = None
     ready: bool = False
     reasons: list[str] = field(default_factory=list)
-    reindex_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     bg: list[asyncio.Task[Any]] = field(default_factory=list)
     history: RunHistory | None = None  # steps, log lines and model calls of every flow run (app/run_history.py)
     schedules: Any = field(default_factory=MemoryScheduleStore)  # seo_flow_schedules (app/schedules.py)
@@ -225,15 +224,6 @@ class Container:
     execution: ExecutionManager | None = None  # isolated execution only (D-114, app/execution/manager.py)
     execution_problem: str | None = None
     lab: LabManager | None = None  # ephemeral lab verification Jobs in namespace jithendar (app/execution/lab.py)
-
-    async def reindex(self, article_ids: list[str] | None = None, full: bool = False, force: bool = False) -> dict[str, int]:
-        async with self.reindex_lock:
-            if not hasattr(self.index, "reindex"):
-                return {"articles": 0, "queued": 0, "to_index": 0, "to_remove": 0}
-            if not getattr(self.index, "available", False):  # zeros would read as "nothing to do" on a succeeded run
-                raise RuntimeError(f"the article index is unavailable: {getattr(self.index, 'reason', '') or 'unknown reason'}")
-            # The web app writes the index (moks-rag's cms_content): this asks it to sync the posts again (app/rag_index.py).
-            return await self.index.reindex(article_ids, full=full, force=force)
 
 
 def _crews(deps: Deps) -> None:
@@ -353,7 +343,6 @@ async def build_container(settings: Settings, *, pool_max: int = 6, sync_pool_ma
     # The admin's Ask the Blog settings (web app → `setting` row "ask_blog") apply on top of the environment's switch.
     ask = AskService(AskPipeline(deps), index, PgAskLog(pool), settings.ask_enabled, settings.ask_cache_ttl_s, runtime=PgAskRuntime(pool))
     c = Container(settings=settings, deps=deps, runner=runner, store=store, ask=ask, index=index, ledger=ledger, pool=pool, sync_pool=sync_pool, reasons=reasons, history=history, schedules=PgScheduleStore(pool), admin_settings=admin_settings, gateway=gateway)
-    deps.reindex = c.reindex
     return c
 
 
@@ -384,7 +373,6 @@ def memory_container(settings: Settings, *, llm: Any, web: Any, retriever: Any =
     ask = AskService(AskPipeline(deps), retriever, MemoryAskLog(), settings.ask_enabled, settings.ask_cache_ttl_s, runtime=StaticAskRuntime())
     gw = gateway if gateway is not None else (getattr(getattr(llm, "_inner", llm), "gw", None) or Gateway.from_settings(settings))
     c = Container(settings=settings, deps=deps, runner=runner, store=store, ask=ask, index=retriever, ledger=ledger, ready=True, history=run_history, gateway=gw)
-    deps.reindex = c.reindex
     return c
 
 

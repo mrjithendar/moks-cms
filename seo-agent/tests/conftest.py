@@ -169,6 +169,10 @@ class FakeWebApp:
         self.approvals[approval_id] = {"draft": draft_id, "accepted": accepted, "used": False}
         return {"decision": "approve", "approval_id": approval_id, "accepted_change_ids": accepted, "actor": "admin@example.com"}
 
+    async def rag_posts(self) -> dict[str, Any]:
+        """GET /rag/posts with Hybrid RAG off (tests/test_rag_reindex.py's RagWeb answers with posts)."""
+        return {"configured": False, "destination": None, "posts": []}
+
     async def article_context(self, article_id: str, body: dict[str, Any]) -> dict[str, Any]:
         self.calls.append(("context", (article_id, body)))
         return {
