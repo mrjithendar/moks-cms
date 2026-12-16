@@ -19,7 +19,7 @@ Several agents share master, so migration and decision numbers are reserved per 
 
 | Req | Key                                                                 | Priority | Original phase                           | Depends on                                                                                | Status | Branch | PR  | Merge SHA | CI  | Deployed | Production verified |
 | --- | ------------------------------------------------------------------- | -------- | ---------------------------------------- | ----------------------------------------------------------------------------------------- | ------ | ------ | --- | --------- | --- | -------- | ------------------- |
-| 01  | [KAN-161](https://jithendardharmapuri.atlassian.net/browse/KAN-161) | P0       | 11 (KAN-153); 07 (KAN-149)               | None. Unblocks KAN-164, KAN-175 and KAN-176.                                              | To Do  |        |     |           |     |          |                     |
+| 01  | [KAN-161](https://jithendardharmapuri.atlassian.net/browse/KAN-161) | P0       | 11 (KAN-153); 07 (KAN-149)               | None. Unblocks KAN-164, KAN-175 and KAN-176.                                              | Implemented | KAN-161-polarity-contradictions | [#670](https://github.com/mrjithendar/moks-cms/pull/670) |           |     |          |                     |
 | 02  | [KAN-164](https://jithendardharmapuri.atlassian.net/browse/KAN-164) | P0       | 11 (KAN-153); 08 (KAN-150)               | KAN-161 (shares judge())                                                                  | To Do  |        |     |           |     |          |                     |
 | 03  | [KAN-169](https://jithendardharmapuri.atlassian.net/browse/KAN-169) | P0       | 04 (KAN-146)                             | None. Finder stays paused; verification uses the manual refresh only with owner approval. | To Do  |        |     |           |     |          |                     |
 | 04  | [KAN-172](https://jithendardharmapuri.atlassian.net/browse/KAN-172) | P0       | 07 (KAN-149)                             | KAN-161 (contradicted verdicts feed corroboration).                                       | To Do  |        |     |           |     |          |                     |
@@ -99,7 +99,14 @@ Each ticket adds its evidence here under its own heading: what changed, tests ru
 
 ### KAN-161 (01) Fix semantic factual contradiction detection (negation, direction, polarity)
 
-Not started.
+- Decision D-376, draft PR #670, branch KAN-161-polarity-contradictions. No migration.
+- One deterministic polarity rule in `src/lib/editorial/quality/polarity.ts` and `seo-agent/app/research_evidence.py`,
+  47 shared cases in `seo-agent/tests/fixtures/claim_polarity.json`. Regression tests 1 and 2 failed on master
+  (verdict supported) and now give contradicted, high confidence, blocking. Research gets support status `contradicted`.
+- Local results (2026-12-16): vitest 3505 passed, 1 skipped; pytest 1965 passed, 28 skipped; lint, typecheck, build,
+  docs:check, ruff and mypy clean. Browser tests not run locally. CI, merge, deploy and production check pending.
+- Risk: lexical, English only; a contradiction in other words is not caught. A person's article now blocks on a
+  high-confidence contradiction (it used to warn).
 
 ### KAN-164 (02) Technical claim extraction and numerical verification with units (CPU, RAM, storage, durations, retention, ports, versions)
 
