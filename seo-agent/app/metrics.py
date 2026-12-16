@@ -212,6 +212,8 @@ EDITORIAL_TOPICS_FOUND = Counter("seo_editorial_topics_found_total", "Topics a d
 EDITORIAL_TOPIC_RESEARCH = Counter("seo_editorial_topic_research_total", "Topics validate_calendar_topic_flow decided (D-178), by outcome: valid, invalid, held, failed.", ["outcome"], registry=REGISTRY)
 EDITORIAL_PLANNED = Counter("seo_editorial_topics_planned_total", "Topics schedule_topic_flow tried to put on the calendar (D-178), by planned_by (ranking) and outcome (scheduled, no_slot, skipped).", ["planned_by", "outcome"], registry=REGISTRY)
 EDITORIAL_SOURCE_RUNS = Counter("seo_editorial_discovery_source_total", "Topic sources find_content_topics_flow asked (D-178), by source and status: succeeded, empty, failed, skipped (off), not_due.", ["source", "status"], registry=REGISTRY)
+DISCOVERY_DECISIONS = Counter("seo_discovery_decisions_total", "Decisions find_content_topics_flow recorded for raw topic candidates (D-378, KAN-169), by decision: created, merged_into, duplicate_of, seen_before, already_covered, no_demand, unusable, over_cap, source_error.", ["decision"], registry=REGISTRY)
+DISCOVERY_ACCOUNTING_ERRORS = Counter("seo_discovery_accounting_errors_total", "Topic discovery runs whose candidate decisions did not add up to the raw candidates (D-378); each one fails the run as accounting_error.", registry=REGISTRY)
 EDITORIAL_TOPIC_MODEL = Counter("seo_editorial_topic_model_trainings_total", "SEO feedback runs, by result: activated, not_better, collecting_data.", ["result"], registry=REGISTRY)
 
 

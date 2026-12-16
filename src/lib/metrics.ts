@@ -759,6 +759,22 @@ export function recordAlertmanagerNotification(outcome: AlertmanagerOutcome) {
   alertmanagerCounter().inc({ outcome });
 }
 
+// --- Lab attestation checks (KAN-182, D-382) ----------------------------------------------------------
+// Labels: reason (a fixed set from verification-summary.ts ATTESTATION_FAILURES) and where (page | import).
+
+const gl = globalThis as unknown as { __labAttestationMetrics?: Counter };
+function labAttestationCounter(): Counter {
+  gl.__labAttestationMetrics ??= new Counter(
+    "moks_lab_attestation_failures_total",
+    "Lab verification records whose pass was not shown because the lab's attestation did not verify, by reason and where (page render or Git import).",
+  );
+  return gl.__labAttestationMetrics;
+}
+
+export function recordLabAttestationFailure(reason: string, where: "page" | "import") {
+  labAttestationCounter().inc({ reason, where });
+}
+
 // --- Exposition --------------------------------------------------------------------------------------
 
 export async function renderMetrics(): Promise<string> {
@@ -784,6 +800,7 @@ export async function renderMetrics(): Promise<string> {
     ...renderCacheBus(),
     ...renderPageCache(),
     alertmanagerCounter().render(),
+    labAttestationCounter().render(),
     await databaseGauges(),
   ];
   r.loop.reset();

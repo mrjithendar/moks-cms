@@ -7,6 +7,9 @@ import { resolveDiscoveryScope, type DiscoveryScope } from "@/lib/editorial/disc
 import { parseDiscoveryPeriod, type DiscoveryPeriodChoice } from "@/lib/editorial/discovery-activity-policy";
 import { ARCHITECTURE, FUNNEL_STEPS, OUTCOME_BUCKETS, reconcile, type DiscoveryFunnel, type OutcomeBucket, type ReasonGroup } from "@/lib/editorial/discovery-funnel-policy";
 import { calendarSectionHref, DISCOVERY_KEYS, keepOf } from "@/lib/editorial/calendar-address-keys";
+import { decisionCounts, listDecisions } from "@/lib/editorial/discovery-decisions";
+import { decisionReason, DISCOVERY_DECISION_LABELS, DISCOVERY_DECISIONS, type DiscoveryDecision } from "@/lib/editorial/discovery-decisions-policy";
+import { ledgerSentence, zeroResultLines } from "@/lib/editorial/discovery-ledger";
 
 export const metadata = { title: "Topic discovery" };
 export const dynamic = "force-dynamic";
@@ -139,8 +142,73 @@ export const RUNS_TABLE_LIMIT = 24;
 
 type Selected = NonNullable<DiscoverySectionData["dashboard"]["selected"]>;
 
+type Decisions = NonNullable<DiscoverySectionData["decisions"]>;
+
+/** A link to a page of the selected run's decisions (one decision, or all), keeping the rest of the address. */
+function decisionsHref(keep: Record<string, string>, runId: string, decision: DiscoveryDecision | null, page: number) {
+  return `${calendarSectionHref("run", keep, { [DISCOVERY_KEYS.run]: runId, [DISCOVERY_KEYS.decision]: decision, [DISCOVERY_KEYS.page]: page > 1 ? String(page) : null })}`;
+}
+
+/**
+ * KAN-169: what became of every raw candidate of the run, one decision each with its reason, grouped by decision and
+ * read a page at a time from the server (seo_discovery_decisions keeps them 30 days). Titles are shown as text.
+ */
+function CandidateDecisions({ runId, data, keep, open }: { runId: string; data: Decisions; keep: Record<string, string>; open: boolean }) {
+  const { counts, list, decision } = data;
+  if (!counts.total) return <Quiet>No candidate decisions are recorded for this run (runs before KAN-169, or older than 30 days).</Quiet>;
+  const kinds = DISCOVERY_DECISIONS.filter((k) => counts.byDecision[k]);
+  return (
+    <details className="text-sm" open={open}>
+      <summary className="cursor-pointer text-fg-muted">
+        Every candidate ({n(counts.total)}): {kinds.map((k) => `${DISCOVERY_DECISION_LABELS[k].toLowerCase()} ${n(counts.byDecision[k])}`).join(", ")}
+      </summary>
+      <p className="mt-2 flex flex-wrap gap-x-3 gap-y-1" aria-label="Show one decision">
+        <Link className={decision ? "underline" : "font-medium text-fg"} href={decisionsHref(keep, runId, null, 1)} scroll={false} aria-current={decision ? undefined : "true"}>
+          All
+        </Link>
+        {kinds.map((k) => (
+          <Link key={k} className={decision === k ? "font-medium text-fg" : "underline"} href={decisionsHref(keep, runId, k, 1)} scroll={false} aria-current={decision === k ? "true" : undefined}>
+            {DISCOVERY_DECISION_LABELS[k]} ({n(counts.byDecision[k])})
+          </Link>
+        ))}
+      </p>
+      <ul className="mt-2 space-y-1">
+        {list.rows.map((r, i) => {
+          const head = i === 0 || list.rows[i - 1]!.decision !== r.decision;
+          return (
+            <li key={r.candidateKey}>
+              {head && <p className="mt-3 font-medium text-fg">{DISCOVERY_DECISION_LABELS[r.decision]}</p>}
+              <p className="text-fg-muted [overflow-wrap:anywhere]">
+                <span className="text-fg">{r.title || r.candidateKey}</span>
+                {r.source && <span className="text-xs text-fg-subtle"> ({SOURCE_NAMES[r.source] ?? r.source})</span>}: {decisionReason(r)}
+              </p>
+            </li>
+          );
+        })}
+      </ul>
+      {list.pages > 1 && (
+        <p className="mt-3 flex flex-wrap items-center gap-3">
+          {list.page > 1 && (
+            <Link className="underline" href={decisionsHref(keep, runId, decision, list.page - 1)} scroll={false}>
+              Previous
+            </Link>
+          )}
+          <span className="text-fg-subtle">
+            Page {n(list.page)} of {n(list.pages)}
+          </span>
+          {list.page < list.pages && (
+            <Link className="underline" href={decisionsHref(keep, runId, decision, list.page + 1)} scroll={false}>
+              Next
+            </Link>
+          )}
+        </p>
+      )}
+    </details>
+  );
+}
+
 /** One run's details, drawn inside its row of the Runs list when it is open (D-330: "keep expandable, not open on top"). */
-function RunDetails({ run, keep }: { run: Selected; keep: Record<string, string> }) {
+function RunDetails({ run, keep, decisions }: { run: Selected; keep: Record<string, string>; decisions: DiscoverySectionData["decisions"] }) {
   const created = run.funnel?.created ?? run.totals.created ?? 0;
   const outcomesTotal = Object.values(run.outcomes).reduce((a, b) => a + b, 0);
   const nothing = (!run.funnel || !run.funnel.raw) && !outcomesTotal && !run.reasons.length;
@@ -157,6 +225,20 @@ function RunDetails({ run, keep }: { run: Selected; keep: Record<string, string>
         </Link>
       </p>
       {run.error && <p className="text-sm text-danger [overflow-wrap:anywhere]">{run.error}</p>}
+      {run.ledger && ledgerSentence(run.ledger) && <p className="text-sm text-fg-muted [overflow-wrap:anywhere]">{ledgerSentence(run.ledger)}</p>}
+      {zeroResultLines(run.ledger, SOURCE_NAMES).length > 0 && (
+        <div className="text-sm">
+          <p className="font-medium text-fg">Why no new topic</p>
+          <ul className="mt-1 space-y-0.5 text-fg-muted">
+            {zeroResultLines(run.ledger, SOURCE_NAMES).map((line) => (
+              <li key={line} className="[overflow-wrap:anywhere]">
+                {line}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {run.runId && decisions && <CandidateDecisions runId={run.runId} data={decisions} keep={keep} open={Boolean(decisions.decision || decisions.list.page > 1)} />}
       {Object.keys(run.sources).length > 0 && (
         <p className="text-sm text-fg-muted">
           <span className="font-medium text-fg">Sources asked:</span> {Object.entries(run.sources).map(([k, v]) => `${SOURCE_NAMES[k] ?? k} ${v.status}${v.found ? ` (${n(v.found)})` : ""}`).join(" · ")}
@@ -212,7 +294,7 @@ function Figure({ label, value, title }: { label: string; value: string; title?:
  * The Runs list (D-330): one row per run, newest first, its counts on a line that wraps, and the run's details opening
  * inside its own row (Details), not in a panel above the list.
  */
-function RunsTable({ runs: all, tz, keep, showAll, selected }: { runs: FunnelRun[]; tz: string; keep: Record<string, string>; showAll: boolean; selected: Selected | null }) {
+function RunsTable({ runs: all, tz, keep, showAll, selected, decisions }: { runs: FunnelRun[]; tz: string; keep: Record<string, string>; showAll: boolean; selected: Selected | null; decisions: DiscoverySectionData["decisions"] }) {
   if (!all.length) return <Quiet>No discovery run that asked a source in this period.</Quiet>;
   const runs = showAll ? all : all.slice(0, RUNS_TABLE_LIMIT);
   const isOpen = (r: FunnelRun) => !!selected && !!r.runId && selected.runId === r.runId;
@@ -284,7 +366,7 @@ function RunsTable({ runs: all, tz, keep, showAll, selected }: { runs: FunnelRun
                     </Link>
                   ))}
               </div>
-              {open && <RunDetails run={selected!} keep={keep} />}
+              {open && <RunDetails run={selected!} keep={keep} decisions={decisions} />}
             </li>
           );
         })}
@@ -292,7 +374,7 @@ function RunsTable({ runs: all, tz, keep, showAll, selected }: { runs: FunnelRun
           <li className="bg-surface-muted/60 px-4 py-3">
             <p className="font-medium text-fg">Run of {when(extra.at, tz)}</p>
             <span className="block text-xs text-fg-subtle">{extra.status}</span>
-            <RunDetails run={extra} keep={keep} />
+            <RunDetails run={extra} keep={keep} decisions={decisions} />
           </li>
         )}
       </ul>
@@ -314,7 +396,13 @@ const OWN = Object.values(DISCOVERY_KEYS) as string[];
 /** True when the address asks for the funnel (a period or a run): the section then opens. */
 export const discoveryRequested = (raw: Raw) => OWN.some((k) => first(raw[k]));
 
-export type DiscoverySectionData = { period: DiscoveryPeriodChoice; scope: DiscoveryScope; dashboard: Awaited<ReturnType<typeof discoveryDashboard>> };
+export type DiscoverySectionData = {
+  period: DiscoveryPeriodChoice;
+  scope: DiscoveryScope;
+  dashboard: Awaited<ReturnType<typeof discoveryDashboard>>;
+  /** KAN-169: the selected run's candidate decisions (counts, and the page asked for), or null without a run. */
+  decisions: { counts: Awaited<ReturnType<typeof decisionCounts>>; list: Awaited<ReturnType<typeof listDecisions>>; decision: DiscoveryDecision | null } | null;
+};
 
 /**
  * The funnel for the page's one period (`dperiod`, `dfrom`, `dto`) and run (`drun`). The Discovery page passes the
@@ -326,7 +414,14 @@ export async function loadDiscoverySection(raw: Raw, opts: { now?: Date; timeZon
   const period = opts.period ?? parseDiscoveryPeriod({ period: first(raw[DISCOVERY_KEYS.period]), from: first(raw[DISCOVERY_KEYS.from]), to: first(raw[DISCOVERY_KEYS.to]) }, now, opts.timeZone ?? "UTC");
   const scope = opts.scope ?? (await resolveDiscoveryScope(period, now));
   const runId = run && RUN_ID.test(run) ? run : null;
-  return { period, scope, dashboard: await discoveryDashboard({ from: scope.from, to: scope.to, runIds: scope.runIds, runId, now }) };
+  const asked = first(raw[DISCOVERY_KEYS.decision]);
+  const decision = (DISCOVERY_DECISIONS as readonly string[]).includes(asked ?? "") ? (asked as DiscoveryDecision) : null;
+  const page = Math.max(1, Math.min(10_000, Number.parseInt(first(raw[DISCOVERY_KEYS.page]) ?? "1", 10) || 1));
+  const [dashboard, decisions] = await Promise.all([
+    discoveryDashboard({ from: scope.from, to: scope.to, runIds: scope.runIds, runId, now }),
+    runId ? Promise.all([decisionCounts(runId), listDecisions(runId, { decision, page })]).then(([counts, list]) => ({ counts, list, decision })) : Promise.resolve(null),
+  ]);
+  return { period, scope, dashboard, decisions };
 }
 
 /**
@@ -337,7 +432,7 @@ export async function loadDiscoverySection(raw: Raw, opts: { now?: Date; timeZon
  */
 export function DiscoverySection({ data, raw, timeZone: tz }: { data: DiscoverySectionData; raw: Raw; timeZone: string }) {
   const { period, scope, dashboard: d } = data;
-  const keep = keepOf(raw, [DISCOVERY_KEYS.run, DISCOVERY_KEYS.all]);
+  const keep = keepOf(raw, [DISCOVERY_KEYS.run, DISCOVERY_KEYS.all, DISCOVERY_KEYS.decision, DISCOVERY_KEYS.page]);
   const latest = scope.latest !== null;
   const periodLabel = period.label;
   const runsWord = (k: number) => `${n(k)} ${k === 1 ? "run" : "runs"} that asked a source`;
@@ -400,7 +495,7 @@ export function DiscoverySection({ data, raw, timeZone: tz }: { data: DiscoveryS
             <h3 id="runs-h" className="mb-3 text-base font-semibold text-fg">
               Runs <span className="text-sm font-normal text-fg-muted">({periodLabel}; press Details on a run for its funnel and reasons)</span>
             </h3>
-            <RunsTable runs={d.runs} tz={tz} keep={keep} showAll={latest || first(raw[DISCOVERY_KEYS.all]) === "1"} selected={d.selected} />
+            <RunsTable runs={d.runs} tz={tz} keep={keep} showAll={latest || first(raw[DISCOVERY_KEYS.all]) === "1"} selected={d.selected} decisions={data.decisions} />
           </section>
 
           <details className="rounded-xl border border-line bg-surface p-5 shadow-sm sm:p-6">

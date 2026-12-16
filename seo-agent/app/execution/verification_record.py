@@ -46,9 +46,11 @@ from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
+from .evidence import STDERR_MAX, STDOUT_MAX
 from .lab import redact_terminal_output
 
-SCHEMA = 1
+# 2 (KAN-182): records built since the lab signs attestation v2 (output digest, runtime facts, subject). Readers accept 1.
+SCHEMA = 2
 
 Outcome = Literal["passed", "failed", "skipped", "unsupported", "environment_unavailable", "evidence_expired", "needs_human_verification"]
 OUTCOMES: tuple[Outcome, ...] = ("passed", "failed", "skipped", "unsupported", "environment_unavailable", "evidence_expired", "needs_human_verification")
@@ -188,12 +190,23 @@ def classify(*, transcript_outcome: str | None, lab_class: str | None, exit_stat
 
 # Lab attestation (Phase 15 review follow-up): the checksum above is unkeyed, so anyone who can store a record can
 # compute it. A pass shown to readers needs the lab manager's own signature over what it ran.
-ATTESTATION_VERSION = 1
-_ATTESTATION_CONTEXT = b"moks-cms/lab-attestation v1"
+#
+# Version 1 signed the mode, the time and, per item, the command digest, exit code and timeout. Version 2 (KAN-182)
+# adds, per item, the SHA-256 of the output exactly as the record keeps it (`record_output`), and for the run the
+# runtime facts the lab manager saw itself (`runtime_facts`: image digest, CPU type, emulation, runtime class, whether
+# the pod had a Kubernetes API token, its own throwaway cluster, whether its Job was deleted), what the run was for
+# (`subject`: the article and the draft revision the flow named) and the record schema. The reader's page
+# (moks-cms verification-summary.ts) accepts both: v2 as a full attestation, v1 as a partial one (its output and where
+# it ran are not signed, so the page claims neither).
+ATTESTATION_VERSION = 2
+ATTESTATION_VERSIONS = (1, 2)
+_ATTESTATION_CONTEXT = b"moks-cms/lab-attestation v1"  # the key's derivation, unchanged so v1 records still verify
 # KAN-126 session tags, which the published article does not have (moks-cms reverify.ts TAG_LINE / TAG_TRAILING).
 _TAG_LINE_RE = re.compile(r"^[ \t]*#[ \t]*lab:(?:session|background|wait|export)\b.*$")
 _TAG_TRAILING_RE = re.compile(r"[ \t]+#[ \t]*lab:(?:session|background|wait|export)\b.*$")
 _BLOCK_LINE_RE = re.compile(r"^[ \t]*#[ \t]*lab:block=(\d+)[ \t]*$", re.M)
+# Container runtimes that put a kernel boundary between the run and the node (KAN-132 / Phase 16 installs one).
+SANDBOXED_RUNTIMES = frozenset({"gvisor", "runsc", "kata", "kata-containers", "kata-qemu", "kata-fc", "sysbox", "sysbox-runc"})
 
 
 def attestation_key(agent_token: str) -> bytes:
@@ -211,16 +224,69 @@ def command_digest(command: str) -> str:
     return hashlib.sha256("\n".join(ln for ln in lines if ln).encode()).hexdigest()
 
 
+def record_output(stdout: Any, stderr: Any) -> str:
+    """The output a record keeps for a block: stdout and stderr capped as the transcript caps them (evidence.STDOUT_MAX,
+    STDERR_MAX), joined, then `sanitize`d. `build_record` and `attest_run` both use it, so the lab manager signs the
+    very text the record stores and the reader's page can check it (KAN-182)."""
+    out = str(stdout or "")[:STDOUT_MAX]
+    err = str(stderr or "")[:STDERR_MAX]
+    return sanitize((out.rstrip("\n") + ("\n" + err.rstrip("\n") if err.strip() else "")).strip("\n"))
+
+
+def output_digest(output: str) -> str:
+    """sha256 of a record's stored output (UTF-8). moks-cms verification-summary.ts computes the same."""
+    return hashlib.sha256(str(output).encode()).hexdigest()
+
+
+def runtime_facts(mode: str, result: Mapping[str, Any]) -> dict[str, Any]:
+    """Where a run ran, from what the lab manager saw itself (the pod's status and the Job it built), never from the
+    pod's report: the reader's page words its isolation claims from these facts only. Unknown facts are None."""
+    env: Mapping[str, Any] = result["environment"] if isinstance(result.get("environment"), Mapping) else {}
+    cleanup: Mapping[str, Any] = result["cleanup"] if isinstance(result.get("cleanup"), Mapping) else {}
+    runtime_class = str(env.get("runtime_class") or "").strip() or None
+    return {
+        "mode": mode,
+        "image_digest": digest_only(str(env.get("image_digest") or "")),
+        "arch": str(env.get("arch") or "") or None,
+        "emulated": bool(env.get("emulated")),
+        "runtime_class": runtime_class,
+        "api_token": env.get("api_token") if isinstance(env.get("api_token"), bool) else None,
+        "cluster": "vcluster" if result.get("cluster") == "vcluster" or isinstance(result.get("vcluster"), Mapping) else None,
+        "job_deleted": cleanup.get("job_deleted") if isinstance(cleanup.get("job_deleted"), bool) else None,
+    }
+
+
+def environment_label(mode: str, runtime: Mapping[str, Any] | None) -> str:
+    """A plain name for where a block ran, from facts only (`runtime_facts`); no isolation is claimed without them.
+    moks-cms verification-summary.ts `environmentLabel` words it the same way."""
+    if mode == "k3s-ro":
+        return "Read-only access to a live Kubernetes cluster"
+    if not runtime:
+        return "Lab run (where it ran was not recorded)"
+    name = "Short-lived lab container"
+    if runtime.get("cluster") == "vcluster":
+        name += " with its own temporary Kubernetes cluster"
+    rc = str(runtime.get("runtime_class") or "").lower()
+    if rc in SANDBOXED_RUNTIMES:
+        name += f" ({rc} sandboxed runtime)"
+    return name
+
+
 def _canonical(value: Any) -> bytes:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
 
 
-def attest_run(key: bytes, *, mode: str, command: str, attest: str, result: Mapping[str, Any], at: str) -> dict[str, Any] | None:
-    """The lab manager's signed statement of what one run ran and how each part exited; None without a key.
+def attest_run(
+    key: bytes, *, mode: str, command: str, attest: str, result: Mapping[str, Any], at: str, subject: Mapping[str, Any] | None = None,
+) -> dict[str, Any] | None:
+    """The lab manager's signed statement (attestation v2) of what one run ran, how each part exited and what it
+    printed, and where it ran; None without a key.
 
     `command` is what the lab ran. A session (`# lab:block=N` lines) gets one item per block, with that block's exit
-    code from the pod's per-block results. Any other run gets one item: `attest`, the article's own code that the
-    caller wrapped in a script (setup, markers, teardown), when it appears in `command` verbatim; else `command`."""
+    code and output from the pod's per-block results. Any other run gets one item: `attest`, the article's own code that
+    the caller wrapped in a script (setup, markers, teardown), when it appears in `command` verbatim; else `command`.
+    `subject` is what the caller says the run is for ({article_id, revision_id}); it binds the attestation to that
+    article and draft, so a record copied to another post does not verify there."""
     if not key:
         return None
     timed_out = bool(result.get("timed_out"))
@@ -233,21 +299,74 @@ def attest_run(key: bytes, *, mode: str, command: str, attest: str, result: Mapp
             code = command[m.end() : marks[i + 1].start() if i + 1 < len(marks) else len(command)]
             b = per.get(n) or {}
             rc = b.get("exit_code")
-            items.append({"block": n, "command_sha256": command_digest(code), "exit_code": rc if isinstance(rc, int) else None, "timed_out": bool(b.get("timed_out")) or timed_out})
+            items.append({
+                "block": n, "command_sha256": command_digest(code), "exit_code": rc if isinstance(rc, int) else None,
+                "timed_out": bool(b.get("timed_out")) or timed_out, "output_sha256": output_digest(record_output(b.get("stdout"), b.get("stderr"))),
+            })
     else:
         rc = result.get("exit_code")
         ran = attest if attest.strip() and attest.strip() in command else command
-        items.append({"block": None, "command_sha256": command_digest(ran), "exit_code": rc if isinstance(rc, int) else None, "timed_out": timed_out})
-    body: dict[str, Any] = {"v": ATTESTATION_VERSION, "mode": mode, "at": at, "items": items}
+        items.append({
+            "block": None, "command_sha256": command_digest(ran), "exit_code": rc if isinstance(rc, int) else None, "timed_out": timed_out,
+            "output_sha256": output_digest(record_output(result.get("stdout"), result.get("stderr"))),
+        })
+    subj = {k: (str(subject.get(k)) if subject.get(k) else None) for k in ("article_id", "revision_id")} if isinstance(subject, Mapping) else None
+    body: dict[str, Any] = {
+        "v": ATTESTATION_VERSION, "record_schema": SCHEMA, "mode": mode, "at": at, "items": items,
+        "runtime": runtime_facts(mode, result), "subject": subj if subj and any(subj.values()) else None,
+    }
     return {**body, "sig": hmac.new(key, _canonical(body), hashlib.sha256).hexdigest()}
 
 
 def verify_attestation(key: bytes, att: Any) -> bool:
-    """The attestation's signature is the lab manager's (same canonical JSON as `attest_run`)."""
-    if not key or not isinstance(att, Mapping) or not isinstance(att.get("sig"), str):
+    """The attestation's signature is the lab manager's (same canonical JSON as `attest_run`), for a known version."""
+    if not key or not isinstance(att, Mapping) or not isinstance(att.get("sig"), str) or att.get("v") not in ATTESTATION_VERSIONS:
         return False
     body = {k: v for k, v in att.items() if k != "sig"}
     return hmac.compare_digest(hmac.new(key, _canonical(body), hashlib.sha256).hexdigest(), att["sig"])
+
+
+AttestationLevel = Literal["full", "partial"]
+
+
+def check_record_attestation(
+    key: bytes, record: Mapping[str, Any], *, article_id: str | None = None, revision_id: str | None = None,
+) -> tuple[AttestationLevel | None, str]:
+    """Whether the lab manager attested this record's pass, and how fully: ("full", "") for a v2 attestation whose
+    signature, mode, command, block, exit code, output digest and subject all match; ("partial", "") for a valid v1
+    attestation (command and exit code signed, output and runtime not); (None, reason) otherwise. `article_id` and
+    `revision_id` are where the record is read from; a v2 subject that names another fails. The web app's
+    `verifyAttestation` (verification-summary.ts) applies the same rules."""
+    att = record.get("lab_attestation")
+    if not key:
+        return None, "no attestation key"
+    if not isinstance(att, Mapping):
+        return None, "no lab attestation"
+    if not verify_attestation(key, att):
+        return None, "signature does not match"
+    if str(att.get("mode") or "") != (str(record.get("mode") or "") or "sandbox"):
+        return None, "for another mode"
+    if not str(att.get("at") or ""):
+        return None, "undated"
+    digest = command_digest(str(record.get("command") or ""))
+    item = next(
+        (i for i in att.get("items") or [] if isinstance(i, Mapping) and i.get("command_sha256") == digest and (i.get("block") is None or i.get("block") == record.get("block"))),
+        None,
+    )
+    if item is None:
+        return None, "for another command"
+    if item.get("exit_code") != 0 or item.get("timed_out") is True:
+        return None, "the lab saw it fail"
+    if att.get("v") == 1:
+        return "partial", ""
+    if item.get("output_sha256") != output_digest(str(record.get("output") or "")):
+        return None, "output changed after the lab signed it"
+    raw_subject = att.get("subject")
+    subj: Mapping[str, Any] = raw_subject if isinstance(raw_subject, Mapping) else {}
+    for k, want in (("article_id", article_id), ("revision_id", revision_id)):
+        if subj.get(k) and want and str(subj[k]) != str(want):
+            return None, "signed for another article"
+    return "full", ""
 
 
 def checksum(record: Mapping[str, Any]) -> str:
@@ -291,7 +410,7 @@ def build_record(
     cleanup: dict[str, Any] = res["cleanup"] if isinstance(res.get("cleanup"), dict) else {}
     stdout = str(t.get("stdout") if "stdout" in t else res.get("stdout") or "")
     stderr = str(t.get("stderr") if "stderr" in t else res.get("stderr") or "")
-    output = sanitize((stdout.rstrip("\n") + ("\n" + stderr.rstrip("\n") if stderr.strip() else "")).strip("\n"))
+    output = record_output(stdout, stderr)
     seconds = t.get("seconds")
     if not isinstance(seconds, int | float):
         timing: dict[str, Any] = res["timing"] if isinstance(res.get("timing"), dict) else {}
@@ -309,7 +428,7 @@ def build_record(
         "mode": mode,
         "command": sanitize(command, limit=COMMAND_MAX, infra=False),
         "environment": {
-            "name": environment_name or _environment_name(mode, res),
+            "name": environment_name or environment_label(mode, runtime_facts(mode, res) if result is not None else None),
             "image_digest": digest_only(str(env.get("image_digest") or "")),
             "arch": str(env.get("arch") or "") or None,
             "emulated": bool(env.get("emulated")),
@@ -336,14 +455,6 @@ def build_record(
     }
     rec["checksum"] = checksum(rec)
     return rec
-
-
-def _environment_name(mode: str, res: Mapping[str, Any]) -> str:
-    if mode == "k3s-ro":
-        return "Read-only Kubernetes access"
-    if res.get("cluster") or res.get("vcluster"):
-        return "Disposable Kubernetes cluster"
-    return "Isolated sandbox container"
 
 
 def expire(records: Iterable[Mapping[str, Any]], now: datetime, max_age_days: int = EVIDENCE_MAX_AGE_DAYS) -> list[dict[str, Any]]:

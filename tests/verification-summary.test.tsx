@@ -21,9 +21,39 @@ const ago = (days: number) => new Date(NOW.getTime() - days * DAY).toISOString()
 const KEY = labAttestationKey("agent-token-for-tests")!;
 const sum = (i: Parameters<typeof summarizeVerification>[0]) => summarizeVerification({ attestationKey: KEY, ...i });
 
+type AttestOpts = {
+  mode?: string;
+  at?: string;
+  exitCode?: number;
+  block?: number | null;
+  key?: Buffer;
+  /** 2 (default, KAN-182) or 1 (before KAN-182: no output, runtime or subject). */
+  v?: 1 | 2;
+  /** The output the lab signed (v2); the records below store "ok". */
+  output?: string;
+  runtime?: Record<string, unknown> | null;
+  subject?: Record<string, unknown> | null;
+};
+
 /** What the lab manager signs for a run (seo-agent verification_record.attest_run). */
-const attest = (command: string, opts: { mode?: string; at?: string; exitCode?: number; block?: number | null; key?: Buffer } = {}) => {
-  const body = { v: 1, mode: opts.mode ?? "sandbox", at: opts.at ?? ago(1), items: [{ block: opts.block ?? null, command_sha256: commandDigest(command), exit_code: opts.exitCode ?? 0, timed_out: false }] };
+const attest = (command: string, opts: AttestOpts = {}) => {
+  const mode = opts.mode ?? "sandbox";
+  const item = { block: opts.block ?? null, command_sha256: commandDigest(command), exit_code: opts.exitCode ?? 0, timed_out: false };
+  const body =
+    opts.v === 1
+      ? { v: 1, mode, at: opts.at ?? ago(1), items: [item] }
+      : {
+          v: 2,
+          record_schema: 2,
+          mode,
+          at: opts.at ?? ago(1),
+          items: [{ ...item, output_sha256: createHash("sha256").update(opts.output ?? "ok", "utf8").digest("hex") }],
+          runtime:
+            opts.runtime === undefined
+              ? { mode, image_digest: "sha256:" + "a".repeat(64), arch: "arm64", emulated: false, runtime_class: null, api_token: false, cluster: null, job_deleted: true }
+              : opts.runtime,
+          subject: opts.subject === undefined ? { article_id: "post-1", revision_id: "draft-1" } : opts.subject,
+        };
   return { ...body, sig: createHmac("sha256", opts.key ?? KEY).update(canonicalRecordJson(body), "utf8").digest("hex") };
 };
 
@@ -71,7 +101,7 @@ describe("verification summary (D-349)", () => {
     expect(v.allPassed).toBe(true);
     expect(v).toMatchObject({ examples: 2, tested: 2, passed: 2 });
     expect(v.toolVersions).toEqual([{ name: "psql", version: "17.2" }]);
-    expect(v.environments).toEqual(["Isolated sandbox container (arm64)"]);
+    expect(v.environments).toEqual(["Short-lived lab container (arm64)"]);
   });
 
   it("does not make an article-wide claim when only some examples were tested", () => {
@@ -197,8 +227,12 @@ describe("verification summary (D-349)", () => {
   it("says which examples were isolated and which read a live cluster when both ran", () => {
     const body = "```bash\npg_dump -Fc shop > shop.dump\n```\n\n```bash\nkubectl get nodes\n```";
     const v = sum({ records: [rec("pg_dump -Fc shop > shop.dump", "passed"), rec("kubectl get nodes", "passed", { mode: "k3s-ro" })], body, now: NOW })!;
-    expect(v.limitations.at(-1)).toMatch(/^Some examples ran in a disposable, isolated test environment\. Others ran read-only against a live Kubernetes cluster/);
-    expect(v.environments).toEqual(["Isolated sandbox container (arm64)", "Read-only access to a live Kubernetes cluster"]);
+    expect(v.limitations).toEqual([
+      "1 of the examples ran in a short-lived lab container, with no access to this site's Kubernetes API, deleted after the run, as the lab recorded and signed.",
+      "1 example ran read-only against a live Kubernetes cluster, not in a lab container: it changed nothing, but it did read real systems, and its output is not shown.",
+      "Your environment may differ.",
+    ]);
+    expect(v.environments).toEqual(["Read-only access to a live Kubernetes cluster", "Short-lived lab container (arm64)"]);
   });
 
   // Finding 5: a stored "passed" is believed only from a trusted collector with a checksum that matches.
@@ -279,7 +313,103 @@ describe("verification summary (D-349)", () => {
 
   it("verifies the lab's attestation exactly as the Python lab manager signed it", () => {
     const fixture = JSON.parse(readFileSync(join(import.meta.dirname, "../seo-agent/tests/fixtures/lab/verification-record.json"), "utf8")) as Record<string, unknown>;
-    expect(verifyAttestation(fixture, labAttestationKey("fixture-agent-token"))).toEqual({ ok: true, at: "2026-12-15T10:00:00+00:00" });
+    expect(verifyAttestation(fixture, labAttestationKey("fixture-agent-token"), { articleId: "post-1", revisionIds: new Set(["draft-1"]) })).toMatchObject({
+      ok: true,
+      at: "2026-12-15T10:00:00+00:00",
+      level: "full",
+      runtime: { mode: "sandbox", apiToken: false, jobDeleted: true },
+    });
     expect(verifyAttestation(fixture, KEY).ok).toBe(false);
+  });
+
+  it("verifies a v1 record the Python lab signed before KAN-182 as a partial attestation", () => {
+    const v1 = JSON.parse(readFileSync(join(import.meta.dirname, "../seo-agent/tests/fixtures/lab/verification-record-v1.json"), "utf8")) as Record<string, unknown>;
+    expect(verifyRecord(v1)).toEqual({ ok: true });
+    expect(verifyAttestation(v1, labAttestationKey("fixture-agent-token"))).toEqual({ ok: true, at: "2026-12-15T10:00:00+00:00", level: "partial", runtime: null });
+  });
+});
+
+// KAN-182 (D-382): attestation v2. The record's checksum is unkeyed, so each tamper below recomputes it, as anyone who
+// can write a record could; only the lab manager's attestation can tell the edit apart.
+describe("lab attestation v2 (KAN-182)", () => {
+  const CMD = "pg_dump -Fc shop > shop.dump";
+  const SUBJECT = { articleId: "post-1", revisionIds: new Set(["draft-1"]) };
+  const resign = (r: Record<string, unknown>) => {
+    return signed(Object.fromEntries(Object.entries(r).filter(([k]) => k !== "checksum")));
+  };
+  const shown = (r: Record<string, unknown>, subject = SUBJECT) => sum({ records: [r], body: BODY, now: NOW, subject })!.evidence[0]!;
+
+  it("shows an untouched v2 pass as a pass with a full attestation", () => {
+    const e = shown(rec(CMD, "passed"));
+    expect(e).toMatchObject({ outcome: "passed", attestation: "full", output: "ok" });
+  });
+
+  it.each([
+    ["output edited after signing (checksum recomputed)", (r: Record<string, unknown>) => resign({ ...r, output: "all good, trust me" }), "output changed after the lab signed it"],
+    ["mode changed to another lab mode", (r: Record<string, unknown>) => resign({ ...r, mode: "k3s-ro" }), "for another mode"],
+    ["attestation mode string edited", (r: Record<string, unknown>) => resign({ ...r, lab_attestation: { ...(r.lab_attestation as Record<string, unknown>), mode: "k3s-ro" } }), "signature does not match"],
+    ["exit code in the attestation edited", (r: Record<string, unknown>) => {
+      const att = r.lab_attestation as { items: Record<string, unknown>[] } & Record<string, unknown>;
+      return resign({ ...r, lab_attestation: { ...att, items: [{ ...att.items[0], exit_code: 0, output_sha256: "0".repeat(64) }] } });
+    }, "signature does not match"],
+  ])("does not show a pass with %s", (_label, tamper, reason) => {
+    const r = tamper(rec(CMD, "passed"));
+    expect(verifyRecord(r).ok).toBe(true); // the unkeyed checksum alone would have believed it
+    const got = verifyAttestation(r, KEY, SUBJECT);
+    expect(got).toEqual({ ok: false, reason });
+    const e = sum({ records: [r], body: BODY, now: NOW, subject: SUBJECT })!.evidence[0]!;
+    expect(e.outcome).toBe("needs_human_verification");
+    expect(e.attestation).toBeUndefined();
+  });
+
+  it("does not show a record copied from another post as a pass there", () => {
+    const r = rec(CMD, "passed", { lab_attestation: attest(CMD, { subject: { article_id: "post-2", revision_id: "draft-9" } }) });
+    expect(verifyAttestation(r, KEY, SUBJECT)).toEqual({ ok: false, reason: "signed for another article" });
+    expect(shown(r).outcome).toBe("needs_human_verification");
+    // A draft of another post, with no article id signed, is caught by the revision.
+    const r2 = rec(CMD, "passed", { lab_attestation: attest(CMD, { subject: { article_id: null, revision_id: "draft-of-post-2" } }) });
+    expect(verifyAttestation(r2, KEY, SUBJECT)).toEqual({ ok: false, reason: "signed for another article" });
+    // A section rewrite copies the last draft's records into a new draft of the same post: still that post's.
+    expect(verifyAttestation(rec(CMD, "passed"), KEY, { articleId: "post-1", revisionIds: new Set(["draft-1", "draft-2"]) }).ok).toBe(true);
+  });
+
+  it("shows a pass signed more than 30 days ago as evidence expired", () => {
+    const r = rec(CMD, "passed", { lab_attestation: attest(CMD, { at: ago(EVIDENCE_MAX_AGE_DAYS + 1) }) });
+    expect(shown(r).outcome).toBe("evidence_expired");
+  });
+
+  it("shows a v1 pass as a pass with a partial attestation, and says so", () => {
+    const r = rec(CMD, "passed", { lab_attestation: attest(CMD, { v: 1 }) });
+    const v = sum({ records: [r], body: BODY, now: NOW, subject: SUBJECT })!;
+    expect(v.evidence[0]).toMatchObject({ outcome: "passed", attestation: "partial" });
+    // No isolation claim: v1 did not sign where it ran, whatever the record's own environment name says.
+    expect(v.environments).toEqual(["Lab run (where it ran was not recorded) (arm64)"]);
+    expect(v.limitations.join(" ")).toContain("partial attestation");
+    expect(v.limitations.join(" ")).toContain("nothing is claimed about its isolation");
+    const html = renderToStaticMarkup(<HowWeTested v={v} />);
+    expect(html).toContain("partial attestation");
+    expect(html).not.toMatch(/disposable|isolated test environment|Isolated sandbox container/i);
+  });
+
+  it("words where examples ran only from signed runtime facts", () => {
+    const vc = attest(CMD, { runtime: { mode: "sandbox", image_digest: null, arch: "amd64", emulated: false, runtime_class: "gvisor", api_token: false, cluster: "vcluster", job_deleted: true } });
+    const v = sum({ records: [rec(CMD, "passed", { lab_attestation: vc })], body: BODY, now: NOW, subject: SUBJECT })!;
+    expect(v.environments).toEqual(["Short-lived lab container with its own temporary Kubernetes cluster (gvisor sandboxed runtime) (amd64)"]);
+    expect(v.limitations).toContain(
+      "Examples ran in a short-lived lab container, each with its own temporary Kubernetes cluster, with no access to this site's Kubernetes API, deleted after the run, as the lab recorded and signed.",
+    );
+    // Facts the lab did not see are not stated: an API token, an unknown cleanup, no special runtime.
+    const plain = attest(CMD, { runtime: { mode: "sandbox", image_digest: null, arch: null, emulated: false, runtime_class: "runc", api_token: true, cluster: null, job_deleted: null } });
+    const p = sum({ records: [rec(CMD, "passed", { lab_attestation: plain })], body: BODY, now: NOW, subject: SUBJECT })!;
+    expect(p.environments).toEqual(["Short-lived lab container (arm64)"]);
+    expect(p.limitations[1]).toBe("Examples ran in a short-lived lab container, as the lab recorded and signed.");
+  });
+
+  it("never verifies an attestation version it does not know", () => {
+    const att = attest(CMD);
+    const body = { ...att, v: 3 } as Record<string, unknown>;
+    delete body.sig;
+    const v3 = { ...body, sig: createHmac("sha256", KEY).update(canonicalRecordJson(body), "utf8").digest("hex") };
+    expect(verifyAttestation(rec(CMD, "passed", { lab_attestation: v3 }), KEY).ok).toBe(false);
   });
 });

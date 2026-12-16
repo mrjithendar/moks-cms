@@ -87,6 +87,19 @@ Numbers D-125, D-129, D-133, D-135–D-137, D-186 and D-187 have no entry (taken
 - `docs/BACKUPS.md`, `docs/seo/MCP.md`, user guide, the `cms:write` scope's description.
 - Tests: `tests/drain.test.ts`, `tests/mcp-backups-callbacks.test.ts`, `seo-agent/tests/test_mcp.py`.
 
+## Every raw discovery candidate gets one decision, and a run that does not add up fails (D-378, 2026-12-16)
+
+- `seo-agent/app/flows/find_content_topics.py`: candidate keys, the flow's own decisions, `accounting_of` (signed),
+  `zero_result_of`, outcome `accounting_error`; `app/metrics.py` two counters; `app/runs.py` decision counts for MCP.
+- `src/lib/editorial/discovery.ts` (`saveCandidates` in one transaction with decisions; `/finish` records the flow's
+  decisions and checks the count), `discovery-decisions.ts`, `discovery-decisions-policy.ts`, `discovery-ledger.ts`,
+  `discovery-funnel.ts`, `DiscoverySection.tsx`, `calendar-address-keys.ts` (`ddec`, `dpage`), `retention.ts`.
+- Migration 0111 `seo_discovery_decisions` (rollback `src/db/rollback/0111_discovery_decisions.down.sql`).
+- Alert `SeoDiscoveryAccountingError` (`docs/seo/prometheus-alerts.yml`, built into `alerts-for-minikube-repo.yaml`).
+- Docs: `docs/seo/EDITORIAL_AUTOMATION.md`, user guide.
+- Tests: `seo-agent/tests/test_find_content_topics.py`, `tests/discovery-decisions.test.ts`,
+  `tests/migration-0111.test.ts`, `tests/editorial-views.test.ts`, `tests/job-queue.test.ts`.
+
 ## Evidence that says the opposite contradicts a claim (D-376, 2026-12-16)
 
 - `src/lib/editorial/quality/polarity.ts` (new), `claims.ts`, `checks.ts`, `service.ts`, `facts.ts`: polarity
@@ -96,3 +109,12 @@ Numbers D-125, D-129, D-133, D-135–D-137, D-186 and D-187 have no entry (taken
 - `src/lib/editorial/research-vocabulary.ts`, `research-evidence.ts`, `ResearchEvidence.tsx`, user guide.
 - Tests: `tests/quality-claims.test.ts`, `seo-agent/tests/test_claim_polarity.py`, fixture
   `seo-agent/tests/fixtures/claim_polarity.json`.
+
+## Your skills keep every version, preview through the agent, and roll back (D-393, 2026-12-16)
+
+- `src/db/migrations/0115_skill_versions.sql` (rollback `src/db/rollback/0115_skill_versions.down.sql`): immutable
+  `seo_agent_skill_versions`, backfilled.
+- `src/lib/seo-agent/skills.ts`, `client.ts`; routes `src/app/api/admin/seo/skills/[id]/{versions,rollback,preview}`;
+  `src/components/seo/SkillHistory.tsx`, `SkillsManager.tsx`; user guide.
+- `seo-agent/app/skill_registry/registry.py` (`preview_admin`), `app/main.py` (`POST /skills/admin/preview`).
+- Tests: `tests/skill-versions.test.ts`, `seo-agent/tests/test_agent_admin.py`.
