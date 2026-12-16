@@ -27,6 +27,14 @@
   statement is never extracted as a claim, so its contradiction is missed (KAN-175); generic filler is not flagged
   (KAN-171); and the intent check misses "Reduce EKS costs" next to "Cutting Amazon EKS spend" even with Search Console
   evidence, score 0.67 under 0.75 (found after KAN-160 merged: a KAN-160 follow-up).
+- **Update (KAN-171, D-389, 2026-12-16).** writing-quality-10 (generic filler) now passes with its original assertion
+  (the `generic_content` finding is reported); the editor reports it as a warning, "Generic wording". A warning is the
+  intended outcome, not a relaxed one: KAN-171's acceptance criteria say a below-threshold originality score is a
+  warning and only copying a research source blocks approval. The case says so in its `note` field (documentation
+  only; `note` never changes how a case is judged). writing-quality-12 and -13 cover the blocker (a copied paragraph
+  fails Source copying; the same paragraph as a block quote passes), -14 runs the filler through the quality run
+  (Originality score warns, Source copying skipped) and -15 is the clean counterpart (specific first-hand writing has
+  no Generic wording finding). The known failure left in this file set is KAN-175.
 - **Not in the dataset.** Cases that need a model's judgement (the Editorial Quality Reviewer, the Visual Auditor). They
   stay out of CI; a runner for them would be owner-triggered and under a LiteLLM budget limit, and is not built here.
   Nothing in this change calls a model or spends anything.

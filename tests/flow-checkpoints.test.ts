@@ -66,7 +66,7 @@ const brief = (calendarId: string, over: Record<string, unknown> = {}) => ({
   runId: "run-research-1",
   status: "complete",
   topic: "Rotating cert-manager certificates",
-  claims: [{ id: "c1", claim: "cert-manager renews at two thirds of the duration", sourceIds: ["s1"], verified: true, confidence: 0.9 }],
+  claims: [{ id: "c1", claim: "cert-manager renews at two thirds of the duration", sourceIds: ["s1"], verified: true, support: "supported", confidence: 0.9 }],
   sources: [{ id: "s1", url: DOC, title: "Certificate resource", publisher: "cert-manager", reliability: "high", kind: "official_docs" }],
   ...over,
 });

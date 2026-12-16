@@ -1,4 +1,4 @@
-import type { EvidenceRecord, ResearchBrief, ResearchClaim, ResearchSource } from "./research-briefs";
+import type { EvidenceRecord, ResearchBrief, ResearchClaim, ResearchSource, SourceCredibility } from "./research-briefs";
 import { CLAIM_SUPPORT, type ClaimSupport, type SourceTier } from "./research-vocabulary";
 
 /**
@@ -35,7 +35,11 @@ export const TIER_LABELS: Record<SourceTier, string> = {
   other: "Other source",
 };
 
-export type SourceView = { id: string; url: string; title: string; publisher: string; tier: SourceTier | null; version: string; publishedAt: string | null; stale: boolean; retrieved: boolean | null };
+export type SourceView = { id: string; url: string; title: string; publisher: string; tier: SourceTier | null; version: string; publishedAt: string | null; stale: boolean; retrieved: boolean | null; credibility: SourceCredibility | null };
+/** KAN-172 (D-379): the brief's source credibility scores; null on a brief stored before KAN-172. */
+export type CredibilityOverview = { scored: number; min: number; median: number; max: number; minimum: number | null; belowMinimum: number; sources: SourceView[] };
+/** The points each credibility factor can give, in the order the editor lists them, with the editor's words for each. */
+export const CREDIBILITY_FACTOR_LABELS: Record<string, string> = { tier: "kind of source", domain: "about the product", version: "right version", freshness: "recent", retrieval: "read by the researcher", corroboration: "other sites agree" };
 export type EvidenceView = Pick<EvidenceRecord, "id" | "status" | "excerpt" | "score" | "method" | "retrievedAt" | "version"> & { url: string; source: SourceView | null; versionMismatch: string | null; duplicateOf: string | null };
 export type ClaimView = { id: string; claim: string; support: ClaimSupport | "unassessed"; verified: boolean; note: string; cited: SourceView[]; evidence: EvidenceView[] };
 export type ClaimPage = { claims: ClaimView[]; total: number; offset: number; limit: number; filter: ClaimFilter | null };
@@ -59,6 +63,7 @@ export type ResearchOverview = {
   sourcesByTier: { tier: SourceTier | null; count: number }[];
   staleSources: SourceView[];
   staleAfterMonths: number | null;
+  credibility: CredibilityOverview | null;
   versionMismatches: { claimId: string; claim: string; note: string; source: SourceView | null }[];
   mixedVersions: string[];
   conflicts: ResearchBrief["conflicts"];
@@ -74,7 +79,27 @@ export function claimSupport(c: Pick<ResearchClaim, "support">): ClaimSupport | 
 }
 
 function sourceView(s: ResearchSource): SourceView {
-  return { id: s.id, url: s.url, title: s.title || s.url, publisher: s.publisher, tier: s.tier ?? null, version: s.version ?? "", publishedAt: s.publishedAt, stale: s.stale === true, retrieved: s.retrieved ?? null };
+  const score = num(s.credibility?.score);
+  return { id: s.id, url: s.url, title: s.title || s.url, publisher: s.publisher, tier: s.tier ?? null, version: s.version ?? "", publishedAt: s.publishedAt, stale: s.stale === true, retrieved: s.retrieved ?? null, credibility: score === null || !s.credibility ? null : { ...s.credibility, score } };
+}
+
+/** KAN-172: the scored sources, weakest first, and their spread; the minimum is the one the research run applied. */
+function credibilityOverview(brief: ResearchBrief, summary: Record<string, unknown>): CredibilityOverview | null {
+  const scored = brief.sources.map(sourceView).filter((s) => s.credibility !== null);
+  if (!scored.length) return null;
+  const scores = scored.map((s) => s.credibility!.score).sort((a, b) => a - b);
+  const mid = scores.length / 2;
+  const median = scores.length % 2 ? scores[Math.floor(mid)]! : (scores[mid - 1]! + scores[mid]!) / 2;
+  const minimum = num((summary.credibility as Record<string, unknown> | undefined)?.minimum);
+  return {
+    scored: scored.length,
+    min: scores[0]!,
+    median,
+    max: scores[scores.length - 1]!,
+    minimum,
+    belowMinimum: minimum === null ? 0 : scores.filter((x) => x < minimum).length,
+    sources: scored.sort((a, b) => a.credibility!.score - b.credibility!.score),
+  };
 }
 
 function sourceIndex(brief: ResearchBrief) {
@@ -128,6 +153,7 @@ export function researchOverview(brief: ResearchBrief): ResearchOverview {
     sourcesByTier: [...tiers].map(([tier, count]) => ({ tier, count })).sort((a, b) => order(a.tier) - order(b.tier)),
     staleSources: [...stale.values()],
     staleAfterMonths: num(fresh.staleAfterMonths),
+    credibility: credibilityOverview(brief, summary),
     versionMismatches: (fresh.versionMismatches ?? []).map((m) => ({ claimId: m.claimId, claim: claimText.get(m.claimId) ?? "", note: str(m.note), source: source(m.sourceId) })),
     mixedVersions: Array.isArray(fresh.mixedVersions) ? fresh.mixedVersions.filter((x): x is string => typeof x === "string") : [],
     conflicts: brief.conflicts,

@@ -106,9 +106,9 @@ const brief = (calendarId: string, over: Record<string, unknown> = {}) => ({
   summary: "cert-manager renews certificates before they expire.",
   findings: [{ statement: "Renewal is automatic", sourceIds: ["s1"], confidence: 0.9 }],
   claims: [
-    { id: "c1", claim: "cert-manager renews at two thirds of the duration", evidence: "renewBefore defaults to a third", sourceIds: ["s1"], verified: true, confidence: 0.9 },
-    { id: "c2", claim: "Rests only on an unpublished page", sourceIds: ["s3"], verified: true },
-    { id: "c3", claim: "Setup is covered on the site", sourceIds: ["s5", "s2"], verified: true },
+    { id: "c1", claim: "cert-manager renews at two thirds of the duration", evidence: "renewBefore defaults to a third", sourceIds: ["s1"], verified: true, support: "supported", confidence: 0.9 },
+    { id: "c2", claim: "Rests only on an unpublished page", sourceIds: ["s3"], verified: true, support: "supported" },
+    { id: "c3", claim: "Setup is covered on the site", sourceIds: ["s5", "s2"], verified: true, support: "supported" },
   ],
   sources: [
     { id: "s1", url: DOC, title: "Certificate resource", publisher: "cert-manager", publishedAt: "2026-11-30", reliability: "high", kind: "official_docs" },
@@ -176,10 +176,10 @@ describe("research briefs: evidence (Phase 07, D-347)", () => {
       ["c1", true, "supported"],
       ["c2", false, "not_retrieved"], // a known URL alone is not evidence
       ["c3", false, "unsupported"],
-      ["c4", true, null], // a caller from before D-347 keeps the D-179 rule
+      ["c4", false, null], // KAN-172: no support record, not verified (fail closed), whatever the caller says
     ]);
     expect(b.claims[0]!.citedSourceIds).toEqual(["s1"]); // the #renewal copy is s1
-    expect(attribution.unverified).toEqual(["A URL alone", "The page says otherwise"]);
+    expect(attribution.unverified).toEqual(["A URL alone", "The page says otherwise", "Older caller, no assessment"]);
     expect(sources[0]).toMatchObject({ tier: "official_docs", tierRank: 0, version: "1.16", retrieved: true, stale: false });
     expect(sources[1]).toMatchObject({ tier: "site_article", tierRank: 5, retrieved: true });
     expect(briefs.independentSources(b.claims, sources)).toBe(1); // only the supported claims' sources count
@@ -188,7 +188,7 @@ describe("research briefs: evidence (Phase 07, D-347)", () => {
   it("stores the evidence records and research questions and serves them back; older briefs read as {}", async () => {
     const { id } = await itemWithDraft();
     const saved = await briefs.saveResearch({ ...assessed(), calendarId: id, runId: "run-evidence-1" });
-    expect(saved).toMatchObject({ verified: 2 });
+    expect(saved).toMatchObject({ verified: 1 });
     const latest = (await briefs.getLatestResearch(id))!;
     expect(latest.details).toMatchObject({ researchQuestions: ["When does cert-manager renew?"], evidence: [{ id: "e1", claimId: "c1", status: "supported" }] });
     expect(latest.claims.find((c) => c.id === "c2")).toMatchObject({ verified: false, support: "not_retrieved", citedSourceIds: ["s1"] });
@@ -235,7 +235,7 @@ describe("research briefs: persistence", () => {
       runId: "run-draft-1",
       searchData: { ...Object.fromEntries(Object.entries(searchData).filter(([k]) => k !== "attribution")), gapCheck: { from: stored.id, added: 1 } },
       sources: [...stored.sources, { id: "g3", url: HC, title: "Backend Type: s3", publisher: "", publishedAt: null, reliability: "high", kind: "official_docs", note: "Added by the gap check (D-205)." }],
-      claims: [...stored.claims, { id: "gc4", claim: "use_lockfile defaults to false", evidence: "Defaults to false.", sourceIds: ["g3"], verified: true, confidence: 0.9, note: "Added by the gap check (D-205)." }],
+      claims: [...stored.claims, { id: "gc4", claim: "use_lockfile defaults to false", evidence: "Defaults to false.", sourceIds: ["g3"], verified: true, support: "supported", confidence: 0.9, note: "Added by the gap check (D-205)." }],
     };
     const gap = await briefs.saveResearch(body);
     expect(gap).toMatchObject({ status: "complete", claims: stored.claims.length + 1, verified: first.verified + 1 });
@@ -267,7 +267,7 @@ describe("research first is the only drafting path (D-197)", () => {
   it("ignores a stored researchFlows switch, drops it on the next save, and always starts research", async () => {
     // A site that switched Research first off before D-197: the old value is read past and gone after a save.
     await db.execute(sql`insert into setting (key, value) values ('editorial_research', ${JSON.stringify({ researchFlows: false, minSources: 2 })}::jsonb)`);
-    expect(await research.getResearchSettings()).toEqual({ minSources: 2, minSourcesNews: null, researcherMaxTokens: 8192, webSearch: false, webSearchMaxPerRun: null });
+    expect(await research.getResearchSettings()).toEqual({ minSources: 2, minSourcesNews: null, researcherMaxTokens: 8192, webSearch: false, webSearchMaxPerRun: null, minCredibility: 60, credibilityWeights: null });
     await research.saveResearchSettings({ minSources: 2, minSourcesNews: null, researchFlows: true }, "admin"); // an older form still sending the switch
     const [stored] = rowsOf<{ value: Record<string, unknown> }>(await db.execute(sql`select value from setting where key = 'editorial_research'`));
     expect(stored!.value).not.toHaveProperty("researchFlows");
@@ -278,7 +278,7 @@ describe("research first is the only drafting path (D-197)", () => {
     expect(kickoffs.map((k) => k.path)).toEqual(["/flows/content_research_agent_flow/kickoff"]);
     const k = kickoffs[0]!;
     expect(k.body.inputs).toEqual({ calendar_id: id, draft_id: "draftId" in r ? r.draftId : undefined, article_id: r.postId });
-    expect((await callbacks.calendarBrief(id)).researchRules).toEqual({ minSources: 2, minSourcesNews: null, researcherMaxTokens: 8192, webSearch: false });
+    expect((await callbacks.calendarBrief(id)).researchRules).toEqual({ minSources: 2, minSourcesNews: null, researcherMaxTokens: 8192, webSearch: false, minCredibility: 60, credibilityWeights: null });
   });
 });
 

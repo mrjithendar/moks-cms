@@ -2,6 +2,7 @@ import { analyseArticle, editorArticleInput, type LiveAnalysis } from "@/lib/seo
 import { slugForm } from "@/lib/seo-intel/article-rules";
 import type { LabBlock } from "../lab-transcript";
 import { evaluateClaims, type ClaimContext } from "./claims";
+import { DEFAULT_ORIGINALITY, originalityOf, type OriginalityInput, type OriginalityResult, type OriginalitySettings } from "./originality";
 import type { CheckDef, CheckResult, CheckStatus, EvaluatedClaim, GateFailure, ImageRole, Readiness, StoredCheck, VisualAspect, VisualAuditRow } from "./types";
 import { VISUAL_ASPECTS } from "./types";
 
@@ -12,7 +13,7 @@ import { VISUAL_ASPECTS } from "./types";
  *
  * The set of checks is versioned (QUALITY_VERSION) and each check has its own version, stored with every result.
  */
-export const QUALITY_VERSION = "quality-v2";
+export const QUALITY_VERSION = "quality-v3";
 
 /** The number of a quality version ("quality-v2" → 2; anything unreadable → 1, the first). */
 export const versionNumber = (v: string | null | undefined) => Number(/(\d+)$/.exec(v ?? "")?.[1] ?? 1) || 1;
@@ -20,6 +21,8 @@ export const versionNumber = (v: string | null | undefined) => Number(/(\d+)$/.e
 const def = (id: string, category: CheckDef["category"], label: string, mandatory: boolean, source: CheckDef["source"], about: string, version = "1", since?: string): CheckDef => ({ id, category, label, mandatory, source, version, about, ...(since ? { since } : {}) });
 /** Phase 11 (D-355): checks added in quality-v2. A run made under quality-v1 is not blocked by their absence. */
 const v2 = (id: string, category: CheckDef["category"], label: string, mandatory: boolean, about: string): CheckDef => def(id, category, label, mandatory, "rules", about, "1", "quality-v2");
+/** KAN-171 (D-389): checks added in quality-v3. Runs made under quality-v2 or earlier are not blocked by their absence. */
+const v3 = (id: string, category: CheckDef["category"], label: string, mandatory: boolean, about: string): CheckDef => def(id, category, label, mandatory, "rules", about, "1", "quality-v3");
 
 export const CHECKS: readonly CheckDef[] = [
   // Content
@@ -42,6 +45,8 @@ export const CHECKS: readonly CheckDef[] = [
   v2("references", "content", "Broken references", false, "Footnotes have their notes and in-page links point at a heading."),
   v2("accessibility", "content", "Accessibility", false, "Link text says where it goes and tables have a header row."),
   v2("content_freshness", "content", "Content freshness", false, "No stale source, no old \"as of\" date, and a published article updated within two years."),
+  v3("source_copying", "content", "Source copying", true, "No paragraph copies a research source, and no more of the article than your limit is found in one source (quotes and code left out)."),
+  v3("originality_score", "content", "Originality score", false, "A score of 0–100 from overlap with sources and the site's posts, boilerplate, repetition, and what only this article has (Lab output, the author's experience, its own diagrams)."),
   // SEO
   def("seo_title", "seo", "H1 and SEO title", true, "rules", "A title, no second H1 in the body, and a search title that fits results."),
   def("meta_description", "seo", "Meta description", true, "rules", "A meta description of a length search results show."),
@@ -116,6 +121,8 @@ export type QualitySettings = {
   images: { minWidth: number | null; minHeight: number | null; maxBytes: number | null };
   /** Text similarity (0–1) to another live post at or above which duplicate_content fails. Empty: reported only. */
   duplicateSimilarity: number | null;
+  /** KAN-171: the originality limits (absent: DEFAULT_ORIGINALITY). */
+  originality?: OriginalitySettings;
 };
 
 export type PostFacts = {
@@ -181,6 +188,8 @@ export type QualityFacts = {
   lab?: { transcript: LabBlock[]; resolvedBlocks: number[] };
   /** Phase 11: the addresses of the sources research found (a cited source, not an invented one). */
   researchSources?: string[];
+  /** KAN-171: the published post whose wording the article overlaps most (facts.ts). Absent: not compared. */
+  corpusMatch?: OriginalityInput["corpus"];
 };
 
 // --- helpers ---------------------------------------------------------------------------------------------------------
@@ -246,9 +255,10 @@ export function ruleChecks(f: QualityFacts, claims: EvaluatedClaim[] = claimsOf(
   {
     const counts = { post: p.sources.length, draft: f.draft?.sources.length ?? 0, research: f.research?.sources ?? 0 };
     const total = counts.post + counts.draft + counts.research;
-    if (f.research?.status === "insufficient") out.push(r("research_sources", "failed", "The research brief says the sources found were not enough to write this article.", { counts }));
-    else if (total === 0) out.push(r("research_sources", "failed", "No research sources are recorded for this article: none on the post, the crew's draft or a research brief.", { counts }));
-    else out.push(r("research_sources", "passed", `${plural(total, "source")} recorded (post ${counts.post}, draft ${counts.draft}, research ${counts.research}).`, { counts, sources: p.sources.slice(0, 20).map((s) => s.url) }));
+    const ai = aiDrafted(f); // KAN-172: kept with the result, so the gate knows whose article it is
+    if (f.research?.status === "insufficient") out.push(r("research_sources", "failed", "The research brief says the sources found were not enough to write this article.", { counts, aiDrafted: ai }));
+    else if (total === 0) out.push(r("research_sources", "failed", "No research sources are recorded for this article: none on the post, the crew's draft or a research brief.", { counts, aiDrafted: ai }));
+    else out.push(r("research_sources", "passed", `${plural(total, "source")} recorded (post ${counts.post}, draft ${counts.draft}, research ${counts.research}).`, { counts, aiDrafted: ai, sources: p.sources.slice(0, 20).map((s) => s.url) }));
   }
   {
     const errors = (f.draft?.flags ?? []).filter((x) => x.severity === "error" && !x.resolved); // a person marked the others fixed (D-198)
@@ -260,6 +270,7 @@ export function ruleChecks(f: QualityFacts, claims: EvaluatedClaim[] = claimsOf(
     else out.push(r("factual_evidence", "passed", "The crew's fact-check of the draft found no errors.", { draftId: f.draft.id }));
   }
   out.push(...evidenceChecks(f, claims));
+  out.push(...originalityChecks(f));
   {
     const limit = f.settings.duplicateSimilarity;
     const ev = { duplicates: f.duplicates, similar: f.similar, limit };
@@ -703,9 +714,12 @@ export function evidenceChecks(f: QualityFacts, claims: EvaluatedClaim[]): Check
     // KAN-164: claims counted by kind (quantity: sizes, durations, retention, ports, … with units).
     const kinds: Record<string, number> = {};
     for (const c of claims) for (const k of c.kinds) kinds[k] = (kinds[k] ?? 0) + 1;
-    const ev = { claims: claims.length, material: material.length, verdicts: byVerdict(claims), kinds, polarity, blocking: blocking.map((c) => c.key).slice(0, 50), aiDrafted: ai };
+    // KAN-172: claims whose only support is a source below the credibility minimum.
+    const weak = blocking.filter((c) => c.method === "low_credibility");
+    const ev = { claims: claims.length, material: material.length, verdicts: byVerdict(claims), kinds, polarity, blocking: blocking.map((c) => c.key).slice(0, 50), aiDrafted: ai, lowCredibility: weak.length };
+    const weakLine = weak.length ? ` ${plural(weak.length, "claim")} rest only on sources below the credibility minimum: cite a stronger source (official documentation first) or accept them after checking.` : "";
     if (!material.length) out.push(r("claim_evidence", "skipped", claims.length ? `Only opinions: ${plural(claims.length, "sentence")} framed as the writer's view.` : "No material factual claim (a figure, a quantity with a unit, a version, date, production or first-hand claim) found.", ev));
-    else if (blocking.length) out.push(r("claim_evidence", "failed", `${plural(blocking.length, "claim")} of ${material.length} without evidence or a person's acceptance: ${list(blocking.map(line), 3)}`, ev));
+    else if (blocking.length) out.push(r("claim_evidence", "failed", `${plural(blocking.length, "claim")} of ${material.length} without evidence or a person's acceptance: ${list(blocking.map(line), 3)}${weakLine}`, ev));
     else if (open.length) out.push(r("claim_evidence", "warning", `Written by a person: ${plural(open.length, "claim")} with no evidence on record for the reviewer to confirm: ${list(open.map(line), 3)}`, ev));
     else out.push(r("claim_evidence", "passed", `All ${plural(material.length, "material claim")} are stated by evidence on record or accepted by a person.`, ev));
   }
@@ -812,6 +826,74 @@ export function evidenceChecks(f: QualityFacts, claims: EvaluatedClaim[]): Check
   return out;
 }
 
+// --- originality (KAN-171, D-389) ----------------------------------------------------------------------------------
+
+/** The research sources' retrieved text on record (excerpts and quoted evidence), one text per source address. */
+export function sourceTextsOf(f: QualityFacts): OriginalityInput["sources"] {
+  const by = new Map<string, { ref: string; url: string | null; texts: string[] }>();
+  for (const e of f.claimContext?.evidence ?? []) {
+    if ((e.kind !== "research" && e.kind !== "excerpt") || !e.text.trim()) continue;
+    const key = e.url ?? e.ref;
+    const cur = by.get(key) ?? { ref: e.ref, url: e.url, texts: [] };
+    cur.texts.push(e.text);
+    by.set(key, cur);
+  }
+  return [...by.values()].map((v) => ({ ref: v.ref, url: v.url, text: v.texts.join("\n\n") }));
+}
+
+/** The article's originality from its facts (pure). */
+export function originalityFromFacts(f: QualityFacts): OriginalityResult {
+  const ev = f.claimContext?.evidence ?? [];
+  return originalityOf({
+    body: f.post.body,
+    sources: sourceTextsOf(f),
+    corpus: f.corpusMatch ?? null,
+    contributions: {
+      lab: (f.lab?.transcript ?? []).filter((b) => b.outcome === "passed" && !b.timedOut).length,
+      author: ev.filter((e) => e.kind === "author_notes" || e.ref.startsWith("experience:")).length,
+      diagrams: f.images.filter((i) => i.infographic || i.drawio).length,
+    },
+    settings: f.settings.originality ?? DEFAULT_ORIGINALITY,
+  });
+}
+
+const pct = (x: number) => `${Math.round(x * 100)}%`;
+
+/** source_copying (mandatory, critical) and originality_score (advisory, holds the score). */
+export function originalityChecks(f: QualityFacts, o: OriginalityResult = originalityFromFacts(f)): CheckResult[] {
+  const limits = f.settings.originality ?? DEFAULT_ORIGINALITY;
+  const out: CheckResult[] = [];
+  const where = (c: { url: string | null; ref?: string; source?: string }) => c.url ?? c.source ?? c.ref ?? "a source";
+  {
+    const ev = { compared: o.source.compared, top: o.source.top, copies: o.source.copies.slice(0, 10), limits: { sourceOverlap: limits.sourceOverlap, paragraphCopy: limits.paragraphCopy } };
+    if (!o.source.compared) out.push(r("source_copying", "skipped", "No text retrieved from research sources is on record to compare the article with.", ev));
+    else if (o.source.blocked) {
+      const parts: string[] = [];
+      if (o.source.copies.length) parts.push(`${plural(o.source.copies.length, "paragraph")} ${o.source.copies.length === 1 ? "copies" : "copy"} a research source word for word: ${list(o.source.copies.map((c) => `"${c.excerpt}…" (${pct(c.share)} from ${where(c)})`), 2)}.`);
+      if (o.source.top && o.source.top.share > limits.sourceOverlap) parts.push(`${pct(o.source.top.share)} of the article's wording is found in ${where(o.source.top)}; your limit is ${pct(limits.sourceOverlap)}.`);
+      parts.push("Put it in the article's own words, or quote it with the source named.");
+      out.push(r("source_copying", "failed", parts.join(" "), ev));
+    } else out.push(r("source_copying", "passed", `Compared with ${plural(o.source.compared, "source")}: at most ${pct(o.source.top?.share ?? 0)} of the wording is found in one (limit ${pct(limits.sourceOverlap)}), and no paragraph copies one.`, ev));
+  }
+  {
+    const ev = { score: o.score, minScore: limits.minScore, parts: o.parts, words: o.words, shingles: o.shingles, sourceTop: o.source.top, corpus: o.corpus, boilerplate: o.boilerplate, repeatedRatio: o.repeatedRatio, contributions: o.contributions };
+    if (!o.words) out.push(r("originality_score", "skipped", "No prose to score.", ev));
+    else {
+      const notes: string[] = [];
+      if (o.boilerplate.intro) notes.push(`a generic introduction ("${clip(o.boilerplate.intro, 80)}")`);
+      const phrases = Object.entries(o.boilerplate.phrases);
+      if (phrases.length) notes.push(`filler or marketing wording: ${list(phrases.map(([k, n]) => `"${k}"${n > 1 ? ` ×${n}` : ""}`), 4)}`);
+      if (o.corpus && o.corpus.containment >= 0.3) notes.push(`${pct(o.corpus.containment)} of its wording is in ${o.corpus.path}`);
+      if (o.repeatedRatio > 0) notes.push(`${pct(o.repeatedRatio)} of its paragraphs repeat another`);
+      if (!o.contributions.lab && !o.contributions.author && !o.contributions.diagrams) notes.push("nothing only this article has (no Lab output, author's experience or own diagram)");
+      const low = limits.minScore !== null && o.score < limits.minScore;
+      const head = `Originality ${o.score}/100${limits.minScore !== null ? ` (your minimum ${limits.minScore})` : ""}`;
+      out.push(r("originality_score", low || o.boilerplate.intro ? "warning" : "passed", notes.length ? `${head}: ${notes.join("; ")}.` : `${head}.`, ev));
+    }
+  }
+  return out;
+}
+
 // --- readiness -------------------------------------------------------------------------------------------------------
 
 /** Checks expected from a source that never reported: unverified (never read as a pass). */
@@ -855,19 +937,37 @@ export function summaryOf(checks: Pick<StoredCheck, "status">[]): Partial<Record
 /**
  * Critical publication blockers (Phase 11, D-355): the failures no score and no switch overrides: unsupported or
  * contradicted claims, invented or broken citations, failed Lab runs and wrong versions, the crew's fact-check errors
- * and missing research. They block a person's approval even when the quality gate is off.
+ * and missing research, and (KAN-171, D-389) text copied word for word from a research source. They block a person's
+ * approval even when the quality gate is off.
  */
-export const CRITICAL_CHECKS: ReadonlySet<string> = new Set(["claim_evidence", "citation_validity", "execution_evidence", "software_versions", "factual_evidence", "research_sources"]);
+export const CRITICAL_CHECKS: ReadonlySet<string> = new Set(["claim_evidence", "citation_validity", "execution_evidence", "software_versions", "factual_evidence", "research_sources", "source_copying"]);
+
+/** KAN-172: the checks that say whether an article's claims rest on evidence (claim evidence, research, fact-check). */
+export const EVIDENCE_CHECKS: ReadonlySet<string> = new Set(["claim_evidence", "research_sources", "factual_evidence"]);
 
 /**
- * The critical blockers among a run's checks: a critical check that failed (not one that could not be made). Missing
- * research counts only for a crew draft that states material claims: evidence is mandatory where there is something
- * to evidence, and a person's own article has its author as its source (D-355).
+ * The critical blockers among a run's checks: a critical check that failed. Missing research counts only for a crew
+ * draft that states material claims: evidence is mandatory where there is something to evidence, and a person's own
+ * article has its author as its source (D-355).
+ *
+ * KAN-172 (D-379): fail closed. Whether the article is a person's comes from the claim evidence check; when that check
+ * gave no answer (no result, or one with no aiDrafted) and the research check does not say either, the article counts
+ * as a crew draft. An evidence check that
+ * could not be made (unverified, or no result recorded) is then critical too, so a missing check never lets an article
+ * through with the quality gate off. Runs of the earlier check version (before claim evidence existed) keep the old rule.
  */
 export function criticalBlockers(checks: (Pick<StoredCheck, "checkId" | "status" | "explanation"> & { evidence?: Record<string, unknown> })[], version: string = QUALITY_VERSION): GateFailure[] {
   const claimEv = checks.find((c) => c.checkId === "claim_evidence")?.evidence ?? {};
-  const evidenceNeeded = claimEv.aiDrafted === true && Number(claimEv.material ?? 0) > 0;
-  return blockingFailures(checks, version).filter((f) => CRITICAL_CHECKS.has(f.checkId) && f.status === "failed" && (f.checkId !== "research_sources" || evidenceNeeded));
+  const known = typeof claimEv.aiDrafted === "boolean";
+  const current = CHECKS.some((d) => d.id === "claim_evidence" && appliesTo(d, version));
+  // The research check records it too, for a run whose claim check is missing.
+  const personWritten = claimEv.aiDrafted === false || (!known && checks.find((c) => c.checkId === "research_sources")?.evidence?.aiDrafted === false);
+  const evidenceNeeded = known ? claimEv.aiDrafted === true && Number(claimEv.material ?? 0) > 0 : current && !personWritten;
+  return blockingFailures(checks, version).filter((f) => {
+    if (!CRITICAL_CHECKS.has(f.checkId)) return false;
+    if (f.status === "failed") return f.checkId !== "research_sources" || evidenceNeeded;
+    return current && !personWritten && EVIDENCE_CHECKS.has(f.checkId);
+  });
 }
 
 /**

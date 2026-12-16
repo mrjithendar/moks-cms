@@ -42,7 +42,7 @@ const SUMMARIES: Record<string, () => Promise<string>> = {
   },
   "research-checks": async () => {
     const s = await getResearchSettings();
-    return `Minimum sources: ${set(s.minSources, "", "none").trim()} (news ${set(s.minSourcesNews, "", "at least 1").trim()}) · researcher limit ${s.researcherMaxTokens.toLocaleString("en-GB")} tokens · web search ${onOff(s.webSearch)}`;
+    return `Minimum sources: ${set(s.minSources, "", "none").trim()} (news ${set(s.minSourcesNews, "", "at least 1").trim()}) · researcher limit ${s.researcherMaxTokens.toLocaleString("en-GB")} tokens · web search ${onOff(s.webSearch)} · source credibility at least ${s.minCredibility}`;
   },
   "topic-ranking": async () => {
     const s = await getRankingSettings();
@@ -63,7 +63,8 @@ const SUMMARIES: Record<string, () => Promise<string>> = {
   },
   "quality-review": async () => {
     const s = await getQualitySettings();
-    return `Quality gate ${onOff(s.enabled)}${s.duplicateSimilarity === null ? "" : ` · duplicate limit ${Math.round(s.duplicateSimilarity * 100)}%`}`;
+    const o = s.originality;
+    return `Quality gate ${onOff(s.enabled)}${s.duplicateSimilarity === null ? "" : ` · duplicate limit ${Math.round(s.duplicateSimilarity * 100)}%`}${o?.minScore ? ` · originality ≥ ${o.minScore}` : ""}`;
   },
 };
 

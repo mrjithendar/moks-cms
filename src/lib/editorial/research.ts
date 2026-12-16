@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { getDb, schema } from "@/db";
+import { getDb, schema, type Db } from "@/db";
 import { DEFAULT_RESEARCH_SETTINGS, researchSettingsSchema, type ResearchSettings } from "./research-policy";
 
 /**
@@ -25,10 +25,10 @@ import { DEFAULT_RESEARCH_SETTINGS, researchSettingsSchema, type ResearchSetting
  */
 export const RESEARCH_SETTINGS_KEY = "editorial_research";
 
-export { DEFAULT_RESEARCH_SETTINGS, RESEARCHER_MAX_TOKENS_DEFAULT, RESEARCHER_MAX_TOKENS_MAX, RESEARCHER_MAX_TOKENS_MIN, researchSettingsSchema, WEB_SEARCHES_MAX, type ResearchSettings } from "./research-policy";
+export { CREDIBILITY_WEIGHTS_DEFAULT, DEFAULT_RESEARCH_SETTINGS, MIN_CREDIBILITY_DEFAULT, RESEARCHER_MAX_TOKENS_DEFAULT, RESEARCHER_MAX_TOKENS_MAX, RESEARCHER_MAX_TOKENS_MIN, researchSettingsSchema, WEB_SEARCHES_MAX, type ResearchSettings } from "./research-policy";
 
-export async function getResearchSettings(): Promise<ResearchSettings> {
-  const db = await getDb();
+export async function getResearchSettings(db?: Db): Promise<ResearchSettings> {
+  db ??= await getDb();
   const [row] = await db.select().from(schema.setting).where(eq(schema.setting.key, RESEARCH_SETTINGS_KEY));
   const parsed = researchSettingsSchema.safeParse({ ...DEFAULT_RESEARCH_SETTINGS, ...((row?.value as object | undefined) ?? {}) });
   return parsed.success ? parsed.data : DEFAULT_RESEARCH_SETTINGS;

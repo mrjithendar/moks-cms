@@ -169,6 +169,28 @@ describe("research evidence in the admin (D-361)", () => {
     expect(html).not.toContain("<button"); // four claims fit one page: no paging
     expect(html).toContain("<select"); // a filter, not tabs
     expect(html).not.toMatch(/role="tab"/);
+    expect(o.credibility).toBeNull(); // a brief stored before KAN-172 has no scores, and shows none
+    expect(html).not.toContain("Source credibility");
+  });
+
+  it("shows each source's credibility score and factors, weakest first, with the ones below the minimum (KAN-172)", async () => {
+    const id = await item();
+    const factors = (tier: number, retrieval: number) => ({ tier, domain: 10, version: 10, freshness: 5, retrieval, corroboration: 0 });
+    const b = assessed(id);
+    b.sources[0] = { ...b.sources[0]!, credibility: { score: 85, factors: factors(30, 30), corroboratingHosts: ["lwn.net"] } } as never;
+    b.sources[1] = { ...b.sources[1]!, credibility: { score: 55, factors: factors(30, 0) } } as never;
+    b.details = { ...b.details, evidenceSummary: { ...b.details.evidenceSummary, credibility: { minimum: 60 } } as never };
+    await briefs.saveResearch(b);
+    const latest = (await briefs.getLatestResearch(id))!;
+    const o = view.researchOverview(latest);
+    expect(o.credibility).toMatchObject({ scored: 2, min: 55, median: 70, max: 85, minimum: 60, belowMinimum: 1 });
+    expect(o.credibility!.sources.map((s) => s.id)).toEqual(["s2", "s1"]);
+    const html = renderToStaticMarkup(<ResearchEvidence calendarId={id} overview={o} first={view.claimPage(latest)} tz="Asia/Singapore" />);
+    expect(html).toContain("Source credibility");
+    expect(html).toContain("1 below the minimum of 60");
+    expect(html).toContain("read by the researcher 0");
+    expect(html).toContain("agreed by lwn.net");
+    expect(html).toContain("credibility 85");
   });
 
   it("serves the claims a page at a time to an admin, and to nobody else", async () => {

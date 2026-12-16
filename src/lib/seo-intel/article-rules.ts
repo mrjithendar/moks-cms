@@ -1,4 +1,6 @@
 import { proseOf, readabilityOf, READABILITY, type Prose, type Readability } from "./prose";
+import { boilerplateOf } from "../editorial/quality/originality";
+import { proseParagraphs } from "../editorial/quality/shingles";
 
 /**
  * The article checks, one pure function per rule over an "article input" (title, SEO fields, slug, body Markdown,
@@ -431,6 +433,29 @@ const readingEase: ArticleRule = {
       : [],
 };
 
+/**
+ * Generic content (KAN-171, D-389): a stock introduction ("In today's fast-paced world…") or two or more of the
+ * writer's filler and marketing phrases ("game-changer", "let's dive in") at one or more per 100 words. The same lists
+ * the writer is checked against (writing.py) and the quality run's originality score read. Editor only: it would
+ * change every stored audit score.
+ */
+export const GENERIC_PHRASES_MIN = 2;
+export const GENERIC_PER_100_MIN = 1;
+const genericContent: ArticleRule = {
+  id: "generic_content",
+  scope: "editor",
+  run: ({ input }) => {
+    const words = proseParagraphs(input.body).reduce((n, p) => n + p.length, 0);
+    if (!words) return [];
+    const b = boilerplateOf(input.body, words);
+    const phrases = Object.entries(b.phrases).sort((x, y) => y[1] - x[1]).map(([p]) => p);
+    const count = Object.values(b.phrases).reduce((n, x) => n + x, 0);
+    if (!b.intro && !(count >= GENERIC_PHRASES_MIN && b.per100 >= GENERIC_PER_100_MIN)) return [];
+    const parts = [b.intro ? `a stock introduction ("${b.intro.slice(0, 60)}")` : null, count ? `${count} filler phrase(s): ${phrases.slice(0, 5).map((p) => `"${p}"`).join(", ")}` : null].filter(Boolean);
+    return [{ check: "generic_content", severity: "warning", field: "body", message: `Generic wording: ${parts.join(" and ")}. Say what this article shows that others do not.`, detail: { intro: b.intro, phrases: b.phrases, per100: Math.round(b.per100 * 10) / 10 } }];
+  },
+};
+
 /** Every rule, in the order findings are listed. The server audit runs the `audit` ones; the editor runs all. */
 export const ARTICLE_RULES: readonly ArticleRule[] = [
   titleLength,
@@ -454,6 +479,7 @@ export const ARTICLE_RULES: readonly ArticleRule[] = [
   subheadingSpacing,
   passiveVoice,
   readingEase,
+  genericContent,
 ];
 
 /** Run the rules of one scope ("audit": the post-publish audit's; "editor": all of them) over facts. */

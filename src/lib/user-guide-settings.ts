@@ -438,6 +438,7 @@ const INTEGRATIONS: SettingsGroup[] = [
       r("Researcher output limit (tokens)", "D-189. The most the Editorial Researcher may write for one research brief. It is told the limit and asked for a brief that fits; a brief cut off at the limit fails the research (researcher truncated) and nothing is written, so raise it when that happens. A higher limit can cost more per brief. 256–64,000.", "8,192"),
       r("Let the researcher search Google for sources", "D-191. During research the Editorial Researcher searches Google through DataForSEO (each search counts against the DataForSEO monthly budget) and may read any page in its results. It confirms a vendor's official site with Google (the first result for the vendor's name that is not Wikipedia, social media, code hosting or a Q&A site). Only official sources found this way count towards the minimums: the documentation sites and confirmed vendor sites. Needs DataForSEO on with its credentials.", "Off"),
       r("Web searches per research", "D-191. The most Google searches one research may make (1–100). Empty: no limit beyond the DataForSEO monthly budget.", "Empty"),
+      r("Lowest source credibility score", "D-379 (KAN-172). Each source the research cites gets a score from 0 to 100: its kind (official documentation and release notes 30 points, a general web page 3), whether its site is about the product (10), whether it documents the version the claim names (10), how recent it is (10, or 5 when its date is unknown), whether the researcher read it (30) and whether other sites agree (10). In an AI draft, a claim backed only by sources below this score is unsupported and blocks approval until a better source is cited or a person accepts it. 0 turns the minimum off. Briefs researched before scoring existed are not held to it.", "60"),
     ],
   },
   {
@@ -463,6 +464,9 @@ const INTEGRATIONS: SettingsGroup[] = [
       r("Minimum image width and height (px)", "Every image the article shows must be at least this large. Empty: not checked.", "empty (not checked)"),
       r("Largest image file (KB)", "Every image file must be at most this large. Empty: not checked.", "empty (not checked)"),
       r("Duplicate content: text similarity (%)", "At or above it, the duplicate-content check fails. Empty: the closest live post is reported, never failed.", "empty (reported only)"),
+      r("Minimum originality score", "KAN-171: under it, the originality score (0–100: overlap with research sources and the site's posts, boilerplate, repeated paragraphs, and Lab output, author's experience or own diagrams) is a warning. Empty: the score is reported only.", "60"),
+      r("Copying: article found in one source (%)", "Above it, the source-copying check fails: that much of the article's wording (quotes and code left out) is found in a single research source. Blocks approval even with the quality gate off.", "15"),
+      r("Copying: paragraph found in one source (%)", "At or above it, a paragraph of 20 words or more is a copy of that source and the source-copying check fails.", "60"),
     ],
   },
   {

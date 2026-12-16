@@ -3,6 +3,7 @@
 import { useState } from "react";
 import {
   CLAIM_FILTERS,
+  CREDIBILITY_FACTOR_LABELS,
   FILTER_LABELS,
   linkable,
   SUPPORT_LABELS,
@@ -48,10 +49,10 @@ function Source({ s, url }: { s: SourceView | null; url?: string }) {
       ) : (
         label
       )}
-      {s && (s.tier || s.version || s.stale) && (
+      {s && (s.tier || s.version || s.stale || s.credibility) && (
         <span className="text-fg-subtle">
           {" "}
-          ({[s.tier && TIER_LABELS[s.tier], s.version && `version ${s.version}`, s.stale && "stale"].filter(Boolean).join(", ")})
+          ({[s.tier && TIER_LABELS[s.tier], s.version && `version ${s.version}`, s.stale && "stale", s.credibility && `credibility ${s.credibility.score}`].filter(Boolean).join(", ")})
         </span>
       )}
     </span>
@@ -95,6 +96,38 @@ function Claim({ c, tz }: { c: ClaimView; tz: string }) {
         <p className="mt-1 text-xs text-fg-subtle">No source.</p>
       )}
     </li>
+  );
+}
+
+/**
+ * KAN-172 (D-379): each scored source with its credibility score and the points each factor gave it, weakest first, so
+ * an editor sees why a claim backed only by a weak source is not verified. A list, not a table: it wraps on a phone.
+ */
+function CredibilityList({ c }: { c: NonNullable<ResearchOverview["credibility"]> }) {
+  return (
+    <div>
+      <p>
+        <span className="font-medium text-fg">Source credibility</span> (0–100): {c.min} to {c.max}, median {c.median}
+        {c.minimum !== null && (c.belowMinimum > 0 ? ` · ${c.belowMinimum} below the minimum of ${c.minimum}: they cannot verify a claim in an AI draft on their own` : ` · all at or above the minimum of ${c.minimum}`)}
+      </p>
+      <ul className="mt-1 space-y-1">
+        {c.sources.map((s) => {
+          const low = c.minimum !== null && s.credibility!.score < c.minimum;
+          return (
+            <li key={s.id} className="[overflow-wrap:anywhere]">
+              <span className={low ? "font-medium text-danger" : "font-medium text-fg"}>{s.credibility!.score}</span> <Source s={s} />
+              <span className="block text-fg-subtle">
+                {Object.entries(s.credibility!.factors)
+                  .map(([k, v]) => `${CREDIBILITY_FACTOR_LABELS[k] ?? k} ${v}`)
+                  .join(" · ")}
+                {s.credibility!.corroboratingHosts?.length ? ` · agreed by ${s.credibility!.corroboratingHosts.join(", ")}` : ""}
+                {s.credibility!.contradictingHosts?.length ? ` · contradicted by ${s.credibility!.contradictingHosts.join(", ")}` : ""}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }
 
@@ -148,6 +181,7 @@ export function ResearchEvidence({ calendarId, overview, first, tz }: { calendar
         </div>
       )}
       {o.sourcesByTier.length > 0 && <p>Sources by priority: {o.sourcesByTier.map((t) => `${t.tier ? TIER_LABELS[t.tier] : "Not classified"} ${t.count}`).join(" · ")}</p>}
+      {o.credibility && <CredibilityList c={o.credibility} />}
       {(o.staleSources.length > 0 || o.versionMismatches.length > 0 || o.mixedVersions.length > 0) && (
         <div className="rounded-md border border-warning-line bg-warning-soft px-3 py-2 text-warning-strong">
           {o.staleSources.length > 0 && (

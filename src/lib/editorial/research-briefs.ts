@@ -53,7 +53,10 @@ export type ResearchSource = {
   version?: string;
   retrieved?: boolean;
   stale?: boolean;
+  /** KAN-172 (D-379): the source's credibility score (0–100) and the points each factor gave it. Absent before KAN-172. */
+  credibility?: SourceCredibility;
 };
+export type SourceCredibility = { score: number; factors: Record<string, number>; corroboratingHosts?: string[]; contradictingHosts?: string[] };
 /**
  * A claim of the brief. Since D-347 `support` says whether the retrieved text of a source supports it; only
  * "supported" may be verified. `citedSourceIds` are the sources the research cited; `sourceIds` of a verified claim are
@@ -142,7 +145,7 @@ export const saveResearchSchema = z.object({
         verified: z.boolean().default(false),
         confidence: unit,
         note: text(500).default(""),
-        // Phase 07 (D-347): absent from older callers, which keep the D-179 rule (a claim with a source is verified).
+        // Phase 07 (D-347). KAN-172 (D-379): a claim without it is never verified (fail closed), whatever `verified` says.
         support: z.enum(CLAIM_SUPPORT).optional(),
         citedSourceIds: ids.optional(),
         evidenceIds: z.array(z.string().max(40)).max(10).optional(),
@@ -167,6 +170,14 @@ export const saveResearchSchema = z.object({
         version: z.string().max(40).optional(),
         retrieved: z.boolean().optional(),
         stale: z.boolean().optional(),
+        credibility: z
+          .object({
+            score: z.number().int().min(0).max(100),
+            factors: z.record(z.string().max(20), z.number().min(0).max(100)).refine((f) => Object.keys(f).length <= 10),
+            corroboratingHosts: z.array(z.string().max(200)).max(5).optional(),
+            contradictingHosts: z.array(z.string().max(200)).max(5).optional(),
+          })
+          .optional(),
       }),
     )
     .max(60)
@@ -279,7 +290,7 @@ export function attribute(b: z.output<typeof saveResearchSchema>, published: Rea
     seen.set(url, s.id);
     alias.set(s.id, s.id);
     const kind = url.startsWith("/") ? "site" : s.kind === "site" ? "other" : s.kind;
-    const phase07 = { ...(s.tier ? { tier: s.tier, tierRank: s.tierRank ?? SOURCE_TIERS.indexOf(s.tier) } : {}), ...(s.version !== undefined ? { version: s.version } : {}), ...(s.retrieved !== undefined ? { retrieved: s.retrieved } : {}), ...(s.stale !== undefined ? { stale: s.stale } : {}) };
+    const phase07 = { ...(s.tier ? { tier: s.tier, tierRank: s.tierRank ?? SOURCE_TIERS.indexOf(s.tier) } : {}), ...(s.version !== undefined ? { version: s.version } : {}), ...(s.retrieved !== undefined ? { retrieved: s.retrieved } : {}), ...(s.stale !== undefined ? { stale: s.stale } : {}), ...(s.credibility ? { credibility: s.credibility } : {}) };
     sources.push({ id: s.id, url, title: s.title || (url.startsWith("/") ? url : (host(url) ?? url)), publisher: s.publisher || (url.startsWith("/") ? "This site" : (host(url) ?? "")), publishedAt: isoOrNull(s.publishedAt), accessedAt: isoOrNull(s.accessedAt) ?? accessed, reliability: s.reliability, kind, note: s.note, ...phase07 });
   }
   const refs = (list: string[]) => {
@@ -291,9 +302,10 @@ export function attribute(b: z.output<typeof saveResearchSchema>, published: Rea
   const claims = b.claims.map((c) => {
     const sourceIds = refs(c.sourceIds);
     const citedSourceIds = c.citedSourceIds ? refs(c.citedSourceIds) : undefined;
-    // D-347: a known URL alone is not evidence. A claim the research assessed is verified only when the retrieved text
-    // of one of its sources supports it, whatever the caller's verified flag says.
-    const verified = c.verified && sourceIds.length > 0 && (c.support === undefined || c.support === "supported");
+    // D-347: a known URL alone is not evidence. A claim is verified only when the retrieved text of one of its sources
+    // supports it, whatever the caller's verified flag says. KAN-172 (D-379): a claim with no support record is not
+    // verified either (it used to count as verified when it had a source); the agent always sends one.
+    const verified = c.verified && sourceIds.length > 0 && c.support === "supported";
     if (c.verified && !verified) unverified.push(c.claim.slice(0, 160));
     return { ...c, sourceIds, verified, ...(citedSourceIds ? { citedSourceIds } : {}) };
   });

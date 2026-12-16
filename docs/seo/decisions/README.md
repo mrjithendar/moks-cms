@@ -120,6 +120,19 @@ Numbers D-125, D-129, D-133, D-135–D-137, D-186 and D-187 have no entry (taken
 - Docs: `docs/seo/COSTS.md`, user guide, enterprise hardening tracker.
 - Tests: `tests/editorial-roi.test.ts`.
 
+## Source credibility scores, and evidence checks that fail closed (D-379, 2026-12-16)
+
+- `seo-agent/app/research_evidence.py` (`credibility`, `credibility_summary`, `product_words`, `credibility_weights`,
+  `min_credibility`; `assess` scores every source), `seo-agent/app/flows/content_research.py` (passes the topic's
+  words and the owner's rules, keeps the score on each source, logs the distribution).
+- `src/lib/editorial/research-briefs.ts` (`attribute`: verified only with a support record; `credibility` kept),
+  `research-policy.ts` / `research.ts` (`minCredibility`, `credibilityWeights`), `src/lib/seo-agent/callbacks.ts`
+  (`researchRules`), `quality/facts.ts`, `quality/claims.ts` (`low_credibility`), `quality/checks.ts`
+  (`criticalBlockers` fails closed, `EVIDENCE_CHECKS`), `research-evidence.ts` and
+  `src/components/editorial/ResearchEvidence.tsx` (Source credibility), `ResearchChecksCard.tsx`.
+- Tests: `seo-agent/tests/test_research_evidence.py`, `tests/quality-claims.test.ts`, `tests/research-evidence-view.test.tsx`,
+  `tests/editorial-research.test.ts`, `tests/editorial-research-drafting.test.ts`.
+
 ## Every raw discovery candidate gets one decision, and a run that does not add up fails (D-378, 2026-12-16)
 
 - `seo-agent/app/flows/find_content_topics.py`: candidate keys, the flow's own decisions, `accounting_of` (signed),
@@ -205,3 +218,19 @@ Numbers D-125, D-129, D-133, D-135–D-137, D-186 and D-187 have no entry (taken
 - `src/lib/editorial/quality/regression.ts` (new): runs a case, compares it with its expected outcome, checks the dataset.
 - `tests/quality-regression.test.ts` (new), `scripts/quality-regression.ts` (new, `npm run quality:regression`),
   report `docs/quality/regression/report.md` and `history.json`.
+
+## An evidence-based enterprise readiness report decides when epic KAN-158 is done (D-402, 2026-12-16)
+
+- `docs/engineering/enterprise-readiness-report.md` (new): verdict, final acceptance criteria with state and
+  evidence, tickets by evidence stage, remaining defects, owner actions, production dependencies.
+- `tests/enterprise-readiness-report.test.ts` (new): no Pass without linked evidence, no ready verdict while a final
+  acceptance criterion is open, every ticket of the epic listed once.
+- `docs/engineering/enterprise-hardening-progress.md`: KAN-181 row and section.
+
+## Originality score, and copying a research source blocks approval (D-389, 2026-12-16)
+
+- Quality report shows "Originality score" (0–100, a warning below the minimum or with a generic introduction) and
+  "Source copying" (blocks approval when a paragraph or a large share of the article is word for word from one
+  research source; quotes and code are left out).
+- Settings → Quality review → Originality holds the three thresholds. The writer is sent back once when it copies.
+- `scripts/originality-baseline.ts` scores the published articles, read only.

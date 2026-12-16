@@ -26,6 +26,7 @@ from typing import Any
 
 from ..execution.evidence import FENCE_RE
 from ..quantities import match_quantities, quantities_of, quantity_claim
+from .shingles import copies_of
 
 # The questions an engineering article answers where they apply (Phase 08). A format names the ones its readers
 # usually need; the writer decides per topic.
@@ -248,8 +249,8 @@ _SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+")
 
 @dataclass(frozen=True)
 class WritingIssue:
-    code: str  # generic_intro | filler | closing | repeated | headings | stuffing | first_person | number | production
-    group: str  # evidence | seo | style
+    code: str  # generic_intro | filler | closing | repeated | headings | stuffing | first_person | number | production | copied
+    group: str  # evidence | seo | style | originality
     message: str  # what the writer is told to fix
     claim: str = ""  # the text in question, for the editor's flag
     retry: bool = False  # worth another attempt while one is left
@@ -349,12 +350,15 @@ def writing_issues(
     exempt: str = "",
     recorded: bool = False,
     section: bool = False,
+    sources: Iterable[str] = (),
 ) -> list[WritingIssue]:
     """What the writing rules forbid in an article (or, with `section`, in rewritten sections, which have no
     introduction of their own). `support` is the text the article may draw numbers from (the facts, their evidence,
     the lab recordings); `author_notes` the author's own first-hand notes; `recorded` whether the lab recorded commands
     for this draft (then "I ran …" reports a real run, but claims about production or a team still need the notes);
-    text also in `exempt` (the person's own version of the article) is the person's and is never an issue."""
+    text also in `exempt` (the person's own version of the article) is the person's and is never an issue. KAN-171:
+    `sources` are the texts retrieved from the research sources (shingles.source_texts); a paragraph that copies one
+    of them outside a quotation goes back to the writer."""
     p = _prose(body)
     kept = " ".join(_prose(exempt).paragraphs).lower() if exempt else ""
     issues: list[WritingIssue] = []
@@ -401,6 +405,10 @@ def writing_issues(
         issues.append(WritingIssue("number", "evidence", f"A number or quantity that is in none of the facts or lab recordings (use a sourced figure, or say it without one): “{s}”", s, True))
     for s in production[:2]:
         issues.append(WritingIssue("production", "evidence", f"A claim of production use with no source among the facts (source it or drop it): “{s}”", s, True))
+
+    # Originality (KAN-171, D-389): a paragraph copied from one retrieved source, outside quotes and code.
+    for c in copies_of(body, [t for t in sources if t.strip()], exempt=exempt)[:3]:
+        issues.append(WritingIssue("copied", "originality", f"A paragraph copies a research source word for word ({c.share:.0%} of its wording); put it in your own words, or quote it with the source named: “{c.excerpt}…”", c.excerpt, True))
 
     # SEO: the focus keyword at a density no reader would write.
     words = sum(len(x.split()) for x in p.paragraphs)
@@ -461,11 +469,12 @@ def writing_issues(
     return issues[:MAX_ISSUES]
 
 
-KIND_OF = {"evidence": "unsupported", "seo": "editor_note", "style": "editor_note"}
+KIND_OF = {"evidence": "unsupported", "seo": "editor_note", "style": "editor_note", "originality": "editor_note"}
 REASON_OF = {
     "evidence": "Not backed by the research, the author's notes or a lab recording: source it, confirm it, or remove it.",
     "seo": "Reads as keyword stuffing to readers and search engines: use the keyword where it reads naturally.",
     "style": "A writing rule of the site (no generic intros, filler, marketing language or repetition): rewrite it plainly.",
+    "originality": "Copies a research source word for word: put it in the article's own words, or quote it with the source named.",
 }
 
 

@@ -6,7 +6,11 @@ import { Card } from "@/components/admin/ui";
 import { SaveBar } from "@/components/admin/SaveBar";
 import { Alert, Field, Input } from "@/components/ui/form";
 
-type Settings = { enabled: boolean; images: { minWidth: number | null; minHeight: number | null; maxBytes: number | null }; duplicateSimilarity: number | null };
+type Originality = { minScore: number | null; sourceOverlap: number; paragraphCopy: number };
+type Settings = { enabled: boolean; images: { minWidth: number | null; minHeight: number | null; maxBytes: number | null }; duplicateSimilarity: number | null; originality?: Originality };
+
+/** KAN-171 (D-389): what a document saved before the originality limits existed reads as (originality.ts). */
+const ORIGINALITY_DEFAULTS: Originality = { minScore: 60, sourceOverlap: 0.15, paragraphCopy: 0.6 };
 
 const numOrNull = (v: string) => (v.trim() === "" ? null : Number(v));
 const str = (v: number | null) => (v === null ? "" : String(v));
@@ -22,6 +26,10 @@ export function QualitySettingsCard({ initial }: { initial: Settings }) {
   const [minHeight, setMinHeight] = useState(str(initial.images.minHeight));
   const [maxKb, setMaxKb] = useState(initial.images.maxBytes === null ? "" : String(Math.round(initial.images.maxBytes / 1024)));
   const [similarity, setSimilarity] = useState(initial.duplicateSimilarity === null ? "" : String(Math.round(initial.duplicateSimilarity * 100)));
+  const orig = initial.originality ?? ORIGINALITY_DEFAULTS;
+  const [minScore, setMinScore] = useState(str(orig.minScore));
+  const [sourceOverlap, setSourceOverlap] = useState(String(Math.round(orig.sourceOverlap * 100)));
+  const [paragraphCopy, setParagraphCopy] = useState(String(Math.round(orig.paragraphCopy * 100)));
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string; issues?: string[] } | null>(null);
 
@@ -31,7 +39,14 @@ export function QualitySettingsCard({ initial }: { initial: Settings }) {
     setMsg(null);
     const kb = numOrNull(maxKb);
     const pct = numOrNull(similarity);
-    const body: Settings = { enabled, images: { minWidth: numOrNull(minWidth), minHeight: numOrNull(minHeight), maxBytes: kb === null ? null : Math.round(kb * 1024) }, duplicateSimilarity: pct === null ? null : pct / 100 };
+    const overlap = numOrNull(sourceOverlap);
+    const copy = numOrNull(paragraphCopy);
+    const body: Settings = {
+      enabled,
+      images: { minWidth: numOrNull(minWidth), minHeight: numOrNull(minHeight), maxBytes: kb === null ? null : Math.round(kb * 1024) },
+      duplicateSimilarity: pct === null ? null : pct / 100,
+      originality: { minScore: numOrNull(minScore), sourceOverlap: overlap === null ? ORIGINALITY_DEFAULTS.sourceOverlap : overlap / 100, paragraphCopy: copy === null ? ORIGINALITY_DEFAULTS.paragraphCopy : copy / 100 },
+    };
     try {
       const res = await fetch("/api/admin/editorial/quality/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const data = (await res.json().catch(() => ({}))) as { error?: string; issues?: string[] };
@@ -81,6 +96,25 @@ export function QualitySettingsCard({ initial }: { initial: Settings }) {
           <Field label="Duplicate content: text similarity to another live post (%)" htmlFor="q-similarity" optional hint="At or above it, the duplicate-content check fails. Empty: the closest post is reported, never failed.">
             <Input id="q-similarity" type="number" inputMode="numeric" min={5} max={100} value={similarity} onChange={(e) => setSimilarity(e.target.value)} />
           </Field>
+        </fieldset>
+      </Card>
+      <Card>
+        <fieldset className="space-y-4">
+          <legend className="text-base font-semibold text-fg">Originality</legend>
+          <p className="text-sm text-fg-muted">
+            Each draft gets an originality score (0–100) from how much of its wording is in its research sources or the site&apos;s published posts, generic introductions and filler, repeated paragraphs, and what only it has (Lab output, the author&apos;s experience, its own diagrams). Quotes and code are never counted as copying. A draft that copies a source is blocked from approval, whatever the quality gate says.
+          </p>
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Field label="Minimum originality score" htmlFor="q-min-originality" optional hint="Under it, a warning. Empty: the score is reported only.">
+              <Input id="q-min-originality" type="number" inputMode="numeric" min={1} max={100} value={minScore} onChange={(e) => setMinScore(e.target.value)} />
+            </Field>
+            <Field label="Copying: article found in one source (%)" htmlFor="q-source-overlap" hint="Above it, source copying fails. Empty: 15%.">
+              <Input id="q-source-overlap" type="number" inputMode="numeric" min={1} max={100} value={sourceOverlap} onChange={(e) => setSourceOverlap(e.target.value)} />
+            </Field>
+            <Field label="Copying: paragraph found in one source (%)" htmlFor="q-paragraph-copy" hint="At or above it, a paragraph of 20 words or more is a copy. Empty: 60%.">
+              <Input id="q-paragraph-copy" type="number" inputMode="numeric" min={30} max={100} value={paragraphCopy} onChange={(e) => setParagraphCopy(e.target.value)} />
+            </Field>
+          </div>
         </fieldset>
       </Card>
       {msg && (

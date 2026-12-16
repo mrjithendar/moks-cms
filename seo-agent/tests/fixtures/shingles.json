@@ -1,0 +1,247 @@
+{
+  "_about": "KAN-171 (D-389): shared by seo-agent tests/test_shingles.py and moks-cms tests/originality.test.ts. Expected values come from src/lib/editorial/quality/shingles.ts; app/flows/shingles.py must agree.",
+  "shingleSize": 5,
+  "prose": [
+    {
+      "name": "code fences, inline code and headings are left out",
+      "text": "# Title\n\nKarpenter provisions nodes when pods are pending, and it removes them when they are empty.\n\n```bash\nkubectl get nodes -o wide\nkubectl describe node\n```\n\nRun `kubectl get nodes` to see them.\n\n## Next\n\nDone.",
+      "paragraphs": [
+        [
+          "karpenter",
+          "provisions",
+          "nodes",
+          "when",
+          "pods",
+          "are",
+          "pending",
+          "and",
+          "it",
+          "removes",
+          "them",
+          "when",
+          "they",
+          "are",
+          "empty"
+        ],
+        [
+          "run",
+          "to",
+          "see",
+          "them"
+        ],
+        [
+          "done"
+        ]
+      ]
+    },
+    {
+      "name": "block quotes and quoted spans are left out",
+      "text": "> The cluster autoscaler adjusts the size of a Kubernetes cluster.\n> It is a quote.\n\nAs the docs say, \"the scheduler places pods on nodes that fit them\" and “this is a curly quote”, we agree.\n\n<blockquote>\nA quoted block in HTML that should never count.\n</blockquote>\n\nOwn words remain.",
+      "paragraphs": [
+        [
+          "as",
+          "the",
+          "docs",
+          "say",
+          "and",
+          "we",
+          "agree"
+        ],
+        [
+          "own",
+          "words",
+          "remain"
+        ]
+      ]
+    },
+    {
+      "name": "lists, links, images, tags and tables",
+      "text": "- First [item](https://example.org/a) here\n- Second item\n1. Numbered one\n\n![alt text](/img.png) An image line.\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n<Callout type=\"info\">Inside a tag</Callout>\n\nimport X from './x'",
+      "paragraphs": [
+        [
+          "first",
+          "item",
+          "here",
+          "second",
+          "item",
+          "numbered",
+          "one"
+        ],
+        [
+          "an",
+          "image",
+          "line"
+        ],
+        [
+          "inside",
+          "a",
+          "tag"
+        ]
+      ]
+    },
+    {
+      "name": "accents and case",
+      "text": "Café NAÏVE Résumé, déjà-vu; über_cool 3.14 version v1.2",
+      "paragraphs": [
+        [
+          "cafe",
+          "naive",
+          "resume",
+          "deja",
+          "vu",
+          "uber",
+          "cool",
+          "3",
+          "14",
+          "version",
+          "v1",
+          "2"
+        ]
+      ]
+    },
+    {
+      "name": "an unclosed fence drops the rest",
+      "text": "Before the fence stays.\n\n```yaml\napiVersion: v1\nkind: Pod\n\nStill code.",
+      "paragraphs": [
+        [
+          "before",
+          "the",
+          "fence",
+          "stays"
+        ]
+      ]
+    },
+    {
+      "name": "CRLF line endings",
+      "text": "Line one of a paragraph\r\nline two of it.\r\n\r\nSecond paragraph.",
+      "paragraphs": [
+        [
+          "line",
+          "one",
+          "of",
+          "a",
+          "paragraph",
+          "line",
+          "two",
+          "of",
+          "it"
+        ],
+        [
+          "second",
+          "paragraph"
+        ]
+      ]
+    }
+  ],
+  "measures": [
+    {
+      "name": "identical texts",
+      "a": "Karpenter launches right-sized nodes in response to unschedulable pods quickly.",
+      "b": "Karpenter launches right-sized nodes in response to unschedulable pods quickly.",
+      "shinglesA": 7,
+      "shinglesB": 7,
+      "jaccard": 1,
+      "containment": 1
+    },
+    {
+      "name": "partial overlap",
+      "a": "Karpenter launches right-sized nodes in response to unschedulable pods within seconds on AWS.",
+      "b": "On AWS, Karpenter launches right-sized nodes in response to unschedulable pods, and consolidates them later.",
+      "shinglesA": 10,
+      "shinglesB": 12,
+      "jaccard": 0.375,
+      "containment": 0.6
+    },
+    {
+      "name": "no overlap",
+      "a": "Gateway API replaces Ingress with role-oriented resources for routing traffic.",
+      "b": "Terraform state files record the mapping between configuration and real resources.",
+      "shinglesA": 7,
+      "shinglesB": 7,
+      "jaccard": 0,
+      "containment": 0
+    },
+    {
+      "name": "too short to shingle",
+      "a": "Four words only here",
+      "b": "Four words only here",
+      "shinglesA": 0,
+      "shinglesB": 0,
+      "jaccard": 0,
+      "containment": 0
+    }
+  ],
+  "copies": [
+    {
+      "name": "a paragraph copied from a source is found",
+      "article": "## Scaling\n\nKarpenter is an open-source node lifecycle management project built for Kubernetes. It observes the aggregate resource requests of unschedulable pods and makes decisions to launch and terminate nodes to minimize scheduling latencies and infrastructure cost.\n\nIn our lab the cluster scaled from two nodes to five in under a minute after we applied the deployment.",
+      "sources": [
+        "Karpenter is an open-source node lifecycle management project built for Kubernetes. Adding Karpenter to a Kubernetes cluster can dramatically improve the efficiency and cost of running workloads on that cluster. Karpenter observes the aggregate resource requests of unschedulable pods and makes decisions to launch and terminate nodes to minimize scheduling latencies and infrastructure cost.",
+        "Cluster Autoscaler is a tool that automatically adjusts the size of the Kubernetes cluster."
+      ],
+      "copied": [
+        {
+          "paragraph": 0,
+          "source": 0,
+          "share": 0.84375,
+          "words": 36
+        }
+      ],
+      "overlap": [
+        0.5625,
+        0
+      ]
+    },
+    {
+      "name": "the same text quoted is allowed",
+      "article": "The project describes itself plainly:\n\n> Karpenter is an open-source node lifecycle management project built for Kubernetes. It observes the aggregate resource requests of unschedulable pods and makes decisions to launch and terminate nodes to minimize scheduling latencies and infrastructure cost.\n\nWe read that as a promise about latency more than cost, and the rest of this article tests it on a small cluster.",
+      "sources": [
+        "Karpenter is an open-source node lifecycle management project built for Kubernetes. Karpenter observes the aggregate resource requests of unschedulable pods and makes decisions to launch and terminate nodes to minimize scheduling latencies and infrastructure cost."
+      ],
+      "copied": [],
+      "overlap": [
+        0
+      ]
+    },
+    {
+      "name": "code samples are excluded",
+      "article": "Install it with Helm:\n\n```bash\nhelm upgrade --install karpenter oci://public.ecr.aws/karpenter/karpenter --version 1.1.0 --namespace kube-system --set settings.clusterName=demo --set settings.interruptionQueue=demo --wait\n```\n\nThe chart creates the controller and its webhook, and the controller starts watching for pods it can place.",
+      "sources": [
+        "helm upgrade --install karpenter oci://public.ecr.aws/karpenter/karpenter --version 1.1.0 --namespace kube-system --set settings.clusterName=demo --set settings.interruptionQueue=demo --wait"
+      ],
+      "copied": [],
+      "overlap": [
+        0
+      ]
+    },
+    {
+      "name": "a short matching sentence is not a copy",
+      "article": "Karpenter observes the aggregate resource requests of unschedulable pods.\n\nEverything else here is our own explanation of how the controller decides what to launch and when it removes empty nodes again.",
+      "sources": [
+        "Karpenter observes the aggregate resource requests of unschedulable pods and makes decisions to launch and terminate nodes."
+      ],
+      "copied": [],
+      "overlap": [
+        0.21739130434782608
+      ]
+    },
+    {
+      "name": "a lightly reworded copy is still found",
+      "article": "Karpenter is an open source node lifecycle management project built for Kubernetes clusters. It observes the aggregate resource requests of unschedulable pods and makes decisions to launch and terminate nodes in order to minimize scheduling latencies and infrastructure cost.",
+      "sources": [
+        "Karpenter is an open-source node lifecycle management project built for Kubernetes. Karpenter observes the aggregate resource requests of unschedulable pods and makes decisions to launch and terminate nodes to minimize scheduling latencies and infrastructure cost."
+      ],
+      "copied": [
+        {
+          "paragraph": 0,
+          "source": 0,
+          "share": 0.6571428571428571,
+          "words": 39
+        }
+      ],
+      "overlap": [
+        0.6571428571428571
+      ]
+    }
+  ]
+}

@@ -157,7 +157,7 @@ describe("web search and official sites (D-191)", () => {
       runId: RUN,
       status: "complete",
       sources: sources.map((s) => ({ ...s, title: s.url })),
-      claims: claims.map((c) => ({ ...c, claim: `claim ${c.id}`, verified: true })),
+      claims: claims.map((c) => ({ ...c, claim: `claim ${c.id}`, verified: true, support: "supported" })),
     });
     const blogsOnly = await briefs.saveResearch(body([{ id: "s1", url: "https://blog.example.com/gpt" }, { id: "s2", url: "https://news.example.org/astra" }], [{ id: "c1", sourceIds: ["s1"] }, { id: "c2", sourceIds: ["s2"] }]));
     expect(blogsOnly).toMatchObject({ status: "insufficient", independent: 0, required: 2 });
