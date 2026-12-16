@@ -312,6 +312,17 @@ def compare_polarity(claim: _Markers, evidence: _Markers) -> PolarityConflict | 
     return PolarityConflict("negation", cw, ew)
 
 
+def _other_figures(claim: str, evidence: str) -> bool:
+    """Whether two clauses state figures of the same kind and none of them agree (KAN-164): "after the migration it is
+    45 ms" and "before the migration it was 120 ms" are two states, not one statement read both ways. The figures decide
+    those (match_quantities). Mirrors otherFigures in polarity.ts."""
+    a, b = quantities_of(claim), quantities_of(evidence)
+    shared = {q.family for q in a} & {q.family for q in b}
+    if not shared:
+        return False
+    return not any(x.family in shared and any(y.family == x.family and compare_quantities(x, y) != "different" for y in b) for x in a)
+
+
 def polarity_contradiction(claim: str, passage: str) -> PolarityConflict | None:
     """The first contradiction between a claim and a passage: for each claim clause (two content words or more), the
     passage clause that carries most of its content words is compared when it carries at least POLARITY_OVERLAP."""
@@ -329,6 +340,8 @@ def polarity_contradiction(claim: str, passage: str) -> PolarityConflict | None:
             if share > best_share:
                 best, best_share = e, share
         if best is None or best_share < POLARITY_OVERLAP:
+            continue
+        if _other_figures(clause, best[0]):
             continue
         got = compare_polarity(cm, best[1])
         if got:
@@ -449,6 +462,32 @@ def quantity_conflict(claim: str, passage: str) -> tuple[str, str] | None:
     return (read[0][0].raw, read[0][1].raw) if read else None
 
 
+def _with_neighbours(text: str, passage: str) -> str:
+    """The passage with the sentence before and after it in `text` (the passage itself when it cannot be placed)."""
+    sents = [s.strip() for s in _sentences(text)]
+    first = _sentences(passage)
+    if not first:
+        return passage
+    count = len(first)
+    for i, s in enumerate(sents):
+        if s == first[0].strip() and " ".join(sents[i : i + count]).startswith(passage[: max(1, len(passage) - 1)].strip()[:200]):
+            return " ".join(sents[max(0, i - 1) : i + count + 1])
+    return passage
+
+
+def _figures_anchored(claim: str, passage: str) -> bool:
+    """Whether the claim states figures and the passage states each of them of the same thing (KAN-164)."""
+    cq = quantities_of(claim)
+    if not cq:
+        return False
+    m = match_quantities(cq, quantities_of(passage))
+    if not m.ok or not m.anchored:
+        return False
+    # several distinct figures all stated, one of them of the same named thing: the same statement in other words
+    distinct = len({(q.family, q.base) for q in cq}) == len(cq)
+    return len(m.anchored) == len(cq) or (len(cq) >= 2 and distinct)
+
+
 def check_support(claim: str, quote: str, text: str) -> Support:
     """Whether `text` (a source's retrieved text) supports `claim`, first by the researcher's quote, then by the claim's
     own words. Deterministic and conservative: a number or version the claim states must appear in the passage."""
@@ -474,7 +513,8 @@ def check_support(claim: str, quote: str, text: str) -> Support:
         conflict = polarity_contradiction(claim, passage)
         if conflict:
             return Support(CONTRADICTED, passage, round(share, 3), "match", missing_figures(claim, passage), conflict=conflict)
-        read, unread = quantity_conflicts(claim, passage)
+        # the figures are read with the sentences around the passage: "was 30 seconds before the update. It is now 60."
+        read, unread = quantity_conflicts(claim, _with_neighbours(text, passage))
         if read:
             qc = (read[0][0].raw, read[0][1].raw)
             return Support(CONTRADICTED, passage, round(share, 3), "match", missing_figures(claim, passage), quantity=qc)
@@ -482,6 +522,10 @@ def check_support(claim: str, quote: str, text: str) -> Support:
             return Support(PARTIAL, passage, round(share, 3), "match", [c.raw for c, _ in unread])
     need = 1.0 if len(topic_words(claim)) <= SHORT_CLAIM_WORDS else MATCH_SUPPORTED
     if passage and share >= need and has_nums and not polarity_conflict(claim, _densest(claim, passage)):
+        return Support(SUPPORTED, passage, round(share, 3), "match")
+    if passage and share >= MATCH_PARTIAL and has_nums and _figures_anchored(claim, passage) and not polarity_conflict(claim, _densest(claim, passage)):
+        # KAN-164: the claim in other words ("requires 8 GB of RAM" for "needs 8 GB of memory"), every figure stated of
+        # the same thing; as quantities.ts and claims.ts read it
         return Support(SUPPORTED, passage, round(share, 3), "match")
     if passage and share >= MATCH_PARTIAL:
         return Support(PARTIAL, passage, round(share, 3), "match", missing_figures(claim, passage))

@@ -112,6 +112,45 @@ def test_the_three_reported_cases_never_support_by_matching_numbers_alone() -> N
     assert check_support("The client timeout is 30 seconds.", "", "The server timeout is 60 seconds and the client timeout is 0.5 minutes.").status == SUPPORTED
 
 
+def test_review_round_two_an_equal_figure_of_another_entity_role_metric_or_time_never_supports() -> None:
+    # KAN-164 round 2: the four reported cases verbatim, then the listed variations in other words (mirrors quality-claims)
+    assert check_support("The API uses 8 GB of memory.", "", "The worker uses 8 GB of memory.").status != SUPPORTED
+    two = check_support("The server timeout is 30 seconds.", "", "The server timeout was 30 seconds before the update. The server timeout is now 60 seconds.")
+    assert two.status == CONTRADICTED and two.quantity == ("30 seconds", "60 seconds")
+    assert check_support("The primary database needs 8 GB of memory.", "", "The replica database needs 8 GB of memory.").status != SUPPORTED
+    assert check_support("The API latency decreased by 20%.", "", "The API error rate decreased by 20%.").status != SUPPORTED
+    for claim, evidence in (
+        ("The production cluster runs 12 nodes.", "The staging cluster runs 12 nodes."),
+        ("Background workers time out after 15 minutes.", "The API gateway times out after 15 minutes."),
+        ("The destination bucket stores 2 TB of data.", "The source bucket stores 2 TB of data."),
+        ("Each pod requests 2 CPU cores.", "Each pod requests 2 GB of memory."),
+        ("The p99 latency of the checkout service is 300 ms.", "The checkout service has an average latency of 300 ms."),
+        ("The p95 latency is 120 ms.", "The p99 latency is 120 ms."),
+        ("The error rate dropped by 15%.", "Latency dropped by 15%."),
+        ("Each node has 64 GB of memory.", "The cluster has 64 GB of memory in total."),
+        ("The plan costs $20 per month.", "The plan costs $20 per year."),
+        ("The container memory limit is 2 GiB.", "The container requests 2 GiB of memory."),
+        ("PostgreSQL 16 supports 100 connections by default.", "PostgreSQL 15 supports 100 connections by default."),
+        # ambiguous: a person decides
+        ("The database needs 8 GB of memory.", "The primary database needs 16 GB of memory and the replica needs 8 GB."),
+        ("The latency is 200 ms.", "The p50 latency is 200 ms and the p99 latency is 900 ms."),
+    ):
+        assert (claim, check_support(claim, "", evidence).status != SUPPORTED) == (claim, True)
+    for claim, evidence in (
+        ("The cache TTL is 10 minutes.", "The cache TTL was 10 minutes. It is now 5 minutes."),
+        ("The job takes 40 minutes.", "Before the migration the job took 40 minutes; after the migration it takes 12 minutes."),
+    ):
+        assert (claim, check_support(claim, "", evidence).status) == (claim, CONTRADICTED)
+    for claim, evidence in (
+        ("The worker uses 8 GB of memory.", "Each worker consumes 8 GB of memory."),
+        ("The server timeout is 60 seconds.", "The server timeout was 30 seconds before the update. The server timeout is now 60 seconds."),
+        ("The API error rate decreased by 20%.", "After the release, the API's error rate fell by 20%."),
+        ("The cluster has 64 GB of memory in total.", "Across the cluster there is 64 GB of memory in total."),
+        ("The plan costs $240 per year.", "The plan is billed at $240 per year."),
+    ):
+        assert (claim, check_support(claim, "", evidence).status) == (claim, SUPPORTED)
+
+
 def test_research_records_name_the_conflicting_figures() -> None:
     sup = check_support("The memory limit is 512Mi.", "", "The pod requests 512Mi of memory and is limited to 1Gi of memory.")
     assert sup.status == CONTRADICTED and sup.quantity == ("512Mi", "1Gi")

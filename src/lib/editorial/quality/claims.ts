@@ -93,6 +93,27 @@ export function claimKinds(sentence: string): ClaimKind[] {
   return out;
 }
 
+/**
+ * A product named with a major release only: "PostgreSQL 15", "Node 20" (KAN-164). Read only to compare a claim with its
+ * evidence (never to make a sentence a claim): a number with a unit after it is a figure, not a release, and words that
+ * number parts of a text or a plan ("Step 3", "Tier 2") are not products.
+ */
+const MAJOR = /\b([A-Z][A-Za-z][\w+-]*)\s+(\d{1,3})(?![\d.,]\d|\d|\s?%)/g;
+const NOT_PRODUCTS = new Set(
+  "step steps table figure fig chapter section part phase level tier day days week weeks month months year years page pages item items option options stage stages round rounds case cases example rule rules question questions note notes appendix version release sprint q quarter top the a an and or of in on at by for to with".split(" "),
+);
+export function majorsOf(sentence: string): { product: string; major: number }[] {
+  const figures = quantitiesOf(sentence);
+  const out: { product: string; major: number }[] = [];
+  for (const m of sentence.matchAll(MAJOR)) {
+    const product = m[1]!.toLowerCase();
+    const at = m.index! + m[0].length - m[2]!.length;
+    if (NOT_PRODUCTS.has(product) || figures.some((q) => at >= q.start && at < q.end)) continue;
+    out.push({ product, major: Number(m[2]) });
+  }
+  return out;
+}
+
 /** The versions a sentence names, as "product version" (product lower-case, "" when not named). */
 export function versionsOf(sentence: string): { product: string; version: string }[] {
   const out: { product: string; version: string }[] = [];
@@ -283,14 +304,25 @@ function quantityConflicts(claim: string, evidence: EvidenceItem[]): QuantityFin
   if (!cq.length || !cw.size) return out;
   for (const item of evidence) {
     if (matchQuantities(cq, quantitiesCached(item.text)).ok) continue;
-    for (const sentence of item.text.split(/(?<=[.!?])\s+|\n+/)) {
-      const sq = quantitiesCached(sentence);
-      if (!sq.length) continue;
-      const sw = topicWords(sentence);
-      let shared = 0;
-      for (const w of cw) if (sw.has(w)) shared++;
-      const overlap = shared / cw.size;
+    const sentences = item.text.split(/(?<=[.!?])\s+|\n+/);
+    for (const [i, own] of sentences.entries()) {
+      if (!quantitiesCached(own).length) continue;
+      const overlapOf = (text: string) => {
+        const sw = topicWords(text);
+        let shared = 0;
+        for (const w of cw) if (sw.has(w)) shared++;
+        return shared / cw.size;
+      };
+      // "The cache TTL was 10 minutes. It is now 5 minutes.": a sentence that names its subject only through the one
+      // before or after it is read with them, as research_evidence.py reads a passage with its neighbours (KAN-164).
+      let sentence = own;
+      let overlap = overlapOf(own);
+      if (overlap < QUANTITY_OVERLAP) {
+        sentence = sentences.slice(Math.max(0, i - 1), i + 2).join(" ");
+        overlap = overlapOf(sentence);
+      }
       if (overlap < QUANTITY_OVERLAP) continue;
+      const sq = quantitiesCached(sentence);
       const m = matchQuantities(cq, sq);
       // KAN-175 follow-up (D11): the same figures in another arrangement or form ("a 90-day certificate is renewed at 60
       // days", "renewal on day 60") are no contradiction: a person checks which figure is which.
@@ -439,6 +471,17 @@ function judge(c: ExtractedClaim, ctx: ClaimContext): Verdict {
         if (ev.product === v.product && cmpVersion(ev.version, v.version) > 0 && match(c.text, e).overlap >= 0.3) {
           return { verdict: "outdated", confidence: "medium", method: "version_compare", evidence: match(c.text, e), reason: `The evidence names ${ev.product} ${ev.version}; the article says ${v.version}.`, applicableVersion };
         }
+      }
+    }
+  }
+  // The same product with a newer major release in the evidence ("PostgreSQL 16" for "PostgreSQL 15"): a figure stated of
+  // the newer release says nothing about the older one, and the article may be behind.
+  for (const v of majorsOf(c.text)) {
+    for (const e of ctx.evidence) {
+      const newer = majorsOf(e.text).find((x) => x.product === v.product && x.major > v.major);
+      const same = majorsOf(e.text).some((x) => x.product === v.product && x.major === v.major);
+      if (newer && !same && match(c.text, e).overlap >= 0.3) {
+        return { verdict: "outdated", confidence: "medium", method: "version_compare", evidence: match(c.text, e), reason: `The evidence names ${newer.product} ${newer.major}; the article says ${v.major}.`, applicableVersion };
       }
     }
   }
