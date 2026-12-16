@@ -323,7 +323,6 @@ CREW_CATEGORIES: dict[str, list[str]] = {
     "optimization": ["content", "seo"],
     "report": ["seo"],
     "promotion": ["content"],
-    "news": ["content"],
     "visual": ["content", "ai"],
 }
 

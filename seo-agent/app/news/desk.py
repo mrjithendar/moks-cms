@@ -2,7 +2,6 @@
 
     ingest (shared)  fetch → normalize → dedupe → cluster → classify → novelty
     select (per job) score (v1 or the promoted v2) → filters/threshold/caps/diversity → candidates recorded
-    draft (per story) crew → quality gates → web validation → cover image → draft in the review queue
     train (weekly)   classifier + ranker, promoted only when better
     style (weekly)   proposes a writing-profile version from the owner's edits; never applied automatically
 """
@@ -30,22 +29,18 @@ from . import classifier as clf
 from .budget import NewsBudget, NewsLlm, period_starts
 from .cluster import Clusterer, ClusterState, Member
 from .config import Job, JobConfig, NewsSettings
-from .crew import CREW_ITEMS, NewsDeskCrew
 from .dedupe import Deduper, Sig, minhash_of
 from .feeds import FeedError, parse_feed
-from .images import Brief, ImageError, LiteLlmProvider, TemplateProvider, build_prompt, clamp_alt, cover_variants
 from .monitoring import NEWS_MODEL_HOLDOUT_AUC, NEWS_MODEL_MACRO_F1, NEWS_TOPIC_ASSIGNMENTS
-from .quality import SourceDoc, run_gates
 from .runlog import RunRecorder
-from .schemas import ImageVerdict, NewsDraft, TopicLabels
+from .schemas import TopicLabels
 from .scoring import V1, Features, RankerModel, TrainRow, recency_value, score_v1, severity_value, source_count_value, train_ranker
 from .select import Candidate, select
-from .store import DuplicateArticle, NewsStore
-from .text import clean_text, content_hash, detect_language, entity_set, extract_entities, host_of, normalize_url, simhash, top_terms, url_hash, words
+from .store import NewsStore
+from .text import clean_text, content_hash, detect_language, entity_set, extract_entities, normalize_url, simhash, top_terms, url_hash, words
 
 log = logging.getLogger("seo_agent.news.desk")
 
-DEFAULT_PRIMARY_HOSTS = ("github.com", "kubernetes.io", "cncf.io", "aws.amazon.com", "docs.aws.amazon.com", "learn.microsoft.com", "azure.microsoft.com", "cloud.google.com", "developer.hashicorp.com", "hashicorp.com", "nvd.nist.gov", "cisa.gov", "www.cisa.gov", "istio.io", "prometheus.io", "grafana.com", "argo-cd.readthedocs.io", "docs.crewai.com", "modelcontextprotocol.io", "anthropic.com", "docs.anthropic.com", "openai.com")
 
 
 @dataclass
@@ -58,7 +53,6 @@ class DeskDeps:
     settings: Any  # app.config.Settings
     news: NewsSettings
     clock: Callable[[], datetime] = lambda: datetime.now(UTC)
-    crew_factory: Callable[[Any], Any] | None = None  # (llm) -> crew with .run(...)
     extra: dict[str, Any] = field(default_factory=dict)
 
 
@@ -632,279 +626,6 @@ def rejection_summary(cands: list[Candidate], top: int = 3) -> list[tuple[str, i
             key = "score below the content flow's threshold"
         counts[key] = counts.get(key, 0) + 1
     return sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[:top]
-
-
-# --- drafting -------------------------------------------------------------------------------------------------------
-
-
-@dataclass
-class DraftOutcome:
-    article_id: str | None
-    status: str  # ready_for_review | failed_quality | incomplete | paused_budget | dry_run | duplicate | failed
-    reason: str = ""
-    draft_id: str | None = None
-    cost_usd: float = 0.0
-    tokens: int = 0
-    quality: dict[str, Any] = field(default_factory=dict)
-
-
-def _allowed_hosts(items: list[dict[str, Any]], d: DeskDeps) -> tuple[str, ...]:
-    hosts = {host_of(i["url"]) for i in items} | {host_of(i.get("source_url") or "") for i in items}
-    allowed = hosts | set(DEFAULT_PRIMARY_HOSTS) | set(d.settings.docs_allowlist) | set(d.news.primary_source_hosts)
-    return tuple(sorted(h for h in allowed - set(d.news.paywalled_hosts) if h))
-
-
-async def draft_story(d: DeskDeps, rec: RunRecorder, job: Job, cluster_ids: list[str], *, mode: str, dry_run: bool, llm_enabled: bool, parent_run_id: str | None, score: float | None = None, feedback: str | None = None) -> DraftOutcome:
-    """One article (single story or digest). Never publishes: the end state is a draft awaiting review."""
-    primary = cluster_ids[0] if mode == "single" else None
-    # Duplicate check: another job's open draft or any published article for this story.
-    dup_reason = None
-    if primary:
-        other = await d.store.open_article_for_cluster(primary, exclude_job=job.id)
-        if other:
-            dup_reason = f"story already {'published' if other['status'] == 'published' else 'drafted by another content flow'} (article {other['id']})"
-    if dup_reason:
-        rec.log("info", f"skipped: {dup_reason}", cluster_id=primary, outcome="duplicate")
-        metrics.NEWS_DRAFTS.labels(status="duplicate").inc()
-        return DraftOutcome(None, "duplicate", dup_reason)
-    wp = await d.store.writing_profile(job.writing_profile_key, job.config.writing_profile_version) or {"key": job.writing_profile_key, "version": 0, "required_sections": ["Why it matters"], "banned_phrases": []}
-    ip = await d.store.image_profile(job.image_profile_key, job.config.image_profile_version) or {"key": job.image_profile_key, "version": 0, "provider": "template", "template_fallback": True, "variants": 1, "style_prompt": "", "negative_prompt": ""}
-    try:
-        article_id = await d.store.create_article({"job_id": job.id, "job_version": job.version, "run_id": parent_run_id or rec.run_id, "cluster_id": primary, "cluster_ids": cluster_ids, "mode": mode, "status": "dry_run" if dry_run else "drafting", "writing_profile_key": wp.get("key"), "writing_profile_version": wp.get("version"), "image_profile_key": ip.get("key"), "image_profile_version": ip.get("version"), "score": score, "expires_after_days": job.config.expiry_days})
-    except DuplicateArticle as e:
-        metrics.NEWS_DRAFTS.labels(status="duplicate").inc()
-        return DraftOutcome(None, "duplicate", str(e))
-    try:
-        return await _draft_body(d, rec, job, cluster_ids, article_id, primary, wp, ip, mode=mode, dry_run=dry_run, llm_enabled=llm_enabled, parent_run_id=parent_run_id, score=score, feedback=feedback)
-    except BaseException as e:  # BaseException: a cancelled run or one past its time limit as well
-        # A crash must not leave the story "drafting" (that would block retries via the one-active-draft index).
-        await d.store.update_article(article_id, status="failed", quality={"error": f"{type(e).__name__}: {str(e)[:300]}"})
-        raise
-
-
-def _shared(cluster_ids: list[str], items_by: dict[str, list[dict[str, Any]]], limit: int = 16) -> list[dict[str, Any]]:
-    """Up to `limit` items, taken in turn from each story: one story with many items must not leave a digest's later
-    stories without a source (the crew is given the first CREW_ITEMS)."""
-    queues = [list(items_by.get(cid, [])) for cid in cluster_ids]
-    out: list[dict[str, Any]] = []
-    for turn in range(max((len(q) for q in queues), default=0)):
-        out += [{**q[turn], "cluster_id": cid} for cid, q in zip(cluster_ids, queues, strict=True) if turn < len(q)]
-    return out[:limit]
-
-
-async def _draft_body(d: DeskDeps, rec: RunRecorder, job: Job, cluster_ids: list[str], article_id: str, primary: str | None, wp: dict[str, Any], ip: dict[str, Any], *, mode: str, dry_run: bool, llm_enabled: bool, parent_run_id: str | None, score: float | None, feedback: str | None) -> DraftOutcome:
-    now = d.clock()
-    items_by = await d.store.items_by_cluster(cluster_ids)
-    items = _shared(cluster_ids, {cid: [i for i in items_by.get(cid, []) if not i.get("duplicate_of")] for cid in cluster_ids}) or _shared(cluster_ids, items_by)
-    clusters = [c for c in [await d.store.get_cluster(cid) for cid in cluster_ids] if c]
-    topics = await load_topics(d)
-    by_slug = {t.slug: t for t in topics}
-    ctopics = [t["slug"] for c in clusters for t in (c.get("topics") or []) if isinstance(t, dict)]
-    cats = list(dict.fromkeys([*(by_slug[s].category_slug for s in ctopics if s in by_slug and by_slug[s].category_slug), *job.config.default_categories]))[:3]
-    tags = list(dict.fromkeys(tag for s in ctopics if s in by_slug for tag in by_slug[s].tags))[:8]
-    budget = NewsBudget(d.store, d.news, job, rec.run_id, d.clock, dry_run)
-    llm = NewsLlm(d.llm, budget, [r for r in {rec.run_id, parent_run_id} if r], enabled=llm_enabled)
-    brief = {
-        "mode": mode,
-        "title": clusters[0]["title"] if clusters else "News",
-        "cluster_id": primary,
-        "topics": ctopics,
-        "suggested_categories": cats,
-        "suggested_tags": tags,
-        "length_words": [job.config.length_min_words, job.config.length_max_words],
-        "output": job.config.output,
-        "today": now.date().isoformat(),
-        "digest_stories": [{"cluster_id": str(c["id"]), "title": c["title"]} for c in clusters] if mode == "digest" else [],
-    }
-    if not llm_enabled:
-        await d.store.update_article(article_id, status="dry_run", quality={"note": "LLM off for this dry run: selection only"})
-        return DraftOutcome(article_id, "dry_run", "LLM off")
-    async with rec.step("draft", len(items)) as o:
-        crew = (d.crew_factory or (lambda lm: NewsDeskCrew(d.settings, lm, d.web, d.retriever)))(llm)
-        try:
-            r = await crew.run(brief, items=items, writing_profile=wp, image_profile=ip, allow_hosts=_allowed_hosts(items, d), max_tokens=job.config.budget.max_tokens_per_draft, models=job.config.models, feedback=feedback)
-        except BudgetExceeded as e:
-            await d.store.update_article(article_id, status="paused_budget", quality={"budget": e.detail})
-            rec.log("warning", f"paused: {e.detail}", outcome="paused_budget")
-            metrics.NEWS_DRAFTS.labels(status="paused_budget").inc()
-            o["detail"] = {"budget": e.detail}
-            return DraftOutcome(article_id, "paused_budget", e.detail, cost_usd=llm.cost_usd, tokens=llm.tokens)
-        o["output"] = 1
-        o["detail"] = {"crew": r.status, "tokens": r.tokens, "tool_calls": len(r.tool_calls)}
-    draft: NewsDraft = r.draft.model_copy(update={"categories": r.draft.categories or cats, "tags": r.draft.tags or tags})
-    if r.broken:
-        # Nothing to review: do not save another agent's raw text as the article or close the story. A failed story is
-        # selected again by a later run.
-        await d.store.update_article(article_id, status="failed", quality={"error": r.broken[:300]}, generated_doc=draft.to_document({"job_id": job.id, "article_id": article_id}), tokens=llm.tokens, cost_usd=round(llm.cost_usd, 6))
-        metrics.NEWS_DRAFTS.labels(status="failed").inc()
-        rec.log("warning", f"no draft: {r.broken[:300]}", outcome="failed")
-        return DraftOutcome(article_id, "failed", r.broken[:300], cost_usd=llm.cost_usd, tokens=llm.tokens)
-    sources = [SourceDoc(i["url"], i["title"], str(i.get("source_name") or host_of(i["url"])), str(i.get("clean_text") or i.get("excerpt") or ""), published_at=str(i.get("published_at") or "")) for i in items]
-    sources += [SourceDoc(u, "", host_of(u), t) for u, t in r.fetched.items()]
-    report_dict: dict[str, Any] = {}
-    if not draft.incomplete:
-        async with rec.step("quality") as o:
-            rep = await run_gates(draft, sources=sources, facts=r.facts, cfg=job.config, q=_quality(d, job), banned=list(wp.get("banned_phrases") or []), required=list(wp.get("required_sections") or ["Why it matters"]), allowed_hosts=set(_allowed_hosts(items, d)), embed=d.embed, duplicate_reason=None)
-            report_dict = rep.as_dict()
-            for g in rep.failed_gates:
-                metrics.NEWS_QUALITY_FAILURES.labels(gate=g).inc()
-            o["output"] = 0 if rep.failed_gates else 1
-            o["detail"] = {"failed": rep.failed_gates}
-            rec.log("info" if rep.passed else "warning", "quality gates passed" if rep.passed else f"quality gates failed: {', '.join(rep.failed_gates)}", outcome="passed" if rep.passed else "failed_quality")
-    doc_news = {"job_id": job.id, "job_name": job.name, "article_id": article_id, "cluster_ids": cluster_ids, "score": score, "mode": mode, "quality": report_dict, "writing_profile": {"key": wp.get("key"), "version": wp.get("version")}, "fact_sheet": r.facts.model_dump(), "ai_generated_text": True}
-    common = {"sources": [s.model_dump() for s in draft.sources], "fact_sheet": r.facts.model_dump(), "fact_check": draft.fact_check_report.model_dump(), "similarity": (report_dict.get("gates") or {}).get("source_similarity", {}), "quality": report_dict, "tokens": llm.tokens, "cost_usd": round(llm.cost_usd, 6)}
-    if report_dict and not report_dict.get("passed"):
-        await d.store.update_article(article_id, status="failed_quality" if not dry_run else "dry_run", generated_doc=draft.to_document(doc_news), **common)
-        metrics.NEWS_DRAFTS.labels(status="failed_quality").inc()
-        return DraftOutcome(article_id, "failed_quality", "; ".join(report_dict.get("failed", [])), cost_usd=llm.cost_usd, tokens=llm.tokens, quality=report_dict)
-    image: dict[str, Any] | None = None
-    if job.config.image.enabled:
-        async with rec.step("image") as o:
-            image = await make_cover(d, rec, budget, article_id, draft, clusters, by_slug, ip, job, dry_run=dry_run)
-            o["output"] = 1 if image else 0
-    doc_news["image"] = image
-    document = draft.to_document(doc_news)
-    if dry_run:
-        await d.store.update_article(article_id, status="dry_run", generated_doc=document, **common)
-        metrics.NEWS_DRAFTS.labels(status="dry_run").inc()
-        return DraftOutcome(article_id, "dry_run", "dry run: nothing saved to the review queue", cost_usd=llm.cost_usd, tokens=llm.tokens, quality=report_dict)
-    async with rec.step("save") as o:
-        flags = [{"code": "incomplete", "severity": "error", "message": f"The crew stopped early: {draft.incomplete_reason}"}] if draft.incomplete else []
-        for f in draft.fact_check_report.flagged:
-            flags.append({"code": "needs_fact_check", "severity": f.severity, "message": f"{f.claim[:160]}: {f.reason[:200]}"})
-        if job.config.image.enabled and not (image or {}).get("src"):
-            flags.append({"code": "no_cover", "severity": "warning", "message": f"No cover image was stored{': ' + str((image or {}).get('error')) if (image or {}).get('error') else ''}. Regenerate it or pick one in the editor."})
-        for gname, g in (report_dict.get("gates") or {}).items():
-            for w in g.get("warnings", [])[:5]:
-                flags.append({"code": f"quality_{gname}", "severity": "warning", "message": w[:500]})
-        try:
-            saved = await d.web.news_save_draft({"articleId": article_id, "jobId": job.id, "jobName": job.name, "output": job.config.output, "reviewPriority": job.review_priority, "author": job.config.author, "document": document, "flags": flags[:60], "categories": draft.categories, "tags": draft.tags, "image": image, "runId": rec.run_id, "model": wp.get("model") or d.news.writer_model or d.settings.llm_model, "promptVersion": "news-crew-v1"})
-        except Exception as e:
-            await d.store.update_article(article_id, status="failed_quality", generated_doc=document, **{**common, "quality": {**report_dict, "passed": False, "failed": [*report_dict.get("failed", []), "web_validation"], "web_error": str(e)[:500]}})
-            metrics.NEWS_QUALITY_FAILURES.labels(gate="web_validation").inc()
-            raise
-        if saved.get("errors"):
-            q2 = {**report_dict, "passed": False, "failed": [*report_dict.get("failed", []), "web_validation"], "web_validation": saved["errors"][:20]}
-            await d.store.update_article(article_id, status="failed_quality", generated_doc=document, **{**common, "quality": q2})
-            metrics.NEWS_QUALITY_FAILURES.labels(gate="web_validation").inc()
-            metrics.NEWS_DRAFTS.labels(status="failed_quality").inc()
-            o["detail"] = {"web_errors": saved["errors"][:5]}
-            return DraftOutcome(article_id, "failed_quality", "; ".join(saved["errors"][:3]), cost_usd=llm.cost_usd, tokens=llm.tokens, quality=q2)
-        status = "incomplete" if draft.incomplete else "ready_for_review"
-        await d.store.update_article(article_id, status=status if status == "ready_for_review" else "incomplete", draft_id=saved.get("draftId"), post_id=saved.get("postId"), generated_doc=document, **common)
-        written = {str(i.get("cluster_id")) for i in items[:CREW_ITEMS]}  # only stories the crew was given
-        for c in clusters:
-            if str(c["id"]) in written:
-                await d.store.save_cluster({**c, "id": str(c["id"]), "status": "drafted"})
-        o["output"] = 1
-        metrics.NEWS_DRAFTS.labels(status=status).inc()
-        rec.log("info", f"draft ready for review: {draft.title}", draft_id=saved.get("draftId"), outcome=status)
-        return DraftOutcome(article_id, status, draft.incomplete_reason or "", draft_id=saved.get("draftId"), cost_usd=llm.cost_usd, tokens=llm.tokens, quality=report_dict)
-
-
-# --- images ---------------------------------------------------------------------------------------------------------
-
-
-def provider_for(d: DeskDeps, name: str) -> Any:
-    """Every image provider but the template is the site's image model behind LiteLLM (D-112)."""
-    prices = d.news.image_prices
-    return LiteLlmProvider(d.web, prices.get(name, prices.get("litellm", prices.get("gemini", 0.04))))
-
-
-async def vision(d: DeskDeps, llm: Any, image: bytes, media_type: str, brief_text: str, title: str) -> ImageVerdict:
-    spec = CallSpec(
-        model=d.news.vision_model or d.settings.llm_model,
-        purpose="news.vision",
-        prompt_version="news-vision-v1",
-        cached_system=["You check cover images for a technology news site and write their alt text. Look only at the image. Unsafe: any human face or body, any logo, trademark or brand mark, any copyrighted character, any garbled or fake text. Alt text: 80–125 characters, describe what is actually visible, relevant to the article, no 'image of'."],
-        user=f"Article title: {title[:200]}\nBrief: {brief_text[:600]}\nReturn JSON matching ImageVerdict (safe, faces, logos_or_trademarks, text_artifacts, other_issues, brief_match 0–1, alt_text, decorative).",
-        max_tokens=400,
-        images=[(media_type, image)],
-    )
-    v, _u = await llm.structured(spec, ImageVerdict)
-    return v
-
-
-async def make_cover(d: DeskDeps, rec: RunRecorder, budget: NewsBudget, article_id: str, draft: NewsDraft, clusters: list[dict[str, Any]], by_slug: dict[str, clf.Topic], ip: dict[str, Any], job: Job, *, dry_run: bool, prompt_tweak: str = "", provider_override: str | None = None) -> dict[str, Any] | None:
-    """brief → variants → safety → best → optimise → store → alt text from the final image. Falls back to the template."""
-    cats = draft.categories or job.config.default_categories
-    label = cats[0].replace("-", " ").title() if cats else "News"
-    tone = (ip.get("palette") or {}).get("tones", {}).get(cats[0] if cats else "", "") or _tone_for(cats[0] if cats else "")
-    b = Brief(title=draft.title, category_label=label, tone=tone, subject=draft.image_brief.subject or draft.title, composition=draft.image_brief.composition, style_notes=" ".join([draft.image_brief.style_notes, prompt_tweak]).strip(), avoid=draft.image_brief.avoid, seed_key=article_id)
-    name = "template" if dry_run else (provider_override or job.config.image.provider or ip.get("provider") or d.news.image_provider)
-    n = 1 if name == "template" else int(job.config.image.variants or ip.get("variants") or 2)
-    prompt, neg = build_prompt(b, str(ip.get("style_prompt") or ""), str(ip.get("negative_prompt") or ""))
-    llm = NewsLlm(d.llm, budget, [rec.run_id])
-    chosen: tuple[Any, ImageVerdict | None, str] | None = None
-    candidates: list[tuple[Any, ImageVerdict | None, str]] = []
-    if name != "template":
-        try:
-            await budget.check("image", d.news.image_prices.get(name, 0.04) * n)
-            gens = await provider_for(d, name).generate(b, prompt, neg, n)
-            for g in gens:
-                await d.store.add_run_cost(rec.run_id, image_usd=g.cost_usd)
-                metrics.NEWS_COST.labels(kind="image").inc(g.cost_usd)
-                try:
-                    v = await vision(d, llm, g.data, g.media_type, prompt, draft.title)
-                except (BudgetExceeded, InvalidOutput) as e:
-                    v = None
-                    rec.log("warning", f"vision check unavailable: {str(e)[:160]}; variant rejected")
-                ok = bool(v and v.safe and not (v.faces or v.logos_or_trademarks or v.text_artifacts))
-                iid = await d.store.add_image({"article_id": article_id, "variant": len(candidates) + 1, "provider": g.provider, "model": g.model, "prompt": g.prompt, "negative_prompt": neg, "seed": g.seed, "ai_generated": g.ai_generated, "safety": v.model_dump() if v else {"error": "no vision check"}, "score": v.brief_match if v else 0, "status": "ok" if ok else "rejected_safety", "cost_usd": g.cost_usd})
-                metrics.NEWS_IMAGES.labels(provider=name, status="ok" if ok else "rejected_safety").inc()
-                candidates.append((g, v, iid))
-                if not ok:
-                    rec.log("warning", f"image variant rejected by the safety check: {', '.join(k for k in ('faces', 'logos_or_trademarks', 'text_artifacts') if v and getattr(v, k)) or 'unsafe'}", outcome="rejected_safety")
-            safe = [(g, v, iid) for g, v, iid in candidates if v and v.safe and not (v.faces or v.logos_or_trademarks or v.text_artifacts)]
-            if safe:
-                chosen = max(safe, key=lambda t: t[1].brief_match if t[1] else 0)
-        except (ImageError, BudgetExceeded) as e:
-            metrics.NEWS_IMAGES.labels(provider=metrics.one_of(name, metrics.NEWS_IMAGE_PROVIDERS), status="failed").inc()
-            rec.log("warning", f"{name} images unavailable: {str(e)[:200]}; using the template cover", outcome="image_fallback")
-        except Exception as e:
-            metrics.NEWS_IMAGES.labels(provider=metrics.one_of(name, metrics.NEWS_IMAGE_PROVIDERS), status="failed").inc()
-            rec.log("warning", f"{name} provider error {type(e).__name__}; using the template cover", outcome="image_fallback")
-    if chosen is None:
-        if name != "template" and not ip.get("template_fallback", True):
-            return None
-        g = (await TemplateProvider(ip.get("palette") or None).generate(b, prompt, neg, 1))[0]
-        iid = await d.store.add_image({"article_id": article_id, "variant": len(candidates) + 1, "provider": "template", "model": g.model, "prompt": "", "ai_generated": False, "safety": {"safe": True, "note": "template: no generated content"}, "status": "ok"})
-        metrics.NEWS_IMAGES.labels(provider="template", status="ok").inc()
-        chosen = (g, None, iid)
-    g, _v, iid = chosen
-    variants = cover_variants(g.data, g.ai_generated)
-    og_bytes = variants["og"][0]
-    alt, decorative = "", False
-    try:
-        fv = await vision(d, llm, og_bytes, "image/webp", prompt or b.subject, draft.title)  # alt text from the FINAL image
-        alt, ok = clamp_alt(fv.alt_text)
-        decorative = fv.decorative
-        if not ok:
-            rec.log("warning", f"alt text length {len(alt)} outside 80–125; the reviewer should edit it")
-    except Exception as e:  # the draft is written and paid for: a vision call that fails costs the alt text only
-        alt = clamp_alt(f"Abstract {label.lower()} illustration in {b.tone or 'blue'} tones with connected nodes for the article {draft.title}")[0]
-        rec.log("warning", f"alt text fallback (vision unavailable: {str(e)[:120]}); review it")
-    out: dict[str, Any] = {"imageId": iid, "provider": g.provider, "aiGenerated": g.ai_generated, "alt": alt, "decorative": decorative, "width": variants["hero"][1], "height": variants["hero"][2], "variants": {}}
-    if dry_run:
-        await d.store.update_image(iid, selected=True, alt=alt, decorative=decorative, width=variants["hero"][1], height=variants["hero"][2])
-        return {**out, "stored": False}
-    import base64
-
-    try:
-        stored = await d.web.news_store_media({"articleId": article_id, "imageId": iid, "alt": alt, "aiGenerated": g.ai_generated, "decorative": decorative, "provider": g.provider, "files": {k: {"data": base64.b64encode(v[0]).decode(), "width": v[1], "height": v[2]} for k, v in variants.items()}})
-    except Exception as e:
-        # No media storage (R2 not configured) or a storage error: the draft goes to review without a cover, flagged.
-        rec.log("warning", f"cover not stored: {str(e)[:200]}", outcome="image_not_stored")
-        return {**out, "stored": False, "error": str(e)[:200]}
-    out["variants"] = stored.get("variants", {})
-    out["src"] = stored.get("src")
-    out["mediaId"] = stored.get("mediaId")
-    await d.store.update_image(iid, selected=True, alt=alt, decorative=decorative, media_id=stored.get("mediaId"), src=stored.get("src"), sizes=stored.get("variants", {}), width=variants["hero"][1], height=variants["hero"][2], status="stored")
-    return out
-
-
-def _tone_for(category: str) -> str:
-    return {"ai-engineering": "violet", "ai-agents": "fuchsia", "mlops": "indigo", "aws-cloud": "amber", "kubernetes": "sky", "devops-sre": "emerald", "infrastructure-as-code": "teal", "cybersecurity": "rose"}.get(category, "slate")
 
 
 # --- training -------------------------------------------------------------------------------------------------------

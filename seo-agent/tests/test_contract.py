@@ -162,11 +162,7 @@ async def test_every_client_call_hits_a_server_route() -> None:
     await web.media_fail(UUID, {})
     # news desk
     await web.news_fetch({"url": "https://e.org/f", "purpose": "feed"})
-    await web.news_save_draft({})
     await web.news_schedule_calendar({})
-    await web.news_store_media({})
-    await web.news_generate_image({})
-    await web.news_update_draft_image(UUID, {})
     await web.news_site_signals()
     await web.news_notify({})
     await web.news_collect_performance()

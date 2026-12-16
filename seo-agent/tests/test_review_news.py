@@ -22,13 +22,12 @@ from app.news.cluster import Clusterer, ClusterState
 from app.news.config import FEATURES, JobConfig, NewsSettings
 from app.news.dedupe import Deduper, Sig, minhash_of
 from app.news.monitoring import histogram, psi
-from app.news.quality import SourceDoc, gate_grounding, snippet_in_sources
-from app.news.schemas import Claim, FactSheet, TopicLabels
+from app.news.schemas import TopicLabels
 from app.news.scoring import RankerModel, TrainRow, train_ranker
 from app.news.select import Candidate, Counts, select
 from app.news.store import MemoryNewsStore
 from tests.conftest import settings
-from tests.news_fixtures import JOB, NOW, good_draft, seed
+from tests.news_fixtures import JOB, NOW, seed
 from tests.test_news_flows import run, setup
 
 TOPICS = [clf.Topic("kubernetes", "Kubernetes", ["kubernetes", "pod"]), clf.Topic("cybersecurity", "Security", ["cve", "exploit"])]
@@ -87,9 +86,6 @@ async def test_with_news_llm_caps_and_books_ingest_classification(llm: Any) -> N
 
 
 async def test_job_ingest_fallback_respects_the_llm_budget_and_labels_low_confidence(llm: Any) -> None:
-    from tests.test_news_flows import SAFE
-
-    llm.queue("news.vision", SAFE)
     c, _web, store = setup(llm)
     store.settings = {"max_drafts_per_day": 10}
     llm.queue("news.classify", *[BudgetExceeded("litellm_team", "LiteLLM refused the call: the budget is used up.")] * 5)  # LiteLLM's budget
@@ -320,34 +316,6 @@ async def test_writing_rejections_are_not_ranker_labels(llm: Any) -> None:
 
 # --- 6. grounding ---------------------------------------------------------------------------------------------------
 
-SRC = SourceDoc("https://blog.example.org/k8s", "Kubernetes 1.35 released", "Example", "The Kubernetes project released version 1.35. The project was founded in 2014 and joined the CNCF.")
-
-
-def _draft(sentence: str) -> Any:
-    return good_draft().model_copy(update={"body_mdx": f"## Why it matters\n\n{sentence}\n", "dek": "", "key_takeaways": []})
-
-
-def test_a_fabricated_fact_sheet_claim_does_not_ground_itself() -> None:
-    facts = FactSheet(claims=[Claim(id="f9", claim="The release fixes 17 bugs", source_url=SRC.url, snippet="fixes 17 bugs in the scheduler", kind="number")])
-    g = gate_grounding(_draft("Kubernetes 1.35 fixes 17 bugs in the scheduler."), [SRC], facts)
-    assert not g.passed and "17" in g.failures[0] and g.detail["claims_unverified"] == ["f9"] and g.warnings
-    ok = FactSheet(claims=[Claim(id="f1", claim="1.35 is out", source_url=SRC.url, snippet="The  Kubernetes project released, version 1.35", kind="version")])
-    assert gate_grounding(_draft("Kubernetes released version 1.35."), [SRC], ok).passed
-
-
-def test_numbers_match_whole_tokens_only() -> None:
-    facts = FactSheet()
-    assert not gate_grounding(_draft("The project now has 10 maintainers."), [SourceDoc("u", "", "p", "Released in 2010 with 4 maintainers.")], facts).passed
-    assert gate_grounding(_draft("The project now has 10 maintainers."), [SourceDoc("u", "", "p", "It has 10 maintainers.")], facts).passed
-    assert not gate_grounding(_draft("Upgrade to 1.3 today."), [SourceDoc("u", "", "p", "Version 1.35 is out.")], facts).passed
-
-
-def test_snippet_fuzzy_match() -> None:
-    src = [SourceDoc("u", "", "p", "In-place pod resize has graduated to stable, so operators can change the CPU and memory of a running container.")]
-    assert snippet_in_sources("in place pod resize has graduated to stable so operators can change the cpu", src)
-    assert snippet_in_sources("pod resize graduated to stable, so operators can change the CPU and memory of running containers", src)
-    assert not snippet_in_sources("pod resize was removed and operators must recreate every container", src)
-    assert not snippet_in_sources("", src)
 
 
 # --- 7. CVE clustering and entity caps ------------------------------------------------------------------------------
@@ -530,7 +498,6 @@ def test_rejection_summary_names_why_nothing_was_selected() -> None:
 async def test_content_flow_models_are_litellm_aliases_with_the_services_own_as_defaults(llm: Any) -> None:
     # D-110: no Claude model ids in the news settings; empty means the service's aliases (LITELLM_MODEL / _FAST).
     from app.news.config import load_news_settings
-    from tests.test_news_flows import SAFE
 
     s = NewsSettings()
     assert (s.writer_model, s.fast_model, s.vision_model) == ("", "", "")
@@ -540,10 +507,4 @@ async def test_content_flow_models_are_litellm_aliases_with_the_services_own_as_
     d = deps(llm, store)
     llm.queue("news.classify", TopicLabels(items=[{"i": 0, "topics": ["kubernetes"]}]))
     await nd.claude_labels(nd.with_news_llm(d, ["r"]), ["kubernetes pod"], TOPICS)
-    llm.queue("news.vision", SAFE)
-    await nd.vision(d, nd.with_news_llm(d, ["r"]).llm, b"\x89PNG", "image/png", "brief", "Title")
-    assert [c.model for c in llm.calls[-2:]] == ["ops-claude-haiku-latest", "cms-claude-sonnet-latest"]
-    llm.queue("news.vision", SAFE)
-    own = deps(llm, store, vision_model="moks-cms-vision")
-    await nd.vision(own, nd.with_news_llm(own, ["r"]).llm, b"\x89PNG", "image/png", "brief", "Title")
-    assert llm.calls[-1].model == "moks-cms-vision"
+    assert llm.calls[-1].model == "ops-claude-haiku-latest"

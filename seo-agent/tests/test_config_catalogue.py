@@ -17,7 +17,6 @@ from app.crews.custom import CUSTOM_TOOLS
 from app.flows import SPECS
 from app.llm import FakeLlm
 from app.main import create_app, memory_container
-from app.news.tools import NEWS_TOOL_DESCRIPTIONS, NewsToolContext
 from app.tools import ALL_TOOLS, ALLOWED_TOOLS, SECRETISH, ToolContext, build_tools
 from tests.conftest import FakeWebApp, settings
 
@@ -39,7 +38,9 @@ def test_the_catalogue_lists_every_registered_crew_flow_and_tool(cat: dict) -> N
     assert {c["crew"] for c in cat["crews"]} == set(crew_config.registry())
     assert {f["name"] for f in cat["flows"]} == set(SPECS)
     tools = {t["name"]: t for t in cat["tools"]}
-    assert set(tools) == ALL_TOOLS | set(NEWS_TOOL_DESCRIPTIONS)
+    assert set(tools) == ALL_TOOLS
+    # D-365: the News Desk crew and its six tools are gone; a configuration that names one is off the allowlist.
+    assert not {"read_news_item", "fact_sheet", "image_profile"} & set(tools) and "news" not in {c["crew"] for c in cat["crews"]}
     assert cat["custom_tools"] == list(CUSTOM_TOOLS) and all(tools[t]["custom"] for t in CUSTOM_TOOLS)
     assert cat["models"] == crew_config.models()
     # Every tool a crew's agent holds in code is described, and names that crew and agent.
@@ -52,12 +53,10 @@ def test_the_catalogue_lists_every_registered_crew_flow_and_tool(cat: dict) -> N
 
 
 def test_tool_descriptions_are_the_ones_the_agents_get(cat: dict) -> None:
-    """The catalogue reads the same text build_tools and the News Desk hand to CrewAI (no second copy to drift)."""
+    """The catalogue reads the same text build_tools hands to CrewAI (no second copy to drift)."""
     tools = {t["name"]: t for t in cat["tools"]}
     seo = build_tools(sorted(ALLOWED_TOOLS), ToolContext(None, None, ()))
     assert {s.name: s.description for s in seo} == {n: tools[n]["description"] for n in ALLOWED_TOOLS if "seo" in tools[n]["groups"]}
-    news = NewsToolContext(None, None, items=[], allow_hosts=(), writing_profile={}, image_profile={}).news_tool_specs()
-    assert {n: s.description for n, s in news.items()} == NEWS_TOOL_DESCRIPTIONS
 
 
 def test_the_catalogue_carries_no_secrets(cat: dict) -> None:

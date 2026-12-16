@@ -548,8 +548,9 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   applied to a live post without approval; human edits set a stale correction aside); shown in the post editor, the
   Calendar's Details and Needs attention, and to readers (tested versions, last verification); minimal audit records
   (D-356, migration 0105).
-- **Outstanding requirements:** Consolidate the five RAG indexing paths (Phase 01 row 26); remove the dead news crew,
-  its admin skills and dead inputs (row 27). Refresh of search-decline and best-practice findings is recommended only;
+- **Outstanding requirements:** Consolidate the five RAG indexing paths (Phase 01 row 26). Row 27: the dead news crew
+  and its admin skills are removed (D-365, own pull request); the rest of row 27 (reindex_flow's `full`/`force`
+  inputs, `listTopics`/`queryTopics`) is open. Refresh of search-decline and best-practice findings is recommended only;
   no model writes it.
 - **Related PR numbers:** #613 (merged 2026-12-16 02:49 UTC)
 - **Commit SHA:** 2dac5b05 (squash of head cfdfb704)

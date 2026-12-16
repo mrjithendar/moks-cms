@@ -3,11 +3,7 @@ import { sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, type Db } from "@/db";
 import { rowsOf } from "@/db/rows";
-import { mediaCapabilities, mediaLimits } from "../media-gen/capabilities";
-import { nearestSize } from "../media-gen/catalog";
-import { generateImages, mediaGateway, MediaGenError } from "../media-gen/litellm";
 import { log } from "../log";
-import { inspectImage, storeUpload } from "../media";
 import { createPost, type Actor } from "../posts";
 import { CallbackError, saveDraft, validateNewArticle } from "../seo-agent/callbacks";
 import { docsHosts } from "../seo-agent/docs-hosts";
@@ -24,7 +20,6 @@ import { getNewsSettings } from "./service";
  *   paywalled hosts refused, conditional GET, size/time limits, a User-Agent that identifies the site);
  * - create a CMS **draft** post (collection news) + its review draft (seo_drafts kind new_article, owned by the agent),
  *   after the same validators as v4 new articles (MDX compiles, internal links exist, unique title);
- * - store a cover image in the existing media library (R2), generate one with the existing Gemini integration;
  * - notify (the existing SEO alert recipients, only if configured).
  * It cannot publish: publishing is only the existing approval → publish_flow path.
  */
@@ -109,6 +104,11 @@ async function deskActor(db: Db, authorSlug: string | null): Promise<Actor> {
 
 const imageSchema = z.object({ src: z.string().max(400).optional(), alt: z.string().max(300).optional(), width: z.number().int().positive().optional(), height: z.number().int().positive().optional(), variants: z.record(z.string(), z.string().max(400)).optional() }).passthrough().nullable().optional();
 
+/**
+ * A news draft as the removed News Desk crew saved them (D-365: the crew and this callback's route are gone; nothing in
+ * the agent drafts a news story any more, the Editorial Calendar does). Kept for the news review page's local demo seed
+ * (scripts/news-e2e-seed.ts), which makes its sample draft the way real ones were made.
+ */
 export async function newsSaveDraft(body: unknown) {
   const b = parse(
     z.object({
@@ -265,66 +265,6 @@ export async function jobsDraftIdeas(body: unknown, deps: IdeaDeps = {}) {
   }
   log.info("crew job ideas sent", { operation: "jobs_draft_ideas", outcome: `${out.filter((o) => !o.error).length} of ${picked.length}` });
   return { ideas: out, considered: fits.length };
-}
-
-/** Regenerated cover from the review page: replaces the draft's image (only while it waits for review). */
-export async function newsUpdateDraftImage(draftId: string, body: unknown) {
-  if (!UUID.test(draftId)) throw new CallbackError("Invalid draft id.", 400, "invalid");
-  const b = parse(z.object({ image: imageSchema }), body);
-  const db = await getDb();
-  const r = rowsOf<{ id: string }>(await db.execute(sql`update seo_drafts set document = jsonb_set(document, '{news,image}', ${JSON.stringify(b.image ?? null)}::jsonb, true), updated_at = now() where id = ${draftId} and thread_id = id and status = 'ready_for_review' and kind = 'new_article' returning id`));
-  if (!r.length) throw new CallbackError("Draft is not waiting for review.", 409, "conflict");
-  return { ok: true };
-}
-
-// --- media ----------------------------------------------------------------------------------------------------------
-
-export async function newsStoreMedia(body: unknown) {
-  const b = parse(
-    z.object({
-      articleId: z.string().regex(UUID),
-      imageId: z.string().max(80),
-      alt: z.string().trim().min(1).max(300),
-      aiGenerated: z.boolean(),
-      decorative: z.boolean().default(false),
-      provider: z.string().max(40),
-      files: z.record(z.enum(["og", "hero", "w800", "w400"]), z.object({ data: z.string().max(14_000_000), width: z.number().int(), height: z.number().int() })),
-    }),
-    body,
-  );
-  const db = await getDb();
-  const actor = await deskActor(db, null);
-  const out: Record<string, string> = {};
-  let hero: { id: string; src: string } | null = null;
-  for (const [k, f] of Object.entries(b.files)) {
-    const r = await storeUpload({ name: `news-cover-${k}.webp`, bytes: Buffer.from(f.data, "base64") }, b.alt, actor.id, "news/covers");
-    if (!r.ok) throw new CallbackError(r.error, 409, "storage");
-    out[k] = r.src;
-    if (k === "hero") hero = { id: r.id, src: r.src };
-    // The CMS record says what the image is: AI-generated or a template cover, and whether it is decorative.
-    await db.execute(sql`update media set description = ${`${b.aiGenerated ? `AI-generated image (${b.provider}).` : "Generated template cover (not AI)."}${b.decorative ? " Decorative." : ""} News desk article ${b.articleId}.`}, title = ${`News cover ${k}`}, ai_generated = ${b.aiGenerated} where id = ${r.id}`);
-  }
-  if (!hero) throw new CallbackError("No hero image in the upload.", 400, "invalid");
-  return { mediaId: hero.id, src: hero.src, variants: out };
-}
-
-/** A 16:9 cover for the news desk, from the site's image model behind LiteLLM (D-112); the agent never holds the key. */
-export async function newsGenerateImage(body: unknown) {
-  const b = parse(z.object({ prompt: z.string().min(10).max(2000), aspectRatio: z.literal("16:9"), variant: z.number().int().min(1).max(4) }), body);
-  const env = await (await import("../runtime-settings")).effectiveEnv();
-  const gw = mediaGateway(env);
-  const caps = await mediaCapabilities({ env, storage: true });
-  if (!gw || !caps.image.enabled || !caps.image.controls) return { error: caps.image.reason ?? "Image generation is not configured." };
-  try {
-    const size = nearestSize(caps.image.controls.sizes, 16 / 9);
-    const r = await generateImages(gw, { prompt: b.prompt, n: 1, size, timeoutMs: mediaLimits(env).imageTimeoutMs });
-    const bytes = r.images[0]!.bytes;
-    const check = inspectImage(bytes);
-    if (!check.ok) return { error: "The model returned data that is not a valid image." };
-    return { data: bytes.toString("base64"), mimeType: check.contentType, model: caps.image.model ?? gw.imageModel };
-  } catch (e) {
-    return { error: e instanceof MediaGenError ? e.message : "Image generation failed." };
-  }
 }
 
 // --- signals, notifications, performance ----------------------------------------------------------------------------

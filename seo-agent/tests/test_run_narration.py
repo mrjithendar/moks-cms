@@ -234,14 +234,13 @@ async def test_a_crew_tool_call_says_what_came_back() -> None:
 
 
 async def test_a_content_flow_run_has_a_step_and_counted_lines(llm: Any) -> None:
-    from tests.news_fixtures import JOB, NOW, FakeNewsCrew, NewsWeb, seed
-    from tests.test_news_flows import SAFE, story_embed
+    from tests.news_fixtures import JOB, NOW, NewsWeb, seed
+    from tests.test_news_flows import story_embed
 
-    llm.queue("news.vision", SAFE)
     c = memory_container(settings(), llm=llm, web=NewsWeb(), history=True)
     store = c.deps.extra["news_store"]
     store.clock = c.deps.extra["clock"] = lambda: NOW
-    c.deps.extra.update(env={"NEWS_DESK_ENABLED": "true"}, news_crew=lambda _llm: FakeNewsCrew(), news_embed=story_embed())
+    c.deps.extra.update(env={"NEWS_DESK_ENABLED": "true"}, news_embed=story_embed())
     seed(store, image_provider="template")
     done, lines = await run_logged(c, "news_job_flow", {"job_id": JOB})
     assert done["status"] == "succeeded"

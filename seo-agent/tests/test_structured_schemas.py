@@ -58,7 +58,7 @@ SCHEMAS = _structured_schemas()
 
 def test_the_scan_finds_the_known_structured_outputs() -> None:
     names = {n.rsplit(".", 1)[1] for n in SCHEMAS}
-    assert {"TopicLabels", "ImageVerdict", "JudgeVerdict"} <= names
+    assert {"TopicLabels", "JudgeVerdict"} <= names  # D-365: ImageVerdict went with the News Desk crew
 
 
 @pytest.mark.parametrize("name", sorted(SCHEMAS))

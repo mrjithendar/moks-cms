@@ -7,9 +7,8 @@ import pytest
 from app import metrics
 from app.agents.catalogue import AGENTS
 from app.crews import optimization, promotion, report, visual
-from app.news import crew as news
 
-CREWS = (optimization.CREW, promotion.CREW, report.CREW, visual.CREW, news.CREW)
+CREWS = (optimization.CREW, promotion.CREW, report.CREW, visual.CREW)  # D-365: the news crew is gone
 
 
 @pytest.mark.parametrize("crew", CREWS, ids=[c.crew for c in CREWS])

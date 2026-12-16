@@ -12,11 +12,8 @@ import numpy as np
 import pytest
 
 from app.flows import CRON_FLOWS, SPECS
-from app.news.images import Brief, clamp_alt, cover_variants, render_template
 from app.runs import RunError
-from tests.news_fixtures import JOB, NOW, SRC_BAD, FakeNewsCrew, NewsWeb, news_container, rss, seed
-
-SAFE = {"safe": True, "faces": False, "logos_or_trademarks": False, "text_artifacts": False, "brief_match": 0.8, "alt_text": "Abstract blue grid of connected nodes with a highlighted container block expanding in the centre of the frame", "decorative": False}
+from tests.news_fixtures import JOB, NOW, SRC_BAD, NewsWeb, news_container, rss, seed
 
 RETIRED_NEWS_FLOWS = {
     "news_dispatch_flow",
@@ -47,9 +44,9 @@ def story_embed() -> Any:
     return embed
 
 
-def setup(llm: Any, *, crew: FakeNewsCrew | None = None, enabled: bool = True, image_provider: str = "template", job_cfg: dict[str, Any] | None = None, web: NewsWeb | None = None) -> tuple[Any, NewsWeb, Any]:
+def setup(llm: Any, *, enabled: bool = True, image_provider: str = "template", job_cfg: dict[str, Any] | None = None, web: NewsWeb | None = None) -> tuple[Any, NewsWeb, Any]:
     web = web or NewsWeb()
-    c = news_container(llm, web, crew or FakeNewsCrew(), enabled=enabled)
+    c = news_container(llm, web, enabled=enabled)
     c.deps.extra["news_embed"] = story_embed()
     store = c.deps.extra["news_store"]
     seed(store, job_cfg=job_cfg, image_provider=image_provider)
@@ -400,32 +397,6 @@ async def test_news_flows_cannot_start_publish_flow(llm: Any) -> None:
 
 
 # --- images (unit) --------------------------------------------------------------------------------------------------
-
-
-def test_template_and_optimised_variants_strip_metadata() -> None:
-    import io
-
-    from PIL import Image
-
-    data = render_template(Brief(title="Kubernetes 1.35 makes in-place pod resize stable", category_label="Kubernetes", tone="sky", subject="x", seed_key="a"))
-    assert render_template(Brief(title="t" * 20, category_label="K", tone="sky", subject="x", seed_key="a")) == render_template(Brief(title="t" * 20, category_label="K", tone="sky", subject="x", seed_key="a"))
-    src = io.BytesIO()
-    im = Image.open(io.BytesIO(data))
-    exif = Image.Exif()
-    exif[0x010F] = "SecretCam"
-    im.convert("RGB").save(src, "JPEG", exif=exif)
-    assert b"SecretCam" in src.getvalue()
-    v = cover_variants(src.getvalue(), ai_generated=False)
-    assert {k: (w, h) for k, (_b, w, h) in v.items()} == {"og": (1200, 630), "hero": (1600, 900), "w800": (800, 450), "w400": (400, 225)}
-    out = Image.open(io.BytesIO(v["og"][0]))
-    assert out.format == "WEBP" and not out.getexif() and b"SecretCam" not in v["og"][0]
-
-
-def test_alt_text_clamp() -> None:
-    t, ok = clamp_alt("word " * 40)
-    assert len(t) <= 125 and ok is not None
-    t2, ok2 = clamp_alt("Abstract blue grid of connected nodes with a highlighted container block expanding in the centre")
-    assert ok2 and t2.endswith(".")
 
 
 _ = asyncio

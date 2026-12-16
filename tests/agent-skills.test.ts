@@ -52,7 +52,9 @@ describe("default skills", () => {
     expect(all).toHaveLength(skills.DEFAULT_SKILLS.length);
     expect(all.every((s) => s.builtin && s.enabled && !s.edited && s.version === 1)).toBe(true);
     const covered = new Set(all.flatMap((s) => s.agents));
-    expect(skills.CREW_AGENTS.filter((a) => !covered.has(a.key))).toEqual([]);
+    // D-365: the retired News Desk crew's agents keep no default of their own (nothing runs them).
+    expect(skills.CREW_AGENTS.filter((a) => a.crew !== "news" && !covered.has(a.key))).toEqual([]);
+    expect(skills.DEFAULT_SKILLS.map((d) => d.name)).not.toEqual(expect.arrayContaining(["news-digest"]));
   });
 
   it("are valid by the same rules as an admin's own skill", () => {
@@ -79,6 +81,21 @@ describe("default skills", () => {
     await expect(skills.deleteSkill(ACTOR, s.id, db)).rejects.toMatchObject({ status: 409 });
     const actions = rowsOf<{ action: string }>(await db.execute(sql`select action from audit_log where target = ${s.name}`)).map((r) => r.action);
     expect(actions.sort()).toEqual(["seo.skill.reset", "seo.skill.update", "seo.skill.update"]);
+  });
+
+  it("D-365: a default the site no longer ships (the News Desk crew's) shows as retired, is never re-added, and can be deleted", async () => {
+    await db.execute(sql`insert into seo_agent_skills (name, description, instructions, agents, tags, builtin, updated_by)
+      values ('news-digest', 'Writing a news digest.', '- One section per story.', '{"news.writer","news.seo_editor"}'::text[], '{"mode:digest"}'::text[], true, 'system')`);
+    const old = await byName(db, "news-digest");
+    expect(old).toMatchObject({ builtin: true, retired: true, edited: false });
+    expect(await skills.ensureDefaultSkills(db)).toBe(0); // the shipped defaults are all there; the retired one is not put back
+    await expect(skills.resetSkill(ACTOR, old.id, db)).rejects.toMatchObject({ status: 409 });
+    await skills.deleteSkill(ACTOR, old.id, db);
+    expect((await skills.listSkills(db)).some((x) => x.name === "news-digest")).toBe(false);
+    expect(await skills.ensureDefaultSkills(db)).toBe(0);
+    const shipped = await byName(db, "troubleshooting-article");
+    expect(shipped).toMatchObject({ builtin: true, retired: false });
+    await expect(skills.deleteSkill(ACTOR, shipped.id, db)).rejects.toMatchObject({ status: 409 });
   });
 });
 
@@ -132,9 +149,9 @@ describe("the admin API and the agent's callback", () => {
     expect((await handleCallback("GET", "/internal/seo-agent/skills", "Bearer wrong", undefined, { ...process.env, SEO_AGENT_CALLBACK_TOKEN: CB_TOKEN })).status).toBe(401);
     const all = await served();
     expect(all.length).toBe(skills.DEFAULT_SKILLS.length);
-    const s = await byName(db, "news-digest");
+    const s = await byName(db, "troubleshooting-article");
     await skills.updateSkill(ACTOR, s.id, { enabled: false }, db);
-    expect((await served()).map((x) => x.name)).not.toContain("news-digest");
+    expect((await served()).map((x) => x.name)).not.toContain("troubleshooting-article");
   });
 
   it("may name the agents of a crew made in the admin, by its key, once that crew exists", async () => {
@@ -193,7 +210,7 @@ describe("calendar brief intent from the ML intent model", () => {
 describe("the Skills page", () => {
   it("lists every skill with its kind, state, agents and tags, and the crew filter and Add skill", async () => {
     await skills.createSkill(ACTOR, CUSTOM, db);
-    const off = await byName(db, "cover-image-brief");
+    const off = await byName(db, "search-metadata");
     await skills.updateSkill(ACTOR, off.id, { enabled: false }, db);
     const html = renderToStaticMarkup(await SkillsPage());
     for (const d of skills.DEFAULT_SKILLS) expect(html).toContain(d.name);

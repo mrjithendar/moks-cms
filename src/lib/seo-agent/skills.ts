@@ -15,7 +15,7 @@ import type { Actor } from "../posts";
  * - Admins add their own on Automation & AI → Skills (`builtin = false`); those can be deleted.
  * - Each skill names the crew agents it is for (`agents`) and, optionally, when it applies (`tags`). A run's tags come
  *   from the ML and Search Console signals it already carries (the brief's intent and source, the recommendation
- *   categories, the news classifier's topics…); a skill with no tags applies to every run of its agents, one with tags
+ *   categories…); a skill with no tags applies to every run of its agents, one with tags
  *   when the run has any one of them. The seo-agent does the matching (app/crews/skills.py); this file serves the
  *   enabled skills on the callback API (GET /internal/seo-agent/skills).
  *
@@ -27,7 +27,7 @@ export const CREWS = {
   optimization: "Optimization crew (existing articles)",
   promotion: "Promotion crew (posts and article ideas)",
   report: "Report crew (weekly and monthly briefing)",
-  news: "News desk crew",
+  news: "News desk crew (retired in D-365: nothing runs its agents; its skills stay so stored ones remain valid, and its retired default skills can be deleted)",
 } as const;
 export type CrewId = keyof typeof CREWS;
 
@@ -60,10 +60,6 @@ export const SKILL_TAGS: { tag: string; crew: CrewId; meaning: string }[] = [
   { tag: "queries:many", crew: "editorial", meaning: "The brief has three or more supporting Search Console queries." },
   { tag: "revise", crew: "editorial", meaning: "Improve or Regenerate: the run has a person's feedback and revises the item's draft." },
   { tag: "category:<low_ctr|striking_distance|content_decay|content_gap|internal_links|outdated_tech|quality|cornerstone_stale|content_update>", crew: "optimization", meaning: "The categories of the recommendations being implemented." },
-  { tag: "topic:<slug>", crew: "news", meaning: "A news topic the classifier gave the story's cluster (the topics are your categories)." },
-  { tag: "mode:<single|digest>", crew: "news", meaning: "One story, or a digest of several." },
-  { tag: "cve", crew: "news", meaning: "The story names a CVE id." },
-  { tag: "release", crew: "news", meaning: "The story is about a software release (a version number or a release word in its title)." },
   { tag: "report:<weekly|monthly>", crew: "report", meaning: "The report's period." },
 ];
 const TAG_RE = /^(?:(?:intent|source|queries|category|topic|mode|report):[a-z0-9][a-z0-9_.-]{0,60}|cve|release|revise)$/;
@@ -334,84 +330,6 @@ export const DEFAULT_SKILLS: DefaultSkill[] = [
       "- Order the action plan by impact: what is broken now first, then what loses traffic or money, then improvements.",
     ),
   },
-  {
-    name: "news-sourcing",
-    description: "Sourcing news: primary sources first, exact versions and dates, supporting snippets, and nothing unconfirmed.",
-    agents: ["news.researcher", "news.fact_checker"],
-    tags: [],
-    instructions: lines(
-      "- Primary sources first: the vendor's release notes, security advisory, changelog, official blog or documentation. Press coverage points to the primary source; it does not replace it.",
-      "- Dates: tell apart when something was announced, released and takes effect, each with its source.",
-      "- Copy versions, CVE ids, product names and numbers exactly as the primary source writes them.",
-      "- Every fact-sheet claim carries a short verbatim snippet from a page fetched in this run that supports it.",
-      "- Rumours, leaks, roadmap hints and unnamed sources stay out of the fact sheet.",
-      "- Fact-checker: a claim whose snippet does not say what the draft says is removed, even when it is probably true.",
-    ),
-  },
-  {
-    name: "news-analysis",
-    description: "Turning a news story into practical analysis for engineers who run production systems.",
-    agents: ["news.analyst", "news.writer"],
-    tags: [],
-    instructions: lines(
-      "- Say what changed in one or two sentences, then spend the article on what it means in practice.",
-      "- Who is affected: be specific about versions, platforms, configurations or plans, and say who is not affected.",
-      "- What to do: concrete actions with a timeframe (now, at the next upgrade, nothing needed), and how to check whether you are affected.",
-      "- Context: how this compares with the previous version or the alternatives, only from sources.",
-      "- No speculation about motives, the future or market impact.",
-    ),
-  },
-  {
-    name: "security-advisory",
-    description: "Covering vulnerabilities: CVE ids, severity, affected and fixed versions, exploitation status and mitigation.",
-    agents: ["news.analyst", "news.writer", "news.fact_checker"],
-    tags: ["cve", "topic:security"],
-    instructions: lines(
-      "- Lead with the CVE id(s), the affected product and the fixed version.",
-      "- Severity: the CVSS score and who assigned it (NVD or the vendor); when they differ, give both.",
-      "- Affected and fixed versions exactly as the advisory lists them; never widen or narrow the range.",
-      "- Say exploited in the wild only when CISA KEV or the vendor says so; otherwise say the sources report no exploitation.",
-      "- What to do: the upgrade path first, then the vendor's mitigation if patching has to wait, then how to check whether you run an affected version.",
-      "- No exploit details or proof-of-concept code.",
-    ),
-  },
-  {
-    name: "release-coverage",
-    description: "Covering a software release: the changes operators will notice, breaking changes, and the upgrade path.",
-    agents: ["news.analyst", "news.writer"],
-    tags: ["release"],
-    instructions: lines(
-      "- Lead with the version and the two or three changes operators will notice.",
-      "- Breaking changes, removals and deprecations get their own section, each with what to change before upgrading.",
-      "- Keep generally available features apart from beta or alpha ones, as the release notes label them.",
-      "- Upgrade notes: supported upgrade paths, required intermediate versions and known issues, from the release notes.",
-      "- Skip the long tail of minor fixes unless one closes a well-known problem.",
-    ),
-  },
-  {
-    name: "news-digest",
-    description: "Writing a news digest: one tight section per story, ordered by impact, under a title that names the theme.",
-    agents: ["news.writer", "news.seo_editor"],
-    tags: ["mode:digest"],
-    instructions: lines(
-      "- Order stories by how much they affect the reader's systems, not by time.",
-      "- Each story: one or two sentences on what happened, one on why it matters, and its sources. Keep the sections a similar length.",
-      "- Open with one sentence tying the stories together if there is a real theme; otherwise just say what the digest covers.",
-      "- SEO editor: the title names the period and the most important story or theme, not a generic roundup label.",
-    ),
-  },
-  {
-    name: "cover-image-brief",
-    description: "Briefing an abstract cover illustration that fits the story and stays safe to publish.",
-    agents: ["news.art_director"],
-    tags: [],
-    instructions: lines(
-      "- Choose one visual metaphor for the story's subject (data flowing between nodes, a layered stack, a shield over a cluster, a broken link) and describe it concretely.",
-      "- Composition: one clear focal point, wide 16:9 framing, and calm space where a title could sit.",
-      "- Colour and mood follow the story: calm for releases, higher contrast for security issues, never alarmist.",
-      "- Always avoid people, faces, hands, logos, product marks, readable text, UI screenshots and anything that imitates a real product.",
-    ),
-  },
 ];
 const DEFAULT_BY_NAME = new Map(DEFAULT_SKILLS.map((s) => [s.name, s]));
 
@@ -468,14 +386,14 @@ const arr = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : typeof
 const sameList = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 
 type Row = { id: string; name: string; description: string; instructions: string; agents: unknown; tags: unknown; enabled: boolean; builtin: boolean; version: number; created_at: unknown; updated_at: unknown; updated_by: string | null };
-export type Skill = { id: string; name: string; description: string; instructions: string; agents: string[]; tags: string[]; enabled: boolean; builtin: boolean; version: number; updatedAt: string; updatedBy: string | null; /** A default whose text, agents or tags differ from the shipped default. */ edited: boolean };
+export type Skill = { id: string; name: string; description: string; instructions: string; agents: string[]; tags: string[]; enabled: boolean; builtin: boolean; version: number; updatedAt: string; updatedBy: string | null; /** A default whose text, agents or tags differ from the shipped default. */ edited: boolean; /** A default the site no longer ships (D-365): it can be deleted. */ retired: boolean };
 
 function toSkill(r: Row): Skill {
   const agents = arr(r.agents);
   const tags = arr(r.tags);
   const d = r.builtin ? DEFAULT_BY_NAME.get(r.name) : undefined;
   const edited = !!d && (d.description !== r.description || d.instructions !== r.instructions || !sameList(d.agents, agents) || !sameList(d.tags, tags));
-  return { id: r.id, name: r.name, description: r.description, instructions: r.instructions, agents, tags, enabled: !!r.enabled, builtin: !!r.builtin, version: Number(r.version), updatedAt: new Date(String(r.updated_at)).toISOString(), updatedBy: r.updated_by, edited };
+  return { id: r.id, name: r.name, description: r.description, instructions: r.instructions, agents, tags, enabled: !!r.enabled, builtin: !!r.builtin, version: Number(r.version), updatedAt: new Date(String(r.updated_at)).toISOString(), updatedBy: r.updated_by, edited, retired: !!r.builtin && !DEFAULT_BY_NAME.has(r.name) };
 }
 
 const COLS = sql.raw("id, name, description, instructions, agents, tags, enabled, builtin, version, created_at, updated_at, updated_by");
@@ -570,11 +488,14 @@ export async function updateSkill(actor: Actor, id: string, raw: unknown, db?: D
   return toSkill(r!);
 }
 
-/** Only an admin's own skills can be deleted: a default would come back on the next deploy, so it is disabled instead. */
+/**
+ * An admin's own skills can be deleted. A default would come back on the next deploy, so it is disabled instead, except
+ * a retired default: one the site no longer ships (D-365: the News Desk crew's six), which does not come back.
+ */
 export async function deleteSkill(actor: Actor, id: string, db?: Db): Promise<void> {
   const d = db ?? (await getDb());
   const cur = await getSkill(d, id);
-  if (cur.builtin) throw new SkillError("Default skills cannot be deleted. Disable it instead.", 409);
+  if (cur.builtin && DEFAULT_BY_NAME.has(cur.name)) throw new SkillError("Default skills cannot be deleted. Disable it instead.", 409);
   await d.execute(sql`delete from seo_agent_skills where id = ${id}`);
   await audit(actor, "seo.skill.delete", cur.name, {}, { db: d });
 }

@@ -56,14 +56,12 @@ ALLOWED_TOOLS = frozenset({"read_article", "vector_search", "gsc_queries_for_top
 WEB_TOOLS = ("web_search", "official_site")
 # release_versions (D-214): the registries whose own APIs it reads, through the web app (src/lib/editorial/release-versions.ts).
 RELEASE_ECOSYSTEMS = ("terraform-provider", "hashicorp", "pypi", "npm")
-# News Desk Crew (app/news/crew.py): read-only too. They are implemented by NewsToolContext (app/news/tools.py); a context
-# without them refuses the name, so an SEO crew can never be handed a news tool by mistake.
-NEWS_TOOLS = frozenset({"read_news_item", "fetch_allowlisted", "vector_search_site", "fact_sheet", "writing_profile", "image_profile"})
-ALL_TOOLS = ALLOWED_TOOLS | NEWS_TOOLS
+# D-365: the News Desk crew and its six tools (read_news_item, fetch_allowlisted, vector_search_site, fact_sheet,
+# writing_profile, image_profile) were removed; a stored configuration that names one is refused as off the allowlist.
+ALL_TOOLS = ALLOWED_TOOLS
 
 # What each SEO tool tells the model it does (the text CrewAI puts in the agent's prompt). Data, not code, so the CrewAI
-# console can list the tools without a run (GET /config-catalogue, app/config_catalogue.py). The News Desk's own
-# descriptions are NEWS_TOOL_DESCRIPTIONS in app/news/tools.py.
+# console can list the tools without a run (GET /config-catalogue, app/config_catalogue.py).
 TOOL_DESCRIPTIONS: dict[str, str] = {
     "read_article": "Read one of this site's articles by path (/blog/slug) or id. Input: the path or id.",
     "vector_search": "Search this site's articles by meaning. Input: a short query. Returns titles, paths, sections and excerpts.",
@@ -268,13 +266,6 @@ def build_tools(names: list[str], ctx: ToolContext) -> list[ToolSpec]:
     unknown = [n for n in names if n not in ALL_TOOLS]
     if unknown:
         raise ToolError(f"tool(s) not on the allowlist: {', '.join(unknown)}")
-    news = [n for n in names if n in NEWS_TOOLS]
-    if news:
-        specs = getattr(ctx, "news_tool_specs", None)
-        if specs is None:
-            raise ToolError(f"news tool(s) need a news tool context: {', '.join(news)}")
-        reg = specs()
-        return [reg[n] for n in names]
     impl: dict[str, Callable[[str], Awaitable[str]]] = {
         "read_article": ctx.read_article,
         "vector_search": ctx.vector_search,
