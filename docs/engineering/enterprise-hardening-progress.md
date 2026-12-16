@@ -36,7 +36,7 @@ Several agents share master, so migration and decision numbers are reserved per 
 | 15  | [KAN-174](https://jithendardharmapuri.atlassian.net/browse/KAN-174) | P1       | 09 (KAN-151); 08 (KAN-150)               | KAN-179.                                                                                  | To Do  |        |     |           |     |          |                     |
 | 16  | [KAN-177](https://jithendardharmapuri.atlassian.net/browse/KAN-177) | P1       | 02 (KAN-144)                             | KAN-180 (timeline shows stages).                                                          | Implemented | claude/project-thread-8s3opl | [#668](https://github.com/mrjithendar/moks-cms/pull/668) |           | Green |          |                     |
 | 17  | [KAN-180](https://jithendardharmapuri.atlassian.net/browse/KAN-180) | P1       | 03 (KAN-145)                             | KAN-159.                                                                                  | To Do  |        |     |           |     |          |                     |
-| 18  | [KAN-183](https://jithendardharmapuri.atlassian.net/browse/KAN-183) | P1       | 08 (KAN-150)                             | None.                                                                                     | CI verified | claude/project-thread-m5z0e5 | [#669](https://github.com/mrjithendar/moks-cms/pull/669) |           | Green on 379a313 |          | Pending: read skills over MCP after release |
+| 18  | [KAN-183](https://jithendardharmapuri.atlassian.net/browse/KAN-183) | P1       | 08 (KAN-150)                             | None.                                                                                     | Deployed | claude/project-thread-m5z0e5 | [#669](https://github.com/mrjithendar/moks-cms/pull/669) | 42642d7 | Green | 2026-12-16 08:53 UTC (release 0284f80) | Blocked: the admin MCP server has no skills tool; check on Your skills |
 | 19  | [KAN-159](https://jithendardharmapuri.atlassian.net/browse/KAN-159) | P1       | 15 (KAN-157)                             | None.                                                                                     | Deployed | KAN-159-cost-attribution | [#673](https://github.com/mrjithendar/moks-cms/pull/673) | 94ad09c | Green | 2026-12-16 09:04 UTC | Blocked: per-article view needs admin sign-in; MCP gives totals only |
 | 20  | [KAN-162](https://jithendardharmapuri.atlassian.net/browse/KAN-162) | P1       | 02 (KAN-144); 12 (KAN-154)               | KAN-184 (audit tx).                                                                       | To Do  |        |     |           |     |          |                     |
 | 21 | [KAN-165](https://jithendardharmapuri.atlassian.net/browse/KAN-165) | P1 | 15 (KAN-157) | Owner steps. | Implemented | claude/project-thread-voetkr | moks-cms#671; k8s-deployments#136 |  |  |  |  |
@@ -291,6 +291,12 @@ Not started.
   CI green on 379a313. Browser tests not run in the sandbox (no Playwright browsers).
 - **Not done here.** A dry test run for admin skills (registry skills have `skill_test_flow`); retired News Desk
   defaults stay as D-365 left them (their history now survives deletion).
+- **Merged and deployed.** #669 merged as 42642d7 (08:25 UTC). Its own release run was superseded in the release
+  queue; the next release (KAN-167's merge 0284f80, which contains 42642d7) published and rolled out at 08:53 UTC.
+- **Production check: blocked.** The plan was to read skills over the admin MCP server after release, but that server
+  has no skills tool (its settings groups do not include skills). What is left: open Your skills in the admin, open
+  "Versions, preview and roll back" on one skill and see version 1 (backfill). No run was started and nothing was
+  rolled back in production.
 - **Rollback.** Revert the PR and run `src/db/rollback/0115_skill_versions.down.sql`.
 
 ### KAN-159 (19) Read-only AI cost attribution per article, topic, crew, flow, model and failed execution
