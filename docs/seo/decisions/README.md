@@ -59,3 +59,12 @@ Numbers D-125, D-129, D-133, D-135–D-137, D-186 and D-187 have no entry (taken
 - `src/lib/editorial/git-import.ts`: parked reason `unchanged_push`.
 - `docs/EDITOR.md`, user guide: the `unchanged` answer.
 - Tests: `tests/editorial-git-parked.test.ts`.
+
+## Published articles from the site's repository count as Git articles (D-373, 2026-12-16)
+
+- `src/lib/editorial/git-import.ts` `recordPublishedGitItem`: a published post from a file gets a Git item at Published,
+  or its existing item is retagged `git` (`source_before` kept).
+- `src/lib/post-files.ts` `pushPostFile`: the `exists`, `skipped` and `unchanged` answers of a published post record it.
+- `src/lib/calendars/sync.ts`: an item recorded at Published adds no event to the connected calendar.
+- `docs/EDITOR.md`, user guide: the `exists` and `skipped` answers.
+- Tests: `tests/editorial-git-parked.test.ts`.
