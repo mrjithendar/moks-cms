@@ -12,7 +12,7 @@ import { labBlockForFlag, labTranscriptOf, type LabBlock } from "../lab-transcri
 import { aiDrafted } from "./checks";
 import { claimReviews } from "./store";
 import { articleTopicText, authorContextFor, experienceEvidence, type AuthorExperience } from "../author-experience";
-import type { EvidenceItem } from "./types";
+import type { EvidenceItem, SourceConflict } from "./types";
 import { getResearchSettings } from "../research";
 import { MIN_CREDIBILITY_DEFAULT } from "../research-policy";
 import { closestPost } from "./originality";
@@ -311,7 +311,13 @@ const str = (v: unknown) => (typeof v === "string" ? v : "");
  * calendar item, and (KAN-168) the author's approved experiences relevant to the article. A model's verdict alone is
  * never evidence: only text a source, the Lab or the author gave.
  */
-export function evidenceOf(input: { research: Record<string, unknown> | null; document: Record<string, unknown> | null; brief: Record<string, unknown> | null; experiences?: Pick<AuthorExperience, "id" | "statement" | "scope" | "happenedOn">[] }): { evidence: EvidenceItem[]; unverified: string[]; researchSources: string[]; transcript: LabBlock[] } {
+export function evidenceOf(input: { research: Record<string, unknown> | null; document: Record<string, unknown> | null; brief: Record<string, unknown> | null; experiences?: Pick<AuthorExperience, "id" | "statement" | "scope" | "happenedOn">[] }): {
+  evidence: EvidenceItem[];
+  unverified: string[];
+  researchSources: string[];
+  transcript: LabBlock[];
+  sourceConflicts: SourceConflict[];
+} {
   const evidence: EvidenceItem[] = [];
   const r = input.research ?? {};
   const sources = (Array.isArray(r.sources) ? r.sources : []) as Record<string, unknown>[];
@@ -351,7 +357,9 @@ export function evidenceOf(input: { research: Record<string, unknown> | null; do
     // KAN-161: an excerpt the research found to contradict a claim is kept too, so the article's claim is checked
     // against it (claims.ts reads its polarity; it never counts as support for the opposite statement).
     if (!text || (status && status !== "supported" && status !== "partial" && status !== "contradicted")) continue;
-    evidence.push({ kind: "excerpt", ref: `evidence:${str(e.id) || evidence.length}`, text, url: str(e.url) || urlOf(e.sourceId), version: str(e.version) || versionOf(e.sourceId), stale: e.stale === true || staleOf(e.sourceId), versionMismatch: e.versionMismatch === true, retrievedAt: str(e.retrievedAt) || null, credibility: e.sourceId ? credibilityOf([e.sourceId]) : scoreOf(sourceByUrl.get(str(e.url))) });
+    // The research stores a version mismatch as its note (a string); KAN-175: a page about another version never supports.
+    const mismatch = e.versionMismatch === true || str(e.versionMismatch).trim() !== "";
+    evidence.push({ kind: "excerpt", ref: `evidence:${str(e.id) || evidence.length}`, text, url: str(e.url) || urlOf(e.sourceId), version: str(e.version) || versionOf(e.sourceId), stale: e.stale === true || staleOf(e.sourceId), versionMismatch: mismatch, retrievedAt: str(e.retrievedAt) || null, credibility: e.sourceId ? credibilityOf([e.sourceId]) : scoreOf(sourceByUrl.get(str(e.url))) });
   }
   const transcript = labTranscriptOf(input.document);
   for (const b of transcript) {
@@ -362,7 +370,23 @@ export function evidenceOf(input: { research: Record<string, unknown> | null; do
   if (notes) evidence.push({ kind: "author_notes", ref: "notes", text: notes, url: null, version: null, stale: false, versionMismatch: false, retrievedAt: null });
   // KAN-168: the author's approved experiences relevant to this article (the caller picks the active, relevant ones).
   for (const e of input.experiences ?? []) evidence.push(experienceEvidence(e));
-  return { evidence, unverified, researchSources: sources.map((x) => str(x.url)).filter(Boolean), transcript };
+  return { evidence, unverified, researchSources: sources.map((x) => str(x.url)).filter(Boolean), transcript, sourceConflicts: sourceConflictsOf(r, urlOf) };
+}
+
+/**
+ * KAN-175 (D-380): the points two retrieved sources state differently, as the research run's evidence check found them
+ * (conflicts with origin "deterministic"). A conflict only the researcher model reported is no evidence either way.
+ */
+export function sourceConflictsOf(r: Record<string, unknown>, urlOf: (id: unknown) => string | null = () => null): SourceConflict[] {
+  const out: SourceConflict[] = [];
+  for (const c of (Array.isArray(r.conflicts) ? r.conflicts : []) as Record<string, unknown>[]) {
+    if (!c || typeof c !== "object" || c.origin !== "deterministic") continue;
+    const positions = (Array.isArray(c.positions) ? c.positions : []) as Record<string, unknown>[];
+    const sides = positions.map((p) => ({ text: str(p?.claim), url: (Array.isArray(p?.sourceIds) ? urlOf(p.sourceIds[0]) : null) ?? null })).filter((p) => p.text);
+    if (sides.length < 2) continue;
+    out.push({ claim: str(c.topic), kind: str(c.kind) || "conflict", sides, note: str(c.note) });
+  }
+  return out;
 }
 
 async function loadResearchRow(db: Db, calendarId: string): Promise<Record<string, unknown> | null> {
@@ -507,6 +531,7 @@ export async function gatherFacts(db: Db, target: { postId: string; calendarId?:
       aiDrafted: aiDrafted({ draft }),
       evidence: ev.evidence,
       unverified: ev.unverified,
+      sourceConflicts: ev.sourceConflicts,
       reviews: await claimReviews(db, post.id),
       // KAN-172: the owner's lowest source credibility score; the default when the setting cannot be read.
       minCredibility: await getResearchSettings(db)

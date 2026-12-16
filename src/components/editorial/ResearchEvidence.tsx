@@ -24,12 +24,15 @@ import {
 const SUPPORT_CLS: Record<ClaimView["support"], string> = {
   supported: "bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200",
   contradicted: "bg-red-100 text-red-900 dark:bg-red-950 dark:text-red-200",
+  conflicting_sources: "bg-red-100 text-red-900 dark:bg-red-950 dark:text-red-200",
   partial: "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200",
   unsupported: "bg-red-100 text-red-900 dark:bg-red-950 dark:text-red-200",
   not_retrieved: "bg-red-100 text-red-900 dark:bg-red-950 dark:text-red-200",
   no_source: "bg-red-100 text-red-900 dark:bg-red-950 dark:text-red-200",
   unassessed: "bg-surface-muted text-fg-muted",
 };
+/** KAN-175: a conflict the evidence check found blocks the claim until a person decides; a model-reported one is a note. */
+const CONFLICT_ORIGIN: Record<string, string> = { deterministic: "Sources disagree (found by the evidence check, a person decides)", model_reported: "Reported by the researcher" };
 const STATUS_LABELS: Record<ResearchOverview["status"], string> = { complete: "Complete", insufficient: "Insufficient sources", failed: "Failed" };
 const PAGE = 20;
 
@@ -207,9 +210,10 @@ export function ResearchEvidence({ calendarId, overview, first, tz }: { calendar
         <div>
           <p className="font-medium text-fg">Contradictory evidence</p>
           <ul className="list-disc pl-4">
-            {o.conflicts.map((c) => (
-              <li key={c.topic}>
-                {c.topic}: {c.positions.map((p) => p.claim).join(" vs ")}
+            {o.conflicts.map((c, i) => (
+              <li key={`${i}-${c.topic}`} className="[overflow-wrap:anywhere]">
+                <span className="text-fg-subtle">{CONFLICT_ORIGIN[c.origin ?? ""] ?? "Reported by the researcher"}: </span>
+                {c.topic}: {c.positions.map((p) => `“${p.claim}”`).join(" vs ")}
                 {c.note && <span className="text-fg-subtle"> ({c.note})</span>}
               </li>
             ))}

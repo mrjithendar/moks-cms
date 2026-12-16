@@ -132,8 +132,20 @@ def writer_input(
     if brief.get("notes"):
         notes.append(one_line(brief["notes"], 1500))
     conflicts = [c for c in research.get("conflicts") or [] if isinstance(c, dict)]
-    if conflicts:
-        notes.append("Where the sources disagree (say so in the article, do not pick a side without a source): " + "; ".join(f"{one_line(c.get('topic'), 200)} ({one_line(c.get('note'), 200)})" for c in conflicts[:8]))
+    found = [c for c in conflicts if c.get("origin") == "deterministic"]
+    reported = [c for c in conflicts if c.get("origin") != "deterministic"]
+    if found:
+        # KAN-175: the sources the research read disagree; the quality check holds any sentence stating either side.
+        notes.append(
+            "Must resolve: the sources disagree on these points, so state neither side as fact; say that the sources differ and "
+            "which source (and which version) says what, or leave the point out: "
+            + "; ".join(
+                f"{one_line(c.get('topic'), 200)}: " + " vs ".join(f"“{one_line(p.get('claim'), 200)}”" for p in c.get("positions") or [] if isinstance(p, dict))
+                for c in found[:8]
+            )
+        )
+    if reported:
+        notes.append("Where the sources disagree (say so in the article, do not pick a side without a source): " + "; ".join(f"{one_line(c.get('topic'), 200)} ({one_line(c.get('note'), 200)})" for c in reported[:8]))
     gaps = [one_line(g, 300) for g in research.get("gaps") or [] if g]
     if gaps:
         notes.append("Not confirmed by the research (do not state as fact): " + "; ".join(gaps[:10]))

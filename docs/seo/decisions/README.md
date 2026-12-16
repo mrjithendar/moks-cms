@@ -234,3 +234,15 @@ Numbers D-125, D-129, D-133, D-135–D-137, D-186 and D-187 have no entry (taken
   research source; quotes and code are left out).
 - Settings → Quality review → Originality holds the three thresholds. The writer is sent back once when it copies.
 - `scripts/originality-baseline.ts` scores the published articles, read only.
+
+## Conflicting research sources are found by code and hold a draft until a person decides (D-380, 2026-12-16)
+
+- `seo-agent/app/research_evidence.py`: `source_conflicts`, status `conflicting_sources`, major-version mismatch,
+  `conflicts` and `sourceConflicts` in the assessment.
+- `seo-agent/app/flows/content_research.py` (conflicts with origin in the brief), `draft_topic.py` (writer note).
+- `src/lib/editorial/research-vocabulary.ts`, `research-briefs.ts`, `research-evidence.ts`,
+  `src/components/editorial/ResearchEvidence.tsx`: the status, conflict fields and Calendar view.
+- `src/lib/editorial/quality/facts.ts`, `claims.ts`, `types.ts`: `sourceConflictsOf` and the `conflicting_sources`
+  verdict. User guide.
+- Tests: `seo-agent/tests/test_source_conflicts.py`, `seo-agent/tests/test_claim_polarity.py`,
+  `tests/quality-claims.test.ts`, `tests/research-evidence-view.test.tsx`.

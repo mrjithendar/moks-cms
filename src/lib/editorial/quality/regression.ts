@@ -25,7 +25,7 @@ import { articleFacts, runArticleRules, type AuditInput } from "../../seo-intel/
 import type { LabBlock } from "../lab-transcript";
 import { evaluateClaims } from "./claims";
 import { criticalBlockers, evidenceChecks, originalityChecks, type QualityFacts } from "./checks";
-import type { EvidenceItem, StoredCheck } from "./types";
+import type { EvidenceItem, SourceConflict, StoredCheck } from "./types";
 
 export const REGRESSION_CATEGORIES = [
   "contradiction",
@@ -58,7 +58,7 @@ export const MINIMUM_CASES: Record<RegressionCategory, number> = {
 type EvidenceInput = Partial<EvidenceItem> & Pick<EvidenceItem, "kind" | "text">;
 
 export type RegressionInput =
-  | { kind: "claim"; body: string; aiDrafted?: boolean; evidence?: EvidenceInput[]; unverified?: string[]; claim?: number }
+  | { kind: "claim"; body: string; aiDrafted?: boolean; evidence?: EvidenceInput[]; unverified?: string[]; claim?: number; sourceConflicts?: SourceConflict[] }
   | { kind: "duplicate_title"; candidate: string; existing: string[]; distinctVersions?: boolean }
   | { kind: "intent_overlap"; candidate: string; existing: string; support?: OverlapSupport }
   | { kind: "duplicate_post"; post: { title: string; description: string; seoTitle?: string | null; seoDescription?: string | null }; others: { id: string; collection: string; slug: string; status: string; title: string; description: string }[] }
@@ -145,7 +145,7 @@ export function actualOutcome(input: RegressionInput): Record<string, unknown> {
   switch (input.kind) {
     case "claim": {
       const aiDrafted = input.aiDrafted ?? true;
-      const claims = evaluateClaims(input.body, { aiDrafted, evidence: evidenceOf(input.evidence), unverified: input.unverified ?? [], reviews: {} });
+      const claims = evaluateClaims(input.body, { aiDrafted, evidence: evidenceOf(input.evidence), unverified: input.unverified ?? [], sourceConflicts: input.sourceConflicts, reviews: {} });
       const c = claims[input.claim ?? 0];
       if (!c) return { claims: claims.length, verdict: null, blocking: false };
       return { claims: claims.length, verdict: c.verdict, method: c.method, confidence: c.confidence, blocking: c.blocking, kinds: [...c.kinds].sort() };
