@@ -38,7 +38,7 @@ Several agents share master, so migration and decision numbers are reserved per 
 | 17  | [KAN-180](https://jithendardharmapuri.atlassian.net/browse/KAN-180) | P1       | 03 (KAN-145)                             | KAN-159.                                                                                  | In Progress | KAN-180-execution-timeline |     |           |     |          |                     |
 | 18  | [KAN-183](https://jithendardharmapuri.atlassian.net/browse/KAN-183) | P1       | 08 (KAN-150)                             | None.                                                                                     | Deployed | claude/project-thread-m5z0e5 | [#669](https://github.com/mrjithendar/moks-cms/pull/669) | 42642d7 | Green | 2026-12-16 08:53 UTC (release 0284f80) | Blocked: the admin MCP server has no skills tool; check on Your skills |
 | 19  | [KAN-159](https://jithendardharmapuri.atlassian.net/browse/KAN-159) | P1       | 15 (KAN-157)                             | None.                                                                                     | Deployed | KAN-159-cost-attribution | [#673](https://github.com/mrjithendar/moks-cms/pull/673) | 94ad09c | Green | 2026-12-16 09:04 UTC | Blocked: per-article view needs admin sign-in; MCP gives totals only |
-| 20 | [KAN-162](https://jithendardharmapuri.atlassian.net/browse/KAN-162) | P1 | 02 (KAN-144); 12 (KAN-154) | KAN-184 (audit tx). | Implemented | KAN-162-emergency-controls |  |  |  |  |  |
+| 20 | [KAN-162](https://jithendardharmapuri.atlassian.net/browse/KAN-162) | P1 | 02 (KAN-144); 12 (KAN-154) | KAN-184 (audit tx). | Deployed | KAN-162-emergency-controls | [#698](https://github.com/mrjithendar/moks-cms/pull/698) | 17424c4 | Green on 5b1638a | 2026-12-16 10:41 UTC (release d692b17) | Pending: owner OK to set Drain briefly |
 | 21 | [KAN-165](https://jithendardharmapuri.atlassian.net/browse/KAN-165) | P1 | 15 (KAN-157) | Owner steps. | Implemented | claude/project-thread-voetkr | moks-cms#671; k8s-deployments#136 |  |  |  |  |
 | 22  | [KAN-167](https://jithendardharmapuri.atlassian.net/browse/KAN-167) | P1       | 03 (KAN-145); 15 (KAN-157)               | None.                                                                                     | CI verified | KAN-167-responsive-e2e | [#666](https://github.com/mrjithendar/moks-cms/pull/666) |           | [run 49747981900](https://github.com/mrjithendar/moks-cms/actions/runs/49747981900): e2e 18 of 18 passed |          |                     |
 | 23  | [KAN-170](https://jithendardharmapuri.atlassian.net/browse/KAN-170) | P1       | 03 (KAN-145); 02 (KAN-144)               | None.                                                                                     | Deployed | KAN-170-editorial-inventory | [#689](https://github.com/mrjithendar/moks-cms/pull/689) | 4468b0a | Green on 464180a | 2026-12-16 10:06 UTC | Pending: owner runs the inventory read only in production |
@@ -411,7 +411,8 @@ the website and crews images and rolled out at 09:04 UTC. Not production verifie
 
 ### KAN-162 (20) Centralized editorial emergency controls: pause, resume, queue management, graceful draining and human-approval-only mode
 
-Implemented on branch `KAN-162-emergency-controls`; not yet merged or deployed.
+Merged as 17424c4 (PR #698, CI green on 5b1638a; the PR was merged before CI finished and every check then passed).
+Released with master d692b17 by run 49773535513, rollout finished 2026-12-16 10:41 UTC. Jira In Review.
 
 - Decision D-395. No migration: the mode is additive JSON fields with defaults in the editorial settings document
   (migration 0118 was reserved and is not used).
