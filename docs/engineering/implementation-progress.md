@@ -675,7 +675,7 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   merges, as D-362 intends; #633 goes live with the release of #638 (pending at 03:41 UTC).
 - **Production verification:** #615: the backup stuck "running" since 2026-12-15 20:49 UTC was marked failed at
   2026-12-16 02:49:09 UTC with "Interrupted… start a backup again" (`get_backup_status`).
-- **Remaining risks:** See the report: High findings left are Phase 12 (#630 in review) and Phase 09 (partly fixed); no browser checks; no recovery rehearsal;
+- **Remaining risks:** See the report: all four High fixes merged; Phase 12 (#630) and Phase 09 (#632) only partly close their findings; no browser checks; no recovery rehearsal;
   Prometheus rules not applied; no branch protection on master.
 - **Owner decisions required:** Start a backup before the overdue email (36 h, 2026-12-16 08:45 UTC); a ruleset on
   master and hygiene in the release gate; Prometheus rules and Alertmanager or email only.
