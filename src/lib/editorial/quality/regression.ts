@@ -87,6 +87,11 @@ export type RegressionCase = {
   ticket?: string;
   /** Set when the code is known not to give the expected outcome yet: the open ticket that will fix it, and why. */
   knownFailure?: { ticket: string; explanation: string };
+  /**
+   * Why the expected outcome is what it is, where that is a design choice a reader could question (e.g. a finding that
+   * is a warning by design and does not block approval). Documentation only: never changes how the case is judged.
+   */
+  note?: string;
 };
 
 export type RegressionFile = { category: RegressionCategory; cases: RegressionCase[] };

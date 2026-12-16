@@ -22,6 +22,14 @@
   minimum, or with a generic introduction, the check is a warning; it never blocks. The score, its parts and the
   closest post are stored in the check's evidence in the quality run (`seo_quality_checks.evidence`), so the Calendar
   item's quality report shows it.
+- **Editor finding "Generic wording" (`generic_content`).** An editor-scope article rule (D-134) reports a stock
+  introduction, or two or more filler phrases at one or more per 100 words of prose (quotes and code left out), using
+  the same lists as the score. It is a warning and runs in the editor only, so the post-publish audit and stored audit
+  scores are unchanged. This is what regression case writing-quality-10 asserts.
+- **Warning, not blocker, for generic writing: by design.** KAN-171's acceptance criteria: "Generic intro flagged" and
+  "below threshold is a warning, copying a source above X% is a blocker". Generic filler lowers the score (an advisory
+  check) and sends the writer back once; only copying a research source blocks approval. Regression cases
+  writing-quality-10 and -14 say so in their `note`.
 - **Writer.** `writing_issues()` gets the research sources (`source_texts(research)`) and sends the writer back once
   with a `copied` issue (group `originality`, editor note "writing:copied") quoting the paragraph, before the draft is
   saved. Paragraphs already in the exempt text (the author's own notes and experiences) are not copying.

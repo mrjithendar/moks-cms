@@ -11,6 +11,7 @@ import { evidenceOf, gatherFacts } from "@/lib/editorial/quality/facts";
 import * as qsettings from "@/lib/editorial/quality/settings";
 import * as store from "@/lib/editorial/quality/store";
 import { criticalBlockers } from "@/lib/editorial/quality/checks";
+import { articleFacts, runArticleRules } from "@/lib/seo-intel/article-rules";
 
 type Facts = checks.QualityFacts;
 type Result = import("@/lib/editorial/quality/types").CheckResult;
@@ -277,6 +278,41 @@ describe("originality baseline over published posts (read only)", () => {
     const text = fs.readFileSync(path.resolve(__dirname, "../scripts/originality-baseline.ts"), "utf8");
     expect(text).toContain('sql.begin("isolation level repeatable read read only"');
     expect(text).not.toMatch(/\b(insert|update|delete)\s+(into|from)?\s*\w/i);
+  });
+});
+
+// --- the editor's "Generic wording" finding (writing-quality-10) ----------------------------------------------------
+
+describe("generic_content editor rule", () => {
+  const facts = (body: string) =>
+    articleFacts({
+      id: "p", collection: "blog", slug: "p", title: "Rotating database passwords", description: "How we rotate them.", body, category: "k", tags: [], contentType: "tutorial",
+      seoTitle: null, seoDescription: null, featuredImage: { src: "/media/cover.webp", alt: "Cover" }, publishedAt: null, updatedAt: null, noindex: false, canonicalUrl: null,
+    });
+  const ids = (body: string, scope: "audit" | "editor") => runArticleRules(facts(body), {}, scope).map((f) => f.check);
+  const filler = "In today's fast-paced digital world, security is more important than ever. Let's dive in. This is a game-changer for teams of all sizes, and it plays a crucial role in keeping data safe.";
+
+  it("flags filler phrases in the editor and says which ones", () => {
+    const f = runArticleRules(facts(filler), {}, "editor").find((x) => x.check === "generic_content");
+    expect(f?.severity).toBe("warning");
+    expect(f?.message).toMatch(/Generic wording/);
+    expect(Object.keys((f?.detail as { phrases: Record<string, number> }).phrases).length).toBeGreaterThanOrEqual(2);
+  });
+  it("flags a stock introduction on its own", () => {
+    expect(ids("In today's fast-paced world, teams rotate passwords by hand.", "editor")).toContain("generic_content");
+  });
+  it("leaves specific, first-hand writing alone", () => {
+    expect(ids("We rotate the orders database password every 30 days. Two workers cached the old one and failed for four minutes.", "editor")).not.toContain("generic_content");
+  });
+  it("one stray phrase in a long article is not enough", () => {
+    const long = Array.from({ length: 30 }, (_, i) => `Step ${i}: we measured rotation latency at ${i * 3} ms on the staging cluster.`).join(" ");
+    expect(ids(`${long} Let's dive in.`, "editor")).not.toContain("generic_content");
+  });
+  it("never runs in the post-publish audit, so stored audit scores stay comparable", () => {
+    expect(ids(filler, "audit")).not.toContain("generic_content");
+  });
+  it("ignores filler inside quotes and code", () => {
+    expect(ids("We tested rotation.\n\n> In today's fast-paced digital world, let's dive in to this game-changer.\n", "editor")).not.toContain("generic_content");
   });
 });
 

@@ -166,15 +166,17 @@
       "title": "Generic filler with nothing specific is flagged",
       "should": "flag",
       "input": {
-        "kind": "originality",
+        "kind": "article_rules",
+        "title": "Rotating database passwords with Secrets Manager",
+        "description": "How to switch on automatic rotation for an RDS password, test it, and keep applications connected while it changes.",
         "body": "## Introduction\n\nIn today's fast-paced digital world, security is more important than ever. Secrets Manager is a game-changer that unlocks endless possibilities. Let's dive in and explore everything you need to know.\n"
       },
       "expected": {
         "has": [
-          "originality_score"
-        ],
-        "source_copying": "skipped"
+          "generic_content"
+        ]
       },
+      "note": "Flagged as a warning by design (KAN-171 acceptance: 'Generic intro flagged'; 'below threshold is a warning, copying a source above X% is a blocker'). The editor shows Generic wording; in a crew draft's quality run the same filler lowers the Originality score below the minimum, an advisory check, and the writer is sent back once. It does not block approval on its own: copying a source does (writing-quality-12). Same assertion as before KAN-171: the finding must be reported.",
       "ticket": "KAN-171"
     },
     {
@@ -233,6 +235,42 @@
         "source_copying": "passed",
         "lacks": [
           "source_copying"
+        ]
+      },
+      "ticket": "KAN-171"
+    },
+    {
+      "id": "writing-quality-14",
+      "category": "writing_quality",
+      "title": "Generic filler gets a low originality score in the quality run",
+      "should": "flag",
+      "input": {
+        "kind": "originality",
+        "body": "## Introduction\n\nIn today's fast-paced digital world, security is more important than ever. Secrets Manager is a game-changer that unlocks endless possibilities. Let's dive in and explore everything you need to know.\n"
+      },
+      "expected": {
+        "has": [
+          "originality_score"
+        ],
+        "source_copying": "skipped"
+      },
+      "note": "Same filler body through the quality run: Originality score is a warning (advisory check), not a blocker, by design (KAN-171, D-389). Source copying is skipped because there are no research sources.",
+      "ticket": "KAN-171"
+    },
+    {
+      "id": "writing-quality-15",
+      "category": "writing_quality",
+      "title": "A specific, first-hand article is not called generic",
+      "should": "clean",
+      "input": {
+        "kind": "article_rules",
+        "title": "Rotating database passwords with Secrets Manager",
+        "description": "How to switch on automatic rotation for an RDS password, test it, and keep applications connected while it changes.",
+        "body": "## What we changed\n\nWe turned on automatic rotation for the orders database password on a 30-day schedule and ran the first rotation by hand.\n\n## What broke\n\nTwo workers cached the old password and failed for four minutes until their connection pools recycled. We now read the secret on each new connection.\n"
+      },
+      "expected": {
+        "lacks": [
+          "generic_content"
         ]
       },
       "ticket": "KAN-171"
