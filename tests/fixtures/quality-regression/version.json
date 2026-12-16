@@ -158,6 +158,8 @@
         ]
       },
       "expected": {
+        "verdict": "outdated",
+        "method": "version_compare",
         "blocking": true
       }
     },
