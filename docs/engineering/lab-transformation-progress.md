@@ -1,6 +1,6 @@
 # Lab transformation progress: Phases 16 to 25
 
-Where each phase of the Lab consolidation stands (Jira epic KAN-188, decision D-403). The target and the migration
+Where each phase of the Lab consolidation stands (Jira epic KAN-188, decisions D-403 and D-405). The target and the migration
 matrix are in [lab-architecture.md](lab-architecture.md). Every status rests on evidence that can be checked: a PR, a
 merge commit, a CI run, a workflow run on `linux-lab`, a rollout or a production check. Code being written is not
 progress on its own.
@@ -11,119 +11,131 @@ Production verified · Blocked.
 - Implemented: the phase's code is written in an open pull request.
 - Tested: its tests and every required CI job passed on that pull request.
 - Merged: merged to `master` with CI green on the merged change.
-- Deployed: rolled out (release workflow for the CMS, Runner Management workflow for `linux-lab`).
-- Production verified: a check in production (runner heartbeat, job records, evidence, metrics) shows it working.
+- Deployed: rolled out (release workflow for the CMS, Worker Management or Desktop Management workflow for
+  `linux-lab`, a reviewed apply for cluster manifests).
+- Production verified: a check in production (node Ready with its taint and labels, Lab Job records, evidence,
+  metrics) shows it working.
 - A phase with requirements still outstanding stays In progress, whatever its pull requests reached; what they reached
   is written in the fields.
 
 **How to update.** A pull request changes only the section of its phase and the summary row. Keep the field names.
 Write "None" rather than leaving a field empty.
 
-Last updated: 2026-12-16 16:30 UTC.
+**Plan change (2026-12-16, D-405).** The owner rewrote the plan in Jira (KAN-188 and its stories). The phase names
+below follow the new tickets. Phase 16 and the Phase 17 work merged under the old plan stay as history; what is kept,
+refactored or retired is listed under Phase 17.
+
+Last updated: 2026-12-16 17:50 UTC.
 
 ## Summary
 
 | Phase | Name | Jira | Status | PRs |
 | --- | --- | --- | --- | --- |
-| 16 | Existing Lab audit and consolidation plan | KAN-189 | Merged | moks-cms #732, k8s-deployments #153 |
-| 17 | MOKS Linux Lab runner, Ansible role, Runner Management workflow | KAN-190 | Tested | Draft, see section |
-| 18 | Runner communication and job management | KAN-191 | Not started | None |
-| 19 | Isolated execution environments | KAN-192 | Not started | None |
-| 20 | Browser and GUI automation | KAN-193 | Not started | None |
-| 21 | Execution recipes and routing | KAN-194 | Not started | None |
-| 22 | Evidence collection and verification | KAN-195 | Not started | None |
-| 23 | CrewAI editorial integration | KAN-196 | Not started | None |
-| 24 | Unified Lab administration and monitoring | KAN-197 | Not started | None |
-| 25 | Controlled migration, cleanup and production acceptance | KAN-198 | Not started | None |
+| 16 | Audit the Lab and reconcile the consolidation plan | KAN-189 | In progress | moks-cms #732, k8s-deployments #153 (merged); reconciliation, see section |
+| 17 | Reconcile the runner and join linux-lab as a dedicated K3s worker | KAN-190 | In progress | moks-cms #733, k8s-deployments #154 (merged, old plan); Phase 17.1, see section |
+| 18 | Isolate the GUI worker and enforce Kubernetes access controls | KAN-191 | Not started | None |
+| 19 | Execution targets in the CMS | KAN-192 | Not started | None |
+| 20 | Route every dynamic Lab Job to linux-lab | KAN-193 | Not started | None |
+| 21 | Recipes, Playwright, isolated Claude Code and pinned dependencies | KAN-194 | Not started | None |
+| 22 | Signed Lab evidence (attestation v2) | KAN-195 | Not started | None |
+| 23 | CrewAI flow integration | KAN-196 | Not started | None |
+| 24 | One Lab page and monitoring | KAN-197 | Not started | None |
+| 25 | Acceptance and production readiness | KAN-198 | Not started | None |
 
-## Phase 16: Existing Lab audit and consolidation plan
+## Phase 16: Audit the Lab and reconcile the consolidation plan
 
 - Jira: KAN-189 (epic KAN-188).
-- Status: Merged.
-- Delivered: `docs/engineering/lab-architecture.md` (current state, findings F1 to F11, host defects D1 to D7, measured
-  `linux-lab` baseline, target, migration matrix, capacity plan); this file; decision D-403.
-- Pull requests: moks-cms #732 (this documentation); k8s-deployments #153 (host check fixes D2 to D6). Jira subtasks KAN-199, KAN-200, KAN-201.
+- Status: In progress.
+- Delivered under the old plan (merged, kept as a dated snapshot): `docs/engineering/lab-architecture.md` sections 1 to
+  3 (findings F1 to F11, host defects D1 to D7, measured `linux-lab` baseline), decision D-403, this file.
+- Reconciliation for the new plan: decision D-405 supersedes D-403 points 1 to 3 and D-404; lab-architecture.md
+  sections 4 to 7 rewritten for Lab Jobs on the dedicated worker; migration matrix updated and extended (runner,
+  registration API, `lab_runner`, Runner Management workflow, desktop guard, the new agent). No recommendation sends Lab
+  work to other workers or needs EKS. KAN-199 to KAN-201 (subtasks of the old Phase 16) were checked and not repeated.
+- Pull requests: moks-cms #732 and k8s-deployments #153 (merged 2026-12-16, owner's approval); the reconciliation
+  pull request is listed in KAN-189 once opened.
 - Evidence: source references in lab-architecture.md; the measured baseline from the "Linux Lab - Desktop Management"
-  configure run on 2026-12-16 14:16 UTC.
-- Not done: D1 and D7 and findings F4 to F10 are tracked for later phases; nothing was changed on any host or cluster.
-- Merged: moks-cms #732 and k8s-deployments #153 on 2026-12-16 with the owner's approval. The host check fixes reach
-  `linux-lab` only on its next configure run, which waits for the owner's yes, so they are not deployed.
-- Next: Phase 17.
+  configure run on 2026-12-16 14:16 UTC. The host check fixes of #153 reach `linux-lab` only on its next configure
+  run, which waits for the owner's yes, so they are not deployed.
+- Next: merge the reconciliation pull request with the owner's approval.
 
-## Phase 17: MOKS Linux Lab runner
+## Phase 17: Reconcile the runner and join linux-lab as a dedicated K3s worker
 
 - Jira: KAN-190.
-- Status: Tested.
-- Delivered (pull requests open as drafts, not merged):
-  - moks-cms: `lab-runner/` (the runner program, standard library only), `docs/engineering/lab-runner-protocol.md`,
-    migration 0118 (`lab_runner`), API routes for register, heartbeat, self and unregister, scope
-    `lab:runner-enroll` (admin only), decision D-404.
-  - k8s-deployments: role `moks_lab_runner`, playbook `linux-lab-runner.yml`, workflow "Linux Lab - Runner Management"
-    with the actions preflight, install, configure, register, status, verify, restart, upgrade, rollback, pause,
-    resume, unregister and uninstall, and `docs/linux-lab-runner.md`.
-- Pull requests: listed in KAN-190 once opened.
-- Evidence: local test runs on 2026-12-16 (runner 39 pytest, ruff, mypy strict; site 18 vitest for the API and
-  migration plus the API key tests, tsc, eslint; role 64 pytest, Ansible syntax check, systemd-analyze verify). These
-  are tests, not a host run: nothing is installed on `linux-lab` yet.
-- Not done: merge (waits for the owner); deploying the site with migration 0118; an admin enrolment key stored as the
-  `linux-lab` secret `MOKS_LAB_RUNNER_ENROLL_KEY`; the install, register and verify runs on `linux-lab`, each with the
-  owner's yes.
-- Next: after merge and the owner's yes, run install, register and verify, then record the result here.
+- Status: In progress.
+- Merged under the old plan (2026-12-16, owner's approval): moks-cms #733 (runner program `lab-runner/`, protocol,
+  migration 0118 `lab_runner`, registration API, scope `lab:runner-enroll`, D-404) and k8s-deployments #154 (role
+  `moks_lab_runner`, "Linux Lab - Runner Management" workflow). Not deployed: no CMS release has run since #733, so
+  migration 0118 is not in production; the runner was never installed on `linux-lab`; no enrolment key was stored.
+- Inventory and decision (Phase 17.1, D-405):
+  - Keep: migration 0118 and table `lab_runner` as history, reconciled into execution targets in Phase 19; the tests.
+  - Refactor: the runner's probes become the reference for functional probes (Phase 19).
+  - Retire: the registration API (answers 410 unless `LAB_RUNNER_API_ENABLED=1`); the `lab:runner-enroll` option in
+    Admin → API keys; the runner program; the Runner Management workflow (status and uninstall only).
+  - New: dedicated-worker mode for `linux-lab` in k8s-deployments, the "Linux Lab - Worker Management" workflow with
+    preflight, join, verify, status and leave.
+- Pull requests: Phase 17.1 pull requests are listed in KAN-190 once opened.
+- Evidence: None for the join yet. Nothing is installed on `linux-lab`; the live join waits for the owner's approval.
+- Next: open the Phase 17.1 pull requests; with the owner's yes, run preflight, then the join, then verify Ready,
+  taint, labels and desktop access before any Lab Job is admitted (that needs Phase 18).
 
-## Phase 18: Runner communication and job management
+## Phase 18: Isolate the GUI worker and enforce Kubernetes access controls
 
 - Jira: KAN-191.
 - Status: Not started.
 - Pull requests: None.
 - Evidence: None.
+- Note: the standalone runner's job-lease work drafted under the old plan was set aside unused (D-405).
 
-## Phase 19: Isolated execution environments
+## Phase 19: Execution targets in the CMS
 
 - Jira: KAN-192.
 - Status: Not started.
 - Pull requests: None.
 - Evidence: None.
 
-## Phase 20: Browser and GUI automation
+## Phase 20: Route every dynamic Lab Job to linux-lab
 
 - Jira: KAN-193.
 - Status: Not started.
 - Pull requests: None.
 - Evidence: None.
 
-## Phase 21: Execution recipes and routing
+## Phase 21: Recipes, Playwright, isolated Claude Code and pinned dependencies
 
 - Jira: KAN-194.
 - Status: Not started.
 - Pull requests: None.
 - Evidence: None.
 
-## Phase 22: Evidence collection and verification
+## Phase 22: Signed Lab evidence (attestation v2)
 
 - Jira: KAN-195.
 - Status: Not started.
 - Pull requests: None.
 - Evidence: None.
 
-## Phase 23: CrewAI editorial integration
+## Phase 23: CrewAI flow integration
 
 - Jira: KAN-196.
 - Status: Not started.
 - Pull requests: None.
 - Evidence: None.
+- Note: editorial automation stays paused and `find_content_topics_flow` stays off, as the owner set them.
 
-## Phase 24: Unified Lab administration and monitoring
+## Phase 24: One Lab page and monitoring
 
 - Jira: KAN-197.
 - Status: Not started.
 - Pull requests: None.
 - Evidence: None.
 
-## Phase 25: Controlled migration, cleanup and production acceptance
+## Phase 25: Acceptance and production readiness
 
 - Jira: KAN-198.
 - Status: Not started.
 - Pull requests: None.
 - Evidence: None.
-- Note: ends with `docs/engineering/lab-production-readiness.md` and a GO or NO-GO. Removal of any component and the
-  72-hour observation need the owner's explicit approval first.
+- Note: ends with `docs/engineering/lab-production-readiness.md` and a GO or NO-GO recorded in KAN-198. Removal of any
+  component needs parity and the owner's explicit approval; the 72-hour observation needs approval of the workload and
+  spend first.

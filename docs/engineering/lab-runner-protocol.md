@@ -1,5 +1,9 @@
 # MOKS Lab runner: host layout and protocol (Phase 17, KAN-190)
 
+> **Retired by D-405 (2026-12-16).** Lab execution runs as Kubernetes Jobs on `linux-lab`, joined to K3s as a
+> dedicated tainted worker. Nothing below was installed or deployed; the routes answer 410. Kept as history and for
+> the probe list, which Phase 19 reuses.
+
 The contract between the runner on the `linux-lab` VPS (`lab-runner/` in this repository), the site that registers it
 (`/api/v1/lab/...` in this repository) and the Ansible role that installs it (`moks_lab_runner` in k8s-deployments,
 workflow "Linux Lab - Runner Management"). Decision D-404. Job leasing and execution are Phase 18 (KAN-191); this phase

@@ -26,3 +26,5 @@
   runs on the runner yet (Phase 18).
 - **Rollback.** Unregister the runner (workflow action `unregister`), then revert the pull request and apply
   `src/db/rollback/0118_lab_runner.down.sql`. Nothing else reads the table yet.
+- **Superseded** by D-405 on 2026-12-16: the registration and heartbeat API is retired (410); the code and migration
+  0118 stay as history.
