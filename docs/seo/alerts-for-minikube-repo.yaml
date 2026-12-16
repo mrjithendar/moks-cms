@@ -124,6 +124,23 @@ groups:
     annotations:
       summary: The LiteLLM spend check has not read the budgets for over an hour (the agent or the web worker is down)
       runbook_url: https://github.com/moks-tech/moks-cms/blob/master/docs/seo/COSTS.md#budget-controls
+  - alert: SeoAgentLegacyFallback
+    expr: max(moks_seo_agent_up{job="jithendar-com", mode="auto"}) == 0 and max(moks_seo_agent_down_seconds{job="jithendar-com", mode="auto"}) > 600
+    for: 5m
+    labels:
+      severity: warning
+    annotations:
+      summary: 'The web app has not reached the SEO agent for over 10 minutes and uses the legacy path (also when the seo-agent pod is up but unreachable or SEO_AGENT_TOKEN is missing): drafts are not started
+        and scheduled posts publish without the agent (legacy path)'
+      runbook_url: https://github.com/moks-tech/moks-cms/blob/master/docs/seo/FLOWS.md#agent-outage
+  - alert: SeoAgentHealthCheckStale
+    expr: time() - max(moks_seo_agent_check_timestamp_seconds{job="jithendar-com"}) > 900
+    for: 10m
+    labels:
+      severity: info
+    annotations:
+      summary: The SEO agent health check has not run for over 15 minutes (the web worker is down)
+      runbook_url: https://github.com/moks-tech/moks-cms/blob/master/docs/seo/FLOWS.md#agent-outage
   - alert: AskBlogErrorRate
     expr: "sum(increase(seo_ask_requests_total{job=\"seo-agent\", outcome=\"error\"}[30m]))\n  / clamp_min(sum(increase(seo_ask_requests_total{job=\"seo-agent\"}[30m])), 1) > 0.2\nand sum(increase(seo_ask_requests_total{job=\"\
       seo-agent\"}[30m])) >= 10\n"
