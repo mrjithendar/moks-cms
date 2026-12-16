@@ -489,19 +489,38 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 ## Phase 14: SEO intelligence and continuous improvement
 
 - **Phase name:** SEO intelligence and continuous improvement
-- **Status:** Not started
+- **Status:** Partially complete
 - **Original requirements:** SEO feedback into planning; schedule or retire `recommendations_flow`; bound the
-  performance audit's deep analysis and batch internal-linking calls (Phase 01 rows 28 and 29).
-- **Completed requirements:** None
-- **Outstanding requirements:** All.
-- **Related PR numbers:** None
-- **Commit SHA:** None
-- **Tests executed:** None
-- **CI status:** None
-- **Deployment status:** None
-- **Production verification:** None
-- **Remaining risks:** None recorded
-- **Owner decisions required:** None recorded
+  performance audit's deep analysis and batch internal-linking calls (Phase 01 rows 28 and 29). Phase 14 brief:
+  competitor keyword gap, topic cluster coverage, content decay, multi-country keyword metrics, mobile and desktop
+  rank tracking, search intent, cannibalization, SERP features, competitor backlinks, AI citation monitoring,
+  content ROI and refresh opportunities, each tied to an editorial action; 7, 28 and 90-day results; learning only
+  from enough samples with human-approved strategy changes.
+- **Completed requirements:** Keyword metrics keyed by query, location and language, so each market keeps its own
+  figures (readers prefer the configured market). Rank history carries a device; mobile ranks are tracked when the
+  new Mobile setting under Rank tracking is ticked (off by default, since it doubles rank-check cost). Results add a
+  90-day window, ranking queries per window, and each article's AI generation and refresh cost. Each published
+  article's results suggest one editorial action (consolidate, refresh, review intent, improve, add internal links)
+  from fixed rules with minimum thresholds, with a link into the Calendar item; the CSV export carries the same
+  columns. Decision D-351.
+- **Outstanding requirements:** Competitor keyword gap and competitor backlinks (need a billed DataForSEO source;
+  owner's decision on cost). SERP features beyond AI Overview, topic cluster coverage, AI citations per article.
+  Phase 01 rows 28 and 29 (`recommendations_flow` schedule or retire; bound deep analysis and batch internal-linking
+  calls). Extra markets beyond the configured one are the owner's call.
+- **Related PR numbers:** moks-cms #601
+- **Commit SHA:** 54c5a6eec7a4e9e60b7cf457f07344e547ea17ff
+- **Tests executed:** Locally: lint (0 errors), `tsc --noEmit` clean, targeted vitest (migration-0102,
+  seo-dataforseo, editorial-feedback, user-guide) 48 passed. The full local vitest run did not finish within the
+  session's time limit; CI ran it.
+- **CI status:** #601 final head: test shards 1 to 4, seo-agent, check, pr-changes, hygiene and website images
+  (amd64, arm64) all passed.
+- **Deployment status:** Release run 49695281895: website images published and rollout finished 2026-12-16 01:51 UTC.
+  Migration `0102_seo_markets_outcomes.sql` applied in production; its number stays (Phase 10's
+  `0102_schedule_skipped.sql` moves instead). Rollback: `src/db/rollback/0102_seo_markets_outcomes.down.sql`.
+- **Production verification:** Rollout only; no in-app check of the new Results columns yet.
+- **Remaining risks:** Mobile ranks off until ticked. Suggested actions need 28 days of data before most rules fire.
+- **Owner decisions required:** Whether to tick Mobile rank tracking (doubles rank-check cost); whether to pay for
+  competitor keyword gap and backlink data; whether to track extra markets.
 
 ## Phase 15: Enterprise production readiness
 
