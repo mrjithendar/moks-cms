@@ -1,0 +1,26 @@
+# The MOKS Lab runner (docs/engineering/lab-runner-protocol.md). Standard library only: nothing to install on the VPS.
+# Tested in CI by the seo-agent job (pytest, ruff, mypy from seo-agent's locked environment).
+[project]
+name = "moks-lab-runner"
+dynamic = ["version"]
+requires-python = ">=3.12"
+dependencies = []
+
+[tool.ruff]
+line-length = 160
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "ASYNC", "RUF"]
+# S603/S404: probes run fixed argument lists without a shell. S311: random only jitters the heartbeat.
+ignore = ["S101", "E501", "RUF001", "RUF002", "RUF003", "S603", "S404", "S311"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S105", "S106", "S108"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -236,6 +236,13 @@ Numbers D-125, D-129, D-133, D-135–D-137, D-186 and D-187 have no entry (taken
   acceptance criterion is open, every ticket of the epic listed once.
 - `docs/engineering/enterprise-hardening-progress.md`: KAN-181 row and section.
 
+## The Linux Lab runner registers with the site and sends heartbeats over HTTPS (D-404, 2026-12-16)
+
+- `lab-runner/` (new): the runner program (standard library only) with preflight, register, status, verify, pause,
+  resume, unregister and serve. Contract: `docs/engineering/lab-runner-protocol.md` (new).
+- Migration 0118 (table `lab_runner`, one registered runner at most) and API routes for register, heartbeat, self and
+  unregister. New API key scope `lab:runner-enroll`, admin only.
+
 ## One Lab Manager and one outbound Linux runner on the existing linux-lab VPS (D-403, 2026-12-16)
 
 - `docs/engineering/lab-architecture.md` (new): current Lab, findings, `linux-lab` defects and baseline, target,

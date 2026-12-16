@@ -1,0 +1,13 @@
+#!/usr/bin/python3 -I
+"""Launcher for the MOKS Lab runner (docs/engineering/lab-runner-protocol.md). Run with `python3 -I`, so neither the
+working directory nor PYTHONPATH can put code in front of the runner's own package."""
+
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+
+from moks_lab_runner.cli import main  # noqa: E402
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
