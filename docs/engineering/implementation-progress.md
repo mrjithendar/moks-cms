@@ -22,7 +22,7 @@ Blocked.
 builds images, publishes and rolls out to the k3s cluster (jobs `publish` and `rollout`). Production checks: the
 read-only MCP tools (`list_flow_runs`, `get_flow_run`, `get_llm_usage`, `get_settings`).
 
-Last updated: 2026-12-16 03:50 UTC.
+Last updated: 2026-12-16 04:05 UTC.
 
 ## Summary
 
@@ -665,7 +665,7 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 - **Outstanding requirements:** Prometheus rules applied in the cluster and Alertmanager (G-OBS-1, owner's call);
   settings, pause and resume audits in the same transaction (G-EV-4, rest); configuration drift (rows 32 to 34, report only); Playwright and the
   recovery rehearsal (blocked, see the report); recheck of the four High findings once fixed.
-- **Related PR numbers:** #615, #621, #626, #633
+- **Related PR numbers:** #615, #621, #626, #633, #640
 - **Commit SHA:** 3232ebd3 (#615), 817b115b (#621), 97ec3d4e (#626), 350d4b32 (#633)
 - **Tests executed:** CI on #621: web 3,317 passed, 1 skipped; seo-agent 1,985 passed, 4 skipped; ruff, mypy,
   pip-audit, lint, typecheck, images built. New tests: backup health 9, dispatcher alert 7, editorial metrics 2,
@@ -676,7 +676,7 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   merges, as D-362 intends; #633 goes live with the release of #638 (pending at 03:41 UTC).
 - **Production verification:** #615: the backup stuck "running" since 2026-12-15 20:49 UTC was marked failed at
   2026-12-16 02:49:09 UTC with "Interrupted… start a backup again" (`get_backup_status`).
-- **Remaining risks:** See the report: all four High fixes merged; Phase 12 (#630) and Phase 09 (#632) only partly close their findings; no browser checks; no recovery rehearsal;
+- **Remaining risks:** See the report: all four High fixes merged; Phase 12 (#630) only partly closes its finding; no browser checks; no recovery rehearsal;
   Prometheus rules not applied; no branch protection on master.
 - **Owner decisions required:** Start a backup before the overdue email (36 h, 2026-12-16 08:45 UTC); a ruleset on
   master and hygiene in the release gate; Prometheus rules and Alertmanager or email only.
