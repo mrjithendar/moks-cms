@@ -9,6 +9,9 @@ vi.mock("server-only", () => ({}));
 let calls = 0;
 let answer: () => Promise<unknown> = async () => ({ draftIds: [] });
 vi.mock("@/lib/seo-intel/stuck-drafts", () => ({ reconcileDraftsCallback: async () => (calls++, answer()) }));
+// KAN-177: the job relay (jobs.py run_job sends an Idempotency-Key); a replayed POST /jobs/run runs the job once.
+let jobRuns = 0;
+vi.mock("@/lib/seo-agent/callbacks-v4", async (orig) => ({ ...(await orig<typeof import("@/lib/seo-agent/callbacks-v4")>()), runJob: async () => (jobRuns++, { id: `job-${jobRuns}`, status: "succeeded", rows: 1 }) }));
 
 const once = await import("@/lib/seo-agent/idempotency");
 const { handleCallback } = await import("@/lib/seo-agent/internal-server");
@@ -29,6 +32,18 @@ beforeEach(async () => {
 afterEach(() => setDbForTests(undefined));
 
 describe("callbacks with an Idempotency-Key", () => {
+  it("run a replayed job relay request once (KAN-177)", async () => {
+    jobRuns = 0;
+    const relay = (key?: string) =>
+      handleCallback("POST", "/internal/seo-agent/jobs/run", `Bearer ${TOKEN}`, { type: "gsc_sync", trigger: "manual" }, ENV, key ? { "idempotency-key": key, "x-flow-run-id": "run-7" } : {});
+    const first = await relay("run-7:gsc_sync_flow:run_job");
+    expect(await relay("run-7:gsc_sync_flow:run_job")).toEqual(first);
+    expect(first).toEqual({ status: 200, body: { id: "job-1", status: "succeeded", rows: 1 } });
+    expect(jobRuns).toBe(1);
+    await relay(); // without a key (an older agent), as before
+    expect(jobRuns).toBe(2);
+  });
+
   it("do the work once and answer a repeat from the first time", async () => {
     answer = async () => ({ draftIds: ["d1"], at: calls });
     const first = await call({ "Idempotency-Key": "run-1:report_flow:notify", "X-Flow-Run-Id": "run-1" });

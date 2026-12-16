@@ -84,6 +84,7 @@ const ROUTES: [method: string, pattern: RegExp, handler: (m: RegExpExecArray, bo
   // Research, drafting and images (D-179): content_research_agent_flow stores its brief, draft_topic_flow reads it,
   // add_images_to_draft_flow plans and follows the draft's images. Never publishes or schedules.
   ["POST", /^\/editorial\/research$/, async (_m, b) => (await import("../editorial/research-briefs")).researchSaveCallback(b)],
+  ["POST", /^\/editorial\/research\/([^/]+)\/checkpoint$/, async (m, b) => (await import("../editorial/checkpoints")).checkpointReuseCallback(m[1]!, b)],
   ["POST", /^\/editorial\/research\/search$/, async (_m, b) => (await import("../editorial/research-briefs")).researchSearchCallback(b)],
   // Web research (D-191): live Google searches through DataForSEO for the researcher, recorded per run.
   ["POST", /^\/editorial\/research\/web-search$/, async (_m, b) => (await import("../editorial/web-research")).webSearchCallback(b)],

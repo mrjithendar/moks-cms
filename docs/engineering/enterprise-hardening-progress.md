@@ -204,7 +204,24 @@ Not started.
 
 ### KAN-177 (16) Safe workflow resumption from failed stages with checkpointing, idempotency and retry controls
 
-Not started.
+Implemented (D-391, migration 0114), not yet merged or deployed.
+
+- **Problem.** A draft that failed after research could only be restarted from the beginning (Generate again,
+  Improve), which researched again: the same research model calls, paid twice. Automatic retries are off (owner's
+  choice), so this is a person's action.
+- **Change.** Research checkpoint keyed by (lineage `calendar:<id>`, stage `research`, inputs hash) in
+  `seo_flow_checkpoints`, written when a complete brief is stored. Calendar detail → "Resume from failed stage"
+  (contextual, admins only, audit `calendar.resume`, compare-and-set so two presses start one run) starts research with
+  `resume: true`; the flow reuses the brief only when the hash matches, else says why and researches.
+- **Relay idempotency.** Already on master since Phase 02 (D-184): `jobs.py` sends an Idempotency-Key on
+  `POST /jobs/run`; a replay test was added.
+- **Retries.** Unchanged and off by default (Automatic retries 0).
+- **Evidence.** `seo-agent/tests/test_stage_checkpoints.py` (6 tests: researcher called once on resume, 0 research
+  tokens, changed inputs research again) fails on master (module missing) and passes on the branch; seo-agent suite
+  1961 passed, 28 skipped; ruff and mypy clean. `tests/flow-checkpoints.test.ts` (7) and the `/jobs/run` replay test in
+  `tests/callback-idempotency.test.ts` pass. E2E of the Calendar button not run: Playwright browsers cannot be
+  downloaded in this sandbox.
+- **Follow-up.** KAN-180 (timeline) can show `outputs.checkpoint` per run. Images are not checkpointed (Retry images).
 
 ### KAN-180 (17) Complete editorial execution timeline for every Calendar item (stages, durations, inputs, outputs, costs, evidence, failures, traces)
 

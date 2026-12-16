@@ -1396,7 +1396,7 @@ class FlowRunner:
             metrics.FLOW_DURATION.labels(flow=metrics.flow_label(spec.name)).observe(time.monotonic() - started)
 
 
-_OUTPUT_KEYS = ("outcome", "draft_id", "article_id", "children", "results", "result", "publish_result", "verification", "submission_results", "reindex", "report_id", "check", "pdf", "notified", "errors", "calendar_ids", "topic_ids")
+_OUTPUT_KEYS = ("outcome", "draft_id", "article_id", "children", "results", "result", "publish_result", "verification", "submission_results", "reindex", "report_id", "check", "pdf", "notified", "errors", "calendar_ids", "topic_ids", "checkpoint")
 
 
 def view(r: dict[str, Any], *, with_state: bool = False) -> dict[str, Any]:
