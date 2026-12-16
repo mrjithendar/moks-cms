@@ -22,14 +22,14 @@ Blocked.
 builds images, publishes and rolls out to the k3s cluster (jobs `publish` and `rollout`). Production checks: the
 read-only MCP tools (`list_flow_runs`, `get_flow_run`, `get_llm_usage`, `get_settings`).
 
-Last updated: 2026-12-16 01:45 UTC.
+Last updated: 2026-12-16 02:20 UTC.
 
 ## Summary
 
 | Phase | Name | Status | PRs |
 | --- | --- | --- | --- |
 | 01 | Editorial architecture audit | CI verified | #570 |
-| 02 | Editorial workflow reliability | In progress | #574, #577, #578, #581, #585, #588, #589, #591, #593, #596 |
+| 02 | Editorial workflow reliability | In progress | #574, #577, #578, #581, #585, #588, #589, #591, #593, #596, #612 |
 | 03 | Unified editorial calendar | Deployed | #580 |
 | 04 | Intelligent topic discovery | In progress | #575, #579 |
 | 05 | Topic validation and ranking | In progress | #582 |
@@ -38,8 +38,8 @@ Last updated: 2026-12-16 01:45 UTC.
 | 08 | Engineering-grade content writing | In progress | #584 |
 | 09 | Content-aware visual generation | In progress | #586 |
 | 10 | Engineering Lab verification | Not started | None |
-| 11 | Content quality and factual accuracy | Not started | None |
-| 12 | Enterprise publishing governance | In progress | None yet |
+| 11 | Content quality and factual accuracy | In progress | #598 |
+| 12 | Enterprise publishing governance | In progress | #605 |
 | 13 | Self-maintaining technical content | Not started | None |
 | 14 | SEO intelligence and continuous improvement | Not started | None |
 | 15 | Enterprise production readiness | Not started | None |
@@ -100,12 +100,15 @@ Last updated: 2026-12-16 01:45 UTC.
   - Backlog row 10 (G-RUN-11): the 2026-12-14 database connection run-out investigated (8 runs failed with
     `PoolTimeout`, 3 pods exited before recording a result); a run that fails this way now records which setting
     holds runs back, and the agent logs once when the pod limit is 0 (#596).
+  - G-OBS-3: one email as soon as items enter a failed step, on by default, can be turned off under Stuck items
+    (#612).
 - **Outstanding requirements:**
-  - Backlog row 5 (G-RUN-1, G-OBS-3): verified still present on 2026-12-15: only discovery and scheduling are
-    retryable and `FLOW_RETRY_ATTEMPTS` defaults to 0; no notice on a final failure.
+  - Backlog row 5, G-RUN-1 (automatic retries): kept off on the owner's call on 2026-12-16, since retries spend model
+    budget. Only discovery and scheduling are retryable and `FLOW_RETRY_ATTEMPTS` defaults to 0.
+  - "Flow pods at once" left unchanged on the owner's call (2026-12-16); 2 or 3 is the estimated range that fits.
   - G-RUN-3: stuck items are notified, never recovered automatically. The 2026-12-18 item at `research_failed`
-    needs a new research run, which spends model budget, so it waits with row 5.
-- **Related PR numbers:** #574, #577, #578, #581, #585, #588, #589, #591, #593, #596
+    needs a new research run, which spends model budget; not rerun, on the owner's call (2026-12-16).
+- **Related PR numbers:** #574, #577, #578, #581, #585, #588, #589, #591, #593, #596, #612
 - **Commit SHA:** 043be1b7 (#574), 320d92bc (#577), a0d3d47a (#578), 3c691039 (#581), 4ffec5ef (#585), 03a0ff2d (#588), 3d047271 (#589), cb3c0d67 (#591), 0f2e3455 (#593), 5b8f0a00 (#596)
 - **Tests executed:** #574: vitest full suite (3120 passed; 2 failures in `tests/admin-nav.test.tsx` that failed on
   master too and passed after rebase), `tsc`, eslint, `docs:check`, `next build`; seo-agent ruff, mypy, pytest (1809
@@ -436,19 +439,39 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 ## Phase 11: Content quality and factual accuracy
 
 - **Phase name:** Content quality and factual accuracy
-- **Status:** Not started
+- **Status:** In progress
 - **Original requirements:** Claim-to-evidence checks, blocking issues, a 30-revision evaluation dataset; quality
   checks on by default for automation; one approval path with the same checks (Phase 01 rows 19 and 23).
-- **Completed requirements:** None
-- **Outstanding requirements:** All.
-- **Related PR numbers:** None
-- **Commit SHA:** None
-- **Tests executed:** None
-- **CI status:** None
-- **Deployment status:** None
-- **Production verification:** None
-- **Remaining risks:** None recorded
-- **Owner decisions required:** None recorded
+- **Completed requirements:** #598 (merged 2026-12-16 01:45 UTC, 8a95ac70; D-355): every material factual claim of a
+  draft is recorded with its evidence, source, version, verdict (supported, contradicted, unsupported, outdated,
+  opinion, needs review) and a person's decision (migration 0101); verdicts come only from stored evidence (Lab
+  results, research excerpts, author notes), never from a model's opinion. Seven new rule checks: claim evidence,
+  citation validity, execution evidence, software versions, broken references, accessibility, freshness. Critical
+  blockers (unsupported or contradicted claims in an AI draft, invented citations or execution output, failed required
+  Lab checks, missing required evidence) hold approval, publishing and automation even with Quality review off; the
+  score is shown beside them and never overrides them. Both approval paths (`approvePublication`,
+  `approvalFromQualityReview`) refuse while a critical blocker stands. Calendar record: Claims and evidence card with a
+  filter, server paging, Accept, Reject (with a note), Clear and Rewrite section; post editor: one quality box.
+  Baseline over 136 real jithendar.com revisions with the rule checks only (`docs/quality/baseline/`).
+- **Outstanding requirements:** Model-based checks in the baseline (not run: LiteLLM budget at about $84.51 of $100,
+  left untouched on the owner's word). Screenshots at 375 to 1920 px (no browser in the workspace). Production
+  verification on a live draft. Turning the full quality gate on for automation (only the rule-based critical blockers
+  hold with the switch off; forcing model checks for every automated item broke 8 tests and adds spend).
+- **Related PR numbers:** #598; #607 (moved the decision record from D-350 to D-355 after a numbering clash)
+- **Commit SHA:** 8a95ac70
+- **Tests executed:** #598: web lint (0 errors), typecheck, Vitest 3253 passed and 1 skipped (19 new claim tests,
+  migration 0101 apply and rollback test), production build; seo-agent ruff, mypy and pytest on the shared claim
+  pattern fixture.
+- **CI status:** On head 0e5405d7: test (4 shards), check, seo-agent, pr-changes and both website image builds passed.
+  `hygiene` failed: D-350 was also taken by Phase 06 (#594), merged about a minute earlier. The PR was merged at 01:45:12
+  UTC, before that check finished. #607 fixed the numbering on master (D-355); the numbering check passes on 25e71b3.
+- **Deployment status:** Released on merge (run 49695499592: release website and crews, `publish` and `rollout`
+  passed; rollout finished 01:59 UTC). Migration 0101 only adds two tables, so older pods keep working.
+- **Production verification:** None yet: the rollout passed, but no quality run has been checked in production since.
+- **Remaining risks:** Drafts by the crew with claims the evidence does not cover now stop at critical blockers; the
+  baseline found 881 such claims in 122 of 136 published revisions, so expect more items to wait for review until the
+  writer attaches evidence or a person accepts the claims.
+- **Owner decisions required:** Whether to spend LiteLLM budget on the model-based baseline.
 
 ## Phase 12: Enterprise publishing governance
 
@@ -468,7 +491,7 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 - **Outstanding requirements:** Row 25 (optimization drafts still publish through `seo-intel/publish.ts`); sitemap,
   internal-link and promotion checks after publication; one governed rollback action (today: restore a revision in
   the editor, approve, publish).
-- **Related PR numbers:** Pending
+- **Related PR numbers:** #605
 - **Commit SHA:** Pending
 - **Tests executed:** Full local run: 274 files, 3242 passed, 1 skipped (`tests/publishing-governance.test.ts` 18,
   `tests/privacy.test.ts` erasure with publishing records); typecheck clean; lint 0 errors; `npm run build` passes.
@@ -499,19 +522,38 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 ## Phase 14: SEO intelligence and continuous improvement
 
 - **Phase name:** SEO intelligence and continuous improvement
-- **Status:** Not started
+- **Status:** Partially complete
 - **Original requirements:** SEO feedback into planning; schedule or retire `recommendations_flow`; bound the
-  performance audit's deep analysis and batch internal-linking calls (Phase 01 rows 28 and 29).
-- **Completed requirements:** None
-- **Outstanding requirements:** All.
-- **Related PR numbers:** None
-- **Commit SHA:** None
-- **Tests executed:** None
-- **CI status:** None
-- **Deployment status:** None
-- **Production verification:** None
-- **Remaining risks:** None recorded
-- **Owner decisions required:** None recorded
+  performance audit's deep analysis and batch internal-linking calls (Phase 01 rows 28 and 29). Phase 14 brief:
+  competitor keyword gap, topic cluster coverage, content decay, multi-country keyword metrics, mobile and desktop
+  rank tracking, search intent, cannibalization, SERP features, competitor backlinks, AI citation monitoring,
+  content ROI and refresh opportunities, each tied to an editorial action; 7, 28 and 90-day results; learning only
+  from enough samples with human-approved strategy changes.
+- **Completed requirements:** Keyword metrics keyed by query, location and language, so each market keeps its own
+  figures (readers prefer the configured market). Rank history carries a device; mobile ranks are tracked when the
+  new Mobile setting under Rank tracking is ticked (off by default, since it doubles rank-check cost). Results add a
+  90-day window, ranking queries per window, and each article's AI generation and refresh cost. Each published
+  article's results suggest one editorial action (consolidate, refresh, review intent, improve, add internal links)
+  from fixed rules with minimum thresholds, with a link into the Calendar item; the CSV export carries the same
+  columns. Decision D-351.
+- **Outstanding requirements:** Competitor keyword gap and competitor backlinks (need a billed DataForSEO source;
+  owner's decision on cost). SERP features beyond AI Overview, topic cluster coverage, AI citations per article.
+  Phase 01 rows 28 and 29 (`recommendations_flow` schedule or retire; bound deep analysis and batch internal-linking
+  calls). Extra markets beyond the configured one are the owner's call.
+- **Related PR numbers:** moks-cms #601
+- **Commit SHA:** 54c5a6eec7a4e9e60b7cf457f07344e547ea17ff
+- **Tests executed:** Locally: lint (0 errors), `tsc --noEmit` clean, targeted vitest (migration-0102,
+  seo-dataforseo, editorial-feedback, user-guide) 48 passed. The full local vitest run did not finish within the
+  session's time limit; CI ran it.
+- **CI status:** #601 final head: test shards 1 to 4, seo-agent, check, pr-changes, hygiene and website images
+  (amd64, arm64) all passed.
+- **Deployment status:** Release run 49695281895: website images published and rollout finished 2026-12-16 01:51 UTC.
+  Migration `0102_seo_markets_outcomes.sql` applied in production; its number stays (Phase 10's
+  `0102_schedule_skipped.sql` moves instead). Rollback: `src/db/rollback/0102_seo_markets_outcomes.down.sql`.
+- **Production verification:** Rollout only; no in-app check of the new Results columns yet.
+- **Remaining risks:** Mobile ranks off until ticked. Suggested actions need 28 days of data before most rules fire.
+- **Owner decisions required:** Whether to tick Mobile rank tracking (doubles rank-check cost); whether to pay for
+  competitor keyword gap and backlink data; whether to track extra markets.
 
 ## Phase 15: Enterprise production readiness
 

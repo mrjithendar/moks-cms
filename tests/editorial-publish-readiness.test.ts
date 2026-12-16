@@ -368,7 +368,7 @@ describe("stuck-item alerts", () => {
 
   it("is off by default: nothing is listed or emailed", async () => {
     await add("research_failed", 100, "Research insufficient: 1 independent source(s).");
-    expect(await stuck.getStuckSettings()).toEqual({ afterHours: null, email: false });
+    expect(await stuck.getStuckSettings()).toEqual({ afterHours: null, email: false, failedEmail: true });
     expect(await stuck.stuckItems(await stuck.getStuckSettings(), NOW)).toEqual([]);
     const sent: string[] = [];
     expect(await stuck.stuckAlertTick(NOW, { send: async (s) => (sent.push(s), true) })).toEqual({ sent: 0 });
@@ -408,6 +408,46 @@ describe("stuck-item alerts", () => {
     expect(sent).toEqual([]);
     await nextStuckRound();
     expect(await stuck.stuckAlertTick(NOW, { send: async (s) => (sent.push(s), true) })).toEqual({ sent: 1 });
+  });
+
+  /** As if the next worker round had come, for the failure notice's own row. */
+  const nextFailedRound = () => db.execute(sql`update setting set updated_at = now() - interval '1 minute' where key = 'editorial_failed_alerts_sent'`);
+
+  it("emails once as soon as an item fails, without the stuck threshold, and not for failures from before it started (Phase 02, G-OBS-3)", async () => {
+    const old = await add("research_failed", 5, "Research insufficient: 1 independent source(s).");
+    const sent: string[] = [];
+    const send = async (subject: string, text: string) => (sent.push(`${subject}\n${text}`), true);
+    // First round: records the time only, so the failure from before is not emailed.
+    expect(await stuck.failedAlertTick(NOW, { send })).toEqual({ sent: 0 });
+    const fresh = await add("generation_failed", -0.01, "Drafting failed: PoolTimeout");
+    await add("article_drafted", -0.01); // not a failed step
+    await nextFailedRound();
+    const later = new Date(NOW.getTime() + 60_000);
+    expect(await stuck.failedAlertTick(later, { send })).toEqual({ sent: 1 });
+    expect(sent[0]).toContain("1 failed item");
+    expect(sent[0]).toContain("Drafting failed: PoolTimeout");
+    expect(sent[0]).toContain(`/admin/calendar?open=c:${fresh}`);
+    expect(sent[0]).not.toContain(old);
+    await nextFailedRound();
+    expect(await stuck.failedAlertTick(new Date(later.getTime() + 60_000), { send })).toEqual({ sent: 0 }); // once per failure
+  });
+
+  it("tries a failed email again, sends once across replicas, and stays quiet when turned off (Phase 02, G-OBS-3)", async () => {
+    expect(await stuck.failedAlertTick(NOW, { send: async () => true })).toEqual({ sent: 0 }); // first round
+    await add("publish_failed", -0.01, "Publishing failed 5 times: timeout");
+    await nextFailedRound();
+    const t1 = new Date(NOW.getTime() + 60_000);
+    expect(await stuck.failedAlertTick(t1, { send: async () => false })).toEqual({ sent: 0 });
+    const sent: string[] = [];
+    // Another worker pod in the same round does nothing.
+    expect(await stuck.failedAlertTick(t1, { send: async (s) => (sent.push(s), true) })).toEqual({ sent: 0 });
+    await nextFailedRound();
+    expect(await stuck.failedAlertTick(new Date(t1.getTime() + 60_000), { send: async (s) => (sent.push(s), true) })).toEqual({ sent: 1 });
+    await stuck.saveStuckSettings({ failedEmail: false }, "admin");
+    await add("validation_failed", -0.03);
+    await nextFailedRound();
+    expect(await stuck.failedAlertTick(new Date(t1.getTime() + 120_000), { send: async (s) => (sent.push(s), true) })).toEqual({ sent: 0 });
+    expect(sent).toHaveLength(1);
   });
 
   it("refuses a threshold outside 1–720 hours", async () => {

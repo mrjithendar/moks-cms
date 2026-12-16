@@ -220,6 +220,9 @@ the draft image and `asset_state` follow. Off: the 10-minute silent-runner resta
 **Stuck items** (`editorial_stuck_alerts`: `afterHours` 1–720, empty = off; `email` off): a banner on the calendar and
 the pipeline and a count in the overview for items at a failed step, waiting in a step, with a publish request, or due
 and not published for longer than that; with email on, each is sent once (`editorial_stuck_alerts_sent`).
+`failedEmail` (on by default, Phase 02, G-OBS-3): one email as soon as items enter a failed step, with the reason
+and a link, to the same recipients, without the threshold; each failure once (`editorial_failed_alerts_sent`). The
+first round after deployment only records the time, so earlier failures are not emailed.
 
 **Research failures by cause** (overview, 7 days, `seo_calendar_events`): too few sources / cut off at the output limit
 / other.
