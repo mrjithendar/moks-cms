@@ -93,7 +93,7 @@ PRODUCTS = frozenset(
         "kubernetes eks aks gke ecs fargate karpenter cluster-autoscaler hpa keda argocd flux terraform opentofu pulumi ansible helm kustomize istio linkerd "
         "cilium calico prometheus grafana loki tempo jaeger opentelemetry datadog docker podman containerd aws gcp azure lambda s3 ec2 iam dynamodb cloudflare "
         "postgres mysql redis kafka rabbitmq mongodb nginx traefik kong envoy cert-manager letsencrypt vault github-actions gitlab-ci jenkins jenkins-x python "
-        "typescript javascript golang rust java nodejs react nextjs llm rag mcp langchain crewai litellm openai claude ebpf linux vllm ollama bedrock sagemaker "
+        "typescript javascript golang rust java nodejs react nextjs llm rag mcp langchain crewai litellm openai claude ebpf linux vllm bedrock sagemaker "
         "velero minikube k3s qdrant pgvector pgbouncer"
     ).split(" ")
 )
