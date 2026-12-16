@@ -203,6 +203,32 @@ async def test_the_limit_holds_back_runs_people_start_but_never_child_runs(llm, 
     assert cluster.created[-1]["metadata"]["name"] == "ga4-sync-flow-1"
 
 
+async def test_no_pod_limit_is_said_once_in_the_log(llm, web, template, caplog) -> None:
+    # G-RUN-11: with no limit a burst of run pods used up the database's connections on 2026-12-14.
+    _, manager, _ = service(llm, web, template)
+    with caplog.at_level("WARNING", logger="seo_agent.execution"):
+        await manager.tick()
+        await manager.tick()
+    said = [r for r in caplog.records if getattr(r, "event", None) == "flow_pods_unlimited"]
+    assert len(said) == 1 and "Flow pods at once" in said[0].getMessage()
+    caplog.clear()
+    _, limited, _ = service(llm, web, template, flow_max_concurrent=4)
+    with caplog.at_level("WARNING"):
+        await limited.tick()
+    assert not [r for r in caplog.records if getattr(r, "event", None) == "flow_pods_unlimited"]
+
+
+def test_a_pool_timeout_says_which_setting_holds_runs_back() -> None:
+    from psycopg_pool import PoolTimeout
+
+    from app.runs import run_error_text
+
+    said = run_error_text(PoolTimeout("couldn't get a connection after 30.00 sec"))
+    assert said.startswith("PoolTimeout: couldn't get a connection after 30.00 sec (the database had no free connection")
+    assert "Flow pods at once" in said and "FLOW_MAX_CONCURRENT" in said
+    assert run_error_text(ValueError("bad input")) == "ValueError: bad input"
+
+
 async def test_a_run_and_the_runs_it_starts_each_get_a_pod(llm, web, template) -> None:
     web.weekly_items = [{"articleId": ARTICLE, "draftId": DRAFT, "recommendationIds": []}]
     c, manager, cluster = service(llm, web, template, flow_max_concurrent=1)  # the parent holds the only slot
