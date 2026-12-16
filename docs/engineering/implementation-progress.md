@@ -508,18 +508,30 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 ## Phase 13: Self-maintaining technical content
 
 - **Phase name:** Self-maintaining technical content
-- **Status:** Not started
+- **Status:** In review
 - **Original requirements:** Content that keeps itself current; consolidate the five RAG indexing paths; remove the
   dead news crew, its admin skills and dead inputs (Phase 01 rows 26 and 27).
-- **Completed requirements:** None
-- **Outstanding requirements:** All.
-- **Related PR numbers:** None
-- **Commit SHA:** None
-- **Tests executed:** None
-- **CI status:** None
-- **Deployment status:** None
+- **Completed requirements:** Dependency inventory per published article (technologies, versions, docs, commands,
+  Kubernetes APIs); detection of outdated versions, deprecated or removed APIs, moved docs, broken references, new
+  GitHub releases, obsolete config, failed commands, changed output, overdue verification and search decline; eight
+  statuses; on a dependency change: affected articles, relevance, isolated lab re-verification against the golden
+  outputs, impact record, a mechanical correction tested in the lab first and submitted for editorial review (never
+  applied to a live post without approval; human edits set a stale correction aside); shown in the post editor, the
+  Calendar's Details and Needs attention, and to readers (tested versions, last verification); minimal audit records
+  (D-353, migration 0103).
+- **Outstanding requirements:** Consolidate the five RAG indexing paths (Phase 01 row 26); remove the dead news crew,
+  its admin skills and dead inputs (row 27). Refresh of search-decline and best-practice findings is recommended only;
+  no model writes it.
+- **Related PR numbers:** Pending
+- **Commit SHA:** Pending
+- **Tests executed:** tests/editorial-maintenance.test.ts (pass, break after a simulated dependency change, correction,
+  pass again), tests/migration-0103.test.ts, the full vitest suite, typecheck, lint, build.
+- **CI status:** Pending
+- **Deployment status:** Not deployed
 - **Production verification:** None
-- **Remaining risks:** None recorded
+- **Remaining risks:** Registry lookups depend on the release registries' availability (failures are skipped and
+  retried after 20 hours). Only mechanical fixes (pinned versions, removed Kubernetes APIs, docker-compose) are
+  proposed automatically.
 - **Owner decisions required:** None recorded
 
 ## Phase 14: SEO intelligence and continuous improvement
