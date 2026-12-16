@@ -22,7 +22,7 @@ Blocked.
 builds images, publishes and rolls out to the k3s cluster (jobs `publish` and `rollout`). Production checks: the
 read-only MCP tools (`list_flow_runs`, `get_flow_run`, `get_llm_usage`, `get_settings`).
 
-Last updated: 2026-12-16 01:20 UTC.
+Last updated: 2026-12-16 01:35 UTC.
 
 ## Summary
 
@@ -32,7 +32,7 @@ Last updated: 2026-12-16 01:20 UTC.
 | 02 | Editorial workflow reliability | In progress | #574, #577, #578, #581, #585, #588, #589, #591, #593 |
 | 03 | Unified editorial calendar | In progress | #580 |
 | 04 | Intelligent topic discovery | In progress | #575, #579 |
-| 05 | Topic validation and ranking | In progress | None yet |
+| 05 | Topic validation and ranking | In progress | #582 |
 | 06 | Intelligent editorial scheduling | Not started | None |
 | 07 | Evidence-driven content research | In progress | #583; moks-rag #49 |
 | 08 | Engineering-grade content writing | In progress | #584 |
@@ -213,16 +213,39 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 - **Original requirements:** Weighted, explainable and configurable topic scoring; validation outcomes that decide
   (demand thresholds); owner overrides; news topics through validation and ranking or an audited fast lane with its
   own cap (Phase 01 rows 15 and 16).
-- **Completed requirements:** None merged yet.
-- **Outstanding requirements:** All.
-- **Related PR numbers:** None yet
-- **Commit SHA:** None
-- **Tests executed:** None recorded
-- **CI status:** None
-- **Deployment status:** None
-- **Production verification:** None
-- **Remaining risks:** None recorded
-- **Owner decisions required:** None recorded
+- **Completed requirements:** #582 (D-343): a seven-factor opportunity score (search demand, topical relevance,
+  content gap, ranking opportunity, trending signals, business value, original evidence potential) whose factors say
+  measured, judged or no data, with no data left out of the score instead of counted as 0, and coverage shown;
+  weights editable in Editorial Settings → Topic ranking (defaults 20/20/20/15/10/10/5, must add up to 100); seven
+  outcomes (New, Valid, Invalid, Held for review, Failed, Merged with existing topic, Existing article refresh
+  recommended); a topic record and twelve validation checks stored per topic and shown in the Calendar record's
+  details; valid near-duplicates of an older open topic merged into it; too few trustworthy sources held for review;
+  emerging topics not rejected for missing search history; Reject and Add anyway need a reason, stored with the
+  previous decision and audited with before and after. The Editorial Strategist (`agents-v2`, LiteLLM `cms-primary`)
+  adds four judgements, search intent and a suggested category. No migration.
+- **Outstanding requirements:** News topics still skip validation, ranking and caps (G-QC-1, row 15). Schedule
+  ranking still uses `weights-v1`; the opportunity score is carried to the schedule candidates for Phase 06 but not
+  used. The weights were not fitted to outcomes: no published topic has 28 days of Search Console data yet, so the
+  evaluation is to be repeated after that window. Demand thresholds exist as settings but none is set live (G-CFG-4).
+- **Related PR numbers:** #582
+- **Commit SHA:** 26a0434ebd52f292cfa10cb822ebf68aaf79ee23 (squash merge of #582)
+- **Tests executed:** On the PR: `npx tsc --noEmit`, `npm run lint` (0 errors), `npx vitest run` (3154 passed, 1
+  skipped, including 16 new tests in `tests/editorial-opportunity.test.ts`), `npm run build`, seo-agent `ruff check`,
+  `mypy app`, `pytest` (1822 passed, 25 skipped). Before merging, the merge with master at 03a0ff2d was tested
+  locally: 3218 passed; the two `tests/x-topics.test.tsx` failures there were a date-dependent test also failing on
+  master and fixed by #589.
+- **CI status:** Every required job passed on the PR head 216002a4 (test shards 1 to 4, check, seo-agent, hygiene,
+  image website and crews amd64 and arm64). An earlier head had one intermittent failure in
+  `tests/queue-flows.test.ts` (two jobs queued in the same millisecond are claimed in no fixed order); it is not
+  from this PR and passed on the next run.
+- **Deployment status:** Deployed: run 49687795376 on the merge released website and crews images, `publish` passed
+  00:59 UTC and `rollout` passed 01:03 UTC on 2026-12-16.
+- **Production verification:** None yet: no `validate_calendar_topic_flow` run has started since the rollout (last
+  run 2026-12-15 14:02 UTC; the topic finder is switched off, so few new topics arrive).
+- **Remaining risks:** The queue claim's arbitrary order on equal `run_at` (see CI status) can make that test fail
+  now and then. The strategist's new judgements are model estimates; the UI marks them "judged".
+- **Owner decisions required:** Whether to set demand thresholds (minimum impressions or search volume) for
+  validation; whether news topics go through validation and ranking or get an audited fast lane with its own cap.
 
 ## Phase 06: Intelligent editorial scheduling
 

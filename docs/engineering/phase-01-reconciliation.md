@@ -94,7 +94,7 @@ Statuses: Fixed · Partly fixed · Verified open · Open · Owner decision.
 | G-CFG-1 Per-run cap clamped and not enforced on the web side | Open | Live setting still 1 per run | 06 |
 | G-CFG-2 "All valid topics" starts every item at once | Open | — | 06 |
 | G-CFG-3 Agent 240 s vs gateway 120 s timeouts | Open | — | 15 |
-| G-CFG-4 Demand never rejects | Open | — | 05 |
+| G-CFG-4 Demand never rejects | Partly fixed | #582 (D-343): explainable, configurable opportunity scoring; demand thresholds remain settings with none set live, and no demand data still passes (emerging topics are never rejected for it) | 05 |
 | G-CFG-5 Crew bounds differ | Open | — | 15 |
 | G-CFG-6 `RAG_MODE: vector` has no effect | Open | — | 15 |
 | G-CFG-7 Kong and app MCP rate limits differ | Open | — | 15 |
