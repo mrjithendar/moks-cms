@@ -182,7 +182,7 @@ async def dispatch(
                 err = f"{type(e).__name__}: {str(e)[:300]}"
         try:
             await store.record(str(row["id"]), slot, status, run_id, err)
-        except Exception as e:  # `skipped` needs moks-cms migration 0102; until then the slot stays `starting`
+        except Exception as e:  # `skipped` needs moks-cms migration 0103; until then the slot stays `starting`
             if status != "skipped":
                 raise
             log.warning(f"schedule {name}: could not record skipped", extra={"event": "schedule_record_failed", "schedule": name, "error": f"{type(e).__name__}: {str(e)[:300]}"})

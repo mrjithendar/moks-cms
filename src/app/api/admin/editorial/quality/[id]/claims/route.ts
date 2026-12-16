@@ -16,7 +16,7 @@ const listQuery = z.object({
 /**
  * GET /api/admin/editorial/quality/{calendarId}/claims?verdict=&limit=&offset=&runId= — the material claims of the
  * item's latest check run (or of runId), in reading order, each with its evidence, verdict and a person's decision;
- * paged on the server (limit ≤ 100), with counts by verdict (Phase 11, D-350).
+ * paged on the server (limit ≤ 100), with counts by verdict (Phase 11, D-355).
  */
 export const GET = seoRoute<{ id: string }>("editorial-quality-claims", { auditPrefix: "editorial" }, async (_req, ctx, { id }) => {
   if (!UUID.test(id)) throw new SeoApiError("Calendar item not found.", 404, "not_found");

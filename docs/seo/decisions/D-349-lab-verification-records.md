@@ -54,7 +54,7 @@
 
 - **Decision.** The schedule dispatcher asks `/editorial/reverify/next` with `peek: true` before starting
   `reverify_published_flow`. With no post due and no Re-verify pressed, the slot is recorded `skipped` (migration
-  `0102_schedule_skipped.sql`) and no run pod starts. The peek claims nothing and releases nothing. Any doubt (the peek
+  `0103_schedule_skipped.sql`) and no run pod starts. The peek claims nothing and releases nothing. Any doubt (the peek
   fails, or an older web app answers without `due`) starts the flow as before, so a due post is never missed.
-- **Rollback.** `src/db/rollback/0102_schedule_skipped.down.sql` after deploying the earlier code; the earlier code
+- **Rollback.** `src/db/rollback/0103_schedule_skipped.down.sql` after deploying the earlier code; the earlier code
   never sends `peek` and never writes `skipped`.

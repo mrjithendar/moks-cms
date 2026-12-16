@@ -414,14 +414,14 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   evidence expiry and second sanitization (D-349); Job cleanup and image digest in lab results; reader "How we tested
   this" section without an article-wide claim unless every runnable example passed; PostgreSQL backup and recovery
   flagship fixture, local demo and CI regression tests (#595). Re-verify starts no pod when nothing is due: peek on
-  `/editorial/reverify/next`, slot recorded `skipped`, migration 0102 (G-PERF-3, D-349 addendum, #602).
+  `/editorial/reverify/next`, slot recorded `skipped`, migration 0103 (G-PERF-3, D-349 addendum, #602).
 - **Outstanding requirements:** Owner decisions below.
 - **Related PR numbers:** #595 (merged), #602 (G-PERF-3)
 - **Commit SHA:** 08dc8030bdf8a3905968c80cbe0709ab1ea48496 (#595)
 - **Tests executed:** #595: seo-agent ruff, mypy, full pytest 1906 passed 28 skipped, `tests/test_lab_flagship.py` 6
   passed as a non-root user with PostgreSQL 16.15, web typecheck, lint, vitest 3215 passed, build. G-PERF-3: seo-agent
   ruff, mypy, `tests/test_console.py` and `tests/test_tools_api.py` passed, schedule test against PostgreSQL 16 with
-  migration 0102 passed; `tests/editorial-reverify.test.ts` 14 passed.
+  migration 0103 passed; `tests/editorial-reverify.test.ts` 14 passed.
 - **CI status:** #595 and #602 green on every check (seo-agent with `LAB_FLAGSHIP_REQUIRED=1`, tests 1-4/4, images,
   hygiene).
 - **Deployment status:** #595 released and rolled out (workflow run 49693146835: website, crews and lab images
