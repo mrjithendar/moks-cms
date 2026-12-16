@@ -1335,7 +1335,14 @@ class LabManager:
             # D-349 (Phase 10): where it ran, from the pod's own status (never from the pod's report): the lab image's
             # digest, the CPU type, whether it ran under emulation. The verification record keeps the digest only.
             digest = start.image_id.split("@", 1)[1] if "@sha256:" in (start.image_id or "") else ""
-            result["environment"] = {"image_digest": digest, "arch": arch or None, "emulated": bool(emulate)}
+            # KAN-182: and what the manager itself put in the pod's spec, which the lab attestation signs: its container
+            # runtime class (None: the node's default runtime) and whether it was given a Kubernetes API token.
+            pod_spec = ((job.get("spec") or {}).get("template") or {}).get("spec") or {}
+            result["environment"] = {
+                "image_digest": digest, "arch": arch or None, "emulated": bool(emulate),
+                "runtime_class": str(pod_spec.get("runtimeClassName") or "") or None,
+                "api_token": pod_spec.get("automountServiceAccountToken") is not False,
+            }
             result["cleanup"] = cleanup
             return result, start
         except TimeoutError:

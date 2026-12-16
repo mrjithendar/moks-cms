@@ -1,0 +1,52 @@
+{
+  "schema": 1,
+  "article_id": "post-1",
+  "revision_id": "draft-1",
+  "block": 2,
+  "block_id": "b2-5ee55a31",
+  "category": "postgresql",
+  "mode": "sandbox",
+  "command": "pg_restore --list shop.dump",
+  "environment": {
+    "name": "Isolated sandbox container",
+    "image_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "arch": "arm64",
+    "emulated": false,
+    "emulators": [],
+    "conditions": [
+      "PostgreSQL 17 in a container"
+    ]
+  },
+  "tool_versions": {
+    "pg_restore": "17.2"
+  },
+  "exit_status": 0,
+  "expected_result": "exit 0",
+  "expected_output": null,
+  "actual_result": "exit 0",
+  "output": "; Archive créé ✓\n; Format: CUSTOM",
+  "duration_s": 2.0,
+  "verified_at": "2026-12-15T10:00:00+00:00",
+  "outcome": "passed",
+  "reason": "ran and exited as expected",
+  "collector": "lab-manager",
+  "cleanup": {
+    "job_deleted": true,
+    "verified": null
+  },
+  "lab_attestation": {
+    "v": 1,
+    "mode": "sandbox",
+    "at": "2026-12-15T10:00:00+00:00",
+    "items": [
+      {
+        "block": null,
+        "command_sha256": "5ee55a31d8476a159e58cfc5f6b50b1049e910f4d65eac8c6d988a47863ecd00",
+        "exit_code": 0,
+        "timed_out": false
+      }
+    ],
+    "sig": "1086129e4a7ab8241275ba00ea9ec9402adc85e8d813da9f20b446f4f31885eb"
+  },
+  "checksum": "387b95db7ca7d0979789f5de8321bf621957ab9fba508756d0125ca9832243fb"
+}

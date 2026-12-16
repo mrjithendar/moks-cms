@@ -454,7 +454,17 @@ export async function gitLabReportCallback(calendarId: string, body: unknown) {
     await db.execute(sql`update seo_drafts set document = jsonb_set(coalesce(document, '{}'::jsonb), '{lab_evidence}', ${JSON.stringify(b.evidence)}::jsonb, true) where id = ${r.id}`);
   }
   if (b.records.length) {
-    await db.execute(sql`update seo_drafts set document = jsonb_set(coalesce(document, '{}'::jsonb), '{verification_records}', ${JSON.stringify(b.records)}::jsonb, true) where id = ${r.id}`);
+    // KAN-182: a pass is stored only with the lab manager's attestation for this post and draft; anything else keeps
+    // its evidence but is stored as "Not verified by the Lab" (needs a person to check).
+    const [{ importedRecords, labAttestationKey }, { agentToken }, { recordLabAttestationFailure }] = await Promise.all([
+      import("./verification-summary"),
+      import("../seo-agent/config"),
+      import("../metrics"),
+    ]);
+    const safe = importedRecords(b.records, labAttestationKey(agentToken()), { articleId: r.post_id, revisionIds: new Set([r.id]) });
+    for (const reason of safe.stripped) recordLabAttestationFailure(reason, "import");
+    if (safe.stripped.length) log.warn("Git article lab records without a valid attestation were stored as not verified", { operation: "git_import", calendarId, draftId: r.id, stripped: safe.stripped.length, reasons: [...new Set(safe.stripped)] });
+    await db.execute(sql`update seo_drafts set document = jsonb_set(coalesce(document, '{}'::jsonb), '{verification_records}', ${JSON.stringify(safe.records)}::jsonb, true) where id = ${r.id}`);
   }
   let bodyUpdated = false;
   if (b.body.trim() && b.body !== r.body && ["draft", "review"].includes(r.status)) {

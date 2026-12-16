@@ -290,6 +290,49 @@ describe("the lab check of an article pushed from Git (D-201)", () => {
     expect(d.document.lab_evidence).toEqual(evidence);
   });
 
+  // KAN-182 (D-382): an imported record keeps a pass only with the lab manager's attestation for this post and draft.
+  it("stores an imported pass without a valid lab attestation as not verified by the Lab, never as a pass", async () => {
+    const { createHash, createHmac } = await import("node:crypto");
+    const vs = await import("@/lib/editorial/verification-summary");
+    const { renderMetrics } = await import("@/lib/metrics");
+    const { calendarId, postId, draftId } = await pushed("cert-manager-rotation", mdx("cert-manager-rotation", MARKED));
+    await git.gitLabSourceCallback(calendarId, { draftId, runId: "run-1" });
+    const CMD = "kubectl get certificate -A";
+    const sha = (t: string) => createHash("sha256").update(t, "utf8").digest("hex");
+    const attest = (revision: string, key = vs.labAttestationKey("test-token")!) => {
+      const body = {
+        v: 2, record_schema: 2, mode: "sandbox", at: new Date().toISOString(),
+        items: [{ block: null, command_sha256: vs.commandDigest(CMD), exit_code: 0, timed_out: false, output_sha256: sha("No resources found") }],
+        runtime: { mode: "sandbox", image_digest: null, arch: "arm64", emulated: false, runtime_class: null, api_token: false, cluster: null, job_deleted: true },
+        subject: { article_id: null, revision_id: revision },
+      };
+      return { ...body, sig: createHmac("sha256", key).update(vs.canonicalRecordJson(body), "utf8").digest("hex") };
+    };
+    const record = (extra: Record<string, unknown>) => {
+      const r: Record<string, unknown> = { schema: 2, block: 1, mode: "sandbox", category: "kubernetes", command: CMD, output: "No resources found", outcome: "passed", collector: "lab-manager", verified_at: new Date().toISOString(), lab_attestation: null, ...extra };
+      return { ...r, checksum: sha(vs.canonicalRecordJson(r)) };
+    };
+    const records = [
+      record({}), // a "passed" with no attestation at all
+      record({ lab_attestation: attest("some-other-draft") }), // copied from another article's draft
+      record({ lab_attestation: attest(draftId, vs.labAttestationKey("not-the-lab")!) }), // signed with another key
+      record({ lab_attestation: attest(draftId) }), // the lab manager's own, for this draft
+      record({ outcome: "failed" }),
+    ];
+    await git.gitLabReportCallback(calendarId, { ...report(draftId, "run-1", []), records });
+    const stored = rowsOf<{ document: { verification_records: Record<string, unknown>[] } }>(await db.execute(sql`select document from seo_drafts where id = ${draftId}`))[0]!.document.verification_records;
+    expect(stored.map((r) => r.outcome)).toEqual(["needs_human_verification", "needs_human_verification", "needs_human_verification", "passed", "failed"]);
+    expect(stored[0]).toMatchObject({ lab_verified: false, reason: "Not verified by the Lab: no lab attestation." });
+    expect(stored[1]!.reason).toBe("Not verified by the Lab: signed for another article.");
+    expect(stored[2]!.reason).toBe("Not verified by the Lab: signature does not match.");
+    expect(stored[3]).toEqual(records[3]);
+    // The stored records still pass their own checksum (the evidence stays readable), and the page shows one pass only.
+    for (const r of stored) expect(vs.verifyRecord(r)).toEqual({ ok: true });
+    const v = vs.summarizeVerification({ records: stored.slice(0, 3), body: CLEAN, attestationKey: vs.labAttestationKey("test-token"), subject: { articleId: postId, revisionIds: new Set([draftId]) } });
+    expect(v?.passed).toBe(0);
+    expect(await renderMetrics()).toMatch(/moks_lab_attestation_failures_total\{reason="no lab attestation",where="import"\} 1/);
+  });
+
   it("leaves the body as it is when the post was edited while the commands ran", async () => {
     const { calendarId, postId, draftId } = await pushed("cert-manager-rotation", mdx("cert-manager-rotation", MARKED));
     await git.gitLabSourceCallback(calendarId, { draftId, runId: "run-1" });

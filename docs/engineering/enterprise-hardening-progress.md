@@ -25,7 +25,7 @@ Several agents share master, so migration and decision numbers are reserved per 
 | 04  | [KAN-172](https://jithendardharmapuri.atlassian.net/browse/KAN-172) | P0       | 07 (KAN-149)                             | KAN-161 (contradicted verdicts feed corroboration).                                       | To Do  |        |     |           |     |          |                     |
 | 05  | [KAN-175](https://jithendardharmapuri.atlassian.net/browse/KAN-175) | P0       | 07 (KAN-149); 11 (KAN-153)               | KAN-161 and KAN-164.                                                                      | To Do  |        |     |           |     |          |                     |
 | 06  | [KAN-179](https://jithendardharmapuri.atlassian.net/browse/KAN-179) | P0       | 09 (KAN-151)                             | None.                                                                                     | To Do  |        |     |           |     |          |                     |
-| 07  | [KAN-182](https://jithendardharmapuri.atlassian.net/browse/KAN-182) | P0       | 10 (KAN-152)                             | None. KAN-132 runtime work stays separate (Phase 16).                                     | To Do  |        |     |           |     |          |                     |
+| 07  | [KAN-182](https://jithendardharmapuri.atlassian.net/browse/KAN-182) | P0       | 10 (KAN-152)                             | None. KAN-132 runtime work stays separate (Phase 16).                                     | Implemented | claude/project-thread-ofxv3s | [#676](https://github.com/mrjithendar/moks-cms/pull/676) |           |     |          |                     |
 | 08  | [KAN-184](https://jithendardharmapuri.atlassian.net/browse/KAN-184) | P0       | 12 (KAN-154); 02 (KAN-144)               | KAN-161 for contradicted blockers.                                                        | To Do  |        |     |           |     |          |                     |
 | 09  | [KAN-185](https://jithendardharmapuri.atlassian.net/browse/KAN-185) | P0       | 15 (KAN-157)                             | Owner step: key access and namespace creation.                                            | Implemented | claude/project-thread-iiopud | [#667](https://github.com/mrjithendar/moks-cms/pull/667) |           |     |          | Blocked: owner restores the real archive (cluster key) |
 | 10  | [KAN-160](https://jithendardharmapuri.atlassian.net/browse/KAN-160) | P1       | 05 (KAN-147); 14 (KAN-156)               | KAN-163 for decision outcomes.                                                            | To Do  |        |     |           |     |          |                     |
@@ -139,7 +139,20 @@ Not started.
 
 ### KAN-182 (07) Strengthen Lab evidence integrity, authenticity, reproducibility and environment isolation
 
-Not started.
+- **Implemented (D-382), PR #676.** Lab attestation v2 signs each item's output sha256, the run's runtime facts
+  (from the lab manager's own Job spec and pod status) and the article and draft it ran for. The reader's page shows
+  a pass only when the stored output and the article match what the lab signed; v1 passes show as "partial
+  attestation"; where examples ran is worded only from signed facts. A Git article's unsigned pass is stored as
+  "Not verified by the Lab". Metric `moks_lab_attestation_failures_total{reason, where}`. The reproduce button is the
+  existing Re-verify (D-291).
+- **Reproduced on master a667c69.** A v1 record with edited output, another post's article id and a recomputed
+  checksum rendered as Passed, with "Isolated sandbox container" and "disposable, isolated test environment".
+- **Tests.** seo-agent pytest 1968 passed (ruff, mypy clean); web vitest 3506 passed, lint, typecheck, build pass.
+  Browser tests not run in the sandbox.
+- **Not done here.** KAN-132 runtime class (gVisor or Sysbox) stays Phase 16; egress policy is not attested.
+- **Production check (after deploy).** After a post's next lab run or Re-verify, read its verification summary
+  (MCP `get_post`) and confirm full attestation; v1 posts show partial attestation until then.
+- **Rollback.** Revert the PR; v2 passes then show "Needs a person to check" until the next lab run.
 
 ### KAN-184 (08) Harden publishing approvals, version integrity, mandatory quality blockers and transactional audit records
 

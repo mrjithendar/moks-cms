@@ -1,5 +1,5 @@
 {
-  "schema": 1,
+  "schema": 2,
   "article_id": "post-1",
   "revision_id": "draft-1",
   "block": 2,
@@ -8,7 +8,7 @@
   "mode": "sandbox",
   "command": "pg_restore --list shop.dump",
   "environment": {
-    "name": "Isolated sandbox container",
+    "name": "Short-lived lab container",
     "image_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
     "arch": "arm64",
     "emulated": false,
@@ -35,7 +35,8 @@
     "verified": null
   },
   "lab_attestation": {
-    "v": 1,
+    "v": 2,
+    "record_schema": 2,
     "mode": "sandbox",
     "at": "2026-12-15T10:00:00+00:00",
     "items": [
@@ -43,10 +44,25 @@
         "block": null,
         "command_sha256": "5ee55a31d8476a159e58cfc5f6b50b1049e910f4d65eac8c6d988a47863ecd00",
         "exit_code": 0,
-        "timed_out": false
+        "timed_out": false,
+        "output_sha256": "b9a6651dcafd5b3bb43b9e89dc01efabab4ec38c51d604e1bd417a30b6d1e667"
       }
     ],
-    "sig": "1086129e4a7ab8241275ba00ea9ec9402adc85e8d813da9f20b446f4f31885eb"
+    "runtime": {
+      "mode": "sandbox",
+      "image_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "arch": "arm64",
+      "emulated": false,
+      "runtime_class": null,
+      "api_token": false,
+      "cluster": null,
+      "job_deleted": true
+    },
+    "subject": {
+      "article_id": "post-1",
+      "revision_id": "draft-1"
+    },
+    "sig": "e5350e0cc531894749fe6ce9ed5876e45652bb2b5579d9e435611c67626397bb"
   },
-  "checksum": "387b95db7ca7d0979789f5de8321bf621957ab9fba508756d0125ca9832243fb"
+  "checksum": "8d43f62dc45fedf66e3a3af8a2fa5e86ff7356d1027d21ce3ec9ed66204ec0c6"
 }

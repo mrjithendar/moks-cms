@@ -18,11 +18,16 @@ from app.execution.verification_record import (
     block_id,
     build_record,
     category_of,
+    check_record_attestation,
     checksum,
     classify,
     command_digest,
     digest_only,
+    environment_label,
     expire,
+    output_digest,
+    record_output,
+    runtime_facts,
     sanitize,
     summary,
     verify_attestation,
@@ -126,6 +131,13 @@ def test_sanitize_hides_node_pod_and_host_names_and_public_addresses() -> None:
 
 
 FIXTURE = Path(__file__).parent / "fixtures" / "lab" / "verification-record.json"
+# A record from before KAN-182 (attestation v1), kept as it was written: readers must still accept it, as partial.
+FIXTURE_V1 = Path(__file__).parent / "fixtures" / "lab" / "verification-record-v1.json"
+FIXTURE_RESULT: dict[str, Any] = {
+    "exit_code": 0, "stdout": "; Archive créé ✓\n; Format: CUSTOM\n", "stderr": "",
+    "environment": {"image_digest": "sha256:" + "c" * 64, "arch": "arm64", "emulated": False, "runtime_class": None, "api_token": False},
+    "cleanup": {"job_deleted": True},
+}
 
 
 def test_shared_fixture_is_a_record_this_code_builds() -> None:
@@ -134,8 +146,11 @@ def test_shared_fixture_is_a_record_this_code_builds() -> None:
     assert verify_checksum(stored)
     assert stored["duration_s"] == 2.0 and "✓" in stored["output"]
     cmd = "pg_restore --list shop.dump"
-    res: dict[str, Any] = {"exit_code": 0, "environment": {"image_digest": "sha256:" + "c" * 64, "arch": "arm64", "emulated": False}, "cleanup": {"job_deleted": True}}
-    res["attestation"] = attest_run(attestation_key("fixture-agent-token"), mode="sandbox", command="set -e\n" + cmd + "\n", attest=cmd, result=res, at="2026-12-15T10:00:00+00:00")
+    res = dict(FIXTURE_RESULT)
+    res["attestation"] = attest_run(
+        attestation_key("fixture-agent-token"), mode="sandbox", command="set -e\n" + cmd + "\n", attest=cmd, result=res,
+        at="2026-12-15T10:00:00+00:00", subject={"article_id": "post-1", "revision_id": "draft-1"},
+    )
     rebuilt = build_record(
         article_id="post-1", revision_id="draft-1", block=2, lang="bash", mode="sandbox", command=cmd,
         transcript={"outcome": "passed", "exit_code": 0, "stdout": "; Archive créé ✓\n; Format: CUSTOM\n", "stderr": "", "seconds": 2},
@@ -144,6 +159,14 @@ def test_shared_fixture_is_a_record_this_code_builds() -> None:
     )
     assert rebuilt == stored
     assert verify_attestation(attestation_key("fixture-agent-token"), stored["lab_attestation"])
+    assert check_record_attestation(attestation_key("fixture-agent-token"), stored, article_id="post-1", revision_id="draft-1") == ("full", "")
+
+
+def test_v1_records_still_verify_as_a_partial_attestation() -> None:
+    """KAN-182 rollout: records signed before v2 keep their pass, marked partial (output and runtime not signed)."""
+    old = json.loads(FIXTURE_V1.read_text(encoding="utf-8"))
+    assert old["lab_attestation"]["v"] == 1 and verify_checksum(old)
+    assert check_record_attestation(attestation_key("fixture-agent-token"), old) == ("partial", "")
 
 
 KEY = attestation_key("agent-token-" + "x" * 30)
@@ -154,10 +177,14 @@ def test_attestation_signs_what_the_lab_ran() -> None:
     manager's signature cannot without the agent token."""
     att = attest_run(KEY, mode="sandbox", command="pg_dump -Fc shop > shop.dump", attest="", result={"exit_code": 0}, at="2026-12-16T00:00:00+00:00")
     assert att is not None and verify_attestation(KEY, att)
-    assert att["items"] == [{"block": None, "command_sha256": command_digest("pg_dump -Fc shop > shop.dump"), "exit_code": 0, "timed_out": False}]
+    assert att["items"] == [{"block": None, "command_sha256": command_digest("pg_dump -Fc shop > shop.dump"), "exit_code": 0, "timed_out": False, "output_sha256": output_digest("")}]
     # Another key, or any change, fails.
     assert not verify_attestation(attestation_key("someone-else"), att)
-    for change in ({"mode": "k3s-ro"}, {"at": "2027-01-01T00:00:00+00:00"}, {"items": [{**att["items"][0], "exit_code": 1}]}):
+    for change in (
+        {"mode": "k3s-ro"}, {"at": "2027-01-01T00:00:00+00:00"}, {"items": [{**att["items"][0], "exit_code": 1}]},
+        {"items": [{**att["items"][0], "output_sha256": output_digest("forged")}]}, {"runtime": {**att["runtime"], "runtime_class": "gvisor"}},
+        {"subject": {"article_id": "other-post", "revision_id": None}}, {"v": 1},
+    ):
         assert not verify_attestation(KEY, {**att, **change})
     assert not verify_attestation(KEY, {k: v for k, v in att.items() if k != "sig"})
     assert not verify_attestation(b"", att)
@@ -174,11 +201,11 @@ def test_attestation_names_the_articles_code_inside_a_script_and_each_session_bl
     other = attest_run(KEY, mode="sandbox", command=script, attest="rm -rf /", result={"exit_code": 0}, at="t")
     assert other is not None and other["items"][0]["command_sha256"] == command_digest(script)
     session = "# lab:block=1\n# lab:session=pg\ncreatedb shop\n# lab:block=3\npsql shop -c 'select 1'  # lab:session=pg"
-    res = {"exit_code": 1, "blocks": [{"block": 1, "exit_code": 0}, {"block": 3, "exit_code": 2, "timed_out": True}]}
+    res = {"exit_code": 1, "blocks": [{"block": 1, "exit_code": 0, "stdout": "CREATE DATABASE\n"}, {"block": 3, "exit_code": 2, "timed_out": True, "stderr": "boom"}]}
     s = attest_run(KEY, mode="sandbox", command=session, attest="", result=res, at="t")
     assert s is not None and s["items"] == [
-        {"block": 1, "command_sha256": command_digest("createdb shop"), "exit_code": 0, "timed_out": False},
-        {"block": 3, "command_sha256": command_digest("psql shop -c 'select 1'"), "exit_code": 2, "timed_out": True},
+        {"block": 1, "command_sha256": command_digest("createdb shop"), "exit_code": 0, "timed_out": False, "output_sha256": output_digest("CREATE DATABASE")},
+        {"block": 3, "command_sha256": command_digest("psql shop -c 'select 1'"), "exit_code": 2, "timed_out": True, "output_sha256": output_digest("boom")},
     ]
 
 
@@ -287,3 +314,109 @@ async def test_skip_marker_and_missing_tool(web: FakeWebApp) -> None:
     flow = _lab_flow(web, body, lab_run=lab)
     await flow.verify()
     assert [r["outcome"] for r in flow.state.document["verification_records"]] == ["skipped", "environment_unavailable"]
+
+
+# --- KAN-182: attestation v2 (output, runtime, subject) and the tamper matrix ------------------------------------
+
+V2_CMD = "pg_dump -Fc shop > shop.dump"
+V2_RESULT: dict[str, Any] = {
+    "exit_code": 0, "stdout": "dumped 3 tables\n", "stderr": "",
+    "environment": {"image_digest": DIGEST, "arch": "amd64", "emulated": False, "runtime_class": None, "api_token": False},
+    "cleanup": {"job_deleted": True},
+}
+
+
+def _v2_record(**over: Any) -> dict[str, Any]:
+    res = {**V2_RESULT, **over.pop("result", {})}
+    res["attestation"] = attest_run(KEY, mode=over.pop("mode", "sandbox"), command=V2_CMD, attest="", result=res, at=datetime.now(UTC).isoformat(timespec="seconds"), subject={"article_id": "post-1", "revision_id": "draft-1"})
+    return build_record(
+        article_id="post-1", revision_id="draft-1", block=1, lang="bash", mode=str(res["attestation"]["mode"]), command=V2_CMD,
+        transcript={"outcome": "passed", "exit_code": 0, "stdout": res["stdout"], "stderr": res["stderr"], "seconds": 1.0},
+        lab_class=None, exit_ok=True, expected="exit 0", result=res,
+    )
+
+
+def _rechecksum(r: dict[str, Any], **change: Any) -> dict[str, Any]:
+    """What someone who can write the record would do: change it and recompute the (unkeyed) checksum."""
+    out = {**r, **change}
+    out["checksum"] = checksum(out)
+    return out
+
+
+def test_record_output_is_what_the_lab_signs() -> None:
+    """The lab manager and the flow pod compute the stored output the same way, so a genuine record verifies in full."""
+    r = _v2_record()
+    assert r["output"] == record_output(V2_RESULT["stdout"], V2_RESULT["stderr"]) == "dumped 3 tables"
+    assert r["lab_attestation"]["items"][0]["output_sha256"] == output_digest(r["output"])
+    assert check_record_attestation(KEY, r, article_id="post-1", revision_id="draft-1") == ("full", "")
+    # Long output is capped exactly as the transcript caps it, on both sides.
+    long = {"stdout": "x" * 20_000, "stderr": "y" * 9_000}
+    assert check_record_attestation(KEY, _v2_record(result=long))[0] == "full"
+    # Secrets and lab names are removed before signing: the signed output is the sanitized one.
+    leaky = _v2_record(result={"stdout": "token=abc123 from seo-lab-7f3a2 at 10.0.4.12\n"})
+    assert "abc123" not in leaky["output"] and check_record_attestation(KEY, leaky)[0] == "full"
+
+
+@pytest.mark.parametrize(
+    ("label", "change", "reason"),
+    [
+        ("output edited after signing", {"output": "dumped 4 tables"}, "output changed after the lab signed it"),
+        ("output emptied", {"output": ""}, "output changed after the lab signed it"),
+        ("mode changed", {"mode": "k3s-ro"}, "for another mode"),
+        ("command swapped", {"command": "pg_dump --help"}, "for another command"),
+        ("outcome forged on a failed run", None, "the lab saw it fail"),
+        ("attestation removed", {"lab_attestation": None}, "no lab attestation"),
+        ("runtime claimed sandboxed", "runtime", "signature does not match"),
+    ],
+)
+def test_tamper_matrix(label: str, change: Any, reason: str) -> None:
+    if label == "outcome forged on a failed run":
+        r = _v2_record(result={"exit_code": 1})
+    elif change == "runtime":
+        r = _v2_record()
+        att = dict(r["lab_attestation"])
+        att["runtime"] = {**att["runtime"], "runtime_class": "gvisor"}
+        r = _rechecksum(r, lab_attestation=att)
+    else:
+        r = _rechecksum(_v2_record(), **change)
+    assert verify_checksum(r)  # the unkeyed checksum cannot catch any of these
+    assert check_record_attestation(KEY, r, article_id="post-1", revision_id="draft-1") == (None, reason), label
+
+
+def test_a_record_copied_to_another_post_does_not_verify() -> None:
+    r = _v2_record()
+    assert check_record_attestation(KEY, r, article_id="post-2", revision_id="draft-1") == (None, "signed for another article")
+    assert check_record_attestation(KEY, r, article_id="post-1", revision_id="draft-9") == (None, "signed for another article")
+    # Editing the record's own ids does not help: the signed subject is what counts.
+    moved = _rechecksum(r, article_id="post-2", revision_id="draft-2")
+    assert check_record_attestation(KEY, moved, article_id="post-2", revision_id="draft-2") == (None, "signed for another article")
+
+
+def test_an_expired_v2_pass_is_still_expired() -> None:
+    old = (datetime.now(UTC) - timedelta(days=31)).isoformat(timespec="seconds")
+    r = _rechecksum(_v2_record(), verified_at=old)
+    assert expire([r], datetime.now(UTC))[0]["outcome"] == "evidence_expired"
+
+
+def test_runtime_facts_come_from_the_manager_and_name_no_isolation_without_them() -> None:
+    facts = runtime_facts("sandbox", {**V2_RESULT, "cluster": "vcluster"})
+    assert facts == {"mode": "sandbox", "image_digest": DIGEST, "arch": "amd64", "emulated": False, "runtime_class": None, "api_token": False, "cluster": "vcluster", "job_deleted": True}
+    assert runtime_facts("sandbox", {})["api_token"] is None and runtime_facts("sandbox", {})["job_deleted"] is None
+    assert environment_label("sandbox", facts) == "Short-lived lab container with its own temporary Kubernetes cluster"
+    assert environment_label("sandbox", {**facts, "cluster": None, "runtime_class": "gvisor"}) == "Short-lived lab container (gvisor sandboxed runtime)"
+    assert environment_label("sandbox", {**facts, "runtime_class": "runc"}).endswith("cluster")  # an ordinary runtime claims nothing
+    assert environment_label("k3s-ro", None) == "Read-only access to a live Kubernetes cluster"
+    assert environment_label("sandbox", None) == "Lab run (where it ran was not recorded)"
+    for label in (environment_label("sandbox", facts), environment_label("sandbox", None)):
+        assert "isolated" not in label.lower() and "disposable" not in label.lower()
+
+
+def test_unknown_attestation_versions_never_verify() -> None:
+    att = attest_run(KEY, mode="sandbox", command="true", attest="", result={"exit_code": 0}, at="t")
+    assert att is not None
+    body = {k: v for k, v in att.items() if k != "sig"} | {"v": 3}
+    import hashlib as _h
+    import hmac as _hm
+
+    forged = {**body, "sig": _hm.new(KEY, json.dumps(body, sort_keys=True, separators=(",", ":")).encode(), _h.sha256).hexdigest()}
+    assert not verify_attestation(KEY, forged)

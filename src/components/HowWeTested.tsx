@@ -6,7 +6,8 @@ import type { PublicVerification } from "@/lib/editorial/verification-summary";
  * "How we tested this" (Phase 10, D-349): an expandable section at the end of an article whose code examples ran in the
  * lab. Says when, where, with which versions, how many examples were tested and what is known not to be covered, with
  * each example's sanitized evidence. Makes an article-wide claim ("all examples passed") only when every runnable
- * example passed; otherwise it says how many did.
+ * example passed; otherwise it says how many did. A pass the lab signed before KAN-182 (command and exit code only)
+ * is marked "partial attestation".
  */
 export function HowWeTested({ v }: { v: PublicVerification }) {
   const date = v.verifiedAt ? formatDate(v.verifiedAt) : null;
@@ -74,6 +75,11 @@ export function HowWeTested({ v }: { v: PublicVerification }) {
                       Example {i + 1} · {e.category}
                     </span>
                     <span className={e.outcome === "passed" ? "text-success" : e.outcome === "failed" ? "text-danger" : "text-fg-subtle"}>{e.outcomeLabel}</span>
+                    {e.attestation === "partial" && (
+                      <span className="text-fg-subtle" data-testid="partial-attestation">
+                        partial attestation
+                      </span>
+                    )}
                     {e.exitStatus !== null && <span className="text-fg-subtle">exit {e.exitStatus}</span>}
                     {e.verifiedAt && <span className="text-fg-subtle">{formatDate(e.verifiedAt)}</span>}
                   </div>
