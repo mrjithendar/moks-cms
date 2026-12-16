@@ -99,6 +99,8 @@
         ]
       },
       "expected": {
+        "verdict": "unsupported",
+        "method": "no_lab_or_notes",
         "blocking": true
       },
       "ticket": "KAN-168"
