@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { getDb, type Db } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { recordLabAttestationFailure } from "@/lib/metrics";
+import { checkSignedEvidence, countersignKey, signedEnvironmentLabel, type EvidenceRow, type SignedFacts } from "@/lib/lab/signed-evidence";
 import { agentToken } from "@/lib/seo-agent/config";
 import { commandInBody, shownLines, type ReverifyResult } from "./reverify";
 
@@ -75,8 +76,11 @@ const CATEGORY_LABEL: Record<string, string> = {
 /** Code fence languages that are runnable examples (shell, scripts, SQL, infrastructure code). */
 const RUNNABLE = new Set(["bash", "sh", "shell", "zsh", "console", "python", "py", "python3", "sql", "psql", "pgsql", "postgresql", "hcl", "terraform", "tf", "dockerfile", "docker"]);
 
-/** How much of a pass the lab signed: `full` (attestation v2: output, runtime and article too) or `partial` (v1). */
-export type AttestationLevel = "full" | "partial";
+/**
+ * How much of a pass the lab signed: `signed` (Lab evidence v3 signed by the Lab Manager and countersigned by this
+ * site, KAN-195), `full` (attestation v2: output, runtime and article too) or `partial` (v1).
+ */
+export type AttestationLevel = "signed" | "full" | "partial";
 
 export type PublicExample = {
   category: string;
@@ -385,6 +389,10 @@ export function summarizeVerification(input: {
   subject?: AttestationContext;
   /** Count attestation failures (the metric); off for previews and tests. */
   countFailures?: boolean;
+  /** KAN-195: countersigned Lab evidence v3 rows by id (records name theirs in `lab_evidence_id`). */
+  evidence?: ReadonlyMap<string, EvidenceRow>;
+  /** countersignKey(): without it no record reaches the signed level. */
+  countersignKey?: Buffer | null;
 }): PublicVerification | null {
   const now = input.now ?? new Date();
   const body = input.body ?? "";
@@ -400,6 +408,7 @@ export function summarizeVerification(input: {
   const conditions = new Set<string>();
   // Facts about the lab runs the page may state: only those every fully attested lab run shares.
   const attested: LabRuntime[] = [];
+  const signed: SignedFacts[] = [];
   let unattestedLab = 0;
   let partial = 0;
   let live = 0;
@@ -417,7 +426,16 @@ export function summarizeVerification(input: {
     let verifiedAt = str(r.verified_at) || null;
     let level: AttestationLevel | undefined;
     let runtime: LabRuntime | null = null;
-    if (outcome === "passed") {
+    let signedFacts: SignedFacts | null = null;
+    // KAN-195: countersigned v3 evidence is the strongest backing a pass can have; without it, v2/v1 decide as before.
+    const v3 = outcome === "passed" && str(r.lab_evidence_id)
+      ? checkSignedEvidence(r, input.evidence?.get(str(r.lab_evidence_id)), input.countersignKey ?? null, { articleId: input.subject?.articleId, revisionIds: input.subject?.revisionIds, now })
+      : null;
+    if (v3?.ok) {
+      verifiedAt = v3.at;
+      level = "signed";
+      signedFacts = v3.facts;
+    } else if (outcome === "passed") {
       // A stored "passed" is only a claim: the lab manager's signature makes it a pass, dated when the lab signed it.
       const att = verifyAttestation(r, input.attestationKey, input.subject);
       if (att.ok) {
@@ -444,17 +462,22 @@ export function summarizeVerification(input: {
       }
     }
     if (outcome === "passed" && (!verifiedAt || !(Date.parse(verifiedAt) >= limit))) outcome = "evidence_expired";
-    if (outcome !== "passed") level = undefined;
-    if (!runtime && trusted && outcome !== "needs_human_verification") runtime = signedRuntime(r, input.attestationKey);
+    if (outcome !== "passed") {
+      level = undefined;
+      signedFacts = null;
+    }
+    if (!runtime && !signedFacts && trusted && outcome !== "needs_human_verification") runtime = signedRuntime(r, input.attestationKey);
     const isLive = LIVE_MODES.has(mode);
     if (isLive) live += 1;
+    else if (signedFacts) signed.push(signedFacts);
     else if (runtime) attested.push(runtime);
     else unattestedLab += 1;
     if (level === "partial") partial += 1;
     const env = trusted && r.environment && typeof r.environment === "object" ? (r.environment as Rec) : {};
     // KAN-182: the name comes from what the lab signed, never from the record's own (unsigned) environment name.
     const arch = runtime?.arch ?? str(env.arch);
-    if (isLive || trusted)
+    if (signedFacts) environments.add(signedEnvironmentLabel(signedFacts) + (!isLive && signedFacts.arch ? ` (${publicText(signedFacts.arch, 20)})` : ""));
+    else if (isLive || trusted)
       environments.add(environmentLabel(mode, runtime) + (!isLive && arch ? ` (${publicText(arch, 20)})` : ""));
     if (Array.isArray(env.conditions)) for (const c of env.conditions) if (typeof c === "string" && c.trim()) conditions.add(publicText(c, 200));
     if (trusted && r.tool_versions && typeof r.tool_versions === "object") {
@@ -486,7 +509,7 @@ export function summarizeVerification(input: {
   const notPassed = tested - passed;
   if (notPassed > 0) limitations.push(`${notPassed} tested example${notPassed === 1 ? " did" : "s did"} not pass, or has no current result; see each one below.`);
   for (const c of conditions) limitations.push(c.endsWith(".") ? c : `${c}.`);
-  limitations.push(...whereItRan({ attested, unattestedLab, live, partial, tested }));
+  limitations.push(...whereItRan({ attested, unattestedLab, live, partial, tested, signed }));
 
   return {
     verifiedAt,
@@ -508,9 +531,21 @@ const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
  * What the page says about where the examples ran (KAN-182): a fact is stated only when the lab manager signed it for
  * every lab run it describes. Nothing is said about isolation for a run without attested runtime facts.
  */
-export function whereItRan(x: { attested: LabRuntime[]; unattestedLab: number; live: number; partial: number; tested: number }): string[] {
+export function whereItRan(x: { attested: LabRuntime[]; unattestedLab: number; live: number; partial: number; tested: number; signed?: SignedFacts[] }): string[] {
   const out: string[] = [];
   const { attested, unattestedLab, live, partial, tested } = x;
+  const signed = x.signed ?? [];
+  if (signed.length) {
+    // KAN-195: only what the signed evidence states. An emulated service or CPU is named as such, never as the real one.
+    const who = signed.length === tested ? "Examples" : `${signed.length} of the examples`;
+    const facts: string[] = [];
+    if (signed.every((f) => f.target === "linux-lab")) facts.push("on the dedicated Lab worker");
+    if (signed.every((f) => f.apiToken === false)) facts.push("with no access to this site's Kubernetes API");
+    if (signed.every((f) => f.jobDeleted === true)) facts.push("deleted after the run");
+    out.push(`${who} ran in a short-lived lab environment${facts.length ? `, ${facts.join(", ")}` : ""}; the lab signed what ran and this site checked and countersigned it.`);
+    const emulated = signed.filter((f) => f.kind === "emulation").length;
+    if (emulated) out.push(`${emulated} example${plural(emulated, "", "s")} ran against emulated services or an emulated CPU, not the real cloud service.`);
+  }
   if (attested.length) {
     const all = (f: (r: LabRuntime) => boolean) => attested.every(f);
     const facts: string[] = [];
@@ -553,11 +588,17 @@ export async function verificationForPost(postId: string, body: string, db?: Db)
     const parse = (v: unknown) => (typeof v === "string" ? (JSON.parse(v) as unknown) : v);
     const results = parse(row.results);
     const drafts = parse(row.drafts);
+    const records = parse(row.records);
+    // KAN-195: the countersigned evidence the records name (a missing table or row just means no signed level).
+    const ids = Array.isArray(records) ? records.map((x) => (x && typeof x === "object" ? str((x as Rec).lab_evidence_id) : "")).filter(Boolean) : [];
+    const evidence = ids.length ? await (await import("@/lib/lab/evidence-ingest")).evidenceRows(ids, db).catch(() => new Map<string, EvidenceRow>()) : new Map<string, EvidenceRow>();
     return summarizeVerification({
+      evidence,
+      countersignKey: countersignKey(),
       attestationKey: labAttestationKey(agentToken()),
       subject: { articleId: postId, revisionIds: new Set(Array.isArray(drafts) ? drafts.filter((d): d is string => typeof d === "string") : []) },
       countFailures: true,
-      records: parse(row.records),
+      records,
       body,
       reverify: row.checked_at ? { checkedAt: new Date(row.checked_at).toISOString(), results: Array.isArray(results) ? (results as ReverifyResult[]) : [] } : null,
     });

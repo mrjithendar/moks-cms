@@ -453,6 +453,10 @@ def build_record(
         # only when it verifies. None when the lab gave none (no agent token, an older lab, the local demo).
         "lab_attestation": dict(res["attestation"]) if isinstance(res.get("attestation"), dict) else None,
     }
+    # D-408 (KAN-195): the CMS row of this run's countersigned evidence (v3), when the CMS accepted it. Only then, so
+    # records without one keep their earlier shape and checksum.
+    if isinstance(res.get("evidence_id"), str) and res["evidence_id"]:
+        rec["lab_evidence_id"] = res["evidence_id"]
     rec["checksum"] = checksum(rec)
     return rec
 

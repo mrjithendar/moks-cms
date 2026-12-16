@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { LabSettings } from "@/lib/seo-agent/client";
 
 vi.mock("server-only", () => ({}));
+// KAN-197: the section also reads signed-evidence counts; this test has no database.
+vi.mock("@/lib/lab/evidence-ingest", () => ({ evidenceSummary: async () => Promise.reject(new Error("no database in this test")) }));
 
 /**
  * Settings → AI & SEO → Lab (D-266, KAN-108): the agent's GET /internal/lab/settings drawn read-only, each value with
@@ -105,5 +107,8 @@ describe("Settings → AI & SEO → Lab", () => {
   it("shows why there is nothing when the agent cannot be asked", async () => {
     const html = renderToStaticMarkup(await LabSection());
     expect(html).toContain("The lab&#x27;s settings could not be read:");
+    // KAN-197: the live part says why it has nothing too, and is drawn above the settings.
+    expect(html).toContain("The SEO agent did not answer:");
+    expect(html).toContain("Signed evidence could not be read: no database in this test");
   });
 });

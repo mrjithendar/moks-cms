@@ -4,6 +4,9 @@ import { LAB_NODE_SELECTOR, LAB_TOLERATION } from "@/lib/lab-targets/model";
 import { discover, listTargets, type TargetView } from "@/lib/lab-targets/store";
 import { AgentError, labSettings, type LabSettingRow, type LabSettings, type LabTargetsDiscovery } from "@/lib/seo-agent/client";
 import { LabTargetActions } from "./LabTargetActions";
+import { AgentError, labSettings, type LabSettingRow, type LabSettings } from "@/lib/seo-agent/client";
+import { loadLabLive } from "@/lib/lab/status";
+import { LabLiveView } from "./lab-status";
 
 const value = (r: LabSettingRow) => (typeof r.value === "boolean" ? (r.value ? "on" : "off") : `${r.value}${r.unit && typeof r.value === "number" ? ` ${r.unit}` : ""}`);
 
@@ -273,6 +276,7 @@ export function LabTargets({ targets, discovery, discoveryError }: { targets: Ta
 export default async function LabSection() {
   let lab: LabSettings | null = null;
   let error = "";
+  const live = loadLabLive(); // KAN-197: asked alongside the settings
   try {
     lab = await labSettings();
   } catch (e) {
@@ -297,6 +301,8 @@ export default async function LabSection() {
           <p className="text-sm text-fg-muted">{targetsError}</p>
         </Card>
       )}
+      {/* KAN-197 (D-409): the Lab worker, queue, signed evidence and monitoring, live. */}
+      <LabLiveView live={await live} />
       {lab ? <LabOverview lab={lab} /> : (
         <Card>
           <p className="text-sm text-fg-muted">The lab&apos;s settings could not be read: {error}</p>

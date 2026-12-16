@@ -236,6 +236,19 @@ Numbers D-125, D-129, D-133, D-135–D-137, D-186 and D-187 have no entry (taken
   acceptance criterion is open, every ticket of the epic listed once.
 - `docs/engineering/enterprise-hardening-progress.md`: KAN-181 row and section.
 
+## One Lab planner for CrewAI, a live Lab page and Lab alerts (D-409, 2026-12-16)
+
+- `seo-agent/app/flows/lab_plan.py` (new): one plan per Lab check, writer feedback from real results, invalidation of
+  changed records, countersign of signed evidence. Hooks in `lab_verify.py` and `draft_topic.py`.
+- `seo-agent/app/execution/lab_status.py` (new) and `GET /internal/lab/status`; `src/app/admin/settings/sections/lab-status.tsx`
+  (new) on Settings → AI & SEO → Lab; alert rules proposed for `k8s-deployments`.
+
+## Lab evidence v3 is signed per run by the Lab Manager and countersigned by the CMS (D-408, 2026-12-16)
+
+- `seo-agent/app/execution/lab_evidence.py` (new) signs; `src/lib/lab/signed-evidence.ts` and `evidence-ingest.ts`
+  (new) check and countersign; `verification-summary.ts` shows the `signed` level only for countersigned evidence.
+- Migration 0120 (table `lab_signed_evidence`) with rollback; `LAB_EVIDENCE_INGEST=off` stops new writes.
+
 ## Lab work runs as approved recipes, with isolated Playwright and Claude Code and capability probes (D-407, 2026-12-16)
 
 - Phase 21 (KAN-194) and Phase 17.1 (KAN-202): recipes in `seo-agent/app/data/lab_recipes/` with typed inputs and a

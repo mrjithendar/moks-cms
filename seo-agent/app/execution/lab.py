@@ -947,7 +947,7 @@ class LabManager:
     def _release(self) -> None:
         self._active = max(0, self._active - 1)
 
-    async def _create_job(self, job: dict[str, Any]) -> None:
+    async def _create_job(self, job: dict[str, Any]) -> dict[str, Any] | None:
         """Create a Lab Job, refused when it is not pinned to the dedicated worker. A quota that is full is the worker's
         capacity: wait for room like the queue (at most queue_wait_s), then LabQueued."""
         from ..metrics import LAB_PLACEMENT_REFUSED, LAB_QUEUE_EXPIRED, LAB_QUEUED
@@ -962,8 +962,7 @@ class LabManager:
         counted = False
         while True:
             try:
-                await self.kube.create_job(self.namespace, job)
-                return
+                return await self.kube.create_job(self.namespace, job)
             except Exception as e:
                 if "exceeded quota" not in str(getattr(e, "message", "") or e):
                     raise
@@ -1551,14 +1550,18 @@ class LabManager:
         # D-349 (Phase 10): whether the delete of this run's Job was accepted, filled in by `finally` below; every result
         # of this attempt carries the same dict, so the verification record can say the run was cleaned up.
         cleanup: dict[str, Any] = {"job_deleted": None}
+        # KAN-195 (D-408): the run's identity as the manager and the API server know it, for signed evidence (lab_evidence.py).
+        job_facts: dict[str, Any] = {"name": name, "uid": None, "node": None, "created_at": datetime.now(UTC).isoformat(timespec="seconds"), "finished_at": None}
         try:
             try:
-                await self._create_job(job)
+                created = await self._create_job(job)
             except LabQueued as e:
                 return queued_result(e.reason, str(e)), PodStart("queued")
             except LabPlacementRefused as e:
                 why = f"the Lab Job was refused before it was created: it was not pinned to linux-lab ({'; '.join(e.problems)[:200]})"
                 return {"exit_code": 124, "stdout": "", "stderr": why, "media_mime": None, "media_b64": None, "timed_out": True, "not_started": True, "placement_refused": True}, start
+            if isinstance(created, dict):
+                job_facts["uid"] = str((created.get("metadata") or {}).get("uid") or "") or None
             _ev(logging.INFO, "lab_job_created", f"created lab Job {name} (waits up to {self.start_timeout_s} s for its pod to start)", job=name, image=_job_image(job), avoid_nodes=list(avoid_nodes), avoid_arch=avoid_arch, emulate=emulate)
             # The command's time starts when the lab container does, not while the node pulls a new lab image (a
             # 636 MB image took 97 s, so every first run on a node timed out at 45 s: KAN-92).
@@ -1619,6 +1622,7 @@ class LabManager:
                 "api_token": pod_spec.get("automountServiceAccountToken") is not False,
             }
             result["cleanup"] = cleanup
+            result["job"] = {**job_facts, "node": start.node or None, "finished_at": datetime.now(UTC).isoformat(timespec="seconds")}
             return result, start
         except TimeoutError:
             # timed_out: no answer from the lab pod (it may still have been pulling the image). Not about the command.

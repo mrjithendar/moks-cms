@@ -1518,3 +1518,38 @@ export const labTarget = pgTable("lab_target", {
   updatedBy: text("updated_by").references(() => user.id, { onDelete: "set null" }),
   updatedAt: ts("updated_at").notNull().defaultNow(),
 });
+ * Signed Lab evidence v3 (KAN-195, D-408, migration 0120): one row per Lab run the CMS checked. `accepted` rows carry
+ * the CMS countersignature (`cms_sig`) over the envelope's sha256 and subject; the reader's "signed" level needs one.
+ * `rejected` rows keep the reason for the admin Lab page. At most one accepted row per Job attempt (replay guard).
+ */
+export const labSignedEvidence = pgTable(
+  "lab_signed_evidence",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    articleId: text("article_id"),
+    revisionId: text("revision_id"),
+    jobUid: text("job_uid").notNull(),
+    attempt: integer("attempt").notNull(),
+    target: text("target").notNull(),
+    mode: text("mode").notNull(),
+    /** container | kubernetes | gui | emulation | live-read */
+    kind: text("kind").notNull(),
+    /** accepted | rejected */
+    status: text("status").notNull(),
+    reason: text("reason"),
+    envelope: jsonb("envelope").notNull(),
+    envelopeSha256: text("envelope_sha256").notNull(),
+    /** [{ sha256, mediaId }]: the R2 captures (media rows in seo/captures) the envelope's media checksums point to. */
+    media: jsonb("media").notNull().default([]),
+    cmsSig: text("cms_sig"),
+    signedAt: ts("signed_at"),
+    expiresAt: ts("expires_at"),
+    countersignedAt: ts("countersigned_at"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("lab_signed_evidence_one_accepted_run").on(t.jobUid, t.attempt).where(sql`${t.status} = 'accepted'`),
+    index("lab_signed_evidence_article").on(t.articleId, t.createdAt),
+    index("lab_signed_evidence_created").on(t.createdAt),
+  ],
+);
