@@ -1,6 +1,7 @@
 import { sql, type SQL } from "drizzle-orm";
 import { getDb, type Db } from "@/db";
 import { rowsOf } from "@/db/rows";
+import { draining, track } from "./drain";
 import { log } from "./log";
 import { currentTraceparent, withQueuedSpan } from "./trace";
 
@@ -86,6 +87,8 @@ export async function runDueJobs(
     where status = 'running' and locked_until < ${now.toISOString()}`);
   const result = { done: 0, retried: 0, failed: 0 };
   for (let i = 0; i < limit; i++) {
+    // A process that is stopping (lib/drain.ts, D-375) finishes what it holds and takes nothing new.
+    if (draining()) break;
     const job = await claimNext(db, now, lockMs, opts, opts.flowRunId ?? null);
     if (!job) break;
     // Only this attempt of this job: a write after another worker took the job over changes nothing.
@@ -104,8 +107,11 @@ export async function runDueJobs(
     try {
       if (!handler) throw new PermanentJobError(`no handler for ${job.kind}`);
       // One span per job run, in the trace of whoever queued the job (D-171; linked to it inside a flow run's trace).
-      await withQueuedSpan(`job ${job.kind}`, { "job.kind": job.kind, "job.attempt": job.attempts, ...(opts.flowRunId ? { "crewai.run_id": opts.flowRunId } : {}) }, job.traceparent, () =>
-        handler(typeof job.payload === "string" ? JSON.parse(job.payload) : job.payload),
+      // Tracked, so a stopping process waits for it whoever ran it (a worker loop or a flow's callback; lib/drain.ts).
+      await track(
+        withQueuedSpan(`job ${job.kind}`, { "job.kind": job.kind, "job.attempt": job.attempts, ...(opts.flowRunId ? { "crewai.run_id": opts.flowRunId } : {}) }, job.traceparent, () =>
+          handler(typeof job.payload === "string" ? JSON.parse(job.payload) : job.payload),
+        ),
       );
       kept = await wrote(sql`update job set status = 'done', finished_at = ${new Date().toISOString()}, last_error = null`);
       if (kept) {

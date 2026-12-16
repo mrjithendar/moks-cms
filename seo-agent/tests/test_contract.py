@@ -89,6 +89,9 @@ async def test_every_client_call_hits_a_server_route() -> None:
     await web.mcp_mark_draft_flag_fixed("g", UUID, {"version": 1, "incomplete": True})
     await web.mcp_improve_calendar_item("g", UUID, {"comments": "c"})  # KAN-120
     await web.mcp_backup_status("g")
+    await web.mcp_backups("g", {"limit": 10})  # D-375
+    await web.mcp_backup("g", UUID)
+    await web.mcp_start_backup("g", "full")
     await web.mcp_settings_groups("g")
     await web.mcp_settings("g", "editorial")
     await web.mcp_media_jobs("g", {"limit": 5})
