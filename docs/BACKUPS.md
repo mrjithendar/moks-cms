@@ -289,6 +289,36 @@ a backup. Bucket quotas, if the provider has any, are the provider's.
    had one; issue new API keys (for example `JITHENDAR_API_KEY` for `content.yml`); MCP clients sign in again; enter
    any credential the restore reports as cleared.
 
+## Recovery rehearsal
+
+A rehearsal proves the newest backup can bring the site back on an empty database and an empty bucket, without
+touching production.
+
+**In code (every CI run).** `tests/backup-recovery-rehearsal.test.ts` makes a full backup of a small site, throws
+away everything but the archive (a new database with migrations only, a bucket that holds only the archive and its
+sidecar), restores through the same job the admin page uses, and checks that every table has the row count the
+manifest recorded and that every restored file's SHA-256, read back from the bucket, matches its line in
+`checksums/SHA256SUMS`.
+
+**On the real archive (owner, in an isolated environment).** The archive is encrypted and signed with a key derived
+from `SETTINGS_ENCRYPTION_KEY`, which only the cluster holds, so this runs where that key already is. Never point
+it at the production database or the production media bucket.
+
+1. Create a disposable namespace, for example `restore-rehearsal`, with its own empty PostgreSQL database and its own
+   empty bucket (a new R2 bucket or a MinIO pod). Neither may be the production database or bucket.
+2. Copy `SETTINGS_ENCRYPTION_KEY`, `BETTER_AUTH_SECRET` and `ADMIN_BOOTSTRAP_TOKEN` from `jithendar-com-env` into a
+   Secret there, and give the site the disposable database and bucket credentials. Do not copy the production
+   database or bucket credentials.
+3. Copy the archive and its `.json` sidecar into the disposable bucket under `jithendar/backups/` (read-only on the
+   production bucket: `rclone copy` or `aws s3 cp` from it).
+4. Deploy the same site version there, sign in with the bootstrap token, point Settings → Backups at the disposable
+   bucket, then Admin → Backups → the archive → Restore…, database and files ticked.
+5. Check: the restore's Details page shows Verified and no errors; the row count of each table matches
+   `database/schema.json` in a downloaded copy; and `sha256sum` of each restored file in the disposable bucket matches
+   `checksums/SHA256SUMS`. Record the archive name, the counts and the result in
+   `docs/engineering/production-readiness-report.md` (section 8).
+6. Delete the namespace, the database and the bucket.
+
 ## Alerts
 
 The web worker checks backup health once a minute (one replica per round, `src/lib/backup/health.ts`, D-357) and

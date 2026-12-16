@@ -584,10 +584,10 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   that test was red on it). D-354.
 - **Outstanding requirements:** governance statuses are shown by the API only.
 - **Related PR numbers:** #605 (merged), #630 (merged), #648 (merged, checks after publication), #654 (merged,
-  governed rollback), #656 (merged, resilience tests), #660 (merged, tracker), record order (open,
-  draft)
+  governed rollback), #656 (merged, resilience tests), #660 (merged, tracker), #663 (merged 2026-12-16 05:45 UTC,
+  record order)
 - **Commit SHA:** #605 b2e09699; #630 f2886342 (squash of head 171f66b7); #648 98166cb5 (squash of head c949c87a); #654 b9d6c0eb (squash of head 58fb3d9d);
-  #656 4da7a4fc (squash of head 2d8f2e4e)
+  #656 4da7a4fc (squash of head 2d8f2e4e); #663 66bdf718
 - **Tests executed:** #605: full local run 274 files, 3242 passed, 1 skipped; typecheck clean; lint 0 errors;
   `npm run build` passes. #630: full local run 3373 passed, 1 skipped, typecheck, lint, build. #648: editorial
   publication tests 49 passed; full local run 3425 passed, 1 skipped, 2 failed in files it does not touch (the same
@@ -721,13 +721,19 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   webhook receiver that emails each notification through `sendSeoAlert`, off until `ALERTMANAGER_WEBHOOK_TOKEN` is set
   (D-374, G-OBS-1 web side; #655). Alertmanager in the existing Prometheus chart, routing critical and warning alerts
   to that webhook, with `AlertmanagerNotificationsFailing` and `AlertmanagerDown` (mrjithendar/k8s-deployments#132);
-  the site's token env and a NetworkPolicy rule admitting it (mrjithendar/jithendar.com#116).
+  the site's token env and a NetworkPolicy rule admitting it (mrjithendar/jithendar.com#116). Recovery rehearsal in
+  code: a full backup restored into an empty database and an empty bucket, every table's row count checked against
+  the manifest and every restored file's SHA-256 against `checksums/SHA256SUMS`
+  (`tests/backup-recovery-rehearsal.test.ts`), and the owner's procedure for the real archive in an isolated
+  namespace (docs/BACKUPS.md, "Recovery rehearsal"). The 2026-12-16 production backup completed and verified
+  (`jithendar-com-backup-2026-12-16-054642-full.zip`, finished 06:02 UTC).
 - **Outstanding requirements:** Alertmanager live (G-OBS-1: code merged in all three repositories; the owner creates
   one token in two Secrets and applies the Prometheus chart with Terraform, k8s-deployments Prometheus README,
   "Alertmanager"); the 29 generated editorial rules (`docs/seo/alerts-for-minikube-repo.yaml`) are still not in the
   cluster's `alerts.yml`; a required-checks ruleset on master (approved, not applied: see Owner decisions);
-  settings, pause and resume audits in the same transaction (G-EV-4, rest); configuration drift (rows 32 to 34, report only); Playwright and the
-  recovery rehearsal (blocked, see the report); recheck of the four High findings once fixed.
+  settings, pause and resume audits in the same transaction (G-EV-4, rest); configuration drift (rows 32 to 34, report only); Playwright (blocked,
+  see the report); a restore of the real archive in an isolated namespace (owner step: the archive's key is only in
+  the cluster); recheck of the four High findings in production.
 - **Related PR numbers:** #615, #621, #626, #633, #640, #655; k8s-deployments #132, #133; jithendar.com #116, #117
 - **Commit SHA:** 3232ebd3 (#615), 817b115b (#621), 97ec3d4e (#626), 350d4b32 (#633), e9300ffa (#655);
   k8s-deployments b0471d27 (#132); jithendar.com 0fc6df5b (#116)
@@ -745,7 +751,7 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   k8s-deployments #132 is not live until the owner's `terraform apply`.
 - **Production verification:** #615: the backup stuck "running" since 2026-12-15 20:49 UTC was marked failed at
   2026-12-16 02:49:09 UTC with "Interrupted… start a backup again" (`get_backup_status`).
-- **Remaining risks:** See the report: all four High fixes merged; Phase 12 (#630) only partly closes its finding; no browser checks; no recovery rehearsal;
+- **Remaining risks:** See the report: all four High fixes merged; Phase 12 (#630) only partly closes its finding; no browser checks; the real archive not yet restored outside production;
   Prometheus rules not applied; no branch protection on master. Alertmanager keeps silences and its notification log
   on an emptyDir (lost on restart; the site drops a repeat within 10 minutes).
 - **Owner decisions taken:** Alertmanager over email only (2026-12-16 04:25 UTC). Backup started through the site's
@@ -761,4 +767,5 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   info alerts in Prometheus only, groups by alert name and severity (30 s, 5 min, 12 h repeat); a critical alert hides
   the warning of the same name; one replica, no persistent volume.
 - **Owner steps still open:** import the ruleset; create the Alertmanager token Secrets and apply the Prometheus chart;
-  hygiene in the release gate (asked, no answer).
+  hygiene in the release gate (asked, no answer); run the real-archive restore rehearsal in a disposable namespace
+  (docs/BACKUPS.md, "Recovery rehearsal") and record the result in the report.
