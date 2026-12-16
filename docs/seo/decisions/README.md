@@ -45,3 +45,10 @@ The old file grouped the first decisions under version headings; they are kept h
 
 The old file also held D-128 twice, word for word (a restore after a conflict resolution, #280); it is one file here.
 Numbers D-125, D-129, D-133, D-135–D-137, D-186 and D-187 have no entry (taken by work that recorded none).
+
+## A create-mode push parks a Git draft that has no calendar item (D-369, 2026-12-16)
+
+- `src/lib/post-files.ts` `pushPostFile`: `createOnly` on a draft or review post with no calendar item parks it.
+- `src/lib/editorial/git-import.ts`: parked reason `create_push`.
+- `src/app/api/v1/posts/by-path/[collection]/[slug]/route.ts`, `docs/EDITOR.md`, user guide: the `exists` answer.
+- Tests: `tests/editorial-git-parked.test.ts`.
