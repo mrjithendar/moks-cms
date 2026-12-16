@@ -540,6 +540,8 @@ Merged: PR [#693](https://github.com/mrjithendar/moks-cms/pull/693), squash comm
 - Note: the PR was marked ready and merged by the shared account at 10:08 UTC, about three minutes before CI on its last commit (a merge of master, docs only) finished; that run then passed.
 - Not built: model-judged cases (Editorial Quality Reviewer, Visual Auditor). They stay out of CI; a runner would be owner-triggered under a LiteLLM budget limit. Nothing here calls a model or spends.
 - Rollback: revert the PR.
+- Case count on master (updated as other tickets add cases): 117 cases, 115 pass, 2 expected fail (contradiction-08 KAN-175, writing-quality-10 KAN-171), 0 fail, after KAN-172 #700 (4f8b482) added governance-11 and governance-12. Earlier: KAN-160 #704 (2d72e1c) fixed duplicate-topic-09 (113 pass, 2 expected fail). Still to land: KAN-171 #701 (+2), KAN-175 #703 (+0, fixes contradiction-08), KAN-164 quantity-association cases.
+- Audit for weakened assertions (independent review, 2026-12-16, full findings on KAN-176): none on master or in #700 or #703; their changed cases keep their expected outcomes. #701 makes writing-quality-10 pass on an originality warning, not a failure: KAN-171 to assert the intended severity or document that a warning is intended. numerical-07, version-08 and first-person-05 assert only blocking and will have their verdicts pinned after the open PRs land. The review's three quantity cases (memory vs storage, two quantities in one sentence, server vs client timeout) all return supported, high confidence, on master; KAN-164 adds them.
 
 ### KAN-178 (26) [Verify] Controlled 72-hour production validation covering the complete editorial lifecycle
 
