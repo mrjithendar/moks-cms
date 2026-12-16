@@ -6,6 +6,8 @@ import type { ResultsQuery } from "@/lib/editorial/feedback";
  * The Results section's own query keys on the Calendar page (D-313), so the list's filters (source, category, sort)
  * keep theirs.
  */
+/** The Results section's topic coverage pager (Phase 14, D-359): its page number, 1-based. */
+export const COVERAGE_PAGE_KEY = "tcpage";
 export const RESULTS_KEYS = { period: "rperiod", source: "rsource", category: "rcategory", collection: "rcollection", metric: "rmetric", sort: "rsort", dir: "rdir" } as const satisfies Record<keyof ResultsQuery, string>;
 
 /** Pipeline's old group anchors as the list's status filter. */
@@ -81,7 +83,7 @@ export const PANEL_KEYS: Record<CalendarPanel, readonly string[]> = {
   planner: ["week", "view"],
   review: Object.values(REVIEW_KEYS),
   discovery: Object.values(DISCOVERY_KEYS),
-  results: Object.values(RESULTS_KEYS),
+  results: [...Object.values(RESULTS_KEYS), COVERAGE_PAGE_KEY],
   promotion: Object.values(PROMOTION_KEYS),
 };
 /** Each panel's anchor on the page (the section's own id). */

@@ -238,7 +238,9 @@ def llm_outcome_label(outcome: str) -> str:
 
 # --- CrewAI internals (docs/seo/OPERATIONS.md "Observability"): one sample per crew run, task and tool call.
 # `crew` is crew_label(); `agent` is an agent key of that crew (a fixed set, AGENT_KEYS); `tool` is an allowlisted tool.
-AGENT_KEYS = {"analyst", "editor", "reviewer", "researcher", "writer", "seo_editor", "copywriter", "strategist", "planner", "fact_checker", "art_director", "seo_strategist", "quality_reviewer", "visual_auditor", "performance_analyst", "agent"}
+AGENT_KEYS = {"analyst", "editor", "reviewer", "researcher", "writer", "seo_editor", "copywriter", "strategist", "planner", "fact_checker", "art_director", "seo_strategist", "quality_reviewer", "visual_auditor", "performance_analyst",
+              # G-EV-5 (Phase 15): the report, visual and news crews' agents, which were all counted as "agent"
+              "site_analyst", "prompt_engineer", "diagram_writer", "infographic_writer", "librarian", "agent"}
 TOOL_STATUSES = {"ok", "error", "timeout", "cancelled"}
 CREW_DURATION = Histogram("seo_crew_duration_seconds", "Crew run wall-clock duration, by result.", ["crew", "status"], buckets=_BUCKETS, registry=REGISTRY)
 CREW_TOKENS = Counter("seo_crew_tokens_total", "Tokens spent by crew runs.", ["crew"], registry=REGISTRY)

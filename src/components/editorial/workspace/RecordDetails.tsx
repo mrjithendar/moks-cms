@@ -16,6 +16,9 @@ import { FIELD_LABELS, LIFECYCLE_FIELDS, LIFECYCLE_LABELS } from "@/lib/editoria
 import { pipelineRows, type PipelineRow } from "@/lib/editorial/overview";
 import { PublicationPanel } from "@/components/editorial/PublicationPanel";
 import { QualityPanel } from "@/components/editorial/QualityPanel";
+import { ResearchEvidence } from "@/components/editorial/ResearchEvidence";
+import { getLatestResearch } from "@/lib/editorial/research-briefs";
+import { claimPage, researchOverview, type ClaimPage, type ResearchOverview } from "@/lib/editorial/research-evidence";
 import { getQualityReport, type QualityReport } from "@/lib/editorial/quality/report";
 import { QualityError } from "@/lib/editorial/quality/service";
 import { ApiButton } from "@/components/seo/ApiButton";
@@ -244,7 +247,7 @@ function pendingNote(i: CalendarItem): string | null {
 }
 
 type Option = { slug: string; label: string };
-type CalendarData = { item: CalendarItem; pipeline: PipelineRow | null; quality: QualityReport | null; reverify: ReverifyStatus | null; maintenance: MaintenanceView | null; categories: Option[]; owners: { id: string; name: string }[]; linkablePosts: LinkablePostOption[]; published: { id: string; title: string; path: string | null }[] };
+type CalendarData = { item: CalendarItem; pipeline: PipelineRow | null; quality: QualityReport | null; research: { overview: ResearchOverview; first: ClaimPage } | null; reverify: ReverifyStatus | null; maintenance: MaintenanceView | null; categories: Option[]; owners: { id: string; name: string }[]; linkablePosts: LinkablePostOption[]; published: { id: string; title: string; path: string | null }[] };
 
 function CalendarRecord({ data, tz, today, topicPart }: { data: CalendarData; tz: string; today: string; topicPart: ReactNode }) {
   const { item, categories, owners, linkablePosts, published } = data;
@@ -278,7 +281,16 @@ function CalendarRecord({ data, tz, today, topicPart }: { data: CalendarData; tz
         today={today}
       />
       {topicPart}
-      {(item.brief.topic || Array.isArray(item.brief.sources)) && <Part title="Research">{research}</Part>}
+      {(data.research || item.brief.topic || Array.isArray(item.brief.sources)) && (
+        <Part title={data.research ? `Research: ${data.research.overview.verified} of ${data.research.overview.claims} claim(s) verified` : "Research"}>
+          {research}
+          {data.research && (
+            <div className={item.brief.topic || Array.isArray(item.brief.sources) ? "mt-3 border-t border-line pt-3" : ""}>
+              <ResearchEvidence calendarId={item.id} overview={data.research.overview} first={data.research.first} tz={tz} />
+            </div>
+          )}
+        </Part>
+      )}
       <Part title="Brief and SEO">
         <CalendarItemFields
           id={item.id}
@@ -400,9 +412,12 @@ export async function loadRecordDetails(row: WorkspaceRow): Promise<RecordDetail
         : null;
     // Lab verification (D-291): a published post's weekly re-run of its lab-verified commands, where it has any.
     const reverify = item.postId && item.phase === "published" ? await reverifyForPost(item.postId, db).catch(() => null) : null;
+    // Phase 07 (D-361): the latest research brief with its evidence records, the first page of claims.
+    const brief = await getLatestResearch(item.id, null, db).catch(() => null);
+    const research = brief ? { overview: researchOverview(brief), first: claimPage(brief, { limit: 20 }) } : null;
     // Content maintenance (D-356): the published article's dependencies, signals and tested corrections.
     const maintenance = item.postId && item.phase === "published" ? await maintenanceForPost(item.postId, db).catch(() => null) : null;
-    calendar = { item, pipeline, quality, reverify, maintenance, categories, owners, linkablePosts, published };
+    calendar = { item, pipeline, quality, research, reverify, maintenance, categories, owners, linkablePosts, published };
   }
   return { calendar, topic, categories, stages: summarizeStages(records.runs, records.events) };
 }

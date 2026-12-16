@@ -28,7 +28,7 @@ describe("editorial metrics (D-157)", () => {
   it("renders the counters and the database gauges", async () => {
     const id = (await cal.createItemWithMeta({ title: "A calendar item whose checks failed" }, { source: "manual" }))!;
     await pipeline.moveTo(id, "validation_failed", { actor: "test", note: "No cover." });
-    await db.execute(sql`insert into seo_topic_candidates (fingerprint, title, status) values ('a', 'Topic A', 'new'), ('b', 'Topic B', 'rejected'), ('c', 'Topic C', 'new')`);
+    await db.execute(sql`insert into seo_topic_candidates (fingerprint, title, status) values ('a', 'Topic A', 'new'), ('b', 'Topic B', 'rejected'), ('c', 'Topic C', 'new'), ('d', 'Topic D', 'archived'), ('e', 'Topic E', 'trashed')`);
     await db.execute(sql`insert into setting (key, value) values ('editorial_automation', ${JSON.stringify({ policy: "approval", paused: true })}::jsonb), ('x_api_capabilities', ${JSON.stringify({ checkedAt: "2027-01-01T00:00:00Z", endpoints: { search_recent: { state: "available" }, trends_by_woeid: { state: "not_permitted" } } })}::jsonb)`);
     await db.execute(sql`insert into seo_sync_jobs (job_type, trigger, status, correlation_id, api_requests, started_at) values ('x_discovery', 'schedule', 'succeeded', 'run-1', 7, now())`);
     await db.execute(sql`insert into seo_topic_models (version, coefficients, intercept, means, metrics, n_samples, active) values (1, '{"contentGap": 2}', -1, '{}', '{"auc_model": 0.81, "auc_weights": 0.62}', 120, true)`);
@@ -38,6 +38,7 @@ describe("editorial metrics (D-157)", () => {
     metrics.recordEditorialImage("article", "requested", 2);
     metrics.recordEditorialTick("ok", 0.2, { drafted: 1, advanced: 3, scheduled: 0 });
     metrics.recordEditorialPublishHeld();
+    metrics.recordEditorialTopicValidation("rejected");
 
     const text = await metrics.renderMetrics();
     expect(text).toMatch(/moks_editorial_transitions_total\{state="validation_failed"\} \d+/);
@@ -45,6 +46,11 @@ describe("editorial metrics (D-157)", () => {
     expect(text).toContain('moks_editorial_items{state="published"} 0');
     expect(text).toMatch(/moks_editorial_oldest_item_seconds\{state="validation_failed"\} [\d.]+/);
     expect(text).toContain('moks_editorial_topics{status="new"} 2');
+    // G-EV-3 (Phase 15): removed topics are counted, and the validation counter is exported.
+    expect(text).toContain('moks_editorial_topics{status="archived"} 1');
+    expect(text).toContain('moks_editorial_topics{status="trashed"} 1');
+    expect(text).toContain('moks_editorial_topics{status="deleted"} 0');
+    expect(text).toMatch(/moks_editorial_topic_validation_total\{outcome="rejected"\} \d+/);
     expect(text).toContain('moks_editorial_topics_open{validation_status="new"} 2');
     expect(text).toContain("moks_editorial_automation_paused 1");
     expect(text).toContain('moks_editorial_publishing_policy{policy="approval"} 1');
