@@ -36,7 +36,7 @@ Several agents share master, so migration and decision numbers are reserved per 
 | 15  | [KAN-174](https://jithendardharmapuri.atlassian.net/browse/KAN-174) | P1       | 09 (KAN-151); 08 (KAN-150)               | KAN-179.                                                                                  | To Do  |        |     |           |     |          |                     |
 | 16  | [KAN-177](https://jithendardharmapuri.atlassian.net/browse/KAN-177) | P1       | 02 (KAN-144)                             | KAN-180 (timeline shows stages).                                                          | To Do  |        |     |           |     |          |                     |
 | 17  | [KAN-180](https://jithendardharmapuri.atlassian.net/browse/KAN-180) | P1       | 03 (KAN-145)                             | KAN-159.                                                                                  | To Do  |        |     |           |     |          |                     |
-| 18  | [KAN-183](https://jithendardharmapuri.atlassian.net/browse/KAN-183) | P1       | 08 (KAN-150)                             | None.                                                                                     | To Do  |        |     |           |     |          |                     |
+| 18  | [KAN-183](https://jithendardharmapuri.atlassian.net/browse/KAN-183) | P1       | 08 (KAN-150)                             | None.                                                                                     | CI verified | claude/project-thread-m5z0e5 | [#669](https://github.com/mrjithendar/moks-cms/pull/669) |           | Green on 379a313 |          | Pending: read skills over MCP after release |
 | 19  | [KAN-159](https://jithendardharmapuri.atlassian.net/browse/KAN-159) | P1       | 15 (KAN-157)                             | None.                                                                                     | To Do  |        |     |           |     |          |                     |
 | 20  | [KAN-162](https://jithendardharmapuri.atlassian.net/browse/KAN-162) | P1       | 02 (KAN-144); 12 (KAN-154)               | KAN-184 (audit tx).                                                                       | To Do  |        |     |           |     |          |                     |
 | 21  | [KAN-165](https://jithendardharmapuri.atlassian.net/browse/KAN-165) | P1       | 15 (KAN-157)                             | Owner steps.                                                                              | To Do  |        |     |           |     |          |                     |
@@ -189,7 +189,19 @@ Not started.
 
 ### KAN-183 (18) Centralize skill management: assignments, versioning, effective prompt preview, testing and rollback
 
-Not started.
+- **Implemented (D-393, migration 0115).** Every change to an admin skill (Your skills) is kept as an immutable
+  version in `seo_agent_skill_versions` (trigger refuses UPDATE and DELETE; existing skills backfilled). Roll back
+  writes the chosen version again as a new, audited version (`seo.skill.rollback`); updates check the version they
+  read (409 on a concurrent change). Preview goes through the SEO agent's registry preview
+  (`POST /skills/admin/preview`). Your skills shows "Versions, preview and roll back" per skill. One store for new
+  edits: registry skills still change only through code review.
+- **Failure cases.** A run already going keeps the text it fetched; the next run uses the rolled-back version and
+  records it as `name@vN` with its sha256. A version naming a removed agent cannot be restored (409 with the issues).
+- **Tests.** `tests/skill-versions.test.ts` (13; 12 fail on master) and 3 in `seo-agent/tests/test_agent_admin.py`.
+  CI green on 379a313. Browser tests not run in the sandbox (no Playwright browsers).
+- **Not done here.** A dry test run for admin skills (registry skills have `skill_test_flow`); retired News Desk
+  defaults stay as D-365 left them (their history now survives deletion).
+- **Rollback.** Revert the PR and run `src/db/rollback/0115_skill_versions.down.sql`.
 
 ### KAN-159 (19) Read-only AI cost attribution per article, topic, crew, flow, model and failed execution
 
