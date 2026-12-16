@@ -315,10 +315,9 @@ class NewsJobFlow(NewsHelpers, SeoFlow[NewsJobState]):
         return out
 
     async def _schedule_to_calendar(self, d: nd.DeskDeps, rec: RunRecorder, job: Job, work: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        """Send each selected news topic to the Editorial Calendar, which starts drafting it (research first).
-
-        The web app proposes the publication time (the admin's limits, the site's time zone) and the admin's publishing
-        policy decides whether it is scheduled (D-148): this flow never picks a publish delay.
+        """Send each selected news story to the editorial topics (D-353): the web app stores it as a topic, validates
+        it, and schedule_topic_flow ranks it with every other valid topic under the per-run cap, gives it a date and
+        starts its draft. This flow never picks a date or a publish delay (D-148).
         """
         s: NewsJobState = self.state
         all_cids = [cid for w in work for cid in w["cluster_ids"]]
@@ -376,13 +375,16 @@ class NewsJobFlow(NewsHelpers, SeoFlow[NewsJobState]):
                             "score": float(w.get("score") or 0.7),
                         }
                     )
-                    outcome = "existing" if res.get("existing") else ("drafting" if res.get("runId") else "scheduled")
+                    # D-353: the web app stores the story as a topic and validates it ("validating"); ranking and the
+                    # per-run cap then decide its date. An older web app answers with a calendar entry instead.
+                    given = res.get("outcome")
+                    outcome = given if given in ("validating", "existing", "invalid", "skipped") else ("existing" if res.get("existing") else ("drafting" if res.get("runId") else "scheduled"))
                     out.append({"cluster_ids": cids, "mode": w["mode"], "title": title, "run_id": res.get("runId"), "outcome": outcome, "result": res})
                 except Exception as e:
                     err = f"{type(e).__name__}: {str(e)[:250]}"
                     s.errors.append(f"calendar {cids[0] if cids else 'item'}: {err}")
                     out.append({"cluster_ids": cids, "mode": w["mode"], "title": title, "outcome": "failed", "result": {"error": err}})
-            step_rec["output"] = sum(1 for o in out if o.get("outcome") in ("drafting", "scheduled", "dry_run"))
+            step_rec["output"] = sum(1 for o in out if o.get("outcome") in ("drafting", "scheduled", "validating", "dry_run"))
         return out
 
     async def _ideas(self, d: nd.DeskDeps, rec: RunRecorder, job: Job, *, limit: int) -> list[dict[str, Any]]:

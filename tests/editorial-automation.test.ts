@@ -384,7 +384,8 @@ describe("editorial pipeline", () => {
       { jobId: "44444444-4444-4444-8444-444444444444", jobName: "Cloud native daily", clusterIds: ["c2"], title: "Kubernetes 1.37 ships sidecar resource sharing", sources: [{ title: "Kubernetes Blog", url: "https://kubernetes.io/blog/" }], score: 0.8 },
       NOW,
     );
-    expect(news).toMatchObject({ existing: false, draftId: null, runId: null }); // the agent records it as scheduled
+    // D-353: a news story is a topic now (validation, then ranking), not a calendar entry of its own.
+    expect(news).toMatchObject({ existing: false, outcome: "validating", calendarId: null, draftId: null, runId: null });
     // A drafted item without a cover starts no image job; one whose cover a person added moves on.
     const { id: drafted } = await draftedItem({ title: "Debugging Kubernetes DNS timeouts in EKS clusters", date: "2027-07-01", time: "11:00", withCover: false });
     const { id: covered } = await draftedItem({ title: "Pinning container images by digest in Helm charts", date: "2027-07-02", time: "11:00" });
@@ -396,10 +397,10 @@ describe("editorial pipeline", () => {
     const jobs = async () => rowsOf<{ n: number }>(await db.execute(sql`select count(*)::int as n from media_generation_job`))[0]!.n;
     expect(await jobs()).toBe(0);
     expect((await state(picked)).pipeline_note).toContain("Writing waits");
-    // Resume: both held-back items are written (no preparation lead is set) and the missing cover is requested.
+    // Resume: the held-back item is written (no preparation lead is set) and the missing cover is requested.
     await settingsLib.setPaused(false, "", { id: "admin", label: "admin@example.com" });
     await pipeline.editorialTick(NOW);
-    expect(kickoffs()).toBe(2);
+    expect(kickoffs()).toBe(1);
     expect((await state(picked)).pipeline_note).toBeNull();
     // The cover is requested now (these tests have no image model, so the request itself is refused and says so).
     expect((await state(drafted)).pipeline_note).toMatch(/^The cover image could not be requested|^Cover image requested/);
@@ -414,15 +415,14 @@ describe("editorial pipeline", () => {
     expect(agentCalls.filter((c) => c.path.endsWith("/content_research_agent_flow/kickoff"))).toHaveLength(1);
   });
 
-  it("news topics get a proposed slot under the limits instead of a fixed delay", async () => {
+  it("news topics get no date of their own: the ranking dates them, and a fixed delay is still ignored (D-353)", async () => {
     await setPolicy({ times: ["18:00"] });
     const res = await newsCb.newsScheduleToCalendar(
       { jobId: "44444444-4444-4444-8444-444444444444", jobName: "Cloud native daily", clusterIds: ["c1"], title: "Kubernetes 1.36 lands in-place resize GA", sources: [{ title: "Kubernetes Blog", url: "https://kubernetes.io/blog/x", publisher: "kubernetes.io" }], publishDelayMinutes: 30 },
       NOW,
     );
-    expect(res).toMatchObject({ targetDate: "2027-06-15", targetTime: "18:00" });
-    const item = await cal.getItem(res.calendarId!);
-    expect(item!.brief.autoPublish).toBeUndefined();
-    expect(item!.pipelineState).toBe("article_research");
+    expect(res).toMatchObject({ targetDate: null, targetTime: null, calendarId: null, outcome: "validating" });
+    const [n] = rowsOf<{ n: number }>(await db.execute(sql`select count(*)::int as n from seo_editorial_calendar`));
+    expect(n!.n).toBe(0);
   });
 });
