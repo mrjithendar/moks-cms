@@ -33,6 +33,9 @@ import { editorialTimeZone } from "@/lib/editorial/pipeline";
 import { planDashboard } from "@/lib/editorial/plan-dashboard";
 import { plannerRange } from "@/lib/editorial/planner-range";
 import { getEditorialSettings } from "@/lib/editorial/settings";
+import { getRankingSettings } from "@/lib/editorial/ranking";
+import { perRunCap, runCapacity } from "@/lib/editorial/topic-flows";
+import { getDb } from "@/db";
 import { sourceLabel } from "@/lib/editorial/source-labels";
 import { getStuckSettings, stuckItems } from "@/lib/editorial/stuck-alerts";
 import {
@@ -215,7 +218,11 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
       settings.limits.perWeek !== null ? `at most ${settings.limits.perWeek} a week` : null,
       settings.limits.minGapMinutes !== null ? `at least ${settings.limits.minGapMinutes} minutes apart` : null,
     ].filter(Boolean);
-    const rulesText = `${rules.length ? `${rules.join(", ")}.` : "No publication limits are set."}${settings.requireApproval ? " A person approves each post before it is scheduled." : ""}`;
+    // KAN-166 (D-387): what the next scheduling run could take now, and which limit sets it (read only).
+    const capacityReason = await getRankingSettings()
+      .then(async (ranking) => (await runCapacity(await getDb(), null, perRunCap(ranking.selection.maxPerRun), ranking, now, { slots: true, editorial: settings })).reason)
+      .catch(() => null);
+    const rulesText = `${rules.length ? `${rules.join(", ")}.` : "No publication limits are set."}${settings.requireApproval ? " A person approves each post before it is scheduled." : ""}${capacityReason ? ` ${capacityReason}` : ""}`;
     const items: PlannerItem[] = planner
       .filter((r) => r.scheduledDate && r.calendarId)
       .map((r) => ({

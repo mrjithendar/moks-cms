@@ -11,7 +11,10 @@ import { siteOrigin } from "../seo-intel/urls";
 import { calendarOriginOf } from "./calendar-leftovers";
 import { bestOverlap, storedOverlap, type IntentSignature, type OverlapMatch, type OverlapTarget, type StoredIntentOverlap } from "./intent";
 import { factorsOf, isEmerging, MIN_SOURCE_AVAILABILITY, OPPORTUNITY_VERSION, opportunityFactors, scoreOpportunity, topicOutcome, validationChecks, type JudgedScores, type OpportunityInput } from "./opportunity";
-import { ALL_VALID_TOPICS, opportunityWeightsOf, TOPIC_FACTORS, TOPIC_WEIGHTS } from "./ranking-policy";
+import { ALL_VALID_TOPICS, opportunityWeightsOf, TOPIC_FACTORS, TOPIC_WEIGHTS, type RankingSettings } from "./ranking-policy";
+import type { EditorialSettings } from "./policy";
+import { averageArticleCostUsd, capacityNow } from "./capacity";
+import { CAPACITY_SLOT_COUNT_MAX, CAPACITY_SLOT_WINDOW_DAYS, capacityWaiting, type Capacity } from "./capacity-policy";
 import { fitTitle, personsTopic, TITLE_MAX, titleTooLong } from "./titles";
 import { judge, loadArticleUrls, loadSearchConsole, pageHits, queryKey, recommendationFor, researchRecommendation, storedVerdict, topicQueries, type ArticleRef, type QueryRow, type SearchConsoleIndex, type Verdict } from "./validation";
 import { keywordMetricsSql } from "../seo-intel/keyword-metrics-sql";
@@ -881,6 +884,8 @@ export async function scheduleCandidatesCallback(raw: unknown, now = new Date())
   const [settings, titles, cats] = await Promise.all([getRankingSettings(), takenTitles(db), newsTopicCategories(db)]);
   const metrics = await keywordMetrics(db, rows.flatMap((t) => queriesOf(t.improved_title ?? t.title, [...asList(t.keywords), ...asList(t.improved_keywords)])));
   const opportunityWeights = opportunityWeightsOf(settings);
+  // KAN-166 (D-387): the run's capacity (read only); the agent schedules at most capacity.cap topics.
+  const cap = await runCapacity(db, r.data.runId, perRunCap(settings.selection.maxPerRun), settings, now, { slots: true });
   return {
     now: now.toISOString(),
     topics: rows.map((t) => {
@@ -917,6 +922,7 @@ export async function scheduleCandidatesCallback(raw: unknown, now = new Date())
     existingTitles: titles.slice(0, 500),
     priorities: settings.categories.priorities,
     maxPerRun: perRunCap(settings.selection.maxPerRun),
+    capacity: capacityPayload(cap),
     // Phase 06: with Spread categories on, the run's selection takes one topic per category first, as its slots do.
     spreadCategories: settings.spreadCategories,
     weights: TOPIC_WEIGHTS,
@@ -1018,12 +1024,17 @@ export async function scheduleCommitCallback(raw: unknown, now = new Date()) {
   // Phase 06 (G-CFG-1): the owner's per-run limit holds here too, not only in the agent: a run's commits together
   // schedule at most that many topics (counted from the calendar entries this run made). "All valid topics" has none.
   const cap = perRunCap(ranking.selection.maxPerRun);
-  const before = await scheduledByRun(db, runId);
-  const room = cap === ALL_VALID_TOPICS ? MAX_SCHEDULED_PER_RUN : Math.max(0, cap - before);
-  const want = selected.slice(0, Math.min(MAX_SCHEDULED_PER_RUN, room));
+  // KAN-166 (D-387): the owner's cap lowered by capacity (open drafts, drafting runs, the LiteLLM budget). Read here to
+  // claim no more than fits, and again under the schedule lock for each topic, so two commits at once never exceed it.
+  const costPerArticleUsd = await averageArticleCostUsd(db, now);
+  const pre = await runCapacity(db, runId, cap, ranking, now, { costPerArticleUsd, editorial });
+  const before = pre.inputs.scheduledThisRun;
+  const byOwner = pre.limitedBy === "owner" || pre.limitedBy === null;
+  const room = pre.cap === null ? MAX_SCHEDULED_PER_RUN : Math.min(MAX_SCHEDULED_PER_RUN, pre.cap);
+  const want = selected.slice(0, room);
   const overCap = selected.slice(want.length, MAX_SCHEDULED_PER_RUN);
   if (overCap.length) {
-    const why = ` Waiting: this run's limit of ${cap} topic${cap === 1 ? "" : "s"} was reached; it is considered again in the next run.`;
+    const why = byOwner ? ` Waiting: this run's limit of ${cap} topic${cap === 1 ? "" : "s"} was reached; it is considered again in the next run.` : ` ${capacityWaiting(pre)}`;
     await db.execute(sql`update seo_topic_candidates set explanation = left(coalesce(explanation, '') || ${why}, 2400), updated_at = now()
       where id = any(${uuidArray(overCap)}::uuid[]) and status = 'new' and validation_status = 'valid'`);
     log.warn("selected topics over the run's limit were left waiting", { operation: "editorial_schedule", outcome: "over_cap", runId, count: overCap.length });
@@ -1040,9 +1051,10 @@ export async function scheduleCommitCallback(raw: unknown, now = new Date()) {
     : new Set<string>();
   const skipped = [
     ...want.filter((id) => !claimed.has(id)).map((id) => ({ candidateId: id, reason: "Another run or a person is scheduling it, or it is no longer valid and unscheduled." })),
-    ...overCap.map((id) => ({ candidateId: id, reason: `This run's limit of ${cap} topics was reached; it waits for the next run.` })),
+    ...overCap.map((id) => ({ candidateId: id, reason: byOwner ? `This run's limit of ${cap} topics was reached; it waits for the next run.` : pre.reason })),
   ];
   const scheduled: { candidateId: string; calendarId: string; targetDate: string; targetTime: string; at: string }[] = [];
+  let last = pre;
   const noSlot: { candidateId: string; reason: string }[] = [];
   const release = (id: string) => db.execute(sql`update seo_topic_candidates set schedule_claimed_by = null, schedule_claimed_at = null where id = ${id} and schedule_claimed_by = ${runId}`);
   for (const id of want.filter((x) => claimed.has(x))) {
@@ -1052,6 +1064,9 @@ export async function scheduleCommitCallback(raw: unknown, now = new Date()) {
         await tx.execute(sql`select pg_advisory_xact_lock(${SCHEDULE_LOCK})`);
         const [t] = rowsOf<TopicRow & { schedule_claimed_by: string | null }>(await tx.execute(sql`select * from seo_topic_candidates where id = ${id}`));
         if (!t || t.schedule_claimed_by !== runId) return null;
+        // KAN-166: capacity again, under the lock: what other commits scheduled a moment ago counts.
+        const held = await runCapacity(tx as unknown as Db, runId, cap, ranking, now, { costPerArticleUsd, editorial });
+        if (held.cap === 0) return { kind: "full", full: held } as const;
         const keywords = asList(t.keywords);
         const manual = manualOf(t);
         // D-208: a topic returned from the calendar keeps its item's notes and target keyword.
@@ -1124,7 +1139,12 @@ export async function scheduleCommitCallback(raw: unknown, now = new Date()) {
         return { slot, calendarId, targetDate, targetTime } as const;
       });
       if (!done) skipped.push({ candidateId: id, reason: "This run's claim was taken over." });
-      else if (!done.slot) {
+      else if ("kind" in done && done.kind === "full") {
+        await db.execute(sql`update seo_topic_candidates set schedule_claimed_by = null, schedule_claimed_at = null, explanation = left(coalesce(explanation, '') || ${` ${capacityWaiting(done.full)}`}, 2400), updated_at = now()
+          where id = ${id} and schedule_claimed_by = ${runId}`);
+        skipped.push({ candidateId: id, reason: done.full.reason });
+        last = done.full;
+      } else if (!done.slot) {
         const reason = "No publication slot fits the publishing settings in the next 90 days; it stays valid for a later run.";
         // Phase 06: the topic says why it waits, with its ranking (released in the same statement).
         await db.execute(sql`update seo_topic_candidates set schedule_claimed_by = null, schedule_claimed_at = null, explanation = left(coalesce(explanation, '') || ${` Waiting: ${reason}`}, 2400), updated_at = now()
@@ -1160,14 +1180,30 @@ export async function scheduleCommitCallback(raw: unknown, now = new Date()) {
   const now5 = scheduled.slice(0, startNow).map((x) => x.calendarId);
   const later = scheduled.slice(startNow).map((x) => x.calendarId);
   const drafting = [...(await draftScheduled(db, now5)), ...(await draftLater(db, later))];
-  return { ranked: ranked.length, scheduled, skipped, noSlot, drafting };
+  return { ranked: ranked.length, scheduled, skipped, noSlot, drafting, capacity: capacityPayload(last) };
 }
 
-/** Calendar entries this schedule run made so far (each scheduled topic's brief names its run). */
-async function scheduledByRun(db: Db, runId: string): Promise<number> {
-  const [r] = rowsOf<{ n: number }>(await db.execute(sql`select count(*)::int as n from seo_editorial_calendar where fingerprint like 'topic:%' and brief -> 'topic' ->> 'runId' = ${runId}`));
-  return Number(r?.n ?? 0);
+/**
+ * KAN-166 (D-387): a schedule run's capacity (capacity.ts, read only). `slots` also counts free publication slots
+ * (candidates and the Calendar; a commit's slot search already refuses a topic with none).
+ */
+export async function runCapacity(
+  db: Db,
+  runId: string | null,
+  ownerCap: number | typeof ALL_VALID_TOPICS,
+  ranking: RankingSettings,
+  now: Date,
+  opts: { slots?: boolean; costPerArticleUsd?: number | null; editorial?: EditorialSettings } = {},
+): Promise<Capacity> {
+  const [{ getEditorialSettings }, pipeline] = await Promise.all([import("./settings"), import("./pipeline")]);
+  const editorial = opts.editorial ?? (await getEditorialSettings());
+  const costPerArticleUsd = opts.costPerArticleUsd !== undefined ? opts.costPerArticleUsd : await averageArticleCostUsd(db, now);
+  const freeSlots = opts.slots ? await pipeline.freeSlotCount(editorial, new Date(now.getTime() + pipeline.MIN_LEAD_MS), CAPACITY_SLOT_WINDOW_DAYS, CAPACITY_SLOT_COUNT_MAX, db) : null;
+  return capacityNow({ editorial, ranking, ownerCap, runId, costPerArticleUsd, freeSlots, tz: pipeline.editorialTimeZone(), now }, db);
 }
+
+/** What the agent and the run summary get: the effective cap, why, and every input. */
+const capacityPayload = (c: Capacity) => ({ cap: c.cap, free: c.free, limitedBy: c.limitedBy, reason: c.reason, waiting: capacityWaiting(c), room: c.room, inputs: c.inputs });
 
 /** Phase 06 (G-CFG-2): what the editorial tick writes in its next rounds instead of at once. */
 export const DRAFTING_LATER_NOTE = "Writing waits for the editorial tick: this scheduling run already started five drafts.";

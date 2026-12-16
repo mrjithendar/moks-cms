@@ -30,7 +30,7 @@ Several agents share master, so migration and decision numbers are reserved per 
 | 09  | [KAN-185](https://jithendardharmapuri.atlassian.net/browse/KAN-185) | P0       | 15 (KAN-157)                             | Owner step: key access and namespace creation.                                            | Implemented | claude/project-thread-iiopud | [#667](https://github.com/mrjithendar/moks-cms/pull/667) |           |     |          | Blocked: owner restores the real archive (cluster key) |
 | 10  | [KAN-160](https://jithendardharmapuri.atlassian.net/browse/KAN-160) | P1       | 05 (KAN-147); 14 (KAN-156)               | KAN-163 for decision outcomes.                                                            | Implemented | KAN-160-intent-overlap | [#685](https://github.com/mrjithendar/moks-cms/pull/685) |           | Pending |          |                     |
 | 11  | [KAN-163](https://jithendardharmapuri.atlassian.net/browse/KAN-163) | P1       | 05 (KAN-147); 13 (KAN-155); 14 (KAN-156) | KAN-160.                                                                                  | To Do  |        |     |           |     |          |                     |
-| 12  | [KAN-166](https://jithendardharmapuri.atlassian.net/browse/KAN-166) | P1       | 06 (KAN-148)                             | KAN-159 (cost estimate per article).                                                      | To Do  |        |     |           |     |          |                     |
+| 12  | [KAN-166](https://jithendardharmapuri.atlassian.net/browse/KAN-166) | P1       | 06 (KAN-148)                             | KAN-159 (cost estimate per article).                                                      | Implemented | KAN-166-capacity-aware-scheduling |     |           |     |          |                     |
 | 13  | [KAN-168](https://jithendardharmapuri.atlassian.net/browse/KAN-168) | P1       | 08 (KAN-150)                             | KAN-161 for judge changes.                                                                | In Review | KAN-168-author-experiences | [#682](https://github.com/mrjithendar/moks-cms/pull/682) | c88763b | Green | 2026-12-16 09:37 UTC | Pending: owner adds an experience |
 | 14  | [KAN-171](https://jithendardharmapuri.atlassian.net/browse/KAN-171) | P1       | 08 (KAN-150); 11 (KAN-153)               | None.                                                                                     | To Do  |        |     |           |     |          |                     |
 | 15  | [KAN-174](https://jithendardharmapuri.atlassian.net/browse/KAN-174) | P1       | 09 (KAN-151); 08 (KAN-150)               | KAN-179.                                                                                  | To Do  |        |     |           |     |          |                     |
@@ -243,7 +243,16 @@ Not started.
 
 ### KAN-166 (12) Capacity-aware scheduling based on queue depth, resources, publishing limits and budget signals
 
-Not started.
+- Decision D-387, no migration (limits live in the Topic ranking setting). Branch KAN-166-capacity-aware-scheduling.
+- A run's cap = min(the owner's cap left in the run, room from open drafts, drafting runs, free slots in 14 days, the
+  LiteLLM budget above its reserve). Pure `capacity()` with a reason and every input; enforced again per topic under
+  the schedule lock. "All valid topics" is bounded by it. The owner's live cap of 1 is never raised.
+- Defaults change nothing in production: no draft or run limit until the owner sets one; 10 % budget reserve.
+- Regression tests failed on master: a review queue at its limit still scheduled; two commits at once passed the cap;
+  the agent ignored capacity. Browser test for the Calendar's capacity sentence not run in the sandbox (no Playwright
+  browsers); covered by a server test of the same sentence.
+- Production check (owner OK needed, it creates content): read the next scheduling run's summary
+  (`result.capacity`) with the MCP `get_flow_run`.
 
 ### KAN-168 (13) Author-specific expertise, writing preferences, approved experiences and per-website writing styles
 

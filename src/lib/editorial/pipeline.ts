@@ -252,6 +252,28 @@ export async function proposeSlot(settings: EditorialSettings, earliest: Date, e
   return findSlot(earliest, taken, rules);
 }
 
+/**
+ * KAN-166 (D-387): how many publication slots are free from `from` for `days` days under the admin's limits (each slot
+ * found counts as taken for the next), at most `max`. null when no limit is set at all (any time fits: not a signal).
+ * Read only.
+ */
+export async function freeSlotCount(settings: EditorialSettings, from: Date, days: number, max: number, db?: Db): Promise<number | null> {
+  const rules = slotRules(settings);
+  if (rules.perDay === null && rules.perWeek === null && rules.minGapMinutes === null && !rules.times.length) return null;
+  db ??= await getDb();
+  const taken = [...(await takenTimes(db, from, null)), ...(await calendarTimes(db, from, settings))];
+  const end = from.getTime() + days * 86_400_000;
+  let n = 0;
+  let at: Date | null = from;
+  while (n < max && at) {
+    at = findSlot(at, taken, rules, days);
+    if (!at || at.getTime() > end) break;
+    taken.push(at);
+    n++;
+  }
+  return n;
+}
+
 type ReadyRow = {
   id: string;
   title: string;
