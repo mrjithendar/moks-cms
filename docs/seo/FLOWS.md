@@ -424,6 +424,14 @@ D-170 it starts the job's own flow instead of queueing it (`src/lib/seo-intel/jo
 kickoff's Idempotency-Key; if the agent does not answer, the slot is asked for again on the next tick and nothing runs
 in the web worker instead.
 
+Missed and failed starts are checked by the web worker every 5 minutes (`src/lib/seo-agent/dispatcher-alert.ts`,
+D-357), only while the SEO agent is in use: an enabled schedule with a due time after `armed_at` that was not started
+within 15 minutes (`last_fired_at` older than it) counts as missed; a fire in the last 6 hours with `last_status`
+failed counts as a failed start. Missed schedules on two rounds in a row are emailed once to the editorial alert
+recipients, with a second email when they start again; each failed start is emailed once. The counts are exported as
+`moks_schedule_dispatch_missed`, `moks_schedule_start_failed` and `moks_schedule_dispatch_check_timestamp_seconds`
+(rules `SchedulesNotDispatched`, `ScheduleStartFailed`, `ScheduleDispatchCheckStale`).
+
 ## Internal API (seo-agent :8080, bearer `SEO_AGENT_TOKEN`)
 
 ```
