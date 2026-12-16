@@ -23,7 +23,7 @@ const VERDICT_CLS: Record<ClaimVerdict, string> = {
   opinion: "bg-surface-muted text-fg-muted",
   needs_review: "bg-violet-100 text-violet-900 dark:bg-violet-950 dark:text-violet-200",
 };
-const KIND_LABELS: Record<string, string> = { number: "figure", version: "version", date: "date", production: "production", first_hand: "first-hand" };
+const KIND_LABELS: Record<string, string> = { number: "figure", quantity: "quantity", version: "version", date: "date", production: "production", first_hand: "first-hand" };
 const EVIDENCE_LABELS: Record<string, string> = { lab: "Lab output", excerpt: "retrieved source excerpt", research: "research evidence", author_notes: "author's notes" };
 const PAGE = 25;
 

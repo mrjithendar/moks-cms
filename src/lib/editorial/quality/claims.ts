@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { normalizePolarity, polarityContradiction, polarityReason, type PolarityConflict } from "./polarity";
+import { matchQuantities, quantitiesOf, quantityClaim, stripQuantities, type Quantity } from "./quantities";
 import type { ClaimConfidence, ClaimDecision, ClaimKind, ClaimVerdict, EvaluatedClaim, EvidenceItem } from "./types";
 
 /**
@@ -20,6 +21,13 @@ import type { ClaimConfidence, ClaimDecision, ClaimKind, ClaimVerdict, Evaluated
  *    polarity.ts): the same statement with the opposite direction, state, bound, order or a negation ("reduces" /
  *    "increases", "supports" / "does not support"). Such a claim is contradicted with high confidence, and an item
  *    that contradicts a claim never supports it.
+ *
+ * 4. Quantities with units (KAN-164, D-377, quantities.ts: memory and storage sizes, CPU, durations and retention, rates,
+ *    ports, replica counts, percentages and percentage points, money) are compared as values in a base unit, never as
+ *    digits: "8 GB" is supported by "8192 MB", "30 seconds" by "0.5 minutes", while "5%" is not supported by "5 percentage
+ *    points" and "30 MB" never by "30 seconds". Evidence that states the same thing with another value in the same
+ *    dimension ("16 GB" for "8 GB", "30 days" for "7 days", "port 8443" for "port 443") contradicts it; GB against GiB
+ *    is left to a person.
  *
  * Verdicts: supported, contradicted (the evidence states the same thing with other figures, or with the opposite
  * meaning), unsupported (nothing on
@@ -72,6 +80,7 @@ export function wordsOf(text: string): Set<string> {
 export function claimKinds(sentence: string): ClaimKind[] {
   const out: ClaimKind[] = [];
   if (NUMBER_CLAIMS.test(sentence) || COUNT.test(sentence)) out.push("number");
+  if (quantityClaim(sentence)) out.push("quantity");
   if (VERSION.test(sentence)) out.push("version");
   if (DATE.test(sentence)) out.push("date");
   if (PRODUCTION.test(sentence)) out.push("production");
@@ -207,16 +216,74 @@ export type ClaimContext = {
 
 type Match = { item: EvidenceItem; overlap: number; numbersOk: boolean; sharedNumbers: number };
 
+/** The quantities of a text, read once per text (an evidence item is compared with every claim of the article). */
+const QUANTITIES = new Map<string, Quantity[]>();
+function quantitiesCached(text: string): Quantity[] {
+  let got = QUANTITIES.get(text);
+  if (!got) {
+    if (QUANTITIES.size > 2000) QUANTITIES.clear();
+    got = quantitiesOf(text);
+    QUANTITIES.set(text, got);
+  }
+  return got;
+}
+
+/**
+ * Whether the evidence states the claim's figures: every quantity as an equal value in its base unit (KAN-164), and
+ * every other number (a version, a year, a plain count) as written.
+ */
 function match(claim: string, item: EvidenceItem): Match {
   const cw = wordsOf(claim);
   const ew = wordsOf(item.text);
   let shared = 0;
   for (const w of cw) if (ew.has(w)) shared++;
   const overlap = cw.size ? shared / cw.size : 0;
-  const cn = [...numbersOf(claim)];
+  const cq = quantitiesCached(claim);
+  const quantities = matchQuantities(cq, quantitiesCached(item.text));
+  const cn = [...numbersOf(stripQuantities(claim, cq))];
   const en = numbersOf(item.text);
-  const sharedNumbers = cn.filter((n) => en.has(n)).length;
-  return { item, overlap, numbersOk: cn.every((n) => en.has(n)), sharedNumbers };
+  const sharedNumbers = cn.filter((n) => en.has(n)).length + (cq.length - quantities.missing.length);
+  return { item, overlap, numbersOk: quantities.ok && cn.every((n) => en.has(n)), sharedNumbers };
+}
+
+/** Words for topical overlap, units and quantities left out, crudely stemmed ("retains" and "retained" are one word). */
+const topicWords = (text: string) => new Set([...wordsOf(stripQuantities(text, quantitiesCached(text)))].map((w) => w.replace(/(ing|ed|es|s)$/, "")));
+const QUANTITY_OVERLAP = 0.6;
+
+type QuantityConflict = { item: EvidenceItem; claim: Quantity; evidence: Quantity; sentence: string; overlap: number };
+
+/**
+ * The evidence sentences about the same thing as the claim (most of its words) that state one of its quantities with
+ * another value in the same dimension, from items that state no equal value anywhere (KAN-164). `ambiguous` holds the
+ * same for a size stated only in the other byte scale (GB against GiB).
+ */
+function quantityConflicts(claim: string, evidence: EvidenceItem[]): { conflicts: QuantityConflict[]; ambiguous: QuantityConflict[] } {
+  const out = { conflicts: [] as QuantityConflict[], ambiguous: [] as QuantityConflict[] };
+  const cq = quantitiesCached(claim);
+  const cw = topicWords(claim);
+  if (!cq.length || !cw.size) return out;
+  for (const item of evidence) {
+    if (matchQuantities(cq, quantitiesCached(item.text)).ok) continue;
+    for (const sentence of item.text.split(/(?<=[.!?])\s+|\n+/)) {
+      const sq = quantitiesCached(sentence);
+      if (!sq.length) continue;
+      const sw = topicWords(sentence);
+      let shared = 0;
+      for (const w of cw) if (sw.has(w)) shared++;
+      const overlap = shared / cw.size;
+      if (overlap < QUANTITY_OVERLAP) continue;
+      const m = matchQuantities(cq, sq);
+      const c = m.conflicts[0];
+      const a = m.ambiguous[0];
+      if (c) out.conflicts.push({ item, claim: c.claim, evidence: c.evidence, sentence, overlap });
+      else if (a) out.ambiguous.push({ item, claim: a.claim, evidence: a.evidence, sentence, overlap });
+      if (c || a) break;
+    }
+  }
+  const order = (x: QuantityConflict, y: QuantityConflict) => STRENGTH[y.item.kind] - STRENGTH[x.item.kind] || y.overlap - x.overlap;
+  out.conflicts.sort(order);
+  out.ambiguous.sort(order);
+  return out;
 }
 
 const cmpVersion = (a: string, b: string) => {
@@ -266,6 +333,22 @@ function judge(c: ExtractedClaim, ctx: ClaimContext): Verdict {
     };
   }
 
+  // KAN-164: the same thing with another value in the same dimension ("16 GB" for "8 GB", "30 days" for "7 days").
+  const quantity = quantityConflicts(c.text, ctx.evidence);
+  const qc = quantity.conflicts[0];
+  if (qc) {
+    const others = best ? ` ${cap(KIND_WORDS[best.item.kind])} states it as written: a person decides which is right.` : "";
+    return {
+      verdict: "contradicted",
+      confidence: "medium",
+      method: "quantity_compare",
+      evidence: match(c.text, qc.item),
+      reason: `${cap(KIND_WORDS[qc.item.kind])} states ${qc.evidence.raw}; the article says ${qc.claim.raw}.${others}`,
+      applicableVersion,
+      excerpt: qc.sentence,
+    };
+  }
+
   // A newer version of the same product in the evidence: the article is behind.
   for (const v of versions.filter((x) => x.product)) {
     for (const e of ctx.evidence) {
@@ -282,6 +365,19 @@ function judge(c: ExtractedClaim, ctx: ClaimContext): Verdict {
     }
     const confidence: ClaimConfidence = best.item.kind === "lab" || best.item.kind === "excerpt" ? "high" : "medium";
     return { verdict: "supported", confidence, method: best.item.kind, evidence: best, reason: `Stated by ${KIND_WORDS[best.item.kind]}.`, applicableVersion: applicableVersion ?? best.item.version };
+  }
+  // KAN-164: the evidence states the size only in the other byte scale (8 GiB for 8 GB): a person checks the unit.
+  const qa = quantity.ambiguous[0];
+  if (qa) {
+    return {
+      verdict: "needs_review",
+      confidence: "low",
+      method: "quantity_unit",
+      evidence: match(c.text, qa.item),
+      reason: `${cap(KIND_WORDS[qa.item.kind])} states ${qa.evidence.raw}; the article says ${qa.claim.raw}. Decimal and binary units differ (1 GB is 1000 MB, 1 GiB is 1024 MiB): a person checks which is meant.`,
+      applicableVersion,
+      excerpt: qa.sentence,
+    };
   }
   // The same statement with other figures: contradicted (a heuristic, so low confidence: a person confirms).
   const close = hasNumbers ? matches.find((m) => m.overlap >= 0.6 && !m.numbersOk && m.sharedNumbers === 0 && numbersOf(m.item.text).size > 0) : null;

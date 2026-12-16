@@ -20,12 +20,12 @@ Several agents share master, so migration and decision numbers are reserved per 
 | Req | Key                                                                 | Priority | Original phase                           | Depends on                                                                                | Status | Branch | PR  | Merge SHA | CI  | Deployed | Production verified |
 | --- | ------------------------------------------------------------------- | -------- | ---------------------------------------- | ----------------------------------------------------------------------------------------- | ------ | ------ | --- | --------- | --- | -------- | ------------------- |
 | 01  | [KAN-161](https://jithendardharmapuri.atlassian.net/browse/KAN-161) | P0       | 11 (KAN-153); 07 (KAN-149)               | None. Unblocks KAN-164, KAN-175 and KAN-176.                                              | Deployed | KAN-161-polarity-contradictions | [#670](https://github.com/mrjithendar/moks-cms/pull/670) | 695fcdc | Green | 2026-12-16 08:19 UTC | Pending: needs a new crew draft whose evidence contradicts a claim |
-| 02  | [KAN-164](https://jithendardharmapuri.atlassian.net/browse/KAN-164) | P0       | 11 (KAN-153); 08 (KAN-150)               | KAN-161 (shares judge())                                                                  | To Do  |        |     |           |     |          |                     |
+| 02  | [KAN-164](https://jithendardharmapuri.atlassian.net/browse/KAN-164) | P0       | 11 (KAN-153); 08 (KAN-150)               | KAN-161 (shares judge())                                                                  | CI verified | KAN-164-quantity-claims | [#679](https://github.com/mrjithendar/moks-cms/pull/679) |           |     |          |                     |
 | 03  | [KAN-169](https://jithendardharmapuri.atlassian.net/browse/KAN-169) | P0       | 04 (KAN-146)                             | None. Finder stays paused; verification uses the manual refresh only with owner approval. | Deployed | KAN-169-discovery-decision-accounting | [#674](https://github.com/mrjithendar/moks-cms/pull/674) | ed2d846 | Green | Yes (2026-12-16 08:35 UTC) | Blocked: finder paused by owner |
 | 04  | [KAN-172](https://jithendardharmapuri.atlassian.net/browse/KAN-172) | P0       | 07 (KAN-149)                             | KAN-161 (contradicted verdicts feed corroboration).                                       | To Do  |        |     |           |     |          |                     |
 | 05  | [KAN-175](https://jithendardharmapuri.atlassian.net/browse/KAN-175) | P0       | 07 (KAN-149); 11 (KAN-153)               | KAN-161 and KAN-164.                                                                      | To Do  |        |     |           |     |          |                     |
 | 06  | [KAN-179](https://jithendardharmapuri.atlassian.net/browse/KAN-179) | P0       | 09 (KAN-151)                             | None.                                                                                     | Implemented | KAN-179-fake-evidence-images |     |           |     |          |                     |
-| 07  | [KAN-182](https://jithendardharmapuri.atlassian.net/browse/KAN-182) | P0       | 10 (KAN-152)                             | None. KAN-132 runtime work stays separate (Phase 16).                                     | Implemented | claude/project-thread-ofxv3s | [#676](https://github.com/mrjithendar/moks-cms/pull/676) |           |     |          |                     |
+| 07  | [KAN-182](https://jithendardharmapuri.atlassian.net/browse/KAN-182) | P0       | 10 (KAN-152)                             | None. KAN-132 runtime work stays separate (Phase 16).                                     | Deployed | claude/project-thread-ofxv3s | [#676](https://github.com/mrjithendar/moks-cms/pull/676) | 1400791 | Green | 2026-12-16 08:53 UTC | Pending: needs a post's next lab run (Re-verify) |
 | 08  | [KAN-184](https://jithendardharmapuri.atlassian.net/browse/KAN-184) | P0       | 12 (KAN-154); 02 (KAN-144)               | KAN-161 for contradicted blockers.                                                        | Implemented | claude/project-thread-fduyr2 | [#675](https://github.com/mrjithendar/moks-cms/pull/675) |           |     |          |                     |
 | 09  | [KAN-185](https://jithendardharmapuri.atlassian.net/browse/KAN-185) | P0       | 15 (KAN-157)                             | Owner step: key access and namespace creation.                                            | Implemented | claude/project-thread-iiopud | [#667](https://github.com/mrjithendar/moks-cms/pull/667) |           |     |          | Blocked: owner restores the real archive (cluster key) |
 | 10  | [KAN-160](https://jithendardharmapuri.atlassian.net/browse/KAN-160) | P1       | 05 (KAN-147); 14 (KAN-156)               | KAN-163 for decision outcomes.                                                            | To Do  |        |     |           |     |          |                     |
@@ -113,7 +113,16 @@ Each ticket adds its evidence here under its own heading: what changed, tests ru
 
 ### KAN-164 (02) Technical claim extraction and numerical verification with units (CPU, RAM, storage, durations, retention, ports, versions)
 
-Not started.
+- Decision D-377, draft PR #679, branch KAN-164-quantity-claims. No migration.
+- One quantity reader in `src/lib/editorial/quality/quantities.ts` and `seo-agent/app/quantities.py` with exact
+  base values (memory, storage, CPU, durations, retention, rates, ports, percent, currency, counts) and 83 shared
+  cases in `seo-agent/tests/fixtures/quantities.json`. Regression tests 3, 4 and 5 gave no claim on master 0284f80
+  and now give claims of kind `quantity` (unsupported and blocking with no evidence; supported by converted units;
+  contradicted at medium confidence by another value of the same subject). Writer and research checks compare by value.
+- Local results (2026-12-16): vitest quality-claims 38 passed; pytest 1983 passed, 28 skipped; ruff, mypy, lint and
+  typecheck clean. Browser tests not run locally (no browser in the sandbox).
+- Risk: a figures-only percent contradiction is now medium confidence (it was low); as before it blocks a crew draft, like any
+  contradicted claim; an instruction sentence that only sets a value is not checked.
 
 ### KAN-169 (03) Explain every rejected topic and zero-result discovery run with complete candidate decision accounting
 
@@ -167,8 +176,11 @@ Not started.
 - **Tests.** seo-agent pytest 1968 passed (ruff, mypy clean); web vitest 3506 passed, lint, typecheck, build pass.
   Browser tests not run in the sandbox.
 - **Not done here.** KAN-132 runtime class (gVisor or Sysbox) stays Phase 16; egress policy is not attested.
-- **Production check (after deploy).** After a post's next lab run or Re-verify, read its verification summary
-  (MCP `get_post`) and confirm full attestation; v1 posts show partial attestation until then.
+- **Merged and deployed.** Merged as 1400791 (CI green); released with master 0284f80 (rollout 2026-12-16 08:53 UTC).
+- **Production check: pending.** MCP `get_post` does not return the verification summary, so the check reads the
+  post's public How we tested box instead. After a post's next lab run or Re-verify, confirm it shows the signed facts
+  with no "partial attestation" label and that `moks_lab_attestation_failures_total` stays flat; v1 posts show
+  partial attestation until then. No lab run was started for this check.
 - **Rollback.** Revert the PR; v2 passes then show "Needs a person to check" until the next lab run.
 
 ### KAN-184 (08) Harden publishing approvals, version integrity, mandatory quality blockers and transactional audit records
