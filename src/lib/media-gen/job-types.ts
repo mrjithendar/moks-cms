@@ -69,7 +69,7 @@ export function stagesFor(type: JobType): Stage[] {
 export function errorCategory(code: string | null | undefined): string {
   const c = (code ?? "").toLowerCase();
   if (!c) return "unknown";
-  if (["budget", "quota", "timeout", "auth", "model", "refused", "unsupported", "unavailable", "cancelled", "stalled", "flow_off", "agent_unavailable", "agent_refused", "no_output"].includes(c)) return c;
+  if (["budget", "quota", "timeout", "auth", "model", "refused", "unsupported", "unavailable", "cancelled", "stalled", "flow_off", "agent_unavailable", "agent_refused", "no_output", "review_rejected"].includes(c)) return c;
   if (c.startsWith("invalid") || c === "empty" || c === "too_large") return "invalid_output";
   if (c.startsWith("llm") || c.includes("gateway")) return "llm";
   return "other";

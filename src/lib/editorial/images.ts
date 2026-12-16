@@ -21,9 +21,15 @@ import type { Actor } from "../posts";
 export const IMAGES_SETTINGS_KEY = "editorial_images";
 
 const count = (max: number) => z.union([z.number().int().min(1).max(max), z.null()]);
-export const imagesSettingsSchema = z.object({ articleImages: count(6), infographics: count(3) });
+/** KAN-174 (D-390): the site's visual style, added to every cover and illustration prompt of a draft. */
+export const STYLE_PROFILE_MAX = 300;
+export const imagesSettingsSchema = z.object({
+  articleImages: count(6),
+  infographics: count(3),
+  styleProfile: z.preprocess((v) => (typeof v === "string" && v.trim() === "" ? null : v), z.union([z.string().trim().max(STYLE_PROFILE_MAX), z.null()])).default(null),
+});
 export type ImagesSettings = z.infer<typeof imagesSettingsSchema>;
-export const DEFAULT_IMAGES_SETTINGS: ImagesSettings = { articleImages: null, infographics: null };
+export const DEFAULT_IMAGES_SETTINGS: ImagesSettings = { articleImages: null, infographics: null, styleProfile: null };
 
 export async function getImagesSettings(db?: Db): Promise<ImagesSettings> {
   db ??= await getDb();
@@ -43,9 +49,11 @@ export class ImagesSettingsError extends Error {
 }
 
 export async function saveImagesSettings(raw: unknown, actorId: string | null) {
-  const parsed = imagesSettingsSchema.safeParse(raw ?? {});
-  if (!parsed.success) throw new ImagesSettingsError("The settings are not valid.", parsed.error.issues.map((i) => `${i.path.join(".") || "body"}: ${i.message}`));
   const before = await getImagesSettings();
+  // KAN-174: a request without the style profile (an older form or script) keeps the saved one.
+  const body = raw && typeof raw === "object" && !("styleProfile" in raw) ? { ...raw, styleProfile: before.styleProfile } : (raw ?? {});
+  const parsed = imagesSettingsSchema.safeParse(body);
+  if (!parsed.success) throw new ImagesSettingsError("The settings are not valid.", parsed.error.issues.map((i) => `${i.path.join(".") || "body"}: ${i.message}`));
   const db = await getDb();
   await db
     .insert(schema.setting)
@@ -71,8 +79,11 @@ const targetOf = (s: Section): SectionTarget => ({ heading: s.heading, level: s.
  * figures, dates or steps; illustrations to the longest of the rest that explain how or why something works. Never two
  * images in one section, never a framing section (introduction, conclusion, FAQ…). `reasons` says why each was chosen.
  */
-export function chooseSections(body: string, settings: ImagesSettings): { article: SectionTarget[]; infographic: SectionTarget[]; reasons: Map<number, string> } {
-  const needs = sectionsOf(body).map((s) => ({ s, need: visualNeed(s) }));
+export function chooseSections(body: string, settings: Pick<ImagesSettings, "articleImages" | "infographics">, exclude: ReadonlySet<number> = new Set()): { article: SectionTarget[]; infographic: SectionTarget[]; reasons: Map<number, string> } {
+  // KAN-174: `exclude`, sections the writer's image requirements already gave an image.
+  const needs = sectionsOf(body)
+    .filter((s) => !exclude.has(s.index))
+    .map((s) => ({ s, need: visualNeed(s) }));
   const infographic = settings.infographics
     ? needs
         .filter((n) => n.need.diagramScore > 0)

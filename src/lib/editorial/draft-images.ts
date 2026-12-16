@@ -3,12 +3,13 @@ import { z } from "zod";
 import { getDb, type Db } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { log } from "../log";
-import { recordEditorialImage } from "../metrics";
+import { recordEditorialImage, recordEditorialImagePlan } from "../metrics";
 import { sectionsOf, type SectionTarget } from "../media-gen/plan";
 import type { Actor } from "../posts";
 import { CallbackError } from "../seo-agent/callbacks";
 import { GIT_DRAFT_KIND } from "./git-import";
 import { evidenceImageIssue } from "../media-gen/evidence";
+import { headingKey, mapRequirements, recordOf, requirementReason, requirementsOf, type ImageRequirement, type RequirementRecord } from "./image-requirements";
 import { chooseSections, getImagesSettings, type ImagesSettings } from "./images";
 import { automationActor } from "./pipeline";
 
@@ -97,7 +98,22 @@ export function altTextIssues(alt: string | null | undefined, keywords: readonly
   return issues;
 }
 
-export type PlannedImage = { assetType: AssetType; placement: "featured" | "inline"; position: number; section: SectionTarget | null; src?: string; /** Why this section gets a visual (D-348). */ reason?: string };
+export type PlannedImage = {
+  assetType: AssetType;
+  placement: "featured" | "inline";
+  position: number;
+  section: SectionTarget | null;
+  src?: string;
+  /** Why this section gets a visual (D-348). */
+  reason?: string;
+  /** KAN-174: where the entry comes from: the writer's requirement, the planner's choice of heading, or the body itself. */
+  source?: PlanSource;
+  /** KAN-174: the writer's requirement this entry answers. */
+  requirement?: RequirementRecord;
+  /** KAN-174: a requirement that is not made, and why: the row is recorded as failed with this note, and no job starts. */
+  unmet?: string;
+};
+export type PlanSource = "requirement" | "heading" | "body";
 
 const MEDIA_IMG = /!\[([^\]]*)\]\((\/media\/([0-9a-f-]{36})\/[^)\s]+)\)/g;
 
@@ -141,20 +157,55 @@ export function bodyImages(body: string): { src: string; mediaId: string; sectio
  * The plan (pure): the cover first (position 0) when the post has none, else the existing cover recorded; then the
  * body's own images and the new diagrams and illustrations in the order of their sections. Never two new images in
  * one section (chooseSections), and none in a section that already has one.
+ *
+ * KAN-174 (D-390): the writer's image requirements come first (image-requirements.ts mapRequirements): each describes
+ * the cover, is met by an image already in its section, or puts a diagram or an illustration in its section within the
+ * owner's numbers. Only then are the numbers left filled from the headings (chooseSections). A requirement that cannot
+ * be made (its section is gone, a screenshot, a number used up, a second image for a section) is still an entry, with
+ * `unmet` saying why, at the end of the plan: every requirement maps to an entry.
  */
-export function planImages(body: string, settings: ImagesSettings, coverSrc: string | null, opts: { onlyWhenNone?: boolean; newCover?: boolean } = {}): PlannedImage[] {
-  // D-228: `newCover` (a Git article) always gets a generated cover, even when its file names one.
-  const plan: PlannedImage[] = [{ assetType: "featured_image", placement: "featured", position: 0, section: null, ...(coverSrc && !opts.newCover ? { src: coverSrc } : {}) }];
+export function planImages(body: string, settings: Pick<ImagesSettings, "articleImages" | "infographics">, coverSrc: string | null, requirements: readonly ImageRequirement[] = [], opts: { onlyWhenNone?: boolean; newCover?: boolean } = {}): PlannedImage[] {
   // D-228: an article pushed from Git that brings any image of its own gets no new diagrams or illustrations (only a
   // cover when it has none); one with no images gets them as every other article does.
   const own = bodyImages(body);
-  const chosen = opts.onlyWhenNone && own.length > 0 ? { infographic: [], article: [], reasons: new Map<number, string>() } : chooseSections(body, settings);
-  const inline: (Omit<PlannedImage, "position"> & { order: number })[] = [
-    ...own.map((i, n) => ({ assetType: "inline_image" as const, placement: "inline" as const, section: i.section, src: i.src, order: (i.section?.index ?? 0) * 1000 + n })),
-    ...chosen.infographic.map((t) => ({ assetType: "technical_diagram" as const, placement: "inline" as const, section: t, reason: chosen.reasons.get(t.index), order: t.index * 1000 + 500 })),
-    ...chosen.article.map((t) => ({ assetType: "supporting_illustration" as const, placement: "inline" as const, section: t, reason: chosen.reasons.get(t.index), order: t.index * 1000 + 500 })),
+  const ownOnly = Boolean(opts.onlyWhenNone && own.length > 0);
+  const sections = sectionsOf(body);
+  const withImages = new Set(own.flatMap((i) => (i.section ? [i.section.index] : [])));
+  const { matches, left, taken } = mapRequirements(sections, withImages, requirements, { infographics: settings.infographics ?? 0, articleImages: settings.articleImages ?? 0 }, { ownImagesOnly: ownOnly });
+  const coverReq = matches.find((m) => m.outcome === "cover");
+  // D-228: `newCover` (a Git article) always gets a generated cover, even when its file names one.
+  const plan: PlannedImage[] = [
+    {
+      assetType: "featured_image",
+      placement: "featured",
+      position: 0,
+      section: null,
+      ...(coverSrc && !opts.newCover ? { src: coverSrc } : {}),
+      ...(coverReq ? { source: "requirement" as const, requirement: recordOf(coverReq.requirement), reason: requirementReason(coverReq.requirement, "cover") } : {}),
+    },
+  ];
+  const fromHeadings = ownOnly ? { infographic: [], article: [], reasons: new Map<number, string>() } : chooseSections(body, { infographics: left.infographics || null, articleImages: left.articleImages || null }, taken);
+  const metBy = new Map(matches.flatMap((m) => (m.outcome === "existing" ? [[m.section.index, m.requirement] as const] : [])));
+  type Inline = Omit<PlannedImage, "position"> & { order: number };
+  const inline: Inline[] = [
+    ...own.map((i, n): Inline => {
+      const req = i.section ? metBy.get(i.section.index) : undefined;
+      if (req && i.section) metBy.delete(i.section.index); // one requirement per image already there
+      return { assetType: "inline_image", placement: "inline", section: i.section, src: i.src, source: req ? "requirement" : "body", ...(req ? { requirement: recordOf(req), reason: requirementReason(req, "existing") } : {}), order: (i.section?.index ?? 0) * 1000 + n };
+    }),
+    ...matches.flatMap((m): Inline[] => (m.outcome === "new" ? [{ assetType: m.assetType, placement: "inline", section: m.section, source: "requirement", requirement: recordOf(m.requirement), reason: requirementReason(m.requirement, "new"), order: m.section.index * 1000 + 500 }] : [])),
+    ...fromHeadings.infographic.map((t): Inline => ({ assetType: "technical_diagram", placement: "inline", section: t, reason: fromHeadings.reasons.get(t.index), source: "heading", order: t.index * 1000 + 500 })),
+    ...fromHeadings.article.map((t): Inline => ({ assetType: "supporting_illustration", placement: "inline", section: t, reason: fromHeadings.reasons.get(t.index), source: "heading", order: t.index * 1000 + 500 })),
   ].sort((a, b) => a.order - b.order);
-  inline.forEach((i, n) => plan.push({ assetType: i.assetType, placement: i.placement, section: i.section, ...(i.src ? { src: i.src } : {}), ...(i.reason ? { reason: i.reason } : {}), position: n + 1 }));
+  for (const i of inline) {
+    const { order, ...entry } = i;
+    void order;
+    plan.push({ ...entry, position: plan.length });
+  }
+  for (const m of matches) {
+    if (m.outcome !== "unmet") continue;
+    plan.push({ assetType: m.assetType, placement: m.assetType === "featured_image" ? "featured" : "inline", section: m.section, source: "requirement", requirement: recordOf(m.requirement), unmet: m.reason, position: plan.length });
+  }
   return plan;
 }
 
@@ -225,7 +276,7 @@ const keywordsOf = (doc: Record<string, unknown> | null) => [doc?.focus_keyword,
 const mediaIdOf = (src: string | null | undefined) => /^\/media\/([0-9a-f-]{36})\//.exec(src ?? "")?.[1] ?? null;
 
 /** Keys of a row's `generation` that outlive one job: the plan's reason, earlier versions, what a regeneration replaces. */
-const KEPT_GENERATION_KEYS = ["plan", "history", "replaces", "coverAtPlan", "personChose"] as const;
+const KEPT_GENERATION_KEYS = ["plan", "history", "replaces", "coverAtPlan", "personChose", "reusedFrom"] as const;
 
 /** Where an image came from, for the review page and the publication record (D-348). Pure. */
 export function provenanceOf(m: { ai_generated: boolean; context: string | null; description?: string | null }, g: { model?: string | null; jobId?: string | null; flowRunId?: string | null } | null, diagramFormat: string | null) {
@@ -315,7 +366,11 @@ export async function planDraftImages(calendarId: string, opts: { draftId?: stri
   // D-184 pause with "also stop writing and images": nothing is planned now; the editorial tick plans after Resume.
   if (opts.start === false) return { draftId: item.draft_id, planned: false, held: true, images: [] as DraftImage[] };
   const settings = await getImagesSettings(db);
-  const plan = planImages(item.body, settings, item.featured_image?.src ?? null, { onlyWhenNone: item.draft_kind === GIT_DRAFT_KIND, newCover: item.draft_kind === GIT_DRAFT_KIND });
+  const requirements = requirementsOf(item.document);
+  const plan = planImages(item.body, settings, item.featured_image?.src ?? null, requirements, { onlyWhenNone: item.draft_kind === GIT_DRAFT_KIND, newCover: item.draft_kind === GIT_DRAFT_KIND });
+  // KAN-174 (D-390): an image an earlier draft of this article already put in the same section, of the same kind, is
+  // reused (no new job); only images still in the media library with alt text, not already in this body.
+  const reuse = await reusableImages(db, item, plan);
   // Rows first, under a lock on the item: a second planner at the same moment finds them and starts nothing.
   const inserted = await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`draft-images:${item.draft_id}`}))`);
@@ -323,13 +378,16 @@ export async function planDraftImages(calendarId: string, opts: { draftId?: stri
     if (Number(any?.n ?? 0) > 0) return [];
     const out: { id: string; p: PlannedImage }[] = [];
     for (const p of plan) {
-      const status: ImageStatus = p.src ? "inserted" : "requested";
+      const status: ImageStatus = p.unmet ? "failed" : p.src ? "inserted" : "requested";
       // D-348: why the section gets a visual, and (a Git article's cover) the cover it may replace, nothing a person chose later.
-      const generation = { ...(p.reason ? { plan: { reason: p.reason } } : {}), ...(p.assetType === "featured_image" && !p.src && item.featured_image?.src ? { coverAtPlan: item.featured_image.src } : {}) };
+      // KAN-174: where the entry comes from, the writer's requirement it answers, and why a requirement is not made.
+      const planInfo = { ...(p.reason ? { reason: p.reason } : {}), ...(p.source ? { source: p.source } : {}), ...(p.requirement ? { requirement: p.requirement } : {}), ...(p.unmet ? { unmet: p.unmet } : {}) };
+      const generation = { ...(Object.keys(planInfo).length ? { plan: planInfo } : {}), ...(p.assetType === "featured_image" && !p.src && !p.unmet && item.featured_image?.src ? { coverAtPlan: item.featured_image.src } : {}) };
+      const note = p.unmet ? `Not planned: ${p.unmet}`.slice(0, 500) : null;
       const [r] = rowsOf<{ id: string }>(
         await tx.execute(sql`
-          insert into seo_draft_images (calendar_id, post_id, draft_id, run_id, asset_type, placement, position, section, status, src, generation)
-          values (${calendarId}, ${item.post_id}, ${item.draft_id}, ${opts.runId ?? null}, ${p.assetType}, ${p.placement}, ${p.position}, ${p.section ? JSON.stringify(p.section) : null}::jsonb, ${status}, ${p.src ?? null}, ${JSON.stringify(generation)}::jsonb)
+          insert into seo_draft_images (calendar_id, post_id, draft_id, run_id, asset_type, placement, position, section, status, src, generation, note)
+          values (${calendarId}, ${item.post_id}, ${item.draft_id}, ${opts.runId ?? null}, ${p.assetType}, ${p.placement}, ${p.position}, ${p.section ? JSON.stringify(p.section) : null}::jsonb, ${status}, ${p.src ?? null}, ${JSON.stringify(generation)}::jsonb, ${note})
           on conflict (draft_id, position) do nothing returning id`),
       );
       if (r) out.push({ id: r.id, p });
@@ -339,16 +397,76 @@ export async function planDraftImages(calendarId: string, opts: { draftId?: stri
   if (!inserted.length) return { draftId: item.draft_id, planned: false, held: false, images: await listDraftImages(calendarId, item.draft_id, db) };
   const actor = await automationActor(db, [item.owner_id, item.author_id]);
   const keywords = keywordsOf(item.document);
+  const counts = { requirement: 0, heading: 0, body: 0, reused: 0, unmet: 0 };
   for (const { id, p } of inserted) {
+    const source = p.source ?? "body";
+    if (p.unmet) {
+      counts.unmet++;
+      recordEditorialImagePlan(source, "unmet");
+      continue;
+    }
     if (p.src) {
+      if (p.placement === "inline") recordEditorialImagePlan(source, "planned");
       const mediaId = mediaIdOf(p.src);
       if (!mediaId || !(await record(db, id, mediaId, { status: "inserted" }, keywords))) await db.execute(sql`update seo_draft_images set note = ${"Not from the media library: no metadata to record."}, updated_at = now() where id = ${id}`);
       continue;
     }
-    await requestImage(db, item, id, p.assetType, p.section, actor);
+    if (p.placement === "inline") counts[source]++;
+    const earlier = reuse.get(p.position);
+    if (earlier) {
+      // Recorded as made; the settle that follows puts it in the section (the "generated" path), no job and no cost.
+      await db.execute(sql`update seo_draft_images set generation = generation || ${JSON.stringify({ reusedFrom: { imageId: earlier.id, draftId: earlier.draftId } })}::jsonb where id = ${id}`);
+      if (await record(db, id, earlier.mediaId, { status: "generated", diagramSource: earlier.diagramSource ?? undefined, fingerprint: earlier.fingerprint, note: REUSED_NOTE }, keywords)) {
+        counts.reused++;
+        recordEditorialImagePlan(source, "reused");
+        continue;
+      }
+    }
+    if (p.placement === "inline") recordEditorialImagePlan(source, "planned");
+    await requestImage(db, item, id, p.assetType, p.section, actor, p.requirement ?? null);
   }
-  log.info("draft images planned", { operation: "draft_images", outcome: `${inserted.length} planned` });
+  log.info("draft images planned", { operation: "draft_images", outcome: `${inserted.length} planned`, requirements: requirements.length, fromRequirements: counts.requirement, fromHeadings: counts.heading, reused: counts.reused, unmet: counts.unmet });
   return { draftId: item.draft_id, planned: true, held: false, images: await listDraftImages(calendarId, item.draft_id, db) };
+}
+
+const REUSED_NOTE = "Reused from an earlier draft of this article: the same kind of image for the same section, so no new image was made.";
+/** How many earlier rows of the article are read to find images to reuse (newest first). */
+const REUSE_SCAN_LIMIT = 50;
+
+/**
+ * KAN-174 (D-390): for each new diagram or illustration in the plan, an image an earlier draft of the same article put
+ * in a section with the same heading, of the same kind (a diagram for a diagram, an illustration for an illustration),
+ * that is still in the media library with alt text and not already in this body. Two plan entries never get the same
+ * image, and images that look the same (one fingerprint) count once. Keyed by plan position.
+ */
+async function reusableImages(db: Db, item: Item, plan: readonly PlannedImage[]): Promise<Map<number, { id: string; draftId: string; mediaId: string; fingerprint: string | null; diagramSource: unknown }>> {
+  const out = new Map<number, { id: string; draftId: string; mediaId: string; fingerprint: string | null; diagramSource: unknown }>();
+  const wanted = plan.filter((p) => !p.src && !p.unmet && p.section && (p.assetType === "technical_diagram" || p.assetType === "supporting_illustration"));
+  if (!wanted.length) return out;
+  const rows = rowsOf<{ id: string; draft_id: string; asset_type: string; section: unknown; media_id: string; generation: unknown; diagram_source: unknown }>(
+    await db.execute(sql`
+      select i.id, i.draft_id, i.asset_type, i.section, i.media_id, i.generation, i.diagram_source
+      from seo_draft_images i join media m on m.id = i.media_id
+      where i.post_id = ${item.post_id} and i.draft_id <> ${item.draft_id} and i.status = 'inserted'
+        and i.asset_type in ('technical_diagram', 'supporting_illustration') and m.status = 'ready' and btrim(m.alt) <> ''
+      order by i.updated_at desc limit ${REUSE_SCAN_LIMIT}`),
+  );
+  const inBody = new Set(bodyImages(item.body).map((i) => i.mediaId));
+  const used = new Set<string>();
+  for (const p of wanted) {
+    const key = headingKey(p.section!.heading);
+    const hit = rows.find((r) => {
+      const sec = obj(r.section) as { heading?: string } | null;
+      const fp = (obj(r.generation)?.fingerprint as string | undefined) ?? null;
+      return r.asset_type === p.assetType && typeof sec?.heading === "string" && headingKey(sec.heading) === key && !inBody.has(r.media_id) && !used.has(r.media_id) && !(fp && used.has(`fp:${fp}`));
+    });
+    if (!hit) continue;
+    const fingerprint = (obj(hit.generation)?.fingerprint as string | undefined) ?? null;
+    used.add(hit.media_id);
+    if (fingerprint) used.add(`fp:${fingerprint}`);
+    out.set(p.position, { id: hit.id, draftId: hit.draft_id, mediaId: hit.media_id, fingerprint, diagramSource: obj(hit.diagram_source) });
+  }
+  return out;
 }
 
 /**
@@ -356,20 +474,27 @@ export async function planDraftImages(calendarId: string, opts: { draftId?: stri
  * the owner's limit on generations running at once (Media → Image generation limits) refused it for now; the row stays
  * requested and the next settle asks again, so the images are made one after another instead of failing.
  */
-async function requestImage(db: Db, item: Item, rowId: string, assetType: AssetType, section: SectionTarget | null, actor: Actor): Promise<"requested" | "waiting" | "failed"> {
+async function requestImage(db: Db, item: Item, rowId: string, assetType: AssetType, section: SectionTarget | null, actor: Actor, requirement: RequirementRecord | null = null): Promise<"requested" | "waiting" | "failed"> {
   const [{ createJob, FakeEvidenceError }, { defaultPrompt, inlinePrompt, simpleRequest }, { createInfographicJob }] = await Promise.all([import("../media-gen/jobs"), import("../media-gen/simple"), import("../infographics/jobs")]);
   const sectionText = (t: SectionTarget) => {
     const s = sectionsOf(item.body).find((x) => x.level === t.level && x.heading === t.heading && x.ordinal === t.ordinal) ?? sectionsOf(item.body)[t.index];
     return s ? `${s.heading}\n\n${s.text}` : "";
   };
+  // KAN-174 (D-390): the writer's description of the image leads the request; the owner's site visual style (Editorial
+  // Settings → Images) goes in the model's prompts. A diagram is drawn by the site from its labels, so it takes no style.
+  const asked = requirement?.description?.trim() ?? "";
+  const style = (await getImagesSettings(db)).styleProfile;
   try {
     let jobId: string;
     if (assetType === "featured_image") {
-      jobId = (await createJob({ kind: "person", actor }, simpleRequest(defaultPrompt(item.title, item.description, [item.category, ...item.tags.slice(0, 3)]), null, { purpose: "featured", postId: item.post_id }), { sitePrompt: true })).job.id;
+      const summary = asked ? `${asked} ${item.description}`.trim() : item.description;
+      jobId = (await createJob({ kind: "person", actor }, simpleRequest(defaultPrompt(item.title, summary, [item.category, ...item.tags.slice(0, 3)], style), null, { purpose: "featured", postId: item.post_id }), { sitePrompt: true })).job.id;
     } else if (assetType === "technical_diagram") {
-      jobId = (await createInfographicJob(actor, { title: item.title, summary: item.description, body: sectionText(section!), focus: section!.heading, format: "drawio" })).job.id;
+      const focus = (asked ? `${section!.heading}: ${asked}` : section!.heading).slice(0, 600);
+      jobId = (await createInfographicJob(actor, { title: item.title, summary: item.description, body: sectionText(section!), focus, format: "drawio" })).job.id;
     } else {
-      jobId = (await createJob({ kind: "person", actor }, simpleRequest(inlinePrompt(item.title, sectionText(section!)), null, { purpose: "illustration", postId: item.post_id }), { sitePrompt: true })).job.id;
+      const hint = asked ? `${asked}\n\n${sectionText(section!)}` : sectionText(section!);
+      jobId = (await createJob({ kind: "person", actor }, simpleRequest(inlinePrompt(item.title, hint, style), null, { purpose: "illustration", postId: item.post_id }), { sitePrompt: true })).job.id;
     }
     await db.execute(sql`update seo_draft_images set status = 'requested', job_id = ${jobId}, note = null, updated_at = now() where id = ${rowId}`);
     recordEditorialImage(assetType === "technical_diagram" ? "infographic" : "article", "requested");
@@ -408,11 +533,24 @@ export async function retryDraftImages(calendarId: string, opts: { draftId?: str
     if (img.status !== "failed" || img.assetType === "inline_image") continue;
     // D-348: a person's choice made this image unwanted (they put their own there): Retry images leaves it alone.
     if (img.generation.personChose === true) continue;
+    // KAN-174: a requirement the plan could not make (its section gone, a screenshot, a number used up) is not asked again.
+    if (planOf(img).unmet) continue;
     if (img.assetType === "featured_image" && item.featured_image && item.draft_kind !== GIT_DRAFT_KIND) continue;
     if (img.assetType !== "featured_image" && !img.section) continue;
-    if ((await requestImage(db, item, img.id, img.assetType, img.section, actor)) !== "failed") requested++;
+    if ((await requestImage(db, item, img.id, img.assetType, img.section, actor, planOf(img).requirement)) !== "failed") requested++;
   }
   return { draftId: item.draft_id, requested };
+}
+
+/** What the plan recorded on a row (generation.plan, D-348 and KAN-174). */
+function planOf(img: Pick<DraftImage, "generation">): { reason?: string; unmet?: string; requirement: RequirementRecord | null } {
+  const p = obj(img.generation.plan) ?? {};
+  const r = obj(p.requirement);
+  return {
+    ...(typeof p.reason === "string" ? { reason: p.reason } : {}),
+    ...(typeof p.unmet === "string" ? { unmet: p.unmet } : {}),
+    requirement: r && typeof r.description === "string" ? (r as RequirementRecord) : null,
+  };
 }
 
 const DRAWIO_CREDIT = "Drawn by the site from the Visual crew's draw.io file (labels from the article's own text); not drawn by an image model";
@@ -627,16 +765,25 @@ export async function settleDraftImages(calendarId: string, opts: { draftId?: st
         }
         if (!start) continue;
         const [claimed] = rowsOf<{ id: string }>(await db.execute(sql`update seo_draft_images set updated_at = now() where id = ${img.id} and job_id is null and updated_at < now() - make_interval(secs => ${REQUEST_AGAIN_MS / 1000}) returning id`));
-        if (claimed && (img.assetType === "featured_image" || img.section)) await requestImage(db, item, img.id, img.assetType, img.section, await actor());
+        if (claimed && (img.assetType === "featured_image" || img.section)) await requestImage(db, item, img.id, img.assetType, img.section, await actor(), planOf(img).requirement);
         continue;
       }
-      const [job] = rowsOf<{ status: string; error_message: string | null; brief: Record<string, unknown> | null }>(await db.execute(sql`select status, error_message, brief from media_generation_job where id = ${img.jobId}`));
+      const [job] = rowsOf<{ status: string; error_code: string | null; error_message: string | null; brief: Record<string, unknown> | null }>(await db.execute(sql`select status, error_code, error_message, brief from media_generation_job where id = ${img.jobId}`));
       if (!job) {
         await fail("The job no longer exists.");
         continue;
       }
       if (["failed", "cancelled"].includes(job.status)) {
-        await fail(job.error_message ?? `The job was ${job.status}.`);
+        const note = job.error_message ?? `The job was ${job.status}.`;
+        if (job.error_code === "review_rejected") {
+          // G-QC-3 (KAN-174, D-390): the reviewer accepted none of the images and the job kept none: no image, a note and a flag.
+          if (await setStatus("failed", note)) {
+            recordEditorialImage(kind, "failed");
+            await flagDraft(db, item.draft_id, { code: "visual_review_rejected", severity: "warning", message: `${img.assetType === "featured_image" ? "Cover" : img.section ? `Image for "${img.section.heading}"` : "Image"}: ${note}`.slice(0, 500) });
+          }
+          continue;
+        }
+        await fail(note);
         continue;
       }
       if (job.status !== "completed") continue;
@@ -686,7 +833,7 @@ export async function settleDraftImages(calendarId: string, opts: { draftId?: st
         continue;
       }
       const label = img.assetType === "featured_image" ? "Cover" : img.section ? `Image for "${img.section.heading}"` : "Image";
-      // G-QC-3: the reviewer turned every image down and the job kept the closest one: a hold, never a silent keep.
+      // G-QC-3: a job from before D-390 kept the closest image the reviewer turned down: a hold, never a silent keep.
       if (keptWithoutAcceptance(m.review)) {
         const note = "The image reviewer accepted none of the images; the closest one stays in the media library and is not put in the draft. Regenerate it or choose one.";
         if (await record(db, img.id, m.id, { status: "failed", jobId: img.jobId, expectJobId: img.jobId, note }, keywords)) {
@@ -774,12 +921,12 @@ export async function regenerateDraftImage(actor: Actor, imageId: string, opts: 
   const claimed = rowsOf<{ id: string }>(
     await db.execute(sql`
       update seo_draft_images set status = 'requested', job_id = null, note = ${"Regenerating."},
-        generation = (generation - 'replaces' - 'personChose') || ${JSON.stringify({ history, ...(replaces ? { replaces } : {}) })}::jsonb, updated_at = now()
+        generation = ((generation - 'replaces' - 'personChose' - 'reusedFrom') #- '{plan,unmet}') || ${JSON.stringify({ history, ...(replaces ? { replaces } : {}) })}::jsonb, updated_at = now()
       where id = ${imageId} and status in ('inserted', 'failed') and job_id is not distinct from ${img.jobId}::uuid returning id`),
   );
   if (!claimed.length) throw new CallbackError("This image changed meanwhile (another regeneration started): reload and try again.", 409, "conflict");
   const item = await itemFor(db, img.calendarId, img.draftId);
-  const outcome = await requestImage(db, item, imageId, img.assetType, img.section, actor);
+  const outcome = await requestImage(db, item, imageId, img.assetType, img.section, actor, planOf(img).requirement);
   const { audit } = await import("../audit");
   await audit(actor, "editorial.image.regenerate", imageId, { draftId: img.draftId, assetType: img.assetType, previous: img.mediaId, outcome });
   log.info("draft image regeneration requested", { operation: "draft_images", outcome });

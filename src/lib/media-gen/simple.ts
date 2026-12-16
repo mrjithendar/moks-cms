@@ -36,7 +36,13 @@ export function siteTemplateWords(prompt: string): string {
   return clean(p.split(INLINE_ABOUT).join(" "));
 }
 
-export function defaultPrompt(title: string, summary: string, topics: readonly string[] = []): string {
+/** KAN-174 (D-390): the site's visual style (Editorial Settings → Images), one line before the template's own style. */
+const styleLine = (style: string | null | undefined) => {
+  const s = clean(style ?? "").slice(0, 300).replace(/[.\s]+$/, "");
+  return s ? `Site visual style: ${s}.` : "";
+};
+
+export function defaultPrompt(title: string, summary: string, topics: readonly string[] = [], style: string | null = null): string {
   const seen = new Set<string>();
   const topic = topics
     .map((t) => clean(t).slice(0, 40))
@@ -46,6 +52,7 @@ export function defaultPrompt(title: string, summary: string, topics: readonly s
     `${COVER_LEAD} "${clean(title) || "Untitled"}".`,
     clean(summary),
     topic.length ? `Topic: ${topic.join(", ")}.` : "",
+    styleLine(style),
     COVER_STYLE,
   ]
     .filter(Boolean)
@@ -60,13 +67,14 @@ export const HINT_MAX = 455;
  * An article image's prompt: the selected text or the section at the cursor (its heading and paragraph), with the
  * article's title for context, so the image explains that one idea rather than the whole article (or the cover).
  */
-export function inlinePrompt(title: string, hint: string): string {
+export function inlinePrompt(title: string, hint: string, style: string | null = null): string {
   const h = clean(hint);
   const gist = h.length > HINT_MAX ? `${h.slice(0, HINT_MAX - 1).replace(/\s+\S*$/, "")}…` : h;
   return [
     `${INLINE_LEAD} "${clean(title) || "Untitled"}".`,
     gist ? `${INLINE_ABOUT} ${gist}` : "",
     INLINE_ASK,
+    styleLine(style),
     INLINE_STYLE,
   ]
     .filter(Boolean)

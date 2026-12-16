@@ -447,8 +447,9 @@ const INTEGRATIONS: SettingsGroup[] = [
     description: "Images the editorial pipeline adds to a calendar draft besides its cover (D-153). Both start empty: none.",
     href: settingsHref("draft-images"),
     rows: [
-      r("Article images per draft", "Generated from one section's own text (3:2), placed at the end of the longest sections without an image.", "empty (none)"),
-      r("Infographics per draft", "Drafted by the Visual crew from the section richest in figures, dates and system parts, drawn by the site with the article's own words and numbers.", "empty (none)"),
+      r("Article images per draft", "The most a draft gets. The writer's image requirements are made first, each in the section it names; any left go to the longest sections without an image. Each is generated from its section's own text (3:2).", "empty (none)"),
+      r("Infographics per draft", "The most a draft gets. A diagram the writer asked for goes in its section first; any left go to the sections richest in figures, dates and system parts. Drafted by the Visual crew, drawn by the site with the article's own words and numbers.", "empty (none)"),
+      r("Site visual style", "A sentence or two every generated cover and article image follows, for example flat illustrations, muted blues and greys, no text in images. At most 300 characters. Diagrams are drawn by the site and do not use it.", "empty (none)"),
     ],
   },
   {
