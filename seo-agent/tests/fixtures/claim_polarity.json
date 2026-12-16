@@ -1,0 +1,312 @@
+{
+  "about": "Claim/evidence polarity pairs shared by src/lib/editorial/quality/polarity.ts (tests/quality-claims.test.ts) and seo-agent/app/research_evidence.py (tests/test_claim_polarity.py), KAN-161. conflict null: no contradiction. claimWord/evidenceWord: the words that flip the meaning (\"\" for the side without a negation).",
+  "cases": [
+    {
+      "claim": "The database reduces memory consumption by 30%.",
+      "evidence": "The database increases memory consumption by 30%.",
+      "conflict": "direction",
+      "claimWord": "reduces",
+      "evidenceWord": "increases"
+    },
+    {
+      "claim": "The database increases memory consumption by 30%.",
+      "evidence": "The database reduces memory consumption by 30%.",
+      "conflict": "direction",
+      "claimWord": "increases",
+      "evidenceWord": "reduces"
+    },
+    {
+      "claim": "Caching makes queries faster on large tables.",
+      "evidence": "Caching makes queries slower on large tables.",
+      "conflict": "direction",
+      "claimWord": "faster",
+      "evidenceWord": "slower"
+    },
+    {
+      "claim": "Caching makes queries slower on large tables.",
+      "evidence": "Caching makes queries faster on large tables.",
+      "conflict": "direction",
+      "claimWord": "slower",
+      "evidenceWord": "faster"
+    },
+    {
+      "claim": "The new scheduler improves throughput for batch jobs.",
+      "evidence": "The new scheduler degrades throughput for batch jobs.",
+      "conflict": "direction",
+      "claimWord": "improves",
+      "evidenceWord": "degrades"
+    },
+    {
+      "claim": "The new scheduler degrades throughput for batch jobs.",
+      "evidence": "The new scheduler improves throughput for batch jobs.",
+      "conflict": "direction",
+      "claimWord": "degrades",
+      "evidenceWord": "improves"
+    },
+    {
+      "claim": "Enabling compression lowers network usage between nodes.",
+      "evidence": "Enabling compression raises network usage between nodes.",
+      "conflict": "direction",
+      "claimWord": "lowers",
+      "evidenceWord": "raises"
+    },
+    {
+      "claim": "Enabling compression raises network usage between nodes.",
+      "evidence": "Enabling compression lowers network usage between nodes.",
+      "conflict": "direction",
+      "claimWord": "raises",
+      "evidenceWord": "lowers"
+    },
+    {
+      "claim": "Autoscaling uses more nodes during peak traffic.",
+      "evidence": "Autoscaling uses fewer nodes during peak traffic.",
+      "conflict": "direction",
+      "claimWord": "more",
+      "evidenceWord": "fewer"
+    },
+    {
+      "claim": "Autoscaling uses fewer nodes during peak traffic.",
+      "evidence": "Autoscaling uses more nodes during peak traffic.",
+      "conflict": "direction",
+      "claimWord": "fewer",
+      "evidenceWord": "more"
+    },
+    {
+      "claim": "Index fragmentation grows over time without regular maintenance.",
+      "evidence": "Index fragmentation shrinks over time without regular maintenance.",
+      "conflict": "direction",
+      "claimWord": "grows",
+      "evidenceWord": "shrinks"
+    },
+    {
+      "claim": "Kubernetes 1.30 supports automatic database replication.",
+      "evidence": "Kubernetes 1.30 does not support automatic database replication.",
+      "conflict": "negation",
+      "claimWord": "",
+      "evidenceWord": "not"
+    },
+    {
+      "claim": "Kubernetes 1.30 does not support automatic database replication.",
+      "evidence": "Kubernetes 1.30 supports automatic database replication.",
+      "conflict": "negation",
+      "claimWord": "not",
+      "evidenceWord": ""
+    },
+    {
+      "claim": "The operator restarts failed pods automatically.",
+      "evidence": "The operator does not restart failed pods automatically.",
+      "conflict": "negation",
+      "claimWord": "",
+      "evidenceWord": "not"
+    },
+    {
+      "claim": "Terraform cannot import existing resources into state.",
+      "evidence": "Terraform can import existing resources into state.",
+      "conflict": "negation",
+      "claimWord": "cannot",
+      "evidenceWord": ""
+    },
+    {
+      "claim": "The scheduler doesn’t evict system pods during drains.",
+      "evidence": "The scheduler evicts system pods during drains.",
+      "conflict": "negation",
+      "claimWord": "doesn't",
+      "evidenceWord": ""
+    },
+    {
+      "claim": "The feature isn't available on the free tier.",
+      "evidence": "The feature is available on the free tier.",
+      "conflict": "negation",
+      "claimWord": "isn't",
+      "evidenceWord": ""
+    },
+    {
+      "claim": "Upgrades complete without restarting the database.",
+      "evidence": "Upgrades complete by restarting the database.",
+      "conflict": "negation",
+      "claimWord": "without",
+      "evidenceWord": ""
+    },
+    {
+      "claim": "The API no longer accepts plain HTTP requests.",
+      "evidence": "The API accepts plain HTTP requests.",
+      "conflict": "negation",
+      "claimWord": "no longer",
+      "evidenceWord": ""
+    },
+    {
+      "claim": "Pod security admission is enabled by default in the cluster.",
+      "evidence": "Pod security admission is disabled by default in the cluster.",
+      "conflict": "state",
+      "claimWord": "enabled",
+      "evidenceWord": "disabled"
+    },
+    {
+      "claim": "Pod security admission is disabled by default in the cluster.",
+      "evidence": "Pod security admission is enabled by default in the cluster.",
+      "conflict": "state",
+      "claimWord": "disabled",
+      "evidenceWord": "enabled"
+    },
+    {
+      "claim": "ARM64 nodes are supported for the managed control plane.",
+      "evidence": "ARM64 nodes are unsupported for the managed control plane.",
+      "conflict": "state",
+      "claimWord": "supported",
+      "evidenceWord": "unsupported"
+    },
+    {
+      "claim": "TLS client certificates are required for the admin API.",
+      "evidence": "TLS client certificates are optional for the admin API.",
+      "conflict": "state",
+      "claimWord": "required",
+      "evidenceWord": "optional"
+    },
+    {
+      "claim": "TLS client certificates are optional for the admin API.",
+      "evidence": "TLS client certificates are required for the admin API.",
+      "conflict": "state",
+      "claimWord": "optional",
+      "evidenceWord": "required"
+    },
+    {
+      "claim": "Cross-namespace references are allowed in gateway routes.",
+      "evidence": "Cross-namespace references are denied in gateway routes.",
+      "conflict": "state",
+      "claimWord": "allowed",
+      "evidenceWord": "denied"
+    },
+    {
+      "claim": "The legacy ingress annotation was deprecated in release 1.28.",
+      "evidence": "The legacy ingress annotation was introduced in release 1.28.",
+      "conflict": "state",
+      "claimWord": "deprecated",
+      "evidenceWord": "introduced"
+    },
+    {
+      "claim": "The regional endpoint is available in every zone.",
+      "evidence": "The regional endpoint is unavailable in every zone.",
+      "conflict": "state",
+      "claimWord": "available",
+      "evidenceWord": "unavailable"
+    },
+    {
+      "claim": "The service needs a minimum of 512 MB of memory per replica.",
+      "evidence": "The service needs a maximum of 512 MB of memory per replica.",
+      "conflict": "bound",
+      "claimWord": "minimum",
+      "evidenceWord": "maximum"
+    },
+    {
+      "claim": "The service needs a maximum of 512 MB of memory per replica.",
+      "evidence": "The service needs a minimum of 512 MB of memory per replica.",
+      "conflict": "bound",
+      "claimWord": "maximum",
+      "evidenceWord": "minimum"
+    },
+    {
+      "claim": "Each queue holds at least 1000 messages before it blocks.",
+      "evidence": "Each queue holds at most 1000 messages before it blocks.",
+      "conflict": "bound",
+      "claimWord": "at least",
+      "evidenceWord": "at most"
+    },
+    {
+      "claim": "The controller drains each node before it terminates the instance.",
+      "evidence": "The controller drains each node after it terminates the instance.",
+      "conflict": "order",
+      "claimWord": "before",
+      "evidenceWord": "after"
+    },
+    {
+      "claim": "The controller drains each node after it terminates the instance.",
+      "evidence": "The controller drains each node before it terminates the instance.",
+      "conflict": "order",
+      "claimWord": "after",
+      "evidenceWord": "before"
+    },
+    {
+      "claim": "The health check always returns the cached status.",
+      "evidence": "The health check never returns the cached status.",
+      "conflict": "truth",
+      "claimWord": "always",
+      "evidenceWord": "never"
+    },
+    {
+      "claim": "The health check never returns the cached status.",
+      "evidence": "The health check always returns the cached status.",
+      "conflict": "truth",
+      "claimWord": "never",
+      "evidenceWord": "always"
+    },
+    {
+      "claim": "The feature flag is true for every new namespace.",
+      "evidence": "The feature flag is false for every new namespace.",
+      "conflict": "truth",
+      "claimWord": "true",
+      "evidenceWord": "false"
+    },
+    {
+      "claim": "The database increases memory consumption by 30%.",
+      "evidence": "The database increases memory consumption by 30%.",
+      "conflict": null
+    },
+    {
+      "claim": "Kubernetes 1.30 supports automatic database replication.",
+      "evidence": "Automatic database replication is supported in Kubernetes 1.30.",
+      "conflict": null
+    },
+    {
+      "claim": "The proxy not only caches responses but also compresses them.",
+      "evidence": "The proxy caches responses and compresses them.",
+      "conflict": null
+    },
+    {
+      "claim": "Legacy clients are not unsupported in version 2.",
+      "evidence": "Legacy clients are supported in version 2.",
+      "conflict": null
+    },
+    {
+      "claim": "The database reduces memory consumption by 30%.",
+      "evidence": "The database reduces memory consumption by 30%, but it does not reduce CPU usage.",
+      "conflict": null
+    },
+    {
+      "claim": "The cache reduces read latency for hot keys.",
+      "evidence": "The billing service increases invoice totals each month.",
+      "conflict": null
+    },
+    {
+      "claim": "Each pod uses no more than 2 GB of memory.",
+      "evidence": "Each pod uses at most 2 GB of memory.",
+      "conflict": null
+    },
+    {
+      "claim": "No downtime is required during the cluster upgrade.",
+      "evidence": "The cluster upgrade requires no downtime.",
+      "conflict": null
+    },
+    {
+      "claim": "Retries are enabled by default for idempotent requests.",
+      "evidence": "Retries are turned on by default for idempotent requests.",
+      "conflict": null
+    },
+    {
+      "claim": "The health check always returns the cached status.",
+      "evidence": "The health check returns the cached status.",
+      "conflict": null
+    },
+    {
+      "claim": "Whether or not the cache is warm, the gateway answers health checks.",
+      "evidence": "The gateway answers health checks whether the cache is warm or cold.",
+      "conflict": null
+    },
+    {
+      "claim": "The database reduces CPU usage.",
+      "evidence": "The database reduces memory consumption by 30%, but it does not reduce CPU usage.",
+      "conflict": "negation",
+      "claimWord": "",
+      "evidenceWord": "not"
+    }
+  ]
+}

@@ -86,3 +86,13 @@ Numbers D-125, D-129, D-133, D-135–D-137, D-186 and D-187 have no entry (taken
   `list_backups`, `get_backup`.
 - `docs/BACKUPS.md`, `docs/seo/MCP.md`, user guide, the `cms:write` scope's description.
 - Tests: `tests/drain.test.ts`, `tests/mcp-backups-callbacks.test.ts`, `seo-agent/tests/test_mcp.py`.
+
+## Evidence that says the opposite contradicts a claim (D-376, 2026-12-16)
+
+- `src/lib/editorial/quality/polarity.ts` (new), `claims.ts`, `checks.ts`, `service.ts`, `facts.ts`: polarity
+  contradictions, high-confidence blocking, `polarity` tally, `claim_polarity_conflict` log line.
+- `seo-agent/app/research_evidence.py`, `flows/content_research.py`, `flows/draft_topic.py`: support status
+  `contradicted` with the conflict recorded.
+- `src/lib/editorial/research-vocabulary.ts`, `research-evidence.ts`, `ResearchEvidence.tsx`, user guide.
+- Tests: `tests/quality-claims.test.ts`, `seo-agent/tests/test_claim_polarity.py`, fixture
+  `seo-agent/tests/fixtures/claim_polarity.json`.
