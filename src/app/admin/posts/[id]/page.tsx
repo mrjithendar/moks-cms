@@ -6,6 +6,7 @@ import { actorOf } from "@/lib/admin";
 import { getCategories } from "@/lib/categories";
 import { outputBlocksForPost } from "@/lib/editorial/output-actions";
 import { qualitySummaryForPost } from "@/lib/editorial/quality/report";
+import { maintenanceForPost } from "@/lib/editorial/maintenance";
 import { reverifyForPost } from "@/lib/editorial/reverify";
 import { generationOptions } from "@/lib/media-gen/options";
 import { rowToForm } from "@/lib/post-form";
@@ -15,6 +16,7 @@ import { crewNotesForPost, handOffForPost } from "@/lib/seo-intel/handoff";
 import { requireRole } from "@/lib/session";
 import { PostEditor } from "../PostEditor";
 import { CrewNotes } from "./CrewNotes";
+import { MaintenancePanel } from "./MaintenancePanel";
 import { OutputBlocks } from "./OutputBlocks";
 import { QualitySummary } from "./QualitySummary";
 import { ReverifyPanel } from "./ReverifyPanel";
@@ -33,7 +35,7 @@ export default async function EditPostPage({ params }: { params: Promise<{ id: s
   });
   if (row.deletedAt) notFound();
   const db = await getDb();
-  const [categories, imageGeneration, autosave, [author], notes, outputs, reverify, quality] = await Promise.all([
+  const [categories, imageGeneration, autosave, [author], notes, outputs, reverify, quality, maintenance] = await Promise.all([
     getCategories(),
     generationOptions(),
     getAutosave(actor, "post", id),
@@ -45,7 +47,10 @@ export default async function EditPostPage({ params }: { params: Promise<{ id: s
     row.status === "published" && user.role === "admin" ? reverifyForPost(id) : null,
     // Phase 11 (D-355): the latest quality check, its critical failures and blocking claims; not for live posts.
     row.status === "published" ? null : qualitySummaryForPost(id).catch(() => null),
+    // D-356: a live article's content maintenance (dependencies, signals, tested corrections); admins only.
+    row.status === "published" && user.role === "admin" ? maintenanceForPost(id) : null,
   ]);
+  const showMaintenance = row.status === "published" && user.role === "admin";
   return (
     <>
       {user.role === "admin" && (
@@ -55,10 +60,11 @@ export default async function EditPostPage({ params }: { params: Promise<{ id: s
       )}
       <PostEditor
         notes={
-          (notes && (notes.incomplete || notes.flags.length > 0)) || reverify || outputs || quality ? (
+          (notes && (notes.incomplete || notes.flags.length > 0)) || reverify || outputs || quality || showMaintenance ? (
             <>
               {quality && <QualitySummary summary={quality} />}
               {notes && (notes.incomplete || notes.flags.length > 0) && <CrewNotes postId={row.id} notes={notes} canResolve={user.role === "admin"} />}
+              {showMaintenance && <MaintenancePanel postId={row.id} view={maintenance} />}
               {reverify && <ReverifyPanel postId={row.id} status={reverify} />}
               {outputs && <OutputBlocks postId={row.id} version={row.version} blocks={outputs} />}
             </>

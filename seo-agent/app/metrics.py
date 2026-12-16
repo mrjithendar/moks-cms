@@ -32,6 +32,7 @@ FLOWS = {
     "keywords_refresh_flow",
     "outcomes_flow",
     "retention_flow",
+    "content_maintenance_flow",
     "drafts_digest_flow",
     "auto_links_flow",
     "link_check_flow",

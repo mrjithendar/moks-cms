@@ -22,14 +22,14 @@ Blocked.
 builds images, publishes and rolls out to the k3s cluster (jobs `publish` and `rollout`). Production checks: the
 read-only MCP tools (`list_flow_runs`, `get_flow_run`, `get_llm_usage`, `get_settings`).
 
-Last updated: 2026-12-16 02:35 UTC.
+Last updated: 2026-12-16 02:50 UTC.
 
 ## Summary
 
 | Phase | Name | Status | PRs |
 | --- | --- | --- | --- |
 | 01 | Editorial architecture audit | CI verified | #570 |
-| 02 | Editorial workflow reliability | In progress | #574, #577, #578, #581, #585, #588, #589, #591, #593, #596, #612 |
+| 02 | Editorial workflow reliability | Deployed | #574, #577, #578, #581, #585, #588, #589, #591, #593, #596, #612 |
 | 03 | Unified editorial calendar | Deployed | #580 |
 | 04 | Intelligent topic discovery | In progress | #575, #579 |
 | 05 | Topic validation and ranking | Deployed | #582, #592, #603 |
@@ -39,7 +39,7 @@ Last updated: 2026-12-16 02:35 UTC.
 | 09 | Content-aware visual generation | In progress | #586 |
 | 10 | Engineering Lab verification | Not started | None |
 | 11 | Content quality and factual accuracy | In progress | #598 |
-| 12 | Enterprise publishing governance | Not started | None |
+| 12 | Enterprise publishing governance | In progress | #605 |
 | 13 | Self-maintaining technical content | Not started | None |
 | 14 | SEO intelligence and continuous improvement | Not started | None |
 | 15 | Enterprise production readiness | Not started | None |
@@ -71,7 +71,7 @@ Last updated: 2026-12-16 02:35 UTC.
 ## Phase 02: Editorial workflow reliability
 
 - **Phase name:** Editorial workflow reliability
-- **Status:** In progress
+- **Status:** Deployed (every Phase 02 PR rolled out; automatic retries kept off on the owner's call)
 - **Original requirements:** Revalidate and fix twelve reported workflow faults (approval and edit races, banned
   approvers, lost claim answers, after-publish work, forced refresh, discovery cursor, unscheduled valid topics, stuck
   and duplicate workflows, shared DataForSEO budget, state transitions), with deterministic regression tests; then
@@ -109,7 +109,7 @@ Last updated: 2026-12-16 02:35 UTC.
   - G-RUN-3: stuck items are notified, never recovered automatically. The 2026-12-18 item at `research_failed`
     needs a new research run, which spends model budget; not rerun, on the owner's call (2026-12-16).
 - **Related PR numbers:** #574, #577, #578, #581, #585, #588, #589, #591, #593, #596, #612
-- **Commit SHA:** 043be1b7 (#574), 320d92bc (#577), a0d3d47a (#578), 3c691039 (#581), 4ffec5ef (#585), 03a0ff2d (#588), 3d047271 (#589), cb3c0d67 (#591), 0f2e3455 (#593), 5b8f0a00 (#596)
+- **Commit SHA:** 043be1b7 (#574), 320d92bc (#577), a0d3d47a (#578), 3c691039 (#581), 4ffec5ef (#585), 03a0ff2d (#588), 3d047271 (#589), cb3c0d67 (#591), 0f2e3455 (#593), 5b8f0a00 (#596), 001fae32 (#612)
 - **Tests executed:** #574: vitest full suite (3120 passed; 2 failures in `tests/admin-nav.test.tsx` that failed on
   master too and passed after rebase), `tsc`, eslint, `docs:check`, `next build`; seo-agent ruff, mypy, pytest (1809
   passed, 25 skipped, 1 failed: the Lab tool-cache test, fixed in #577). #577: the Lab test file, 52 passed with and
@@ -120,13 +120,14 @@ Last updated: 2026-12-16 02:35 UTC.
   Postgres-backed tests run only in CI (no pgvector locally).
 - **CI status:** #574 passed (run 49580757308). #577 passed (run 49632900316). #578 passed (runs 49632975858 and
   49632975987 on the PR). #581 passed. #585 passed (runs 49639936989, 49639936979 on the PR). #588 passed on the PR. #589 passed on the PR (test 1-4, seo-agent, check, website images). #591 passed on the PR
-  (run 49688065241). #593 passed on the PR. #596 passed on the PR.
+  (run 49688065241). #593 passed on the PR. #596 passed on the PR. #612 passed on the PR (run 49699683925).
 - **Deployment status:** #574 deployed (run 49580757308: `publish` and `rollout` succeeded). #577 changed only a
   test: nothing to deploy. #578 deployed (run 49634604797: `publish` and `rollout` succeeded, rollout finished
   20:14 UTC). #585 deployed (run 49640966612: `publish` and `rollout` succeeded, rollout finished 20:42 UTC). #588 deployed (run 49645583181, rollout
   finished 21:07 UTC). #589 deployed (run 49687849575: `publish` and `rollout` succeeded, rollout finished
   2026-12-16 01:08 UTC). #591 deployed (run 49690137706, rollout finished 01:18 UTC). #593 deployed
-  (run 49691715216, rollout finished 01:24 UTC). #596 deployed (run 49692731012, rollout finished 01:29 UTC).
+  (run 49691715216, rollout finished 01:24 UTC). #596 deployed (run 49692731012, rollout finished 01:29 UTC). #612 deployed (run 49700512047, rollout finished
+  02:30 UTC).
 - **Production verification:** Not done beyond the rollouts. On 2026-12-15 around 19:55 UTC `list_flow_runs` showed
   no run in `queued`; at 20:20 UTC no run had started on the #578 build yet. #585: no alert email had reached the owner's Gmail by
   20:50 UTC, and no email from the site (weekly SEO reports included) reached it in the previous 60 days, so the
@@ -502,37 +503,59 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 ## Phase 12: Enterprise publishing governance
 
 - **Phase name:** Enterprise publishing governance
-- **Status:** Not started
+- **Status:** In progress
 - **Original requirements:** Governed publishing: Git-source items need approval unless a person with publish rights
   pushed them (Phase 01 row 2, P0, G-SEC-1); publish requests approve a content hash; one publication system for
   calendar and optimization drafts (rows 24 and 25).
-- **Completed requirements:** None
-- **Outstanding requirements:** All.
-- **Related PR numbers:** None
-- **Commit SHA:** None
-- **Tests executed:** None
-- **CI status:** None
-- **Deployment status:** None
+- **Completed requirements:** G-SEC-1 (row 2): a Git push skips the approval only with an admin's `posts:write` key,
+  set again on every push. Row 24 (G-QC-4): a queued publish request is bound to the post's text hash, checked by the
+  tick and again inside the publishing transaction. Append-only publication audit (`seo_publication_audit`, migration
+  0104) with revision and content hash, written in the same transaction as approvals and publications. Governance
+  status (ten statuses) derived from the existing lifecycle and returned by the publication API. A personal-data
+  erasure may only replace who acted in those records. D-354.
+  Required citations and Lab evidence come through Phase 11's critical blockers (D-355) in `publicationEligibility`,
+  which every calendar publishing path uses.
+- **Outstanding requirements:** Row 25 (optimization drafts still publish through `seo-intel/publish.ts`); sitemap,
+  internal-link and promotion checks after publication; one governed rollback action (today: restore a revision in
+  the editor, approve, publish).
+- **Related PR numbers:** #605
+- **Commit SHA:** Pending
+- **Tests executed:** Full local run: 274 files, 3242 passed, 1 skipped (`tests/publishing-governance.test.ts` 18,
+  `tests/privacy.test.ts` erasure with publishing records); typecheck clean; lint 0 errors; `npm run build` passes.
+- **CI status:** Pending
+- **Deployment status:** Not deployed
 - **Production verification:** None
-- **Remaining risks:** G-SEC-1 is still open: an API key with only `posts:draft` can create an auto-scheduled
-  Git-source item.
+- **Remaining risks:** Existing Git items without a confirmable `posts:write` push now need one approval; scheduled
+  ones wait at their time instead of publishing.
 - **Owner decisions required:** None recorded
 
 ## Phase 13: Self-maintaining technical content
 
 - **Phase name:** Self-maintaining technical content
-- **Status:** Not started
+- **Status:** In review
 - **Original requirements:** Content that keeps itself current; consolidate the five RAG indexing paths; remove the
   dead news crew, its admin skills and dead inputs (Phase 01 rows 26 and 27).
-- **Completed requirements:** None
-- **Outstanding requirements:** All.
-- **Related PR numbers:** None
-- **Commit SHA:** None
-- **Tests executed:** None
-- **CI status:** None
-- **Deployment status:** None
+- **Completed requirements:** Dependency inventory per published article (technologies, versions, docs, commands,
+  Kubernetes APIs); detection of outdated versions, deprecated or removed APIs, moved docs, broken references, new
+  GitHub releases, obsolete config, failed commands, changed output, overdue verification and search decline; eight
+  statuses; on a dependency change: affected articles, relevance, isolated lab re-verification against the golden
+  outputs, impact record, a mechanical correction tested in the lab first and submitted for editorial review (never
+  applied to a live post without approval; human edits set a stale correction aside); shown in the post editor, the
+  Calendar's Details and Needs attention, and to readers (tested versions, last verification); minimal audit records
+  (D-356, migration 0105).
+- **Outstanding requirements:** Consolidate the five RAG indexing paths (Phase 01 row 26); remove the dead news crew,
+  its admin skills and dead inputs (row 27). Refresh of search-decline and best-practice findings is recommended only;
+  no model writes it.
+- **Related PR numbers:** Pending
+- **Commit SHA:** Pending
+- **Tests executed:** tests/editorial-maintenance.test.ts (pass, break after a simulated dependency change, correction,
+  pass again), tests/migration-0105.test.ts, the full vitest suite, typecheck, lint, build.
+- **CI status:** Pending
+- **Deployment status:** Not deployed
 - **Production verification:** None
-- **Remaining risks:** None recorded
+- **Remaining risks:** Registry lookups depend on the release registries' availability (failures are skipped and
+  retried after 20 hours). Only mechanical fixes (pinned versions, removed Kubernetes APIs, docker-compose) are
+  proposed automatically.
 - **Owner decisions required:** None recorded
 
 ## Phase 14: SEO intelligence and continuous improvement

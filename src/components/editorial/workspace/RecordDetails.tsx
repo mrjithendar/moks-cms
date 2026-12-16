@@ -23,12 +23,14 @@ import { buttonClass } from "@/components/ui/form";
 import { readTopics, type TopicRow } from "@/lib/editorial/topic-lifecycle";
 import { reverifyForPost, type ReverifyStatus } from "@/lib/editorial/reverify";
 import { ReverifyPanel } from "@/app/admin/posts/[id]/ReverifyPanel";
+import { MaintenancePanel } from "@/app/admin/posts/[id]/MaintenancePanel";
+import { maintenanceForPost, type MaintenanceView } from "@/lib/editorial/maintenance";
 import { rowDetailRecords, summarizeStages, type StageSummary, type WorkspaceRow } from "@/lib/editorial/workspace";
 
 /**
  * Calendar → a row's details (D-306), loaded only for the row a person opened (`?open=`). Since Phase 03 (D-342) the
  * parts follow the owner's order and names, each shown only when it has something to show: Discovery evidence,
- * validation and ranking (the topic), Research, Brief and SEO, Drafts and images (the pipeline), Lab verification,
+ * validation and ranking (the topic), Research, Brief and SEO, Drafts and images (the pipeline), Content maintenance (D-356), Lab verification,
  * Quality checks and approval, Publishing and performance, and Execution history (the recorded flow runs and pipeline
  * states). Every action is the one the item already had (CalendarActions, the topic's own buttons), so approval,
  * quality and concurrency checks stay where they were.
@@ -242,7 +244,7 @@ function pendingNote(i: CalendarItem): string | null {
 }
 
 type Option = { slug: string; label: string };
-type CalendarData = { item: CalendarItem; pipeline: PipelineRow | null; quality: QualityReport | null; reverify: ReverifyStatus | null; categories: Option[]; owners: { id: string; name: string }[]; linkablePosts: LinkablePostOption[]; published: { id: string; title: string; path: string | null }[] };
+type CalendarData = { item: CalendarItem; pipeline: PipelineRow | null; quality: QualityReport | null; reverify: ReverifyStatus | null; maintenance: MaintenanceView | null; categories: Option[]; owners: { id: string; name: string }[]; linkablePosts: LinkablePostOption[]; published: { id: string; title: string; path: string | null }[] };
 
 function CalendarRecord({ data, tz, today, topicPart }: { data: CalendarData; tz: string; today: string; topicPart: ReactNode }) {
   const { item, categories, owners, linkablePosts, published } = data;
@@ -328,6 +330,11 @@ function CalendarRecord({ data, tz, today, topicPart }: { data: CalendarData; tz
         </Part>
       )}
       {data.pipeline && <PipelinePart r={data.pipeline} tz={tz} />}
+      {item.postId && item.phase === "published" && (
+        <Part title="Content maintenance" open={!!data.maintenance && !["current", "verification_due"].includes(data.maintenance.status)}>
+          <MaintenancePanel postId={item.postId} view={data.maintenance} />
+        </Part>
+      )}
       {data.reverify && item.postId && (
         <Part title="Lab verification" open={data.reverify.verdict === "broken"}>
           <ReverifyPanel postId={item.postId} status={data.reverify} />
@@ -393,7 +400,9 @@ export async function loadRecordDetails(row: WorkspaceRow): Promise<RecordDetail
         : null;
     // Lab verification (D-291): a published post's weekly re-run of its lab-verified commands, where it has any.
     const reverify = item.postId && item.phase === "published" ? await reverifyForPost(item.postId, db).catch(() => null) : null;
-    calendar = { item, pipeline, quality, reverify, categories, owners, linkablePosts, published };
+    // Content maintenance (D-356): the published article's dependencies, signals and tested corrections.
+    const maintenance = item.postId && item.phase === "published" ? await maintenanceForPost(item.postId, db).catch(() => null) : null;
+    calendar = { item, pipeline, quality, reverify, maintenance, categories, owners, linkablePosts, published };
   }
   return { calendar, topic, categories, stages: summarizeStages(records.runs, records.events) };
 }

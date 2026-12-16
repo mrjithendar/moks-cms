@@ -380,7 +380,8 @@ def test_every_seo_job_is_a_schedulable_flow_with_words() -> None:
     from app.flows import CRON_FLOWS, FLOW_INFO, SPECS
     from app.flows.jobs import JOB_WORDS
 
-    assert len(JOB_FLOW_CLASSES) == 14
+    assert len(JOB_FLOW_CLASSES) == 15
+    assert JOB_FLOW_CLASSES["content_maintenance_flow"][1] == "content_maintenance"  # D-356
     for name, (_cls, job) in JOB_FLOW_CLASSES.items():
         assert name in SPECS and name in CRON_FLOWS and name in metrics.FLOWS, name
         assert FLOW_INFO[name]["label"] and FLOW_INFO[name]["description"], name
