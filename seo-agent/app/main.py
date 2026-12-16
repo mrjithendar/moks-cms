@@ -183,6 +183,9 @@ class LabRunBody(BaseModel):
     cluster: Literal["", "vcluster"] = ""  # D-302: the writer's cluster="vcluster" / lab:cluster=vcluster
     # Phase 15 review: the article's own code when `command` wraps it in a script; the attestation names it.
     attest: str = Field(default="", max_length=LAB_COMMAND_MAX)
+    # KAN-182: the article and draft revision the run is for; the attestation binds them (a copied record fails).
+    article_id: str = Field(default="", max_length=80)
+    revision_id: str = Field(default="", max_length=80)
 
 
 class LabResearchBody(BaseModel):
@@ -991,7 +994,7 @@ def create_app(container: Container | None = None) -> FastAPI:
 
             att = attest_run(
                 attestation_key(c.settings.agent_token), mode=body.mode, command=body.command, attest=body.attest, result=result,
-                at=datetime.now(UTC).isoformat(timespec="seconds"),
+                at=datetime.now(UTC).isoformat(timespec="seconds"), subject={"article_id": body.article_id, "revision_id": body.revision_id},
             )
             if att is not None:
                 result = {**result, "attestation": att}
