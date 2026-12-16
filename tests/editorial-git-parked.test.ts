@@ -83,13 +83,30 @@ describe("a draft from the repository without a calendar item", () => {
     expect(await gitRows()).toContain(p.id);
   });
 
-  it("is left alone by a push that changes nothing", async () => {
+  it("is parked as a Git article by a push that changes nothing, with nothing written or started (D-371)", async () => {
     const p = await plainDraft("same-draft");
     const out = await pushPostFile(AUTH, "blog", "same-draft", mdx("same-draft"));
+    expect(out).toMatchObject({ action: "unchanged", calendar: { state: "calendar_created" } });
+    expect(kickoffs).toEqual([]);
+    const [it1] = await itemsOf(p.id);
+    expect(it1).toMatchObject({ id: out.calendar!.id, pipeline_state: "calendar_created", brief: expect.objectContaining({ source: "git", git_parked: "unchanged_push" }) });
+    const [after] = await db.select().from(schema.post).where(sql`id = ${p.id}`);
+    expect(after!.version).toBe(p.version);
+    // The same push again answers with the same item and adds nothing.
+    const again = await pushPostFile(AUTH, "blog", "same-draft", mdx("same-draft"));
+    expect(again).toMatchObject({ action: "unchanged", calendar: { id: out.calendar!.id } });
+    expect(await itemsOf(p.id)).toHaveLength(1);
+    expect(kickoffs).toEqual([]);
+  });
+
+  it("is not parked by an unchanged push when it belongs to another calendar item", async () => {
+    const p = await plainDraft("crew-same");
+    const id = await cal.createItemWithMeta({ title: "Crew draft" }, { fingerprint: "crew:3", source: "discovery" }, db);
+    await db.execute(sql`update seo_editorial_calendar set post_id = ${p.id} where id = ${id}`);
+    const out = await pushPostFile(AUTH, "blog", "crew-same", mdx("crew-same"));
     expect(out.action).toBe("unchanged");
     expect(out.calendar).toBeUndefined();
-    expect(kickoffs).toEqual([]);
-    expect(await itemsOf(p.id)).toEqual([]);
+    expect((await itemsOf(p.id)).map((i) => i.id)).toEqual([id]);
   });
 
   it("keeps its own calendar item when it is a crew draft: the push only updates the post", async () => {
@@ -100,6 +117,43 @@ describe("a draft from the repository without a calendar item", () => {
     expect(out.action).toBe("updated");
     expect(out.calendar).toBeUndefined();
     expect((await itemsOf(p.id)).map((i) => i.id)).toEqual([id]);
+    expect(kickoffs).toEqual([]);
+  });
+});
+
+describe("a create-mode push of a draft with no calendar item (D-369)", () => {
+  it("parks it as a Git item without changing the post or spending anything", async () => {
+    const p = await plainDraft("api-draft");
+    const out = await pushPostFile(AUTH, "blog", "api-draft", mdx("api-draft", BODY.replace("quietly", "silently")), { createOnly: true });
+    expect(out).toMatchObject({ action: "exists", id: p.id, calendar: { state: "calendar_created" } });
+    const [it1] = await itemsOf(p.id);
+    expect(it1).toMatchObject({ id: out.calendar!.id, pipeline_state: "calendar_created", status: "in_review", brief: expect.objectContaining({ source: "git", git_parked: "create_push" }) });
+    expect(await gitRows()).toContain(p.id);
+    expect(kickoffs).toEqual([]);
+    // The post is as it was: create mode never changes an existing post.
+    const [after] = await db.select().from(schema.post).where(sql`id = ${p.id}`);
+    expect(after!.version).toBe(p.version);
+    expect(after!.body).toBe(p.body);
+    // A second run adds nothing and answers with the same item.
+    const again = await pushPostFile(AUTH, "blog", "api-draft", mdx("api-draft"), { createOnly: true });
+    expect(again).toMatchObject({ action: "exists" });
+    expect(again.calendar).toBeUndefined();
+    expect(await itemsOf(p.id)).toHaveLength(1);
+  });
+
+  it("leaves a draft that already has a calendar item, and a published post, as they are", async () => {
+    const p = await plainDraft("crew-api-draft");
+    const id = await cal.createItemWithMeta({ title: "Crew draft" }, { fingerprint: "crew:2", source: "discovery" }, db);
+    await db.execute(sql`update seo_editorial_calendar set post_id = ${p.id} where id = ${id}`);
+    expect((await pushPostFile(AUTH, "blog", "crew-api-draft", mdx("crew-api-draft"), { createOnly: true })).calendar).toBeUndefined();
+    expect((await itemsOf(p.id)).map((i) => i.id)).toEqual([id]);
+
+    const live = await plainDraft("live-post");
+    await db.execute(sql`update post set status = 'published', published_at = now() where id = ${live.id}`);
+    const out = await pushPostFile(AUTH, "blog", "live-post", mdx("live-post"), { createOnly: true });
+    expect(out).toMatchObject({ action: "exists" });
+    expect(out.calendar).toBeUndefined();
+    expect(await itemsOf(live.id)).toEqual([]);
     expect(kickoffs).toEqual([]);
   });
 });

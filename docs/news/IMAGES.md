@@ -33,7 +33,7 @@ budget uses them for its checks. The image budget (per content flow and global, 
 9. **Alt text**: a vision model looks at the **final** 1200×630 image (not the prompt) and writes 80–125 characters
    describing what is visible; outside that range the reviewer is warned. "Decorative" verdicts are recorded (N-14).
 
-In review: **Regenerate** (optional prompt tweak), **Use template cover**, pick an earlier stored cover, edit the alt text.
+In review: pick an earlier stored cover and edit the alt text. **Regenerate** and **Use template cover** were removed in D-367: nothing wrote their result back to the news draft once the News Desk crew was gone (D-365).
 Each regeneration is a `news_image_flow` run with its own cost.
 
 ## Safety rules (never depict)

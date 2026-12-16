@@ -117,25 +117,16 @@ describe("the list", () => {
     const pub = await onCalendar(ids[6]!, "Karpenter consolidation settings", "published", { post: true });
     await set(ids[7]!, { status: "deleted" });
 
-    const all = await life.listTopics();
-    expect(all.total).toBe(7); // the deleted one is hidden everywhere
-    const { all: total, ...byFilter } = all.counts;
-    expect(total).toBe(7);
-    expect(Object.values(byFilter).reduce((a, b) => a + b, 0)).toBe(total);
-    expect(byFilter).toMatchObject({ not_validated: 1, valid: 1, invalid: 1, held: 1, scheduled: 1, review: 1, published: 1 });
+    const all = await life.readTopics();
+    expect(all.rows).toHaveLength(7); // the deleted one is hidden everywhere
+    const byFilter: Record<string, number> = {};
+    for (const r of all.rows) byFilter[r.filter] = (byFilter[r.filter] ?? 0) + 1;
+    expect(byFilter).toEqual({ not_validated: 1, valid: 1, invalid: 1, held: 1, scheduled: 1, review: 1, published: 1 });
     const stageOf = (id: string) => all.rows.find((r) => r.id === id)?.stage;
     expect([ids[0], ids[4], ids[5], ids[6]].map((id) => stageOf(id!))).toEqual(["not_validated", "drafting", "review", "published"]);
     expect(all.rows.find((r) => r.id === ids[6])!.calendar).toMatchObject({ id: pub.itemId, postId: pub.postId });
 
-    expect((await life.listTopics({ status: "review" })).rows.map((r) => r.id)).toEqual([ids[5]]);
-    expect((await life.listTopics({ q: "terraform" })).rows.map((r) => r.id)).toEqual([ids[1]]);
-    const news = await life.listTopics({ source: "news" });
-    expect(news.rows.every((r) => r.sources.some((s) => s.kind === "news"))).toBe(true);
-    expect(news.counts.all).toBe(news.total);
-    const paged = await life.listTopics({ pageSize: 3, page: 3 });
-    expect(paged).toMatchObject({ page: 3, pages: 3, total: 7 });
-    expect(paged.rows).toHaveLength(1);
-    expect((await life.listTopics({ pageSize: 3, page: 99 })).page).toBe(3);
+    expect(all.rows.filter((r) => r.filter === "review").map((r) => r.id)).toEqual([ids[5]]);
   });
 });
 
@@ -149,8 +140,7 @@ describe("delete and archive", () => {
     const [c] = rowsOf<{ status: string; trashed: boolean }>(await db.execute(sql`select status, trashed_at is not null as trashed from seo_editorial_calendar where id = ${itemId}`));
     expect(c).toMatchObject({ status: "dropped", trashed: true });
     expect((await db.select().from(schema.post).where(eq(schema.post.id, postId!)))[0]!.deletedAt).toEqual(expect.any(Date));
-    expect((await life.listTopics()).total).toBe(0); // All leaves the trash out
-    expect((await life.listTopics({ status: "trash" })).rows.map((x) => x.id)).toEqual([id]);
+    expect((await life.readTopics()).rows.map((x) => [x.id, x.filter])).toEqual([[id, "trash"]]); // under Trash only
     // Found again by the next discovery run: it stays in the trash.
     const again = await discovery.saveCandidates({ runId: "disc-2", candidates: [{ title: TITLES[0]!, summary: "Again", keywords: [], timeSensitive: false, sources: [{ kind: "news", ref: "c0-again", url: "https://example.org/again" }], signals: {} }] });
     expect(again.createdIds).toEqual([]);
@@ -166,9 +156,9 @@ describe("delete and archive", () => {
     expect(await topicStatus(plain!)).toBe("trashed");
     const { postId } = await onCalendar(published!, TITLES[1]!, "published", { post: true });
     await life.archiveTopic(published!, true, admin);
-    expect((await life.listTopics({ status: "archived" })).rows.map((r) => r.id)).toEqual([published]);
+    expect((await life.readTopics()).rows.filter((r) => r.filter === "archived").map((r) => r.id)).toEqual([published]);
     await life.archiveTopic(published!, false, admin);
-    expect((await life.listTopics({ status: "published" })).rows.map((r) => r.id)).toEqual([published]);
+    expect((await life.readTopics()).rows.filter((r) => r.filter === "published").map((r) => r.id)).toEqual([published]);
     expect(await life.deleteTopic(published!, admin)).toMatchObject({ deleted: true, postId });
     expect(await topicStatus(published!)).toBe("trashed");
     expect((await db.select().from(schema.post).where(eq(schema.post.id, postId!)))[0]!.deletedAt).toEqual(expect.any(Date));

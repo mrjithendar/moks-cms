@@ -84,28 +84,26 @@ describe("the menu", () => {
 describe("crew job settings (setting row news)", () => {
   // What the news settings page edited before it was removed; `enabled` is the switch on the Jobs page.
   const EDITED = ["image_daily_usd", "image_monthly_usd", "max_drafts_per_day", "draft_concurrency", "image_provider", "writer_model", "fast_model", "vision_model", "classifier_threshold", "ranker_min_feedback", "paywalled_hosts", "primary_source_hosts", "log_retention_days", "item_retention_days", "max_items_per_source"];
-  const QUALITY = ["max_ngram_overlap", "max_shared_run_words", "max_paragraph_cosine", "max_quote_words", "min_analysis_share", "readability_min", "readability_max", "title_max", "max_internal_links"];
   const fields = Object.values(JOB_SETTING_GROUPS).flatMap((g) => g.fields);
 
-  it("every value the old page edited has exactly one home", () => {
-    const top = fields.filter((f) => !(f.kind === "number" && f.quality)).map((f) => f.key);
-    const quality = fields.filter((f) => f.kind === "number" && f.quality).map((f) => f.key);
-    expect([...top].sort()).toEqual([...EDITED].sort());
-    expect([...quality].sort()).toEqual([...QUALITY].sort());
+  it("every value the old page edited has exactly one home; the retired quality gates have none (D-367)", () => {
+    expect(fields.map((f) => f.key).sort()).toEqual([...EDITED].sort());
+    expect(Object.keys(JOB_SETTING_GROUPS)).not.toContain("quality");
   });
 
   it("names only fields the row has", () => {
     const row = Object.keys(newsSettingsSchema.shape);
-    const q = Object.keys(qualitySchema.shape);
-    for (const f of fields) expect(f.kind === "number" && f.quality ? q : row, f.key).toContain(f.key);
+    for (const f of fields) expect(row, f.key).toContain(f.key);
   });
 
   it("a group saves only its own part of the row", () => {
     const row = newsSettingsSchema.parse({});
     expect(Object.keys(groupValues(JOB_SETTING_GROUPS.limits, row)).sort()).toEqual(["draft_concurrency", "image_daily_usd", "image_monthly_usd", "max_drafts_per_day"]);
-    const quality = groupValues(JOB_SETTING_GROUPS.quality, row);
-    expect(Object.keys(quality)).toEqual(["quality"]);
-    expect(Object.keys(quality.quality as object).sort()).toEqual([...QUALITY].sort());
     expect(newsSettingsSchema.safeParse({ ...row, ...groupValues(JOB_SETTING_GROUPS.fetching, row) }).success).toBe(true);
+  });
+
+  it("a row saved with quality gates still parses and keeps them (D-367)", () => {
+    const stored = { quality: { ...qualitySchema.parse({}), title_max: 70 } };
+    expect(newsSettingsSchema.parse(stored).quality.title_max).toBe(70);
   });
 });

@@ -25,26 +25,12 @@ type Config = Record<string, unknown> & {
   image: { enabled: boolean; provider: string | null; variants: number | null };
   output?: "news" | "article";
   intake?: ("sources" | "ideas")[];
-  quality?: Record<string, number>;
+  quality?: Record<string, number>; // kept as stored and saved back unchanged; no longer edited or read (D-367)
 };
 export type JobForm = { name: string; description: string; enabled: boolean; cron: string; timezone: string; mode: string; writing_profile_key: string; image_profile_key: string; review_priority: number; config: Config };
 type Version = { version: number; diff: { path: string; before: unknown; after: unknown }[]; note: string | null; created_by: string | null; created_at: string };
 type Opt = { value: string; label: string };
 
-/** The quality gates a content flow may set for itself (lib/news/schema.ts qualitySchema); empty = the shared value. */
-const QUALITY_FIELDS: [key: string, label: string, step: number][] = [
-  ["max_ngram_overlap", "Max 8-gram overlap per paragraph", 0.01],
-  ["max_shared_run_words", "Max verbatim run (words)", 1],
-  ["max_paragraph_cosine", "Max paragraph similarity (cosine)", 0.01],
-  ["max_quote_words", "Max quote length (words)", 1],
-  ["min_analysis_share", "Min share of original analysis", 0.01],
-  ["readability_min", "Readability min (Flesch)", 1],
-  ["readability_max", "Readability max (Flesch)", 1],
-  ["title_max", "Title max (characters)", 1],
-  ["meta_min", "Meta description min (characters)", 1],
-  ["meta_max", "Meta description max (characters)", 1],
-  ["max_internal_links", "Max internal links", 1],
-];
 const FEATURES = ["credibility", "source_count", "burst", "recency", "topic_match", "audience", "novelty", "severity", "keyword_overlap"];
 const AGENTS = ["researcher", "analyst", "writer", "fact_checker", "seo_editor", "art_director"];
 const list = (s: string) => s.split(/[\n,]/).map((x) => x.trim()).filter(Boolean);
@@ -260,32 +246,6 @@ export function JobEditor({ id, initial, versions, sources, topics, categories, 
                 {num("Expiry notice after (days, 0 = never)", Number(c.expiry_days ?? 0), (n) => setC("expiry_days", n > 0 ? n : null), { min: 0, max: 3650 })}
               </div>
               <Field label="Publishing slots (HH:MM, flow time zone)" hint="“Schedule” in review offers the next of these."><Input value={c.publishing_slots.join(", ")} onChange={(e) => setC("publishing_slots", list(e.target.value))} /></Field>
-            </>
-          </JobSection>
-          <JobSection title="Quality">
-            <>
-              <p className="text-sm text-fg-muted">Every draft this flow writes is checked against these before it reaches the review queue. Leave a field empty to use the shared value (Editorial → Settings → AI &amp; drafts → Quality gates).</p>
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {QUALITY_FIELDS.map(([k, label, step]) => {
-                  const q = c.quality ?? {};
-                  return (
-                    <Field key={k} label={label} hint={q[k] === undefined ? "Shared value" : "This flow's own value"}>
-                      <Input
-                        type="number"
-                        step={step}
-                        value={q[k] ?? ""}
-                        placeholder="shared"
-                        onChange={(e) => {
-                          const next = { ...q };
-                          if (e.target.value === "") delete next[k];
-                          else next[k] = Number(e.target.value);
-                          setC("quality", next);
-                        }}
-                      />
-                    </Field>
-                  );
-                })}
-              </div>
             </>
           </JobSection>
           <JobSection title="Budget">

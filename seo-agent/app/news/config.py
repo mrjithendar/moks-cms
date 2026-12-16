@@ -100,8 +100,8 @@ class JobConfig(BaseModel):
     # (collection news, NewsArticle) or a blog article (collection blog, Article). `intake`: where its candidates come
     # from: the content sources (ingest → dedupe → rank, drafted by the News Desk crew) and/or the content ideas
     # (Promotion's ideas with an audience; the web app puts the best matching ones on the editorial calendar and the
-    # Editorial crew writes them). `quality`: this job's own quality-gate values, by field; a field left out uses the
-    # shared value (Editorial → Settings → Research & writing → AI & drafts → Quality gates). Rows saved before keep news from sources.
+    # Editorial crew writes them). Rows saved before keep news from sources. `quality`: retired (D-367): the job's own
+    # quality-gate values for the removed News Desk crew (D-365). Still accepted and checked so stored jobs parse; never read.
     output: Literal["news", "article"] = "news"
     intake: list[Intake] = Field(default_factory=lambda: list[Intake](["sources"]), min_length=1, max_length=2)
     quality: dict[str, float] = Field(default_factory=dict)
@@ -152,10 +152,6 @@ class JobConfig(BaseModel):
         Quality.model_validate(v)  # each value within the gate's own range
         return v
 
-    def effective_quality(self, shared: Quality) -> Quality:
-        """The shared quality gates with this job's own values on top."""
-        return Quality.model_validate({**shared.model_dump(), **self.quality}) if self.quality else shared
-
     def effective_weights(self) -> dict[str, float]:
         w = {**DEFAULT_WEIGHTS, **self.weights}
         total = sum(w.values()) or 1.0
@@ -180,7 +176,8 @@ class Job(BaseModel):
 
 
 class Quality(BaseModel):
-    """Quality-gate thresholds (docs/news/QUALITY_GATES.md). Global, editable on the Settings page."""
+    """Retired (D-367): the news quality-gate thresholds of the removed News Desk crew (docs/news/QUALITY_GATES.md).
+    Kept only to check a stored job's `quality` values; nothing reads them."""
 
     model_config = ConfigDict(extra="forbid")
     ngram: int = Field(default=8, ge=5, le=15)
@@ -229,7 +226,6 @@ class NewsSettings(BaseModel):
     item_retention_days: int = 180
     draft_concurrency: int = 2
     max_items_per_source: int = 50
-    quality: Quality = Field(default_factory=Quality)
     image_prices: dict[str, float] = Field(default_factory=lambda: {"template": 0.0, "litellm": 0.04, "gemini": 0.04, "openai": 0.04})
     paywalled_hosts: list[str] = Field(default_factory=list)  # never fetched (enforced by the web app's fetcher too)
     primary_source_hosts: list[str] = Field(default_factory=list)  # extra hosts the Researcher may fetch

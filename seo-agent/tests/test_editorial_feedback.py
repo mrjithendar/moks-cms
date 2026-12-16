@@ -38,6 +38,14 @@ def test_collects_data_until_every_fold_has_both_outcomes() -> None:
     assert topics.train(same, NO_WEIGHTS, FACTORS)["status"] == "collecting_data"
 
 
+def test_never_learns_from_fewer_than_the_minimum_articles() -> None:
+    # D-368: 40 articles can split into folds with both outcomes, but are still too few to learn a ranking from.
+    r = topics.train(rows(topics.MIN_OUTCOMES - 10), {**NO_WEIGHTS, "freshness": 50}, FACTORS)
+    assert r["status"] == "collecting_data" and "passed" not in r
+    assert r["metrics"]["needed"] == topics.MIN_OUTCOMES and f"of the {topics.MIN_OUTCOMES} a model needs" in r["note"]
+    assert topics.train(rows(topics.MIN_OUTCOMES), {**NO_WEIGHTS, "freshness": 50}, FACTORS)["status"] == "trained"
+
+
 def test_learns_the_factor_that_predicts_clicks_and_beats_weights_that_ignore_it() -> None:
     r = topics.train(rows(120), {**NO_WEIGHTS, "freshness": 50}, FACTORS)
     assert r["status"] == "trained" and r["passed"] is True

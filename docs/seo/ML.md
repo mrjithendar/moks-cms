@@ -5,7 +5,7 @@ Five models that can replace or inform a v1–v4 rule. They run in the seo-agent
 and the web app reads those tables. **No ML runs inside a web request.**
 
 The pattern is the News Desk's ([../news/ML.md](../news/ML.md)): train → evaluate on held-out data → store the version
-and its metrics (`seo_ml_models`) → **active only if it beats the current rule** (and, where noted, after your review)
+and its metrics (`seo_ml_models`) → **active only if it beats the current rule and you signed it off** (D-368)
 → outputs written → the TypeScript side uses the model or falls back to the rule. Libraries: the ones already installed
 (scikit-learn 1.9.1 incl. `HDBSCAN`, LightGBM 4.7.0, numpy, scipy). The one library the brief named that isn't
 installed, statsmodels for STL, was **not** added: STL is implemented in numpy instead (D-75).
@@ -96,8 +96,10 @@ falls back to the rule at once, `seo_ml_train_runs_total{status="fallback_to_rul
   1. Claude **suggests** groupings (one Haiku call, `purpose = ml_label`, on demand).
   2. You confirm or change them on **ML models → Labelling → Query groupings**.
   3. Model and token-set clusters are scored against your labels.
-- **Activation:** ≥ 100 confirmed labels, ARI strictly higher than the token-set rule, and purity no more than 0.05
-  lower. Purity alone rewards over-splitting (all singletons score 1), which is what token sets do, so ARI decides;
+- **Activation:** ≥ 100 confirmed labels, ARI strictly higher than the token-set rule, purity no more than 0.05
+  lower, **and your sign-off** on the Models page (D-368; "Waiting for your approval" lists it). The review covers the
+  method and the embedding model (`review_key`); a retrain with the same pair that still wins keeps it, a new
+  embedding model asks for a new review. Purity alone rewards over-splitting (all singletons score 1), which is what token sets do, so ARI decides;
   inverse purity is shown next to it.
 - **Measured:** on a fixture (3 topics + 2 noise queries), ARI 0.90 vs 0.44 and inverse purity 1.00 vs 0.65. The real
   scores need your labels.
@@ -121,7 +123,8 @@ falls back to the rule at once, `seo_ml_train_runs_total{status="fallback_to_rul
   "accuracy when confident" are measured on the test fold. The Models page shows the means (and macro-F1's spread),
   next to the rules' macro-F1 on all labelled queries (the rules aren't trained). Up to 50 out-of-fold model/Haiku
   disagreements become tasks on **Labelling → Intent disagreements**.
-- **Activation:** macro-F1 ≥ 0.85 **and** at least 50 spot-checked disagreements (all of them if fewer exist).
+- **Activation:** macro-F1 ≥ 0.85, at least 50 spot-checked disagreements (all of them if fewer exist), **and your
+  sign-off** on the Models page (D-368). The review covers the Haiku prompt version and the embedding model.
 - **Savings:** reported as "answered without Claude" on the Models page; COSTS.md has the estimate.
 - **Minimum:** 300 labels (`MIN_TRAIN`, about 60 per intent). With the earlier minimum of 60 the 20 % test split held
   ~12 queries, two or three per intent, so macro-F1 swung by whole points on one query.
@@ -168,8 +171,9 @@ falls back to the rule at once, `seo_ml_train_runs_total{status="fallback_to_rul
 - **Activation:** only when the interval's **lower bound is above 0**. A retrain that does not pass is stored inactive
   and leaves no model active (topics fall back to the weights). Topic ranking uses an active model only when the owner
   switches "Score with the trained topic model" on.
-- **Not enough data:** "collecting data" until every training prefix and every test block contain both outcomes;
-  nothing is stored.
+- **Not enough data:** "collecting data" below **50 measured articles** (`MIN_OUTCOMES`, the priority model's floor;
+  the web app refuses a passing model with fewer, D-368), and until every training prefix and every test block
+  contain both outcomes; nothing is stored. The model is shown under Topic ranking and never ranks topics.
 
 ## 3.5 Related articles (`app/seo_ml/related.py`)
 

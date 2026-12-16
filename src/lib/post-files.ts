@@ -21,7 +21,8 @@ import { createPost, PostError, updatePost } from "./posts";
  *   then its content changes, never its status or publication date (D-200: refused while the text still has an owner
  *   blank such as `[YOUR NUMBER]` or `[ASK JITHENDAR: …]`, so a blank never reaches readers);
  * - a file without `featuredImage` keeps the post's cover (D-200): a cover set in the admin is not cleared by a push;
- * - `createOnly` never changes an existing post;
+ * - `createOnly` never changes an existing post (D-369: a draft of it with no calendar item gets a parked Git item);
+ * - a file that matches its draft writes nothing (D-371: a draft with no calendar item still gets a parked Git item);
  * - a new slug is refused (409) when its address redirects to a post (the post was moved in the admin) or when a live
  *   post already has the file's title or meta description (lib/post-duplicates.ts): the existing post is the one to
  *   update.
@@ -115,6 +116,23 @@ export function sameAsFile(row: PostRow, fields: Partial<Fields>): boolean {
   return true;
 }
 
+/**
+ * A parked Git item (D-366) for a draft or post in review made from a file that belongs to no live calendar item; the
+ * post itself is never changed. Returns where it is, or a warning when parking failed. A draft with any calendar item
+ * (a crew draft, a Git item already) is left as it is.
+ */
+async function parkFromFile(db: Db, post: PostRow, actor: Actor, reason: "create_push" | "unchanged_push"): Promise<Partial<PushOutcome>> {
+  if (await inCalendar(db, post.id)) return {};
+  try {
+    const { parkGitItem, gitItemOf } = await import("./editorial/git-import");
+    if (!(await parkGitItem(post, actor, reason, db))) return {};
+    const item = await gitItemOf(post.id, db);
+    return item ? { calendar: calendarOf(item.id, item.state) } : {};
+  } catch (err) {
+    return { warnings: [`Not added to the editorial calendar (${err instanceof Error ? err.message : String(err)}).`] };
+  }
+}
+
 export async function pushPostFile(
   auth: { actor: Actor; canPublish: boolean },
   collection: Collection,
@@ -151,7 +169,14 @@ export async function pushPostFile(
   }
   // An author's key sees only the author's own posts; the slug is taken either way.
   if (actor.role !== "admin" && current.authorId !== actor.id) throw new PostError(`A ${collection} post with slug "${slug}" already exists and belongs to another author.`, 409);
-  if (opts.createOnly) return outcome("exists", current, { reason: `${url} is already a post (${current.status}); not changed` });
+  if (opts.createOnly) {
+    const exists = { reason: `${url} is already a post (${current.status}); not changed` };
+    // D-369: the file is in the repository, so a draft made from it that has no calendar item at all (pushed before
+    // D-199 or made through the API) gets a parked Git item: it shows under Source = GitHub, nothing is spent, and the
+    // post itself is not changed. A run of the site's content workflow in "create" mode backfills them this way.
+    if (current.deletedAt || !EDITABLE.has(current.status)) return outcome("exists", current, exists);
+    return outcome("exists", current, { ...exists, ...(await parkFromFile(db, current, actor, "create_push")) });
+  }
   if (current.deletedAt) return outcome("skipped", current, { reason: `${url} is in the trash; restore it in Admin → Posts → Trash first` });
   const live = !EDITABLE.has(current.status);
   if (live && !(opts.updateLive && auth.canPublish)) {
@@ -174,7 +199,12 @@ export async function pushPostFile(
     void _kept;
     next = rest;
   }
-  if (sameAsFile(current, next)) return outcome("unchanged", current, git ? { calendar: calendarOf(git.id, git.state) } : {});
+  if (sameAsFile(current, next)) {
+    if (git) return outcome("unchanged", current, { calendar: calendarOf(git.id, git.state) });
+    // D-371: every draft sent as a file comes from the site's repository, so one with no calendar item is parked as a
+    // Git article even when the file matches it: nothing is written to the post and nothing is spent.
+    return outcome("unchanged", current, live ? {} : await parkFromFile(db, current, actor, "unchanged_push"));
+  }
   // baseVersion: if an editor saved or published it since it was read above, the write is refused (409).
   const updated = await updatePost(actor, current.id, next, { baseVersion: current.version });
   const extra: Partial<PushOutcome> = updated.warnings?.length ? { warnings: updated.warnings } : {};

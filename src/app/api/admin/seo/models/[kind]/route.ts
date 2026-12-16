@@ -4,9 +4,10 @@ import { approveReview, kindSchema, overrideSchema, setOverride } from "@/lib/se
 export const dynamic = "force-dynamic";
 
 /**
- * PUT /api/admin/seo/models/{kind} — { override?: auto|rule|model, approveReview?: true }.
+ * PUT /api/admin/seo/models/{kind} — { override?: auto|rule|model, approveReview?: true, version?: string }.
  * override: what the site uses (auto = the activation rule decides). approveReview: the owner's sign-off where the
- * activation rule needs one (decay's back-test); the version is activated only if it beats the rule. Audit-logged.
+ * activation rule needs one (every learned model, D-368); the version is activated only if it beats the rule, and a
+ * `version` that is no longer the latest is refused (409). Audit-logged.
  */
 export const PUT = seoRoute<{ kind: string }>("models-put", { mutating: true, rate: { max: 30, windowSeconds: 600 } }, async (_req, ctx, { kind }) => {
   const k = kindSchema.safeParse(kind);
@@ -19,7 +20,8 @@ export const PUT = seoRoute<{ kind: string }>("models-put", { mutating: true, ra
     await ctx.audit("ml.override", k.data, change);
   }
   if (b.approveReview) {
-    const review = await approveReview(k.data, ctx.actor.label);
+    const review = await approveReview(k.data, ctx.actor.label, b.version);
+    if (!review.reviewed && "version" in review) throw new SeoApiError(review.reason, 409, "conflict");
     out.review = review;
     await ctx.audit("ml.review", k.data, review);
   }

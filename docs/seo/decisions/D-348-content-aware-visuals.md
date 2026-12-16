@@ -49,4 +49,7 @@
   revert of the PR: rows written meanwhile keep extra jsonb keys that the old code ignores.
 - **Known limits.** Duplicate detection reads the newest 5000 draft images; near-duplicates are not checked for SVG
   images or for pictures storage cannot read (they are still checked by checksum). Mermaid is written for draw.io
-  diagrams and architecture specs only. The guard reads prompts in English.
+  diagrams and architecture specs only. The guard reads English and ten other languages (es, pt, fr, de, it, pl, ru,
+  hi, zh, ja, ko) by fixed word lists; a language or wording outside them can still get through, so the guard is a
+  first check, not proof. Only server-built prompts skip it, by `JobDeps.sitePrompt`, never by matching the text
+  (2026-12-16 follow-up to the Phase 15 review).

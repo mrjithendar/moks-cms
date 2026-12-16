@@ -7,7 +7,8 @@
  * - The switch (`enabled`): AI & automation → Flows, "Content flows on" (components/news/JobsSwitch.tsx).
  * - limits:   Settings → AI & SEO → Agent limits.
  * - models:   Editorial → Editorial Settings → Writing → Content Writing → AI & drafts.
- * - quality:  Editorial → Editorial Settings → Writing → Content Writing → AI & drafts.
+ * - quality:  none. The quality gates (`quality`) drove the News Desk crew's checks, which were removed (D-365); their
+ *             editors were removed in D-367. Stored values stay in the row and still parse; nothing reads them.
  * - ranking:  Settings → AI & SEO → ML & retrieval.
  * - fetching: Editorial → Editorial Settings → Discovery → Content Sources → Content sources.
  * - logs:     Settings → AI & SEO → Run history.
@@ -17,15 +18,13 @@
  */
 
 export type SettingField =
-  | { key: string; label: string; kind: "number"; step?: number; hint?: string; quality?: boolean }
+  | { key: string; label: string; kind: "number"; step?: number; hint?: string }
   | { key: string; label: string; kind: "text"; hint?: string }
   | { key: string; label: string; kind: "lines"; hint?: string }
   | { key: string; label: string; kind: "select"; options: { value: string; label: string }[]; hint?: string };
 
 export type SettingGroup = { id: JobSettingGroupId; title: string; description: string; fields: SettingField[] };
-export type JobSettingGroupId = "limits" | "models" | "quality" | "ranking" | "fetching" | "logs";
-
-const q = (key: string, label: string, step = 0.01): SettingField => ({ key, label, kind: "number", step, quality: true });
+export type JobSettingGroupId = "limits" | "models" | "ranking" | "fetching" | "logs";
 
 export const JOB_SETTING_GROUPS: Record<JobSettingGroupId, SettingGroup> = {
   limits: {
@@ -58,22 +57,6 @@ export const JOB_SETTING_GROUPS: Record<JobSettingGroupId, SettingGroup> = {
       { key: "vision_model", label: "Vision model (cover safety, alt text; LiteLLM alias)", kind: "text", hint: "An alias whose model reads images. Empty: LITELLM_MODEL" },
     ],
   },
-  quality: {
-    id: "quality",
-    title: "Quality gates",
-    description: "Every draft a content flow writes is checked against these before it reaches the review queue; a draft that fails is kept with the reason.",
-    fields: [
-      q("max_ngram_overlap", "Max 8-gram overlap per paragraph"),
-      q("max_shared_run_words", "Max verbatim run (words)", 1),
-      q("max_paragraph_cosine", "Max paragraph similarity (cosine)"),
-      q("max_quote_words", "Max quote length (words)", 1),
-      q("min_analysis_share", "Min share of original analysis"),
-      q("readability_min", "Readability min (Flesch)", 1),
-      q("readability_max", "Readability max (Flesch)", 1),
-      q("title_max", "Title max (characters)", 1),
-      q("max_internal_links", "Max internal links", 1),
-    ],
-  },
   ranking: {
     id: "ranking",
     title: "Topic categories and ranking",
@@ -104,11 +87,7 @@ export const JOB_SETTING_GROUPS: Record<JobSettingGroupId, SettingGroup> = {
 
 /** The part of the row a group edits (what its card starts from and saves). */
 export function groupValues(group: SettingGroup, row: Record<string, unknown>): Record<string, unknown> {
-  const quality = (row.quality ?? {}) as Record<string, unknown>;
   const out: Record<string, unknown> = {};
-  for (const f of group.fields) {
-    if (f.kind === "number" && f.quality) out.quality = { ...(out.quality as Record<string, unknown> | undefined), [f.key]: quality[f.key] };
-    else out[f.key] = row[f.key];
-  }
+  for (const f of group.fields) out[f.key] = row[f.key];
   return out;
 }

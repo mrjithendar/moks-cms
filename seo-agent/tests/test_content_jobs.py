@@ -7,8 +7,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from app.news import desk as nd
-from app.news.config import JobConfig, NewsSettings, Quality
+from app.news.config import JobConfig, NewsSettings
 from tests.news_fixtures import JOB, NewsWeb
 from tests.test_news_flows import news_run, run, setup
 
@@ -16,7 +15,6 @@ from tests.test_news_flows import news_run, run, setup
 def test_job_config_defaults_keep_what_saved_jobs_did() -> None:
     c = JobConfig()
     assert c.output == "news" and c.intake == ["sources"] and c.quality == {}
-    assert c.effective_quality(Quality()) == Quality()
 
 
 def test_job_config_refuses_unknown_or_out_of_range_values() -> None:
@@ -25,18 +23,11 @@ def test_job_config_refuses_unknown_or_out_of_range_values() -> None:
             JobConfig.model_validate(bad)
 
 
-def test_a_job_s_own_quality_values_win_over_the_shared_ones() -> None:
-    shared = Quality(title_max=70, max_quote_words=30)
-    q = JobConfig.model_validate({"quality": {"title_max": 50}}).effective_quality(shared)
-    assert q.title_max == 50 and q.max_quote_words == 30
-
-
-async def test_the_quality_gates_a_draft_meets_are_the_job_s(llm: Any) -> None:
-    _c, _web, store = setup(llm, job_cfg={"quality": {"title_max": 30}})
-    d = nd.DeskDeps(store=store, web=None, llm=None, embed=None, retriever=None, settings=None, news=NewsSettings(), clock=lambda: None)  # type: ignore[arg-type]
-    job = nd.as_job(store.jobs[JOB])
-    assert nd._quality(d, job).title_max == 30
-    assert nd._quality(d).title_max == Quality().title_max
+def test_a_job_saved_with_quality_gates_still_parses_and_keeps_them() -> None:
+    """D-367: the gates are retired and nothing reads them, but a stored job that has them still loads; a news row with
+    the shared `quality` still loads too (its extra keys are ignored)."""
+    assert JobConfig.model_validate({"quality": {"title_max": 50}}).quality == {"title_max": 50}
+    assert NewsSettings.model_validate({"quality": {"title_max": 70}}) == NewsSettings()
 
 
 async def test_an_article_job_schedules_an_article_on_the_editorial_calendar(llm: Any) -> None:

@@ -12,8 +12,8 @@ web app's weightedScore; an article the weights cannot score ranks last, as it w
 confidence interval of the mean difference. The model passes only when the interval's lower end is above 0; only a
 model that passes is activated, and topic ranking uses it only when the owner switches it on.
 
-Until every training prefix and every held-out block contain both outcomes, the run reports "collecting data" and
-nothing is stored.
+Until there are MIN_OUTCOMES measured articles and every training prefix and every held-out block contain both
+outcomes, the run reports "collecting data" and nothing is stored.
 """
 
 from __future__ import annotations
@@ -24,6 +24,10 @@ from typing import Any
 import numpy as np
 
 from .priority import BOOTSTRAP, CI_LEVEL, CV_FOLDS, MIN_TRAIN_SHARE, time_folds
+
+# D-368: the fewest measured articles a model may learn from (the priority model's floor), so a handful of articles never
+# turns into a "learned" ranking. The web app refuses a passing model with fewer (feedback.ts MIN_TOPIC_OUTCOMES).
+MIN_OUTCOMES = 50
 
 
 def labels(rows: Sequence[Mapping[str, Any]]) -> tuple[np.ndarray, float]:
@@ -98,6 +102,8 @@ def train(rows: Sequence[Mapping[str, Any]], weights: Mapping[str, float | None]
     keys = [k for k in factors if any((r.get("factors") or {}).get(k) is not None for r in rows)]
     if not keys:
         return {"status": "collecting_data", "metrics": base, "note": "collecting data: no article has a factor value yet"}
+    if n < MIN_OUTCOMES:
+        return {"status": "collecting_data", "metrics": {**base, "needed": MIN_OUTCOMES}, "note": f"collecting data: {n} measured articles of the {MIN_OUTCOMES} a model needs"}
     folds = time_folds(n) if n else []
     ready = bool(folds) and all(_both(y[:s]) and _both(y[s:e]) for s, e in folds)
     if not ready:

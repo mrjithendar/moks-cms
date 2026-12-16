@@ -142,14 +142,16 @@ export async function enterCalendar(post: PostLike, actor: Actor, db?: Db, opts:
 /**
  * D-366: why a Git article is in the calendar without its images and checks yet (`brief.git_parked`). `content_sync`:
  * the server made its draft from the site's content at start (bundled-posts.ts); `migration_0108`: it was a draft from
- * the repository before every Git draft got a calendar item. Such an item waits at "Planned" (`calendar_created`, no
- * date) with nothing to spend: the tick drafts no item that already has a written post (startDueDrafts), never sends a
+ * the repository before every Git draft got a calendar item; `create_push` (D-369): its file was pushed in "create"
+ * mode (PUT by-path with mode=create) while the draft had no calendar item; `unchanged_push` (D-371): its file was
+ * pushed unchanged while the draft had no calendar item. Such an item waits at "Planned" (`calendar_created`, no date)
+ * with nothing to spend: the tick drafts no item that already has a written post (startDueDrafts), never sends a
  * Git item back to Topics (calendar-leftovers.ts) and moves only drafted items on (advanceReady). It is prepared like a
  * new push (enterCalendar: images, lab check, quality check) the next time its file is pushed with a change, or when a
  * person chooses "Add images and check" (`prepareParkedGitItem`).
  */
 export const GIT_PARKED = "git_parked";
-export type GitParkedReason = "content_sync" | "migration_0108";
+export type GitParkedReason = "content_sync" | "migration_0108" | "create_push" | "unchanged_push";
 export const GIT_PARKED_NOTE = "From Git, not prepared yet: images and checks start when its file is pushed again with a change, or when you choose Add images and check.";
 
 /** True for a Git item that is waiting with no images or checks yet (it has no `git_import` draft row). */
