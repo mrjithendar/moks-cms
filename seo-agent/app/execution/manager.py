@@ -58,6 +58,7 @@ class ExecutionManager:
         self._wake = asyncio.Event()
         self._leader: Any = None
         self._events_at = 0.0
+        self._warned_unlimited = False  # G-RUN-11: said once per process that run pods have no limit
 
     def wake(self) -> None:
         self._wake.set()
@@ -131,6 +132,14 @@ class ExecutionManager:
 
     async def _dispatch(self, active: dict[str, dict[str, Any]], jobs: dict[str, dict[str, Any]]) -> None:
         limit = self.settings.flow_max_concurrent
+        if not limit and not self._warned_unlimited:
+            # G-RUN-11: every run pod opens its own database connections (app/runner.py POOL_MAX, SYNC_POOL_MAX and the run's
+            # lock), so with no limit a burst of runs can use up the database's connections, as on 2026-12-14.
+            self._warned_unlimited = True
+            log.warning(
+                'run pods have no limit (FLOW_MAX_CONCURRENT 0): a burst of runs can use up the database\'s connections; set "Flow pods at once" in Agent limits',
+                extra={"event": "flow_pods_unlimited"},
+            )
         # Pods held by runs that are not children (only these count against the limit).
         running = [run_id for run_id, job in jobs.items() if job_state(job)[0] == "active" and run_id in active]
         busy = sum(1 for run_id in running if not active[run_id].get("parent_run_id"))

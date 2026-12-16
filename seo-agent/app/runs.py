@@ -64,6 +64,23 @@ from . import metrics, narrate, tracing
 from .workflows.retry import backoff_s, max_attempts, should_retry
 
 log = logging.getLogger("seo_agent.runs")
+
+# Phase 02 G-RUN-11: on 2026-12-14 a burst of run pods used up the database's connections and nine runs failed with a
+# bare "PoolTimeout". The run's error now says what it means and which setting holds runs back (docs/seo/EXECUTION.md).
+POOL_TIMEOUT_HINT = (
+    "the database had no free connection in time: more run pods at once than its connection limit allows. "
+    'Lower AI & SEO -> Settings -> Agent limits -> "Flow pods at once" (FLOW_MAX_CONCURRENT), then run it again'
+)
+
+
+def run_error_text(e: BaseException) -> str:
+    """The error a failed run records: the exception, with what to do about it when that is known."""
+    text = f"{type(e).__name__}: {str(e)[:500]}"
+    try:
+        from psycopg_pool import PoolTimeout
+    except ImportError:  # pragma: no cover - psycopg_pool ships with the agent
+        return text
+    return f"{text} ({POOL_TIMEOUT_HINT})" if isinstance(e, PoolTimeout) else text
 # How a run was started, in its first log line.
 TRIGGER_WORDS = {"manual": "started by hand", "cron": "on its schedule", "schedule": "on its schedule", "flow": "by another flow", "api": "through the API", "mcp": "through MCP", "review": "from the review queue", "approval": "by an approval", "event": "after the run it waits for ended", "publication": "by the web app's publication tick"}
 # The three kinds of trigger (D-176): a person (or MCP, an approval), a schedule (the publication tick, D-181, publishes a
@@ -1370,7 +1387,7 @@ class FlowRunner:
             await self._end(run_id, spec, "timed_out", flow.state if flow else None, error=what, error_type="timeout", inputs=inputs, draft_why="The run took too long; regenerate to try again.")
         except Exception as e:  # a step raised: the attempt failed; a rerun or retry starts from the beginning
             log.exception("flow run failed", extra={"event": "flow_failed", "flow": spec.name})
-            await self._end(run_id, spec, "failed", flow.state if flow else None, error=f"{type(e).__name__}: {str(e)[:500]}", error_type="error", inputs=inputs, draft_why="The run failed; regenerate to try again.")
+            await self._end(run_id, spec, "failed", flow.state if flow else None, error=run_error_text(e), error_type="error", inputs=inputs, draft_why="The run failed; regenerate to try again.")
         finally:
             if slot is not None:
                 await self.locks.release(slot)
