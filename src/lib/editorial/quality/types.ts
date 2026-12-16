@@ -117,7 +117,7 @@ export const CLAIM_VERDICT_LABELS: Record<ClaimVerdict, string> = {
   opinion: "Opinion",
   needs_review: "Requires human review",
 };
-export type ClaimKind = "number" | "version" | "date" | "production" | "first_hand";
+export type ClaimKind = "number" | "quantity" | "version" | "date" | "production" | "first_hand";
 export type ClaimConfidence = "high" | "medium" | "low";
 export const CLAIM_DECISIONS = ["accepted", "rejected"] as const;
 export type ClaimDecision = (typeof CLAIM_DECISIONS)[number];

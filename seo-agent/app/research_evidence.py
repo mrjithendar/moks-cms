@@ -6,7 +6,8 @@ converted them), this site's articles, registry answers and the knowledge-base p
 `assess` checks each claim against the retrieved text of each source it cites:
 
 - supported: the claim's quoted excerpt is found in the retrieved text (normalised: case, quotes, dashes, whitespace,
-  markdown), or a passage of the text carries the claim's words and every number and version the claim states;
+  markdown), or a passage of the text carries the claim's words and every number and version the claim states (a
+  quantity with a unit as an equal value in any unit of its dimension: "8 GB" by "8192 MB", KAN-164, app/quantities.py);
 - contradicted: a passage states the same thing with the opposite meaning: a negation, the opposite direction, state,
   bound, order or truth ("does not support", "increases" for "reduces"; KAN-161, polarity_contradiction);
 - partial: the text shares part of the claim but not enough (or misses a number or version the claim states);
@@ -29,6 +30,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlsplit
+
+from .quantities import match_quantities, quantities_of, strip_quantities
 
 # --- retrieval ledger ---------------------------------------------------------------------------------------------------
 
@@ -341,6 +344,15 @@ def numbers(text: str) -> set[str]:
     return out
 
 
+def missing_figures(claim: str, text: str) -> list[str]:
+    """The figures of a claim a text does not state (KAN-164): a quantity with a unit counts as stated when the text gives
+    an equal value in any unit of its dimension ("8 GB" by "8192 MB", "30 seconds" by "0.5 minutes"), never by the same
+    digits in another dimension or as percentage points for a percent; every other number and version as written."""
+    cq = quantities_of(claim)
+    plain = sorted(numbers(strip_quantities(claim, cq)) - numbers(text))
+    return plain + [q.raw for q in match_quantities(cq, quantities_of(text)).missing]
+
+
 def _excerpts(quote: str) -> list[str]:
     """A quote with omissions (… or ...) is checked part by part."""
     parts = [p.strip() for p in re.split(r"\s*(?:…|\.\.\.|\[\.\.\.\])\s*", quote or "")]
@@ -351,15 +363,21 @@ def _sentences(text: str) -> list[str]:
     return [s for s in re.split(r"(?<=[.!?])\s+|\n+", text) if s.strip()]
 
 
+def topic_words(text: str) -> set[str]:
+    """The content words of a text without its quantities' unit words (KAN-164): "30 seconds" and "0.5 minutes" are
+    compared by value in missing_figures, so the unit word must not count against the match. A text that is nothing but
+    quantities keeps its words."""
+    return content_words(strip_quantities(text)) or content_words(text)
+
+
 def best_window(claim: str, text: str, *, max_chars: int = 700) -> tuple[str, float, bool]:
     """The passage (one to three consecutive sentences) of `text` that carries most of the claim's words, its share of
     those words, and whether it states every number and version of the claim."""
-    want = content_words(claim)
-    nums = numbers(claim)
+    want = topic_words(claim)
     if not want:
         return "", 0.0, False
     sents = _sentences(text)
-    words = [content_words(s) for s in sents]
+    words = [topic_words(s) for s in sents]
     best: tuple[str, float, bool] = ("", 0.0, False)
     best_key: tuple[bool, float, bool] = (False, 0.0, False)
     for i in range(len(sents)):
@@ -372,7 +390,7 @@ def best_window(claim: str, text: str, *, max_chars: int = 700) -> tuple[str, fl
             if j > i and len(passage) > max_chars:
                 break
             share = len(want & got) / len(want)
-            has_nums = nums <= numbers(passage)
+            has_nums = not missing_figures(claim, passage)
             key = (has_nums and share >= MATCH_SUPPORTED, share, has_nums)
             if key > best_key:
                 best_key, best = key, (passage[:max_chars], share, has_nums)
@@ -407,7 +425,6 @@ def check_support(claim: str, quote: str, text: str) -> Support:
     """Whether `text` (a source's retrieved text) supports `claim`, first by the researcher's quote, then by the claim's
     own words. Deterministic and conservative: a number or version the claim states must appear in the passage."""
     doc = normalize(text)
-    nums = numbers(claim)
     parts = _excerpts(quote)
     if parts and all(normalize(p) in doc for p in parts):
         joined = " … ".join(parts)
@@ -416,7 +433,7 @@ def check_support(claim: str, quote: str, text: str) -> Support:
             overlap = len(content_words(claim) & content_words(joined)) / max(1, len(content_words(claim)))
             return Support(CONTRADICTED, joined[:1500], round(overlap, 3), "quote", conflict=conflict)
         overlap = len(content_words(claim) & content_words(joined)) / max(1, len(content_words(claim)))
-        missing = sorted(nums - numbers(joined))
+        missing = missing_figures(claim, joined)
         if not missing and overlap >= QUOTE_OVERLAP and not polarity_conflict(claim, joined):
             return Support(SUPPORTED, joined[:1500], round(overlap, 3), "quote")
         # The quote is real but does not carry the claim: look for a passage that does before calling it partial.
@@ -428,12 +445,12 @@ def check_support(claim: str, quote: str, text: str) -> Support:
     if passage and share >= MATCH_PARTIAL:
         conflict = polarity_contradiction(claim, passage)
         if conflict:
-            return Support(CONTRADICTED, passage, round(share, 3), "match", sorted(nums - numbers(passage)), conflict=conflict)
-    need = 1.0 if len(content_words(claim)) <= SHORT_CLAIM_WORDS else MATCH_SUPPORTED
+            return Support(CONTRADICTED, passage, round(share, 3), "match", missing_figures(claim, passage), conflict=conflict)
+    need = 1.0 if len(topic_words(claim)) <= SHORT_CLAIM_WORDS else MATCH_SUPPORTED
     if passage and share >= need and has_nums and not polarity_conflict(claim, _densest(claim, passage)):
         return Support(SUPPORTED, passage, round(share, 3), "match")
     if passage and share >= MATCH_PARTIAL:
-        return Support(PARTIAL, passage, round(share, 3), "match", sorted(nums - numbers(passage)))
+        return Support(PARTIAL, passage, round(share, 3), "match", missing_figures(claim, passage))
     return Support(UNSUPPORTED, "", round(share, 3), "match")
 
 
@@ -528,7 +545,7 @@ def version_mismatch(claim: str, version: str) -> str:
     3.9 documentation. Only versions with a dot are compared (a bare number is too often something else)."""
     if not version:
         return ""
-    stated = {n for n in numbers(claim) if "." in n}
+    stated = {n for n in numbers(strip_quantities(claim)) if "." in n}  # "1.5 GiB" is a size, not a version (KAN-164)
     if not stated:
         return ""
     mm = _major_minor(version)

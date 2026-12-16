@@ -25,6 +25,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from ..execution.evidence import FENCE_RE
+from ..quantities import match_quantities, quantities_of, quantity_claim
 
 # The questions an engineering article answers where they apply (Phase 08). A format names the ones its readers
 # usually need; the writer decides per topic.
@@ -363,6 +364,9 @@ def writing_issues(
 
     # Evidence: first-hand experience, numbers and production claims need a basis.
     numbers_ok = _numbers(support) | _numbers(author_notes)
+    # KAN-164: a quantity with a unit (8 GB, 30 seconds, 7 days, port 443) is backed by an equal value in any unit of
+    # its dimension (8192 MB, 0.5 minutes, 1 week), never by the same digits in another one.
+    quantities_ok = quantities_of(support) + quantities_of(author_notes)
     first_person: list[str] = []
     unsupported: list[str] = []
     production: list[str] = []
@@ -374,7 +378,14 @@ def writing_issues(
                     continue
                 if own(s) and s not in first_person:
                     first_person.append(s)
+        quantities = quantities_of(para)
+        for q in quantities:
+            s = _sentence(para, q.start, q.end)
+            if quantity_claim(s) and not match_quantities([q], quantities_ok).ok and own(s) and s not in unsupported:
+                unsupported.append(s)
         for m in NUMBER_CLAIMS.finditer(para):
+            if any(q.start <= m.start() < q.end for q in quantities) and quantity_claim(_sentence(para, m.start(), m.end())):
+                continue  # a quantity stated as a fact: judged by value above
             n = next(g for g in (m.group(1), m.group(3), m.group(5), m.group(7), m.group(9)) if g)
             n = n.replace(",", "").rstrip("0").rstrip(".") if "." in n else n.replace(",", "")
             s = _sentence(para, m.start(), m.end())
@@ -387,7 +398,7 @@ def writing_issues(
     for s in first_person[:4]:
         issues.append(WritingIssue("first_person", "evidence", f"First-hand experience with no author's notes to back it (write it as documented behaviour, or drop it): “{s}”", s, True))
     for s in unsupported[:4]:
-        issues.append(WritingIssue("number", "evidence", f"A number that is in none of the facts or lab recordings (use a sourced number, or say it without one): “{s}”", s, True))
+        issues.append(WritingIssue("number", "evidence", f"A number or quantity that is in none of the facts or lab recordings (use a sourced figure, or say it without one): “{s}”", s, True))
     for s in production[:2]:
         issues.append(WritingIssue("production", "evidence", f"A claim of production use with no source among the facts (source it or drop it): “{s}”", s, True))
 

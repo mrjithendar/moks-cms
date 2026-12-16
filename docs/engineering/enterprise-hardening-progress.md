@@ -20,7 +20,7 @@ Several agents share master, so migration and decision numbers are reserved per 
 | Req | Key                                                                 | Priority | Original phase                           | Depends on                                                                                | Status | Branch | PR  | Merge SHA | CI  | Deployed | Production verified |
 | --- | ------------------------------------------------------------------- | -------- | ---------------------------------------- | ----------------------------------------------------------------------------------------- | ------ | ------ | --- | --------- | --- | -------- | ------------------- |
 | 01  | [KAN-161](https://jithendardharmapuri.atlassian.net/browse/KAN-161) | P0       | 11 (KAN-153); 07 (KAN-149)               | None. Unblocks KAN-164, KAN-175 and KAN-176.                                              | Deployed | KAN-161-polarity-contradictions | [#670](https://github.com/mrjithendar/moks-cms/pull/670) | 695fcdc | Green | 2026-12-16 08:19 UTC | Pending: needs a new crew draft whose evidence contradicts a claim |
-| 02  | [KAN-164](https://jithendardharmapuri.atlassian.net/browse/KAN-164) | P0       | 11 (KAN-153); 08 (KAN-150)               | KAN-161 (shares judge())                                                                  | To Do  |        |     |           |     |          |                     |
+| 02  | [KAN-164](https://jithendardharmapuri.atlassian.net/browse/KAN-164) | P0       | 11 (KAN-153); 08 (KAN-150)               | KAN-161 (shares judge())                                                                  | Implemented | KAN-164-quantity-claims |     |           |     |          |                     |
 | 03  | [KAN-169](https://jithendardharmapuri.atlassian.net/browse/KAN-169) | P0       | 04 (KAN-146)                             | None. Finder stays paused; verification uses the manual refresh only with owner approval. | Deployed | KAN-169-discovery-decision-accounting | [#674](https://github.com/mrjithendar/moks-cms/pull/674) | ed2d846 | Green | Yes (2026-12-16 08:35 UTC) | Blocked: finder paused by owner |
 | 04  | [KAN-172](https://jithendardharmapuri.atlassian.net/browse/KAN-172) | P0       | 07 (KAN-149)                             | KAN-161 (contradicted verdicts feed corroboration).                                       | To Do  |        |     |           |     |          |                     |
 | 05  | [KAN-175](https://jithendardharmapuri.atlassian.net/browse/KAN-175) | P0       | 07 (KAN-149); 11 (KAN-153)               | KAN-161 and KAN-164.                                                                      | To Do  |        |     |           |     |          |                     |
@@ -113,7 +113,16 @@ Each ticket adds its evidence here under its own heading: what changed, tests ru
 
 ### KAN-164 (02) Technical claim extraction and numerical verification with units (CPU, RAM, storage, durations, retention, ports, versions)
 
-Not started.
+- Decision D-377, branch KAN-164-quantity-claims. No migration.
+- One quantity reader in `src/lib/editorial/quality/quantities.ts` and `seo-agent/app/quantities.py` with exact
+  base values (memory, storage, CPU, durations, retention, rates, ports, percent, currency, counts) and 83 shared
+  cases in `seo-agent/tests/fixtures/quantities.json`. Regression tests 3, 4 and 5 gave no claim on master 0284f80
+  and now give claims of kind `quantity` (unsupported and blocking with no evidence; supported by converted units;
+  contradicted at medium confidence by another value of the same subject). Writer and research checks compare by value.
+- Local results (2026-12-16): vitest quality-claims 38 passed; pytest 1983 passed, 28 skipped; ruff, mypy, lint and
+  typecheck clean. Browser tests not run locally (no browser in the sandbox).
+- Risk: a figures-only percent contradiction is now medium confidence (it was low); as before it blocks a crew draft, like any
+  contradicted claim; an instruction sentence that only sets a value is not checked.
 
 ### KAN-169 (03) Explain every rejected topic and zero-result discovery run with complete candidate decision accounting
 
