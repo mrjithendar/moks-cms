@@ -64,7 +64,7 @@ def approved_recipes(catalogue: Any) -> dict[str, str]:
     """Command name → approved recipe id. Phase 21's registry (execution/lab_recipes.py) when it is there; until then
     each tool on the Lab's own tool list (app/data/lab_tools.toml) is its recipe, and the base commands need none."""
     try:  # Phase 21 (KAN-194) adds pinned recipes; use them when present.
-        from ..execution import lab_recipes  # type: ignore[attr-defined]
+        from ..execution import lab_recipes
 
         reg = getattr(lab_recipes, "command_recipes", None)
         if callable(reg):

@@ -71,11 +71,6 @@ class Kube:
         """The API server's copy of the new Job (its metadata.uid identifies the run in signed evidence, KAN-195)."""
         return await self._request("POST", f"/apis/batch/v1/namespaces/{namespace}/jobs", json=job)
 
-    async def list_nodes(self, selector: str) -> list[dict[str, Any]]:
-        """Nodes with these labels (Phase 24: the Lab worker's status). Needs get/list on nodes; callers handle a 403."""
-        out = await self._request("GET", "/api/v1/nodes", params={"labelSelector": selector})
-        return list(out.get("items") or [])
-
     async def list_jobs(self, namespace: str, selector: str) -> list[dict[str, Any]]:
         out = await self._request("GET", f"/apis/batch/v1/namespaces/{namespace}/jobs", params={"labelSelector": selector})
         return list(out.get("items") or [])
