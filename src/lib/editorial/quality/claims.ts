@@ -213,6 +213,12 @@ export type ClaimContext = {
   unverified: string[];
   /** A person's decision on a claim (by claim key), kept across runs. */
   reviews: Record<string, { decision: ClaimDecision; by: string; at: string; note: string | null }>;
+  /**
+   * KAN-172 (D-379): the lowest source credibility score that supports a claim in a crew draft. A research or excerpt
+   * item whose source scored below it cannot support one; an item with no score (a brief from before KAN-172) is not
+   * gated. Absent or 0: no minimum.
+   */
+  minCredibility?: number | null;
 };
 
 type Match = { item: EvidenceItem; overlap: number; numbersOk: boolean; sharedNumbers: number };
@@ -315,8 +321,13 @@ function judge(c: ExtractedClaim, ctx: ClaimContext): Verdict {
   }
   const matches = pool.map((e) => match(c.text, e)).sort((a, b) => STRENGTH[b.item.kind] - STRENGTH[a.item.kind] || b.overlap - a.overlap);
   // KAN-168: an approved experience at another organisation than the claim names does not support it.
-  const supportedBy = (m: Match) => !conflicts.has(m.item) && !scopeConflict(c.text, m.item) && (hasNumbers ? m.numbersOk && m.overlap >= 0.3 : m.overlap >= 0.5);
+  const says = (m: Match) => !conflicts.has(m.item) && !scopeConflict(c.text, m.item) && (hasNumbers ? m.numbersOk && m.overlap >= 0.3 : m.overlap >= 0.5);
+  // KAN-172: in a crew draft, a source below the owner's credibility minimum says it but does not support it.
+  const floor = ctx.aiDrafted && ctx.minCredibility ? ctx.minCredibility : 0;
+  const weak = (e: EvidenceItem) => floor > 0 && (e.kind === "research" || e.kind === "excerpt") && typeof e.credibility === "number" && e.credibility < floor;
+  const supportedBy = (m: Match) => says(m) && !weak(m.item);
   const best = matches.find(supportedBy) ?? null;
+  const weakOnly = best ? null : (matches.find((m) => says(m) && weak(m.item)) ?? null);
   const versions = versionsOf(c.text);
   const applicableVersion = versions.length ? versions.map((v) => `${v.product ? `${v.product} ` : ""}${v.version}`).join(", ") : null;
 
@@ -368,6 +379,17 @@ function judge(c: ExtractedClaim, ctx: ClaimContext): Verdict {
     const confidence: ClaimConfidence = best.item.kind === "lab" || best.item.kind === "excerpt" ? "high" : "medium";
     return { verdict: "supported", confidence, method: best.item.kind, evidence: best, reason: `Stated by ${KIND_WORDS[best.item.kind]}.`, applicableVersion: applicableVersion ?? best.item.version };
   }
+  if (weakOnly) {
+    const where = hostOf(weakOnly.item.url) ?? KIND_WORDS[weakOnly.item.kind];
+    return {
+      verdict: "unsupported",
+      confidence: "high",
+      method: "low_credibility",
+      evidence: weakOnly,
+      reason: `Only ${where} states it, and that source's credibility score is ${weakOnly.item.credibility}, below the minimum of ${floor}. Cite a source that scores at least ${floor}, or a person accepts the claim.`,
+      applicableVersion,
+    };
+  }
   // KAN-164: the evidence states the size only in the other byte scale (8 GiB for 8 GB): a person checks the unit.
   const qa = quantity.ambiguous[0];
   if (qa) {
@@ -402,6 +424,15 @@ function conflictExcerpt(text: string, clause: string): string {
 
 const KIND_WORDS: Record<EvidenceItem["kind"], string> = { lab: "the Lab's output", excerpt: "a retrieved source excerpt", research: "the research brief's evidence", author_notes: "the author's notes" };
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const hostOf = (url: string | null): string | null => {
+  if (!url) return null;
+  if (url.startsWith("/")) return "this site's article";
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return null;
+  }
+};
 
 /** Verdicts that need a person's acceptance (or a fix) before an AI-drafted article may be approved. */
 export const PROBLEM_VERDICTS: ReadonlySet<ClaimVerdict> = new Set(["unsupported", "contradicted", "outdated", "needs_review"]);

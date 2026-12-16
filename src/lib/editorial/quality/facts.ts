@@ -13,6 +13,8 @@ import { aiDrafted } from "./checks";
 import { claimReviews } from "./store";
 import { articleTopicText, authorContextFor, experienceEvidence, type AuthorExperience } from "../author-experience";
 import type { EvidenceItem } from "./types";
+import { getResearchSettings } from "../research";
+import { MIN_CREDIBILITY_DEFAULT } from "../research-policy";
 
 /**
  * Article quality validation (D-180): everything the rules look at, read from the database for one post as it is now.
@@ -294,6 +296,16 @@ export function evidenceOf(input: { research: Record<string, unknown> | null; do
   const urlOf = (id: unknown) => str(sourceBy.get(str(id))?.url) || null;
   const staleOf = (id: unknown) => sourceBy.get(str(id))?.stale === true;
   const versionOf = (id: unknown) => str(sourceBy.get(str(id))?.version) || null;
+  // KAN-172: a source's credibility score, when the research stored one (briefs before KAN-172 have none: not gated).
+  const scoreOf = (x: Record<string, unknown> | undefined): number | null => {
+    const v = (x?.credibility as { score?: unknown } | undefined)?.score;
+    return typeof v === "number" && Number.isFinite(v) ? v : null;
+  };
+  const sourceByUrl = new Map(sources.map((x) => [str(x.url), x]));
+  const credibilityOf = (ids: unknown[]): number | null => {
+    const scores = ids.map((id) => scoreOf(sourceBy.get(str(id)))).filter((v): v is number => v !== null);
+    return scores.length ? Math.max(...scores) : null;
+  };
   const claims = (Array.isArray(r.claims) ? r.claims : []) as Record<string, unknown>[];
   const unverified: string[] = [];
   for (const c of claims) {
@@ -306,7 +318,7 @@ export function evidenceOf(input: { research: Record<string, unknown> | null; do
     }
     const quote = str(c.evidence).trim();
     if (!quote) continue;
-    evidence.push({ kind: "research", ref: `research:${str(c.id) || evidence.length}`, text: quote, url: urlOf(ids[0]), version: versionOf(ids[0]), stale: ids.length > 0 && ids.every(staleOf), versionMismatch: false, retrievedAt: str(sourceBy.get(str(ids[0]))?.accessedAt) || null });
+    evidence.push({ kind: "research", ref: `research:${str(c.id) || evidence.length}`, text: quote, url: urlOf(ids[0]), version: versionOf(ids[0]), stale: ids.length > 0 && ids.every(staleOf), versionMismatch: false, retrievedAt: str(sourceBy.get(str(ids[0]))?.accessedAt) || null, credibility: credibilityOf(ids) });
   }
   const details = (r.details && typeof r.details === "object" ? r.details : {}) as Record<string, unknown>;
   const excerpts = (Array.isArray(r.evidence) ? r.evidence : Array.isArray(details.evidence) ? details.evidence : []) as Record<string, unknown>[];
@@ -316,7 +328,7 @@ export function evidenceOf(input: { research: Record<string, unknown> | null; do
     // KAN-161: an excerpt the research found to contradict a claim is kept too, so the article's claim is checked
     // against it (claims.ts reads its polarity; it never counts as support for the opposite statement).
     if (!text || (status && status !== "supported" && status !== "partial" && status !== "contradicted")) continue;
-    evidence.push({ kind: "excerpt", ref: `evidence:${str(e.id) || evidence.length}`, text, url: str(e.url) || urlOf(e.sourceId), version: str(e.version) || versionOf(e.sourceId), stale: e.stale === true || staleOf(e.sourceId), versionMismatch: e.versionMismatch === true, retrievedAt: str(e.retrievedAt) || null });
+    evidence.push({ kind: "excerpt", ref: `evidence:${str(e.id) || evidence.length}`, text, url: str(e.url) || urlOf(e.sourceId), version: str(e.version) || versionOf(e.sourceId), stale: e.stale === true || staleOf(e.sourceId), versionMismatch: e.versionMismatch === true, retrievedAt: str(e.retrievedAt) || null, credibility: e.sourceId ? credibilityOf([e.sourceId]) : scoreOf(sourceByUrl.get(str(e.url))) });
   }
   const transcript = labTranscriptOf(input.document);
   for (const b of transcript) {
@@ -462,7 +474,16 @@ export async function gatherFacts(db: Db, target: { postId: string; calendarId?:
     aiLabelsOn: await aiLabels(),
     earlierApproval: earlier ? { by: earlier.approved_by, at: new Date(earlier.approved_at).toISOString() } : null,
     settings,
-    claimContext: { aiDrafted: aiDrafted({ draft }), evidence: ev.evidence, unverified: ev.unverified, reviews: await claimReviews(db, post.id) },
+    claimContext: {
+      aiDrafted: aiDrafted({ draft }),
+      evidence: ev.evidence,
+      unverified: ev.unverified,
+      reviews: await claimReviews(db, post.id),
+      // KAN-172: the owner's lowest source credibility score; the default when the setting cannot be read.
+      minCredibility: await getResearchSettings(db)
+        .then((s) => s.minCredibility)
+        .catch(() => MIN_CREDIBILITY_DEFAULT),
+    },
     lab: { transcript: ev.transcript, resolvedBlocks },
     researchSources: ev.researchSources,
   };

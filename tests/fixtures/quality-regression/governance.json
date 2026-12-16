@@ -102,6 +102,14 @@
               "aiDrafted": true,
               "material": 3
             }
+          },
+          {
+            "checkId": "research_sources",
+            "status": "passed"
+          },
+          {
+            "checkId": "factual_evidence",
+            "status": "passed"
           }
         ]
       },
@@ -158,6 +166,10 @@
           {
             "checkId": "research_sources",
             "status": "failed"
+          },
+          {
+            "checkId": "factual_evidence",
+            "status": "passed"
           }
         ]
       },
@@ -187,6 +199,14 @@
           {
             "checkId": "claim_evidence",
             "status": "passed"
+          },
+          {
+            "checkId": "research_sources",
+            "status": "passed"
+          },
+          {
+            "checkId": "factual_evidence",
+            "status": "passed"
           }
         ]
       },
@@ -213,6 +233,14 @@
           {
             "checkId": "claim_evidence",
             "status": "passed"
+          },
+          {
+            "checkId": "research_sources",
+            "status": "passed"
+          },
+          {
+            "checkId": "factual_evidence",
+            "status": "passed"
           }
         ]
       },
@@ -220,6 +248,55 @@
         "blockers": []
       },
       "ticket": "KAN-184"
+    },
+    {
+      "id": "governance-11",
+      "category": "governance",
+      "title": "A crew draft whose evidence checks did not run is blocked",
+      "should": "flag",
+      "input": {
+        "kind": "critical_blockers",
+        "checks": [
+          {
+            "checkId": "claim_evidence",
+            "status": "passed",
+            "evidence": {
+              "aiDrafted": true,
+              "material": 2
+            }
+          }
+        ]
+      },
+      "expected": {
+        "blockers": [
+          "factual_evidence",
+          "research_sources"
+        ]
+      },
+      "ticket": "KAN-172"
+    },
+    {
+      "id": "governance-12",
+      "category": "governance",
+      "title": "A person's own article is not blocked by evidence checks that did not run",
+      "should": "clean",
+      "input": {
+        "kind": "critical_blockers",
+        "checks": [
+          {
+            "checkId": "claim_evidence",
+            "status": "warning",
+            "evidence": {
+              "aiDrafted": false,
+              "material": 3
+            }
+          }
+        ]
+      },
+      "expected": {
+        "blockers": []
+      },
+      "ticket": "KAN-172"
     }
   ]
 }

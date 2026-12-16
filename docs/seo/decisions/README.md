@@ -120,6 +120,19 @@ Numbers D-125, D-129, D-133, D-135–D-137, D-186 and D-187 have no entry (taken
 - Docs: `docs/seo/COSTS.md`, user guide, enterprise hardening tracker.
 - Tests: `tests/editorial-roi.test.ts`.
 
+## Source credibility scores, and evidence checks that fail closed (D-379, 2026-12-16)
+
+- `seo-agent/app/research_evidence.py` (`credibility`, `credibility_summary`, `product_words`, `credibility_weights`,
+  `min_credibility`; `assess` scores every source), `seo-agent/app/flows/content_research.py` (passes the topic's
+  words and the owner's rules, keeps the score on each source, logs the distribution).
+- `src/lib/editorial/research-briefs.ts` (`attribute`: verified only with a support record; `credibility` kept),
+  `research-policy.ts` / `research.ts` (`minCredibility`, `credibilityWeights`), `src/lib/seo-agent/callbacks.ts`
+  (`researchRules`), `quality/facts.ts`, `quality/claims.ts` (`low_credibility`), `quality/checks.ts`
+  (`criticalBlockers` fails closed, `EVIDENCE_CHECKS`), `research-evidence.ts` and
+  `src/components/editorial/ResearchEvidence.tsx` (Source credibility), `ResearchChecksCard.tsx`.
+- Tests: `seo-agent/tests/test_research_evidence.py`, `tests/quality-claims.test.ts`, `tests/research-evidence-view.test.tsx`,
+  `tests/editorial-research.test.ts`, `tests/editorial-research-drafting.test.ts`.
+
 ## Every raw discovery candidate gets one decision, and a run that does not add up fails (D-378, 2026-12-16)
 
 - `seo-agent/app/flows/find_content_topics.py`: candidate keys, the flow's own decisions, `accounting_of` (signed),

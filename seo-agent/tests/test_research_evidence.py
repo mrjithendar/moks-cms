@@ -313,3 +313,94 @@ def test_only_published_site_articles_are_evidence() -> None:
 
     found = site_articles([chunk("draft", "draft"), chunk("live", "published"), chunk("older", None), chunk("review", "review")], "https://example.com")
     assert [a.path for a in found] == ["/blog/live", "/blog/older"]
+
+
+# --- KAN-172: source credibility --------------------------------------------------------------------------------------
+
+K8S_PRODUCT = ("kubernetes", "pod", "lifecycle")
+
+
+def cred(ev: dict[str, Any], url: str) -> dict[str, Any]:
+    return next(s["credibility"] for s in ev["sources"] if url_key(s["url"]) == url_key(url))
+
+
+def test_credibility_scores_follow_the_documented_table() -> None:
+    """The worked numbers in D-379: official docs read 85, official docs that could not be read 55, an off-topic web page
+    48, a vendor page about the product 58. Each factor's points are stored so the score can be recomputed."""
+    vendor = "https://kubernetes-tips.example.com/pods"
+    farm = "https://best-content-farm.example.org/top-10"
+    pages = {K8S: PAGES[K8S], vendor: "Pods are only scheduled once in their lifetime.", farm: "Pods are only scheduled once in their lifetime."}
+    claims = [
+        ClaimInput(1, "Pods are only scheduled once in their lifetime", [(K8S, "")]),
+        ClaimInput(2, "Use binding to place a Pod", [(vendor, "")]),
+        ClaimInput(3, "Pods restart forever", [(farm, "")]),
+        ClaimInput(4, "Pod lifetime is fixed", [("https://kubernetes.io/docs/missing/", "")]),
+    ]
+    ev = assess(claims, ledger(pages), official_hosts=OFFICIAL, product=K8S_PRODUCT)
+    assert cred(ev, K8S)["score"] == 85
+    assert cred(ev, K8S)["factors"] == {"tier": 30, "domain": 10, "version": 10, "freshness": 5, "retrieval": 30, "corroboration": 0}
+    assert cred(ev, "https://kubernetes.io/docs/missing/")["score"] == 55  # official, but never read: below the minimum
+    assert cred(ev, vendor)["score"] == 58
+    assert cred(ev, farm)["score"] == 48
+    c = ev["summary"]["credibility"]
+    assert c["minimum"] == 60 and c["belowMinimum"] == 3 and c["min"] == 48 and c["max"] == 85 and c["buckets"]["80-100"] == 1
+
+
+def test_a_page_for_another_major_version_loses_its_version_points() -> None:
+    claims = [ClaimInput(1, "asyncio.TaskGroup was added in version 3.11", [(PY_OLD, "asyncio.TaskGroup was added in version 3.11")])]
+    ev = assess(claims, ledger({PY_OLD: PAGES[PY]}), official_hosts=OFFICIAL, product=("python", "asyncio"))
+    assert cred(ev, PY_OLD)["factors"]["version"] == 0 and cred(ev, PY_OLD)["score"] == 75
+
+
+def test_corroboration_rewards_agreeing_hosts_and_a_disagreeing_vendor_blog_scores_lower() -> None:
+    blog = "https://kubernetes-vendor.example.com/blog/grace"
+    lwn = "https://lwn.net/Articles/grace/"
+    pages = {
+        K8S: "The default termination grace period is 30 seconds.",
+        blog: "The default termination grace period is not 30 seconds.",
+        lwn: "The default termination grace period is 30 seconds.",
+    }
+    agree = assess(
+        [ClaimInput(1, "The default termination grace period is 30 seconds", [(K8S, ""), (lwn, "")])],
+        ledger(pages),
+        official_hosts=OFFICIAL,
+        product=K8S_PRODUCT,
+    )
+    assert cred(agree, K8S)["corroboratingHosts"] == ["lwn.net"] and cred(agree, K8S)["factors"]["corroboration"] == 5
+    # The vendor blog says the claim; the official docs say otherwise: the claim is contradicted and the blog loses points.
+    pages[blog] = "The default termination grace period is 30 seconds."
+    pages[K8S] = "The default termination grace period is not 30 seconds."
+    clash = assess(
+        [ClaimInput(1, "The default termination grace period is 30 seconds", [(blog, ""), (K8S, "")])],
+        ledger(pages),
+        official_hosts=OFFICIAL,
+        product=K8S_PRODUCT,
+    )
+    assert clash["claims"][0]["support"] == "contradicted"
+    assert cred(clash, blog)["contradictingHosts"] == ["kubernetes.io"] and cred(clash, blog)["factors"]["corroboration"] == 0
+    assert cred(clash, blog)["score"] < cred(clash, K8S)["score"]
+
+
+def test_owner_weights_and_minimum_are_validated_with_a_fallback() -> None:
+    from app.research_evidence import CREDIBILITY_WEIGHTS, credibility_weights, min_credibility, product_words
+
+    assert credibility_weights({"tier": 50, "domain": 0, "version": 10, "freshness": 10, "retrieval": 30, "corroboration": 0})["tier"] == 50
+    assert credibility_weights({"tier": 90}) == CREDIBILITY_WEIGHTS  # a partial set
+    assert credibility_weights({**CREDIBILITY_WEIGHTS, "tier": 31}) == CREDIBILITY_WEIGHTS  # adds up to 101
+    assert credibility_weights({**CREDIBILITY_WEIGHTS, "tier": True}) == CREDIBILITY_WEIGHTS
+    assert min_credibility(70) == 70 and min_credibility(101) == 60 and min_credibility("70") == 60 and min_credibility(None) == 60
+    assert product_words("How to use Terraform S3 backends", "terraform backend") == ("terraform", "backends", "backend")
+
+
+def test_the_brief_stores_each_source_s_credibility_and_the_run_summary_its_distribution() -> None:
+    out = a.ResearcherOutput(
+        summary="s",
+        facts=[a.ResearchFact(claim="Pods are only scheduled once in their lifetime", source_url=K8S)],
+        sources=[a.ResearchSource(url=K8S, title="Pod lifecycle")],
+    )
+    brief = {"title": "Kubernetes Pod lifecycle", "targetKeyword": "pod lifecycle", "researchRules": {"minCredibility": 90}}
+    ev = evidence_assessment(out, ledger(), settings(), brief, [])
+    assert ev["summary"]["credibility"]["minimum"] == 90 and ev["summary"]["credibility"]["belowMinimum"] == 1
+    body = brief_body(ContentResearchState(id="r", calendar_id="c", draft_id="d", brief=brief), out, error=None, model={}, given=[], evidence=ev)
+    assert body["sources"][0]["credibility"]["score"] == 85
+    assert body["details"]["evidenceSummary"]["credibility"]["median"] == 85

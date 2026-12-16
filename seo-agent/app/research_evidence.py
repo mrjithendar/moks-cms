@@ -23,7 +23,9 @@ from its URL, and flags stale sources and version mismatches.
 
 from __future__ import annotations
 
+import math
 import re
+import statistics
 import unicodedata
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -568,6 +570,129 @@ STALE_MONTHS = 24
 STALE_MONTHS_NEWS = 6
 
 
+# --- KAN-172: source credibility --------------------------------------------------------------------------------------
+#
+# A score from 0 to 100 for each source a brief cites, from six factors that are each a number from 0 to 1, weighted
+# (the weights add up to 100). Deterministic: the same sources, retrievals and claims always give the same scores, so a
+# reviewer can recompute one by hand from the stored factors. The web app's quality check (claims.ts) refuses a claim in
+# an AI draft whose only support comes from sources below the owner's minimum (researchRules.minCredibility).
+
+CREDIBILITY_WEIGHTS: dict[str, float] = {"tier": 30, "domain": 10, "version": 10, "freshness": 10, "retrieval": 30, "corroboration": 10}
+MIN_CREDIBILITY = 60
+TIER_TRUST = {
+    "official_docs": 1.0,
+    "release_notes": 1.0,
+    "original_research": 0.85,
+    "publication": 0.65,
+    "internal_knowledge": 0.6,
+    "site_article": 0.5,
+    "other": 0.1,
+}
+_PRODUCT_STOP = frozenset(
+    "a an and are best can com does for from guide guides how into its new not of on or the this to tutorial use using vs what when "
+    "which why with your explained explain complete introduction intro overview tips setup step steps".split()
+)
+
+
+def product_words(*texts: str) -> tuple[str, ...]:
+    """The words of a topic's title and target keyword that may name its product (kubernetes, terraform, aws…), for the
+    domain factor: a host whose name carries one is the product's own site or a site about it."""
+    words: list[str] = []
+    for t in texts:
+        for w in re.findall(r"[a-z0-9]+", (t or "").lower()):
+            if len(w) >= 3 and not w.isdigit() and w not in _PRODUCT_STOP and w not in words:
+                words.append(w)
+    return tuple(words[:12])
+
+
+def credibility_weights(value: Any) -> dict[str, float]:
+    """The owner's weights (researchRules.credibilityWeights) when every factor has a weight from 0 to 100 and they add up
+    to 100; else the defaults. Never a partial mix: a score out of something other than 100 would not compare."""
+    if not isinstance(value, dict):
+        return dict(CREDIBILITY_WEIGHTS)
+    out: dict[str, float] = {}
+    for k in CREDIBILITY_WEIGHTS:
+        v = value.get(k)
+        if isinstance(v, bool) or not isinstance(v, int | float) or not 0 <= v <= 100:
+            return dict(CREDIBILITY_WEIGHTS)
+        out[k] = float(v)
+    return out if abs(sum(out.values()) - 100) < 0.01 else dict(CREDIBILITY_WEIGHTS)
+
+
+def min_credibility(value: Any) -> int:
+    """The owner's minimum score (researchRules.minCredibility) when it is a whole number from 0 to 100, else 60."""
+    return value if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 100 else MIN_CREDIBILITY
+
+
+def _names_product(host: str, words: tuple[str, ...]) -> bool:
+    labels = [x for x in re.split(r"[.-]", host) if x]
+    return any(w == lab or (len(w) >= 4 and w in lab) for w in words for lab in labels)
+
+
+def credibility(
+    meta: dict[str, Any],
+    *,
+    product: tuple[str, ...] = (),
+    mismatched: bool = False,
+    agreeing_hosts: int = 0,
+    contradicting_hosts: int = 0,
+    weights: dict[str, float] | None = None,
+) -> dict[str, Any]:
+    """One source's score and the points each factor gave it.
+
+    tier: the priority tier's trust (official documentation 1, a general web page 0.1). domain: 1 for official
+    documentation or release notes, or a host that names the topic's product; 0.5 for this site's own article or when the
+    topic names no product; else 0. version: 0 when a claim cites the page for a version it does not document. freshness:
+    0 when stale, 1 when its date is known and recent, 0.5 when unknown. retrieval: 1 when this run read its text.
+    corroboration: other hosts that support the same claims, less those that contradict them, two or more for full
+    marks."""
+    w = weights or CREDIBILITY_WEIGHTS
+    url = str(meta.get("url") or "")
+    tier = str(meta.get("tier") or "other")
+    if tier in ("official_docs", "release_notes"):
+        domain = 1.0
+    elif tier == "site_article" or not product:
+        domain = 0.5
+    else:
+        domain = 1.0 if _names_product(_host(url), product) else 0.0
+    if meta.get("stale"):
+        fresh = 0.0
+    else:
+        fresh = 1.0 if meta.get("ageMonths") is not None else 0.5
+    factors = {
+        "tier": TIER_TRUST.get(tier, TIER_TRUST["other"]),
+        "domain": domain,
+        "version": 0.0 if mismatched else 1.0,
+        "freshness": fresh,
+        "retrieval": 1.0 if meta.get("retrieved") else 0.0,
+        "corroboration": min(1.0, max(0.0, (agreeing_hosts - contradicting_hosts) / 2)),
+    }
+    points = {k: round(w[k] * f, 1) for k, f in factors.items()}
+    score = math.floor(sum(w[k] * f for k, f in factors.items()) + 0.5)
+    return {"score": max(0, min(100, score)), "factors": points}
+
+
+def credibility_summary(scores: list[int], minimum: int) -> dict[str, Any]:
+    """The distribution of a brief's source scores, for the run summary and the brief's details."""
+    if not scores:
+        return {"sources": 0, "minimum": minimum, "belowMinimum": 0}
+    s = sorted(scores)
+    return {
+        "sources": len(s),
+        "minimum": minimum,
+        "min": s[0],
+        "median": round(statistics.median(s), 1),
+        "max": s[-1],
+        "belowMinimum": sum(1 for x in s if x < minimum),
+        "buckets": {
+            "80-100": sum(1 for x in s if x >= 80),
+            "60-79": sum(1 for x in s if 60 <= x < 80),
+            "40-59": sum(1 for x in s if 40 <= x < 60),
+            "0-39": sum(1 for x in s if x < 40),
+        },
+    }
+
+
 # --- the assessment ---------------------------------------------------------------------------------------------------
 
 
@@ -588,9 +713,12 @@ def assess(
     time_sensitive: bool = False,
     stale_months: int | None = None,
     now: datetime | None = None,
+    product: tuple[str, ...] = (),
+    weights: dict[str, float] | None = None,
+    minimum: int | None = None,
 ) -> dict[str, Any]:
-    """Each claim's support from each source it cites, the sources' tier, version and retrieval time, and the brief's
-    evidence summary. JSON-ready (kept in the flow state between the research and store steps)."""
+    """Each claim's support from each source it cites, the sources' tier, version, retrieval time and credibility
+    (KAN-172), and the brief's evidence summary. JSON-ready (kept in the flow state between the research and store steps)."""
     now = now or datetime.now(UTC)
     published = published or {}
     limit = stale_months or (STALE_MONTHS_NEWS if time_sensitive else STALE_MONTHS)
@@ -666,6 +794,31 @@ def assess(
             status = next(s for s in order if s in got)
         supported.sort(key=lambda r: TIER_RANK[sources[url_key(r["url"])]["tier"]])
         out_claims.append({"index": c.index, "support": status, "supportingUrls": [r["url"] for r in supported], "evidenceIds": [r["id"] for r in per]})
+    # KAN-172: each source's credibility, from its own facts and from the other hosts that agree or disagree with it.
+    supporters: dict[int, set[str]] = {}
+    contradictors: dict[int, set[str]] = {}
+    for e in records:
+        if e["status"] == SUPPORTED and not e.get("versionMismatch"):
+            supporters.setdefault(e["claimIndex"], set()).add(_host(e["url"]) or e["url"])
+        elif e["status"] == CONTRADICTED:
+            contradictors.setdefault(e["claimIndex"], set()).add(_host(e["url"]) or e["url"])
+    w = credibility_weights(weights)
+    least = min_credibility(minimum)
+    for key, meta in sources.items():
+        own = [e for e in records if url_key(e["url"]) == key]
+        host = _host(meta["url"]) or meta["url"]
+        backed = {e["claimIndex"] for e in own if e["status"] == SUPPORTED and not e.get("versionMismatch")}
+        agree = set().union(*(supporters.get(i, set()) for i in backed)) - {host} if backed else set()
+        contra = set().union(*(contradictors.get(i, set()) for i in backed)) - {host} if backed else set()
+        cred = credibility(
+            meta,
+            product=product,
+            mismatched=any(e.get("versionMismatch") for e in own),
+            agreeing_hosts=len(agree),
+            contradicting_hosts=len(contra),
+            weights=w,
+        )
+        meta["credibility"] = {**cred, "corroboratingHosts": sorted(agree)[:5], **({"contradictingHosts": sorted(contra)[:5]} if contra else {})}
     by_status = {s: sum(1 for c in out_claims if c["support"] == s) for s in SUPPORT_STATUSES}
     with_excerpt = sum(1 for r in records if r["excerpt"])
     summary = {
@@ -678,6 +831,7 @@ def assess(
         "staleSources": sum(1 for s in sources.values() if s["stale"]),
         "versionMismatches": sum(1 for r in records if r.get("versionMismatch")),
         "staleAfterMonths": limit,
+        "credibility": credibility_summary([int(m["credibility"]["score"]) for m in sources.values()], least),
     }
     return {"claims": out_claims, "records": records, "sources": list(sources.values()), "summary": summary, "assessedAt": now.isoformat()}
 

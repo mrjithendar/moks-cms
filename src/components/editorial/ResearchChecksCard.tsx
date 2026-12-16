@@ -5,7 +5,7 @@ import { useState } from "react";
 import { Card } from "@/components/admin/ui";
 import { SaveBar } from "@/components/admin/SaveBar";
 import { Alert, Field, Input } from "@/components/ui/form";
-import { RESEARCHER_MAX_TOKENS_DEFAULT, RESEARCHER_MAX_TOKENS_MAX, RESEARCHER_MAX_TOKENS_MIN, WEB_SEARCHES_MAX, type ResearchSettings } from "@/lib/editorial/research-policy";
+import { MIN_CREDIBILITY_DEFAULT, RESEARCHER_MAX_TOKENS_DEFAULT, RESEARCHER_MAX_TOKENS_MAX, RESEARCHER_MAX_TOKENS_MIN, WEB_SEARCHES_MAX, type ResearchSettings } from "@/lib/editorial/research-policy";
 
 const numOrNull = (v: string) => (v.trim() === "" ? null : Number(v));
 
@@ -22,6 +22,7 @@ export function ResearchChecksCard({ initial }: { initial: ResearchSettings }) {
   const [maxTokens, setMaxTokens] = useState(String(initial.researcherMaxTokens));
   const [webSearch, setWebSearch] = useState(initial.webSearch);
   const [maxSearches, setMaxSearches] = useState(initial.webSearchMaxPerRun?.toString() ?? "");
+  const [minCredibility, setMinCredibility] = useState(String(initial.minCredibility));
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string; issues?: string[] } | null>(null);
 
@@ -30,7 +31,7 @@ export function ResearchChecksCard({ initial }: { initial: ResearchSettings }) {
     setBusy(true);
     setMsg(null);
     try {
-      const res = await fetch("/api/admin/editorial/research", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ minSources: numOrNull(minSources), minSourcesNews: numOrNull(minNews), researcherMaxTokens: numOrNull(maxTokens) ?? RESEARCHER_MAX_TOKENS_DEFAULT, webSearch, webSearchMaxPerRun: numOrNull(maxSearches) }) });
+      const res = await fetch("/api/admin/editorial/research", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ minSources: numOrNull(minSources), minSourcesNews: numOrNull(minNews), researcherMaxTokens: numOrNull(maxTokens) ?? RESEARCHER_MAX_TOKENS_DEFAULT, webSearch, webSearchMaxPerRun: numOrNull(maxSearches), minCredibility: numOrNull(minCredibility) ?? MIN_CREDIBILITY_DEFAULT }) });
       const data = (await res.json().catch(() => ({}))) as { error?: string; issues?: string[] };
       if (!res.ok) setMsg({ ok: false, text: data.error ?? `Request failed (${res.status})`, issues: data.issues });
       else {
@@ -58,6 +59,13 @@ export function ResearchChecksCard({ initial }: { initial: ResearchSettings }) {
             </Field>
             <Field label="Independent sources for time-sensitive news" htmlFor="min-news" optional hint="Empty: the article minimum, and at least one: news is never written from nothing.">
               <Input id="min-news" type="number" inputMode="numeric" min={1} max={20} value={minNews} onChange={(e) => setMinNews(e.target.value)} />
+            </Field>
+            <Field
+              label="Lowest source credibility score"
+              htmlFor="min-credibility"
+              hint={`Each source gets a score from 0 to 100: its kind (official documentation first), whether its site is about the product, whether it documents the version the article names, how recent it is, whether the researcher read it, and whether other sites agree. In an AI draft, a claim backed only by sources below this score is not verified and blocks approval until a better source is cited or a person accepts it. 0–100; empty: ${MIN_CREDIBILITY_DEFAULT}.`}
+            >
+              <Input id="min-credibility" className="w-40" type="number" inputMode="numeric" min={0} max={100} step={1} value={minCredibility} onChange={(e) => setMinCredibility(e.target.value)} />
             </Field>
           </div>
         </fieldset>

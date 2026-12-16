@@ -618,11 +618,12 @@ export async function calendarBrief(calendarId: string) {
     const ml = await mlIntentFor(db, brief.supportingQueries.map(String));
     if (ml) Object.assign(brief, { intent: ml.intent, intentSource: ml.label });
   }
-  // The research gate's minimums (D-152), the researcher's output limit (D-189) and web search (D-191), never the stored brief's.
+  // The research gate's minimums (D-152), the researcher's output limit (D-189), web search (D-191) and the source
+  // credibility minimum and weights (KAN-172), never the stored brief's.
   const researchRules = await (await import("../editorial/research"))
     .getResearchSettings()
-    .then(({ minSources, minSourcesNews, researcherMaxTokens, webSearch }) => ({ minSources, minSourcesNews, researcherMaxTokens, webSearch }))
-    .catch(() => ({ minSources: null, minSourcesNews: null, researcherMaxTokens: null, webSearch: false }));
+    .then(({ minSources, minSourcesNews, researcherMaxTokens, webSearch, minCredibility, credibilityWeights }) => ({ minSources, minSourcesNews, researcherMaxTokens, webSearch, minCredibility, credibilityWeights }))
+    .catch(() => ({ minSources: null, minSourcesNews: null, researcherMaxTokens: null, webSearch: false, minCredibility: null, credibilityWeights: null }));
   // D-280 (KAN-118): a person's title is kept as written; draft_topic_flow may not reword it (titleFixed).
   const signals = (typeof item.topic_signals === "string" ? JSON.parse(item.topic_signals) : item.topic_signals ?? null) as Record<string, unknown> | null;
   // Stored brief keys never replace the server-side ones (style guide, examples, current draft).
