@@ -20,7 +20,7 @@ Several agents share master, so migration and decision numbers are reserved per 
 | Req | Key                                                                 | Priority | Original phase                           | Depends on                                                                                | Status | Branch | PR  | Merge SHA | CI  | Deployed | Production verified |
 | --- | ------------------------------------------------------------------- | -------- | ---------------------------------------- | ----------------------------------------------------------------------------------------- | ------ | ------ | --- | --------- | --- | -------- | ------------------- |
 | 01  | [KAN-161](https://jithendardharmapuri.atlassian.net/browse/KAN-161) | P0       | 11 (KAN-153); 07 (KAN-149)               | None. Unblocks KAN-164, KAN-175 and KAN-176.                                              | Deployed | KAN-161-polarity-contradictions | [#670](https://github.com/mrjithendar/moks-cms/pull/670) | 695fcdc | Green | 2026-12-16 08:19 UTC | Pending: needs a new crew draft whose evidence contradicts a claim |
-| 02  | [KAN-164](https://jithendardharmapuri.atlassian.net/browse/KAN-164) | P0       | 11 (KAN-153); 08 (KAN-150)               | KAN-161 (shares judge())                                                                  | Implemented | KAN-164-quantity-claims |     |           |     |          |                     |
+| 02  | [KAN-164](https://jithendardharmapuri.atlassian.net/browse/KAN-164) | P0       | 11 (KAN-153); 08 (KAN-150)               | KAN-161 (shares judge())                                                                  | CI verified | KAN-164-quantity-claims | [#679](https://github.com/mrjithendar/moks-cms/pull/679) |           |     |          |                     |
 | 03  | [KAN-169](https://jithendardharmapuri.atlassian.net/browse/KAN-169) | P0       | 04 (KAN-146)                             | None. Finder stays paused; verification uses the manual refresh only with owner approval. | Deployed | KAN-169-discovery-decision-accounting | [#674](https://github.com/mrjithendar/moks-cms/pull/674) | ed2d846 | Green | Yes (2026-12-16 08:35 UTC) | Blocked: finder paused by owner |
 | 04  | [KAN-172](https://jithendardharmapuri.atlassian.net/browse/KAN-172) | P0       | 07 (KAN-149)                             | KAN-161 (contradicted verdicts feed corroboration).                                       | To Do  |        |     |           |     |          |                     |
 | 05  | [KAN-175](https://jithendardharmapuri.atlassian.net/browse/KAN-175) | P0       | 07 (KAN-149); 11 (KAN-153)               | KAN-161 and KAN-164.                                                                      | To Do  |        |     |           |     |          |                     |
@@ -113,7 +113,7 @@ Each ticket adds its evidence here under its own heading: what changed, tests ru
 
 ### KAN-164 (02) Technical claim extraction and numerical verification with units (CPU, RAM, storage, durations, retention, ports, versions)
 
-- Decision D-377, branch KAN-164-quantity-claims. No migration.
+- Decision D-377, draft PR #679, branch KAN-164-quantity-claims. No migration.
 - One quantity reader in `src/lib/editorial/quality/quantities.ts` and `seo-agent/app/quantities.py` with exact
   base values (memory, storage, CPU, durations, retention, rates, ports, percent, currency, counts) and 83 shared
   cases in `seo-agent/tests/fixtures/quantities.json`. Regression tests 3, 4 and 5 gave no claim on master 0284f80
