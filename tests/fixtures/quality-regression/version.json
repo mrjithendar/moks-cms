@@ -1,0 +1,220 @@
+{
+  "category": "version",
+  "cases": [
+    {
+      "id": "version-01",
+      "category": "version",
+      "title": "The evidence names a newer release of the same product",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "Kubernetes 1.28 is the latest stable release.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "Kubernetes 1.31 is the latest stable release."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "outdated",
+        "method": "version_compare",
+        "blocking": true
+      }
+    },
+    {
+      "id": "version-02",
+      "category": "version",
+      "title": "The version the evidence names: supported",
+      "should": "clean",
+      "input": {
+        "kind": "claim",
+        "body": "Kubernetes 1.31 adds the AppArmor field to the pod spec.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "Kubernetes 1.31 adds the AppArmor field to the pod spec as stable."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "supported",
+        "blocking": false
+      }
+    },
+    {
+      "id": "version-03",
+      "category": "version",
+      "title": "A supporting source older than the freshness limit is outdated",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "Terraform 1.5 adds import blocks to configuration.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "Terraform 1.5 adds import blocks to configuration.",
+            "stale": true
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "outdated",
+        "blocking": true
+      }
+    },
+    {
+      "id": "version-04",
+      "category": "version",
+      "title": "A supporting source about another version is outdated",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "Helm 3.14 adds the --hide-notes flag to install.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "Helm 3.14 adds the --hide-notes flag to install.",
+            "versionMismatch": true
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "outdated",
+        "blocking": true
+      }
+    },
+    {
+      "id": "version-05",
+      "category": "version",
+      "title": "Version stated by the evidence with a date",
+      "should": "clean",
+      "input": {
+        "kind": "claim",
+        "body": "Terraform 1.6 introduced the test command in 2023.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "Terraform 1.6 introduced the test command in 2023."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "supported",
+        "blocking": false
+      }
+    },
+    {
+      "id": "version-06",
+      "category": "version",
+      "title": "A version claim in a crew draft with no evidence",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "Python 3.13 removes the GIL by default.",
+        "aiDrafted": true,
+        "evidence": []
+      },
+      "expected": {
+        "verdict": "unsupported",
+        "blocking": true
+      }
+    },
+    {
+      "id": "version-07",
+      "category": "version",
+      "title": "A person's version claim with no evidence: review, not blocking",
+      "should": "clean",
+      "input": {
+        "kind": "claim",
+        "body": "Node.js 22.11 is the current LTS release.",
+        "aiDrafted": false,
+        "evidence": []
+      },
+      "expected": {
+        "verdict": "needs_review",
+        "blocking": false
+      }
+    },
+    {
+      "id": "version-08",
+      "category": "version",
+      "title": "Evidence about a newer version only: not confirmed for the older one",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "Helm 3.12 supports OCI registries.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "Helm 3.14 supports OCI registries."
+          }
+        ]
+      },
+      "expected": {
+        "blocking": true
+      }
+    },
+    {
+      "id": "version-09",
+      "category": "version",
+      "title": "A v-prefixed version stated by the evidence",
+      "should": "clean",
+      "input": {
+        "kind": "claim",
+        "body": "Argo CD v2.11 adds multi-source applications.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "Argo CD v2.11 adds multi-source applications."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "supported",
+        "blocking": false
+      }
+    },
+    {
+      "id": "version-10",
+      "category": "version",
+      "title": "An article built on an old Kubernetes release is flagged for checking",
+      "should": "flag",
+      "input": {
+        "kind": "article_rules",
+        "title": "Upgrading node pools on Kubernetes clusters",
+        "description": "A walk-through of upgrading managed node pools one at a time, with the checks to run before and after each step.",
+        "body": "## Before you start\n\nThis guide uses Kubernetes 1.25 on a managed cluster.\n\n```bash\nkubectl get nodes\n```\n"
+      },
+      "expected": {
+        "has": [
+          "outdated_tech"
+        ]
+      }
+    },
+    {
+      "id": "version-11",
+      "category": "version",
+      "title": "An article on a current Kubernetes release is not flagged as outdated",
+      "should": "clean",
+      "input": {
+        "kind": "article_rules",
+        "title": "Upgrading node pools on Kubernetes clusters",
+        "description": "A walk-through of upgrading managed node pools one at a time, with the checks to run before and after each step.",
+        "body": "## Before you start\n\nThis guide uses Kubernetes 1.31 on a managed cluster.\n\n```bash\nkubectl get nodes\n```\n"
+      },
+      "expected": {
+        "lacks": [
+          "outdated_tech"
+        ]
+      }
+    }
+  ]
+}

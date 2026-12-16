@@ -43,7 +43,7 @@ Several agents share master, so migration and decision numbers are reserved per 
 | 22  | [KAN-167](https://jithendardharmapuri.atlassian.net/browse/KAN-167) | P1       | 03 (KAN-145); 15 (KAN-157)               | None.                                                                                     | CI verified | KAN-167-responsive-e2e | [#666](https://github.com/mrjithendar/moks-cms/pull/666) |           | [run 49747981900](https://github.com/mrjithendar/moks-cms/actions/runs/49747981900): e2e 18 of 18 passed |          |                     |
 | 23  | [KAN-170](https://jithendardharmapuri.atlassian.net/browse/KAN-170) | P1       | 03 (KAN-145); 02 (KAN-144)               | None.                                                                                     | Implemented | KAN-170-editorial-inventory | [#689](https://github.com/mrjithendar/moks-cms/pull/689) |           | Pending |          | Pending: owner runs the inventory read only in production |
 | 24  | [KAN-173](https://jithendardharmapuri.atlassian.net/browse/KAN-173) | P2       | 14 (KAN-156)                             | KAN-159.                                                                                  | Deployed | KAN-173-content-roi | [#687](https://github.com/mrjithendar/moks-cms/pull/687) | a63893b | Green | 2026-12-16 09:50 UTC | Blocked: Results needs admin sign-in; MCP get_overview gives site totals only |
-| 25  | [KAN-176](https://jithendardharmapuri.atlassian.net/browse/KAN-176) | P2       | 11 (KAN-153)                             | KAN-161, KAN-164, KAN-179 for passing.                                                    | To Do  |        |     |           |     |          |                     |
+| 25  | [KAN-176](https://jithendardharmapuri.atlassian.net/browse/KAN-176) | P2 | 11 (KAN-153) | KAN-161, KAN-164, KAN-179 for passing. | Implemented | KAN-176-quality-regression-dataset | [#693](https://github.com/mrjithendar/moks-cms/pull/693) |  | Pending |  |  |
 | 26  | [KAN-178](https://jithendardharmapuri.atlassian.net/browse/KAN-178) | P2       | 15 (KAN-157)                             | P0 tickets merged and deployed; KAN-162, KAN-165.                                         | To Do  |        |     |           |     |          |                     |
 | 27  | [KAN-181](https://jithendardharmapuri.atlassian.net/browse/KAN-181) | P2       | 15 (KAN-157)                             | All tickets.                                                                              | To Do  |        |     |           |     |          |                     |
 
@@ -435,7 +435,13 @@ Decision D-397. No migration.
 
 ### KAN-176 (25) Permanent content quality regression dataset with at least 100 representative test cases
 
-Not started.
+Implemented on branch KAN-176-quality-regression-dataset, draft PR [#693](https://github.com/mrjithendar/moks-cms/pull/693). Decision D-400, no migration.
+
+- What changed: 115 labelled cases in `tests/fixtures/quality-regression/` (contradiction 15, numerical 15, first-person 10, version 11, duplicate topic 13, invalid citation 11, incorrect command 12, writing quality 11, fabricated image 7, governance 10), each with real input, whether it should be flagged or pass, and its expected outcome. `src/lib/editorial/quality/regression.ts` runs each case through the code that decides it today and compares; `tests/quality-regression.test.ts` runs them all in CI, where a regression or an unexpected pass fails the build. `npm run quality:regression` writes `docs/quality/regression/report.md` and `history.json`.
+- Recorded result at commit b48bf64: 112 pass, 3 expected fail, 0 fail. Known failures: contradiction-08 (an unquantified statement is not extracted as a claim, KAN-175), writing-quality-10 (generic filler not flagged, KAN-171), duplicate-topic-09 ("Reduce EKS costs" next to "Cutting Amazon EKS spend" scores 0.67 under 0.75 even with Search Console evidence: a KAN-160 follow-up, found after KAN-160 merged).
+- Not built: model-judged cases (Editorial Quality Reviewer, Visual Auditor). They stay out of CI; a runner would be owner-triggered under a LiteLLM budget limit. Nothing here calls a model or spends.
+- CI: pending. Deployment: no runtime change (tests and docs only).
+- Rollback: revert the PR.
 
 ### KAN-178 (26) [Verify] Controlled 72-hour production validation covering the complete editorial lifecycle
 

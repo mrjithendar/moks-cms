@@ -1,0 +1,257 @@
+{
+  "category": "duplicate_topic",
+  "cases": [
+    {
+      "id": "duplicate-topic-01",
+      "category": "duplicate_topic",
+      "title": "Same topic with different words (set up / setting up, EKS / Amazon EKS)",
+      "should": "flag",
+      "input": {
+        "kind": "intent_overlap",
+        "candidate": "How to set up Karpenter on EKS",
+        "existing": "Setting up Karpenter on Amazon EKS"
+      },
+      "expected": {
+        "overlap": true,
+        "rule": "same_intent"
+      },
+      "ticket": "KAN-160"
+    },
+    {
+      "id": "duplicate-topic-02",
+      "category": "duplicate_topic",
+      "title": "Same terms with filler words around them",
+      "should": "flag",
+      "input": {
+        "kind": "duplicate_title",
+        "candidate": "Kubernetes Gateway API tutorial",
+        "existing": [
+          "Kubernetes Gateway API: a practical tutorial"
+        ]
+      },
+      "expected": {
+        "duplicateOf": "Kubernetes Gateway API: a practical tutorial"
+      }
+    },
+    {
+      "id": "duplicate-topic-03",
+      "category": "duplicate_topic",
+      "title": "Release notes for different versions are different topics",
+      "should": "clean",
+      "input": {
+        "kind": "duplicate_title",
+        "candidate": "Kubernetes 1.31 release notes",
+        "existing": [
+          "Kubernetes 1.30 release notes"
+        ]
+      },
+      "expected": {
+        "duplicateOf": null
+      }
+    },
+    {
+      "id": "duplicate-topic-04",
+      "category": "duplicate_topic",
+      "title": "1.31 and v1.31.0 are the same release",
+      "should": "flag",
+      "input": {
+        "kind": "intent_overlap",
+        "candidate": "Kubernetes 1.31 release notes",
+        "existing": "Kubernetes v1.31.0 release notes"
+      },
+      "expected": {
+        "overlap": true
+      },
+      "ticket": "KAN-160"
+    },
+    {
+      "id": "duplicate-topic-05",
+      "category": "duplicate_topic",
+      "title": "Unrelated tools and subjects",
+      "should": "clean",
+      "input": {
+        "kind": "duplicate_title",
+        "candidate": "Terraform state locking with DynamoDB",
+        "existing": [
+          "Pulumi state management with S3"
+        ]
+      },
+      "expected": {
+        "duplicateOf": null
+      }
+    },
+    {
+      "id": "duplicate-topic-06",
+      "category": "duplicate_topic",
+      "title": "A live post with the same title apart from case and punctuation",
+      "should": "flag",
+      "input": {
+        "kind": "duplicate_post",
+        "post": {
+          "title": "Securing EKS with Pod Identity!",
+          "description": "How Pod Identity replaces IRSA for workloads that call AWS APIs."
+        },
+        "others": [
+          {
+            "id": "p1",
+            "collection": "blog",
+            "slug": "securing-eks-pod-identity",
+            "status": "published",
+            "title": "securing eks with pod identity",
+            "description": "Pod Identity explained for EKS workloads."
+          }
+        ]
+      },
+      "expected": {
+        "duplicates": [
+          "/blog/securing-eks-pod-identity"
+        ],
+        "fields": [
+          "title"
+        ]
+      }
+    },
+    {
+      "id": "duplicate-topic-07",
+      "category": "duplicate_topic",
+      "title": "Different title and description from every live post",
+      "should": "clean",
+      "input": {
+        "kind": "duplicate_post",
+        "post": {
+          "title": "Securing EKS with Pod Identity",
+          "description": "How Pod Identity replaces IRSA for workloads that call AWS APIs."
+        },
+        "others": [
+          {
+            "id": "p1",
+            "collection": "blog",
+            "slug": "rotating-rds-credentials",
+            "status": "published",
+            "title": "Rotating RDS credentials with Secrets Manager",
+            "description": "Automatic rotation for database passwords."
+          }
+        ]
+      },
+      "expected": {
+        "duplicates": []
+      }
+    },
+    {
+      "id": "duplicate-topic-08",
+      "category": "duplicate_topic",
+      "title": "A live post with the same meta description",
+      "should": "flag",
+      "input": {
+        "kind": "duplicate_post",
+        "post": {
+          "title": "Pod Identity on EKS",
+          "description": "How Pod Identity replaces IRSA for workloads that call AWS APIs."
+        },
+        "others": [
+          {
+            "id": "p1",
+            "collection": "blog",
+            "slug": "irsa-vs-pod-identity",
+            "status": "published",
+            "title": "IRSA versus Pod Identity",
+            "description": "How Pod Identity replaces IRSA for workloads that call AWS APIs."
+          }
+        ]
+      },
+      "expected": {
+        "duplicates": [
+          "/blog/irsa-vs-pod-identity"
+        ],
+        "fields": [
+          "description"
+        ]
+      }
+    },
+    {
+      "id": "duplicate-topic-09",
+      "category": "duplicate_topic",
+      "title": "Same search intent in other words (reduce costs, cutting spend)",
+      "should": "flag",
+      "input": {
+        "kind": "intent_overlap",
+        "candidate": "Reduce EKS costs with Spot instances",
+        "existing": "Cutting Amazon EKS spend using Spot capacity",
+        "support": {
+          "gsc": 3
+        }
+      },
+      "expected": {
+        "overlap": true
+      },
+      "knownFailure": {
+        "ticket": "KAN-160",
+        "explanation": "Found after KAN-160 merged: the intent check has no shared meaning for reduce/cutting, costs/spend or instances/capacity, so only EKS and Spot match (term containment 0.4). Even with the existing article already getting Search Console impressions for the topic's queries the score is 0.67, under the 0.75 limit. Needs a KAN-160 follow-up (synonyms for cost and saving terms)."
+      }
+    },
+    {
+      "id": "duplicate-topic-10",
+      "category": "duplicate_topic",
+      "title": "Two articles on one tool with different subjects",
+      "should": "clean",
+      "input": {
+        "kind": "duplicate_title",
+        "candidate": "Argo CD vs Flux",
+        "existing": [
+          "Argo CD ApplicationSets explained"
+        ]
+      },
+      "expected": {
+        "duplicateOf": null
+      }
+    },
+    {
+      "id": "duplicate-topic-12",
+      "category": "duplicate_topic",
+      "title": "A how-to and a comparison of the same tool are two topics",
+      "should": "clean",
+      "input": {
+        "kind": "intent_overlap",
+        "candidate": "How to install Argo CD on EKS",
+        "existing": "Argo CD vs Flux CD for GitOps"
+      },
+      "expected": {
+        "overlap": false,
+        "rule": "different_intent"
+      },
+      "ticket": "KAN-160"
+    },
+    {
+      "id": "duplicate-topic-13",
+      "category": "duplicate_topic",
+      "title": "What's new in two Kubernetes releases are two topics",
+      "should": "clean",
+      "input": {
+        "kind": "intent_overlap",
+        "candidate": "What's new in Kubernetes v1.35",
+        "existing": "What's new in Kubernetes v1.34"
+      },
+      "expected": {
+        "overlap": false,
+        "rule": "different_versions"
+      },
+      "ticket": "KAN-160"
+    },
+    {
+      "id": "duplicate-topic-11",
+      "category": "duplicate_topic",
+      "title": "Singular and plural of the same topic",
+      "should": "flag",
+      "input": {
+        "kind": "duplicate_title",
+        "candidate": "Kubernetes operators with Kubebuilder",
+        "existing": [
+          "Kubernetes operator with Kubebuilder"
+        ]
+      },
+      "expected": {
+        "duplicateOf": "Kubernetes operator with Kubebuilder"
+      }
+    }
+  ]
+}

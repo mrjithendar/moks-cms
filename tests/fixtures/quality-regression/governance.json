@@ -1,0 +1,225 @@
+{
+  "category": "governance",
+  "cases": [
+    {
+      "id": "governance-01",
+      "category": "governance",
+      "title": "An admin signed in as themselves can approve",
+      "should": "clean",
+      "input": {
+        "kind": "approver",
+        "actor": {
+          "id": "u1",
+          "role": "admin",
+          "label": "editor@site.invalid"
+        }
+      },
+      "expected": {
+        "canApprove": true
+      },
+      "ticket": "KAN-184"
+    },
+    {
+      "id": "governance-02",
+      "category": "governance",
+      "title": "The automation never approves",
+      "should": "flag",
+      "input": {
+        "kind": "approver",
+        "actor": {
+          "id": "u2",
+          "role": "admin",
+          "label": "editorial-automation"
+        }
+      },
+      "expected": {
+        "canApprove": false
+      },
+      "ticket": "KAN-184"
+    },
+    {
+      "id": "governance-03",
+      "category": "governance",
+      "title": "An API key never approves, even an admin's",
+      "should": "flag",
+      "input": {
+        "kind": "approver",
+        "actor": {
+          "id": "u3",
+          "role": "admin",
+          "label": "api:ab12cd34"
+        }
+      },
+      "expected": {
+        "canApprove": false
+      },
+      "ticket": "KAN-184"
+    },
+    {
+      "id": "governance-04",
+      "category": "governance",
+      "title": "A non-admin cannot approve",
+      "should": "flag",
+      "input": {
+        "kind": "approver",
+        "actor": {
+          "id": "u4",
+          "role": "editor",
+          "label": "writer@site.invalid"
+        }
+      },
+      "expected": {
+        "canApprove": false
+      },
+      "ticket": "KAN-184"
+    },
+    {
+      "id": "governance-05",
+      "category": "governance",
+      "title": "No actor cannot approve",
+      "should": "flag",
+      "input": {
+        "kind": "approver",
+        "actor": null
+      },
+      "expected": {
+        "canApprove": false
+      },
+      "ticket": "KAN-184"
+    },
+    {
+      "id": "governance-06",
+      "category": "governance",
+      "title": "A failed claim evidence check is a critical blocker",
+      "should": "flag",
+      "input": {
+        "kind": "critical_blockers",
+        "checks": [
+          {
+            "checkId": "claim_evidence",
+            "status": "failed",
+            "evidence": {
+              "aiDrafted": true,
+              "material": 3
+            }
+          }
+        ]
+      },
+      "expected": {
+        "blockers": [
+          "claim_evidence"
+        ]
+      },
+      "ticket": "KAN-184"
+    },
+    {
+      "id": "governance-07",
+      "category": "governance",
+      "title": "Missing research does not block a person's own article",
+      "should": "clean",
+      "input": {
+        "kind": "critical_blockers",
+        "checks": [
+          {
+            "checkId": "claim_evidence",
+            "status": "warning",
+            "evidence": {
+              "aiDrafted": false,
+              "material": 4
+            }
+          },
+          {
+            "checkId": "research_sources",
+            "status": "failed"
+          }
+        ]
+      },
+      "expected": {
+        "blockers": []
+      },
+      "ticket": "KAN-184"
+    },
+    {
+      "id": "governance-08",
+      "category": "governance",
+      "title": "Missing research blocks a crew draft that states material claims",
+      "should": "flag",
+      "input": {
+        "kind": "critical_blockers",
+        "checks": [
+          {
+            "checkId": "claim_evidence",
+            "status": "passed",
+            "evidence": {
+              "aiDrafted": true,
+              "material": 2
+            }
+          },
+          {
+            "checkId": "research_sources",
+            "status": "failed"
+          }
+        ]
+      },
+      "expected": {
+        "blockers": [
+          "research_sources"
+        ]
+      },
+      "ticket": "KAN-184"
+    },
+    {
+      "id": "governance-09",
+      "category": "governance",
+      "title": "Invented citations and wrong versions both block",
+      "should": "flag",
+      "input": {
+        "kind": "critical_blockers",
+        "checks": [
+          {
+            "checkId": "citation_validity",
+            "status": "failed"
+          },
+          {
+            "checkId": "software_versions",
+            "status": "failed"
+          },
+          {
+            "checkId": "claim_evidence",
+            "status": "passed"
+          }
+        ]
+      },
+      "expected": {
+        "blockers": [
+          "citation_validity",
+          "software_versions"
+        ]
+      },
+      "ticket": "KAN-184"
+    },
+    {
+      "id": "governance-10",
+      "category": "governance",
+      "title": "A failed non-critical check is not a critical blocker",
+      "should": "clean",
+      "input": {
+        "kind": "critical_blockers",
+        "checks": [
+          {
+            "checkId": "featured_image",
+            "status": "failed"
+          },
+          {
+            "checkId": "claim_evidence",
+            "status": "passed"
+          }
+        ]
+      },
+      "expected": {
+        "blockers": []
+      },
+      "ticket": "KAN-184"
+    }
+  ]
+}

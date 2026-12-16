@@ -1,0 +1,324 @@
+{
+  "category": "numerical",
+  "cases": [
+    {
+      "id": "numerical-01",
+      "category": "numerical",
+      "title": "Same subject, another memory size (16 GB for 8 GB)",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "The database requires 8 GB of memory.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "The database requires 16 GB of memory."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "contradicted",
+        "method": "quantity_compare",
+        "blocking": true
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "numerical-02",
+      "category": "numerical",
+      "title": "8192 MB supports 8 GB (exact unit conversion)",
+      "should": "clean",
+      "input": {
+        "kind": "claim",
+        "body": "The database requires 8 GB of memory.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "The database requires 8192 MB of memory."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "supported",
+        "blocking": false
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "numerical-03",
+      "category": "numerical",
+      "title": "0.5 minutes supports 30 seconds",
+      "should": "clean",
+      "input": {
+        "kind": "claim",
+        "body": "The server timeout is 30 seconds.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "The server timeout is 0.5 minutes."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "supported",
+        "blocking": false
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "numerical-04",
+      "category": "numerical",
+      "title": "Retention of 30 days contradicts 7 days",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "The system retains backups for 7 days.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "The system retains backups for 30 days."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "contradicted",
+        "blocking": true
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "numerical-05",
+      "category": "numerical",
+      "title": "Port 8443 contradicts port 443",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "The ingress controller listens on port 443.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "The ingress controller listens on port 8443."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "contradicted",
+        "blocking": true
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "numerical-06",
+      "category": "numerical",
+      "title": "8 GiB against 8 GB goes to a person (decimal versus binary)",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "Each worker node has 8 GB of memory.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "Each worker node has 8 GiB of memory."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "needs_review",
+        "method": "quantity_unit",
+        "blocking": true
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "numerical-07",
+      "category": "numerical",
+      "title": "5 percentage points does not support 5%",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "Caching cut the error rate by 5%.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "Caching cut the error rate by 5 percentage points."
+          }
+        ]
+      },
+      "expected": {
+        "blocking": true
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "numerical-08",
+      "category": "numerical",
+      "title": "A CPU figure in a crew draft with no evidence is unsupported",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "The operator pod needs 500m of CPU to start.",
+        "aiDrafted": true,
+        "evidence": []
+      },
+      "expected": {
+        "verdict": "unsupported",
+        "blocking": true
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "numerical-09",
+      "category": "numerical",
+      "title": "An instruction that only sets a value is not a claim",
+      "should": "clean",
+      "input": {
+        "kind": "claim",
+        "body": "Set the memory limit to 512Mi.",
+        "aiDrafted": true,
+        "evidence": []
+      },
+      "expected": {
+        "claims": 0
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "numerical-10",
+      "category": "numerical",
+      "title": "p99 of 450 ms contradicts 250 ms",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "Requests to the API take 250 ms at p99.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "Requests to the API take 450 ms at p99."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "contradicted",
+        "blocking": true
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "numerical-11",
+      "category": "numerical",
+      "title": "Replica count stated as written: supported",
+      "should": "clean",
+      "input": {
+        "kind": "claim",
+        "body": "The cluster runs 3 replicas of the API server.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "The cluster runs 3 replicas of the API server."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "supported",
+        "blocking": false
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "numerical-12",
+      "category": "numerical",
+      "title": "Replica count 5 contradicts 3",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "The cluster runs 3 replicas of the API server.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "The cluster runs 5 replicas of the API server."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "contradicted",
+        "blocking": true
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "numerical-13",
+      "category": "numerical",
+      "title": "A price of $99 contradicts $49",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "The managed plan costs $49 per month.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "The managed plan costs $99 per month."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "contradicted",
+        "blocking": true
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "numerical-14",
+      "category": "numerical",
+      "title": "A figure research marked not verified is unsupported",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "Graviton3 instances cost 20% less than comparable x86 instances.",
+        "aiDrafted": true,
+        "evidence": [],
+        "unverified": [
+          "Graviton3 instances cost 20% less than comparable x86 instances"
+        ]
+      },
+      "expected": {
+        "verdict": "unsupported",
+        "method": "research_unverified",
+        "blocking": true
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "numerical-15",
+      "category": "numerical",
+      "title": "A percentage stated by the evidence: supported",
+      "should": "clean",
+      "input": {
+        "kind": "claim",
+        "body": "Compression saves 30% of storage on log volumes.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "Compression saves 30% of storage on log volumes."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "supported",
+        "blocking": false
+      },
+      "ticket": "KAN-164"
+    }
+  ]
+}

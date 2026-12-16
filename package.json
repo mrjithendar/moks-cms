@@ -25,6 +25,7 @@
     "check:content": "vitest run tests/editor-workflow.test.ts -t \"content fidelity\"",
     "push-post": "tsx scripts/push-post.ts",
     "rehearsal:report": "tsx scripts/restore-rehearsal-report.ts",
+    "quality:regression": "node scripts/use-site.mjs && tsx scripts/quality-regression.ts",
     "inventory:editorial": "tsx scripts/editorial-inventory.ts",
     "docs:index": "node scripts/docs-index.mjs",
     "docs:check": "node scripts/check-doc-ids.mjs",

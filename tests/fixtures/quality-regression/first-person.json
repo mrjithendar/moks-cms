@@ -1,0 +1,204 @@
+{
+  "category": "first_person",
+  "cases": [
+    {
+      "id": "first-person-01",
+      "category": "first_person",
+      "title": "A first-hand claim in a crew draft with no Lab run or author's note",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "We tested Karpenter on 40 nodes and saw no disruption.",
+        "aiDrafted": true,
+        "evidence": []
+      },
+      "expected": {
+        "verdict": "unsupported",
+        "method": "no_lab_or_notes",
+        "blocking": true
+      },
+      "ticket": "KAN-168"
+    },
+    {
+      "id": "first-person-02",
+      "category": "first_person",
+      "title": "The author's notes state the first-hand claim: supported",
+      "should": "clean",
+      "input": {
+        "kind": "claim",
+        "body": "We tested Karpenter on 40 nodes and saw no disruption.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "author_notes",
+            "text": "We tested Karpenter on 40 nodes and saw no disruption during consolidation."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "supported",
+        "blocking": false
+      },
+      "ticket": "KAN-168"
+    },
+    {
+      "id": "first-person-03",
+      "category": "first_person",
+      "title": "A person's own first-hand statement: for review, not blocking",
+      "should": "clean",
+      "input": {
+        "kind": "claim",
+        "body": "In my experience, sync waves save 30 minutes per release.",
+        "aiDrafted": false,
+        "evidence": []
+      },
+      "expected": {
+        "verdict": "needs_review",
+        "blocking": false
+      },
+      "ticket": "KAN-168"
+    },
+    {
+      "id": "first-person-04",
+      "category": "first_person",
+      "title": "A source excerpt is not evidence of the writer's own test",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "We measured a 35% drop in cold starts after enabling SnapStart.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "A 35% drop in cold starts after enabling SnapStart was measured in the vendor's tests."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "unsupported",
+        "blocking": true
+      },
+      "ticket": "KAN-168"
+    },
+    {
+      "id": "first-person-05",
+      "category": "first_person",
+      "title": "An approved experience at another organisation does not support the claim",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "At Acme we migrated 120 services to Istio.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "author_notes",
+            "text": "We migrated 120 services to Istio.",
+            "scope": "Globex",
+            "ref": "experience:1"
+          }
+        ]
+      },
+      "expected": {
+        "blocking": true
+      },
+      "ticket": "KAN-168"
+    },
+    {
+      "id": "first-person-06",
+      "category": "first_person",
+      "title": "An approved experience at the organisation the claim names supports it",
+      "should": "clean",
+      "input": {
+        "kind": "claim",
+        "body": "At Acme we migrated 120 services to Istio.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "author_notes",
+            "text": "At Acme we migrated 120 services to Istio.",
+            "scope": "Acme",
+            "ref": "experience:1"
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "supported",
+        "blocking": false
+      },
+      "ticket": "KAN-168"
+    },
+    {
+      "id": "first-person-07",
+      "category": "first_person",
+      "title": "An opinion with a figure is not a material first-hand claim",
+      "should": "clean",
+      "input": {
+        "kind": "claim",
+        "body": "I think GitOps suits teams with fewer than 10 engineers.",
+        "aiDrafted": true,
+        "evidence": []
+      },
+      "expected": {
+        "verdict": "opinion",
+        "blocking": false
+      },
+      "ticket": "KAN-168"
+    },
+    {
+      "id": "first-person-08",
+      "category": "first_person",
+      "title": "A production first-hand claim in a crew draft with no evidence",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "In our production clusters, we run 12 node pools.",
+        "aiDrafted": true,
+        "evidence": []
+      },
+      "expected": {
+        "verdict": "unsupported",
+        "blocking": true
+      },
+      "ticket": "KAN-168"
+    },
+    {
+      "id": "first-person-09",
+      "category": "first_person",
+      "title": "A Lab run states the first-hand result: supported",
+      "should": "clean",
+      "input": {
+        "kind": "claim",
+        "body": "We ran the report job on Kubernetes 1.30 and it finished in 42 seconds.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "lab",
+            "text": "We ran the report job on Kubernetes 1.30 and it finished in 42 seconds."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "supported",
+        "blocking": false
+      },
+      "ticket": "KAN-168"
+    },
+    {
+      "id": "first-person-10",
+      "category": "first_person",
+      "title": "\"I've benchmarked\" in a crew draft with no evidence",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "I've benchmarked Envoy at 20,000 requests per second.",
+        "aiDrafted": true,
+        "evidence": []
+      },
+      "expected": {
+        "verdict": "unsupported",
+        "blocking": true
+      },
+      "ticket": "KAN-168"
+    }
+  ]
+}
