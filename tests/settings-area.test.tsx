@@ -262,6 +262,9 @@ describe("the Settings pages (one workspace, D-169)", () => {
     // The message is inside the section it came from.
     const test = html.slice(html.indexOf('id="section-email-test"'));
     expect(test.slice(0, test.indexOf("</section>"))).toContain("Sent.");
+    // D-396: the test alert sits in the same Test message section, off until the deployment sets the webhook token.
+    expect(test.slice(0, test.indexOf("</section>"))).toContain("Send test alert");
+    expect(test.slice(0, test.indexOf("</section>"))).toContain("Webhook off");
     expect(html.slice(0, html.indexOf('id="section-email-test"'))).not.toContain("Sent.");
   });
 

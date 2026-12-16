@@ -520,6 +520,10 @@ const INTEGRATIONS: SettingsGroup[] = [
       r("Amazon SES: AWS region / Authentication", "Where the identity is verified; the server's AWS credentials (role / environment) or access keys stored here (limited to ses:SendEmail)."),
       r("Access key ID / Secret access key / Session token", "Only with stored access keys; the session token only for temporary credentials."),
       r("Send the test to", "Sends a test message with the saved settings to this address."),
+      r(
+        "Send test alert",
+        "Under Test message. Sends one test alert through the same path as Prometheus alerts from Alertmanager, to the alert recipients (Sender & notifications), and says what is missing if nothing went out: the webhook token not set in the deployment, no recipients, no email provider, or the provider refusing. At most 3 every 10 minutes; each attempt is in the audit log. It checks the site's half only: whether Alertmanager in the cluster reaches the site is checked with amtool (docs/OBSERVABILITY.md).",
+      ),
     ],
   },
 ];
