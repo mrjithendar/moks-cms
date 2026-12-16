@@ -203,6 +203,66 @@ export async function prepareParkedGitItem(calendarId: string, actor: Actor, db?
   return enterCalendar({ ...post, version: Number(post.version) }, actor, db, { publishRights: false });
 }
 
+/**
+ * D-373: a published article whose file is in the site's repository is a Git article too, so Source = GitHub lists
+ * every article of the repository and not only its drafts. `brief.git_recorded` says how the item came to be:
+ * `published_push` when the file was pushed (any mode) while its published post had no calendar item, `retagged` when
+ * its published post already had an item from another source (that source is kept in `brief.source_before`).
+ * Such an item is history, not work: it is created straight at "Published" with the post's own publication date, no
+ * draft row, no flow and no publish rights; the post itself is never changed. Nothing is drafted, imaged, checked or
+ * published by it, and it is not written to a connected calendar (calendars/sync.ts): the article was out already.
+ * Returns the item's id, or null when the post is not a live published post or the file's Git item belongs to another
+ * post.
+ */
+export const GIT_RECORDED = "git_recorded";
+export type GitRecordedHow = "published_push" | "retagged";
+export const GIT_RECORDED_NOTE = "From Git: this article was already published when its file was recorded. Nothing was drafted, checked or published for it.";
+
+export async function recordPublishedGitItem(post: Pick<PostLike, "id" | "title" | "collection" | "slug" | "category">, actor: Actor, db?: Db): Promise<string | null> {
+  db ??= await getDb();
+  const [p] = rowsOf<{ status: string; published_at: string | null }>(
+    await db.execute(sql`select status, published_at from post where id = ${post.id} and deleted_at is null`),
+  );
+  if (!p || p.status !== "published" || !p.published_at) return null;
+  const [existing] = rowsOf<{ id: string; source: string | null }>(
+    await db.execute(sql`
+      select id, brief ->> 'source' as source from seo_editorial_calendar where post_id = ${post.id} and status <> 'dropped'
+      order by (brief ->> 'source' = ${GIT_SOURCE}) desc nulls last, created_at limit 1`),
+  );
+  if (existing) {
+    if (existing.source === GIT_SOURCE) return existing.id;
+    // The file is in the repository, so the owner counts the article as theirs from Git (2026-12-16). The item keeps
+    // everything else, and the source it had is kept so it can be put back.
+    await db.execute(sql`
+      update seo_editorial_calendar set updated_at = now(),
+        brief = coalesce(brief, '{}'::jsonb) || jsonb_build_object('source', ${GIT_SOURCE}::text, ${GIT_RECORDED}::text, 'retagged'::text,
+          'source_before', coalesce(brief ->> 'source', case when kind = 'measured' then 'measured' else 'editorial' end))
+      where id = ${existing.id} and coalesce(brief ->> 'source', '') <> ${GIT_SOURCE}`);
+    await db.execute(sql`
+      insert into seo_calendar_events (calendar_id, state, note, actor, detail)
+      values (${existing.id}, 'published', ${"Recorded as a Git article: its file is in the site's repository."}, ${GIT_SOURCE}, ${JSON.stringify({ sourceBefore: existing.source, by: actor.label.slice(0, 200) })}::jsonb)`);
+    return existing.id;
+  }
+  const { createItemWithMeta } = await import("../seo-intel/calendar");
+  const file = `${post.collection}/${post.slug}.mdx`;
+  const id = await createItemWithMeta(
+    { title: post.title.slice(0, 200), category: post.category ?? undefined },
+    { fingerprint: gitFingerprint(post.collection, post.slug), source: GIT_SOURCE, actor: GIT_SOURCE, brief: { collection: post.collection, slug: post.slug, file, [GIT_RECORDED]: "published_push" } },
+    db,
+  );
+  if (!id) return null;
+  await db.execute(sql`
+    update seo_editorial_calendar c set post_id = ${post.id}, owner_id = coalesce(c.owner_id, p.author_id, ${actor.id}), status = 'published',
+      published_at = p.published_at, pipeline_state = 'published', pipeline_note = ${GIT_RECORDED_NOTE}, pipeline_at = now(),
+      validation_override_by = ${GIT_SOURCE}, validation_override_at = now(), validation_override_reason = ${GIT_VALIDATION_REASON}, updated_at = now()
+    from post p where p.id = ${post.id} and c.id = ${id}`);
+  await recordPushRights(db, id, false, actor);
+  await db.execute(sql`
+    insert into seo_calendar_events (calendar_id, state, note, actor, detail)
+    values (${id}, 'published', ${GIT_RECORDED_NOTE}, ${GIT_SOURCE}, ${JSON.stringify({ postId: post.id, file })}::jsonb)`);
+  return id;
+}
+
 /** add_images_to_draft_flow for a Git article; null when it did not start (the tick plans the images instead). */
 async function startImages(calendarId: string, draftId: string, postId: string, actor: Actor, key = `git-images:${draftId}`): Promise<string | null> {
   try {
