@@ -93,6 +93,8 @@ class FakeWebApp:
     # draft images: what POST …/images/plan returns, and queued POST …/images/settle answers (then everything placed).
     research_rows: dict[str, dict[str, Any]] = field(default_factory=dict)
     research_min_sources: int = 1
+    # KAN-177: research checkpoints as moks-cms src/lib/editorial/checkpoints.ts keeps them, by (lineage, stage, hash).
+    checkpoints: dict[tuple[str, str, str], dict[str, Any]] = field(default_factory=dict)
     # D-191 web research: organic results by query, official sites by vendor name, and a refusal for every search.
     web_results: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
     official_sites: dict[str, str] = field(default_factory=dict)
@@ -327,11 +329,29 @@ class FakeWebApp:
             status, error = "insufficient", f"Research insufficient: {len(sites)} independent source(s) behind the verified claims; your minimum is {self.research_min_sources}."
         rid = (self.research_rows.get(body["runId"]) or {}).get("id") or f"00000000-0000-4000-8000-{len(self.research_rows) + 1:012d}"
         self.research_rows[body["runId"]] = {**body, "id": rid, "status": status, "error": error}
-        return {"researchId": rid, "status": status, "error": error, "required": self.research_min_sources, "independent": len(sites), "sources": len(by_id), "claims": len(body.get("claims") or []), "verified": len(verified), "attribution": {"dropped": {"sources": [], "links": [], "sourceRefs": 0}, "unverified": []}}
+        cp = body.get("checkpoint") or {}
+        if status == "complete" and cp.get("inputsHash"):
+            key = (f"calendar:{body['calendarId']}", "research", cp["inputsHash"])
+            self.checkpoints[key] = {"lineage": key[0], "stage": key[1], "inputsHash": key[2], "outputRef": {"researchId": rid}, "runId": body["runId"], "reusedCount": 0}
+        return {"checkpoint": status == "complete" and bool(cp.get("inputsHash")), "researchId": rid, "status": status, "error": error, "required": self.research_min_sources, "independent": len(sites), "sources": len(by_id), "claims": len(body.get("claims") or []), "verified": len(verified), "attribution": {"dropped": {"sources": [], "links": [], "sourceRefs": 0}, "unverified": []}}
 
     async def research_search(self, body: dict[str, Any]) -> dict[str, Any]:
         self.calls.append(("research_search", body))
         return {"keyword": body.get("keyword", ""), "gsc": [{"query": "cert-manager renew", "clicks": 3, "impressions": 120, "position": 8.2}], "keywordMetrics": [], "serp": None, "notes": ["No live DataForSEO request is made during research."]}
+
+    async def reuse_checkpoint(self, calendar_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        """Like the web app: exactly this hash and a brief still complete, else why not."""
+        self.calls.append(("reuse_checkpoint", (calendar_id, body)))
+        lineage = f"calendar:{calendar_id}"
+        cp = self.checkpoints.get((lineage, body["stage"], body["inputsHash"]))
+        if cp is None:
+            other = any(k[0] == lineage and k[1] == body["stage"] for k in self.checkpoints)
+            return {"reused": False, "reason": "inputs_changed" if other else "no_checkpoint"}
+        brief = next((r for r in self.research_rows.values() if r["id"] == cp["outputRef"]["researchId"]), None)
+        if brief is None or brief["status"] != "complete":
+            return {"reused": False, "reason": "brief_not_complete"}
+        cp["reusedCount"] += 1
+        return {"reused": True, "researchId": brief["id"], "runId": cp["runId"], "claims": len(brief.get("claims") or []), "verified": sum(1 for c in brief.get("claims") or [] if c.get("verified")), "sources": len(brief.get("sources") or [])}
 
     async def latest_research(self, calendar_id: str, research_id: str | None = None) -> dict[str, Any]:
         self.calls.append(("latest_research", (calendar_id, research_id)))

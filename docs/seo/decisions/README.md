@@ -136,3 +136,13 @@ Numbers D-125, D-129, D-133, D-135–D-137, D-186 and D-187 have no entry (taken
   through `handleWebhookRequest` (`src/lib/alerts/alertmanager.ts`).
 - `docs/seo/prometheus-alerts.yml`: worker-delivered rules labelled `delivered_by: web-worker` (Alertmanager discards
   them). `tests/master-ruleset.test.ts` keeps the ruleset's required checks real.
+
+## Stage checkpoints and Resume from failed stage (D-391, 2026-12-16)
+
+- `src/db/migrations/0114_flow_checkpoints.sql` (+ rollback), `src/lib/editorial/checkpoints.ts`,
+  `src/lib/editorial/research-briefs.ts`, `src/lib/seo-agent/internal-server.ts`: checkpoint store and reuse callback.
+- `src/lib/seo-agent/orchestrate.ts` `resumeCalendarDraft`, `src/app/api/admin/seo/calendar/[id]/resume/route.ts`,
+  `src/components/seo/CalendarActions.tsx`, `src/components/editorial/workspace/RecordDetails.tsx`: the Resume action.
+- `seo-agent/app/flows/checkpoints.py`, `content_research.py`, `state.py`, `webapp.py`, `metrics.py`, `runs.py`.
+- `docs/seo/EXECUTION.md`, user guide.
+- Tests: `seo-agent/tests/test_stage_checkpoints.py`, `tests/flow-checkpoints.test.ts`, `tests/callback-idempotency.test.ts`.

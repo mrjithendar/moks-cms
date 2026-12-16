@@ -37,7 +37,7 @@ from urllib.parse import urlsplit
 
 from crewai.flow import listen, persist, router, start
 
-from .. import seo_intel, site_context
+from .. import metrics, seo_intel, site_context
 from ..agents import AgentBudgetExceeded, AgentDeps, run_agent
 from ..agents import schemas as a
 from ..agents.catalogue import AgentSpec, get_agent
@@ -49,7 +49,9 @@ from ..research_evidence import RETRIEVAL_SINK, SUPPORTED, TIER_RANK, TIERS, Cla
 from ..runs import INSTANCE_ONLY
 from ..state import ContentResearchState
 from ..tools import LAB_RESEARCH, WEB_TOOLS
+from ..webapp import WebAppError
 from .base import SeoFlow
+from .checkpoints import REASONS, RESEARCH_STAGE, research_inputs_hash
 
 log = logging.getLogger("seo_agent.flows.content_research")
 
@@ -544,8 +546,51 @@ class ContentResearchFlow(SeoFlow[ContentResearchState]):
             if s.feedback:
                 log.info(f"A revision: the person's feedback ({len(s.feedback):,} characters) is researched and passed on to draft_topic_flow, which revises the current draft", extra={"event": "research_feedback", RUN_ONLY: {"feedback": s.feedback[:2000]}})
             log.info(f"Researching “{_str(b.get('title'), 200)}”: {count(len(b.get('sources') or []), 'source')} from the topic, {count(len(b.get('outline') or []), 'planned heading')}", extra={"event": "research_brief_loaded", "calendar_id": s.calendar_id})
+            # KAN-177: the brief as the web app served it (before the notes above were added), the person's feedback and
+            # notes, and whether Lab research is on: the research checkpoint's key.
+            s.inputs_hash = research_inputs_hash(b, s.feedback, s.notes, lab_research=lab_research_on(self.deps.settings))
+            rec.detail["resume"] = s.resume
 
-    @listen(load)
+    @router(load)
+    def after_load(self) -> str:
+        return "to_reuse" if self.state.resume else "to_gather"
+
+    @listen("to_reuse")
+    async def reuse_research(self) -> None:
+        """KAN-177 (D-391): "Resume from failed stage". The item's complete brief for exactly these inputs is used as it
+        is: no gathering, no researcher, no model spend. Anything else (no checkpoint, changed inputs, the brief no longer
+        complete, the web app could not answer) researches again as a normal run."""
+        async with self.step("reuse_research") as rec:
+            s = self.state
+            try:
+                r = await self.retry(lambda: self.deps.web.reuse_checkpoint(s.calendar_id, {"stage": RESEARCH_STAGE, "inputsHash": s.inputs_hash, "runId": str(s.id)}))
+            except WebAppError as e:  # an older web app (no route yet) or a refusal: research as before
+                r = {"reused": False, "reason": "unavailable", "error": f"{e.status}: {str(e)[:200]}"}
+            reused = bool(r.get("reused")) and bool(r.get("researchId"))
+            reason = None if reused else (str(r.get("reason")) if r.get("reason") in REASONS else "no_checkpoint")
+            s.checkpoint = {"stage": RESEARCH_STAGE, "reused": reused, **({"reason": reason} if reason else {"research_id": r.get("researchId"), "from_run": r.get("runId")})}
+            metrics.STAGE_CHECKPOINTS.labels(flow=metrics.flow_label(self.FLOW), stage=RESEARCH_STAGE, result="reused" if reused else str(reason)).inc()
+            rec.detail.update({"reused": reused, **({"reason": reason} if reason else {"research_id": r.get("researchId")})})
+            if reused:
+                s.result = {"research_id": r.get("researchId"), "status": "complete", "reused": True, "claims": r.get("claims"), "verified": r.get("verified"), "sources": r.get("sources")}
+                log.info(
+                    f"Resumed from the failed stage: research brief {r.get('researchId')} (run {r.get('runId') or 'unknown'}) has exactly these inputs, so it is used again with no new research or model call",
+                    extra={"event": "research_reused", "research_id": r.get("researchId"), "inputs_hash": s.inputs_hash},
+                )
+            else:
+                words = {
+                    "no_checkpoint": "this item has no complete research to resume from",
+                    "inputs_changed": "the brief, the feedback or the notes changed since the last complete research, so it is not reused",
+                    "brief_not_complete": "the last complete research is no longer complete",
+                    "unavailable": "the web app could not look the research up",
+                }
+                log.info(f"Researching again: {words[str(reason)]}", extra={"event": "research_not_reused", "reason": reason})
+
+    @router(reuse_research)
+    def after_reuse(self) -> str:
+        return "to_done" if self.state.checkpoint.get("reused") else "to_gather"
+
+    @listen("to_gather")
     async def gather(self) -> None:
         async with self.step("gather") as rec:
             s, extra, st, web = self.state, self.deps.extra, self.deps.settings, self.deps.web
@@ -704,7 +749,11 @@ class ContentResearchFlow(SeoFlow[ContentResearchState]):
                 given=given,
                 evidence=s.gathered.get("evidence"),
             )
+            if out and s.inputs_hash:  # KAN-177: the web app records a complete brief as the research checkpoint
+                body["checkpoint"] = {"inputsHash": s.inputs_hash}
             saved = await self.retry(lambda: self.deps.web.save_research(body))
+            if saved.get("status") == "complete" and s.inputs_hash and saved.get("checkpoint"):
+                metrics.STAGE_CHECKPOINTS.labels(flow=metrics.flow_label(self.FLOW), stage=RESEARCH_STAGE, result="written").inc()
             s.result = {"research_id": saved.get("researchId"), "status": saved.get("status"), "required": saved.get("required"), "independent": saved.get("independent"), "sources": saved.get("sources"), "claims": saved.get("claims"), "verified": saved.get("verified"), "error": saved.get("error")}
             rec.detail.update({k: v for k, v in s.result.items() if k != "error"})
             dropped = (saved.get("attribution") or {}).get("dropped") or {}

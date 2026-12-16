@@ -34,7 +34,7 @@ Several agents share master, so migration and decision numbers are reserved per 
 | 13  | [KAN-168](https://jithendardharmapuri.atlassian.net/browse/KAN-168) | P1       | 08 (KAN-150)                             | KAN-161 for judge changes.                                                                | To Do  |        |     |           |     |          |                     |
 | 14  | [KAN-171](https://jithendardharmapuri.atlassian.net/browse/KAN-171) | P1       | 08 (KAN-150); 11 (KAN-153)               | None.                                                                                     | To Do  |        |     |           |     |          |                     |
 | 15  | [KAN-174](https://jithendardharmapuri.atlassian.net/browse/KAN-174) | P1       | 09 (KAN-151); 08 (KAN-150)               | KAN-179.                                                                                  | To Do  |        |     |           |     |          |                     |
-| 16  | [KAN-177](https://jithendardharmapuri.atlassian.net/browse/KAN-177) | P1       | 02 (KAN-144)                             | KAN-180 (timeline shows stages).                                                          | To Do  |        |     |           |     |          |                     |
+| 16  | [KAN-177](https://jithendardharmapuri.atlassian.net/browse/KAN-177) | P1       | 02 (KAN-144)                             | KAN-180 (timeline shows stages).                                                          | Implemented | claude/project-thread-8s3opl | [#668](https://github.com/mrjithendar/moks-cms/pull/668) |           | Green |          |                     |
 | 17  | [KAN-180](https://jithendardharmapuri.atlassian.net/browse/KAN-180) | P1       | 03 (KAN-145)                             | KAN-159.                                                                                  | To Do  |        |     |           |     |          |                     |
 | 18  | [KAN-183](https://jithendardharmapuri.atlassian.net/browse/KAN-183) | P1       | 08 (KAN-150)                             | None.                                                                                     | CI verified | claude/project-thread-m5z0e5 | [#669](https://github.com/mrjithendar/moks-cms/pull/669) |           | Green on 379a313 |          | Pending: read skills over MCP after release |
 | 19  | [KAN-159](https://jithendardharmapuri.atlassian.net/browse/KAN-159) | P1       | 15 (KAN-157)                             | None.                                                                                     | In Progress | KAN-159-cost-attribution | [#673](https://github.com/mrjithendar/moks-cms/pull/673) |           | Pending |          |                     |
@@ -220,7 +220,24 @@ Not started.
 
 ### KAN-177 (16) Safe workflow resumption from failed stages with checkpointing, idempotency and retry controls
 
-Not started.
+Implemented (D-391, migration 0114), not yet merged or deployed.
+
+- **Problem.** A draft that failed after research could only be restarted from the beginning (Generate again,
+  Improve), which researched again: the same research model calls, paid twice. Automatic retries are off (owner's
+  choice), so this is a person's action.
+- **Change.** Research checkpoint keyed by (lineage `calendar:<id>`, stage `research`, inputs hash) in
+  `seo_flow_checkpoints`, written when a complete brief is stored. Calendar detail → "Resume from failed stage"
+  (contextual, admins only, audit `calendar.resume`, compare-and-set so two presses start one run) starts research with
+  `resume: true`; the flow reuses the brief only when the hash matches, else says why and researches.
+- **Relay idempotency.** Already on master since Phase 02 (D-184): `jobs.py` sends an Idempotency-Key on
+  `POST /jobs/run`; a replay test was added.
+- **Retries.** Unchanged and off by default (Automatic retries 0).
+- **Evidence.** `seo-agent/tests/test_stage_checkpoints.py` (6 tests: researcher called once on resume, 0 research
+  tokens, changed inputs research again) fails on master (module missing) and passes on the branch; seo-agent suite
+  1961 passed, 28 skipped; ruff and mypy clean. `tests/flow-checkpoints.test.ts` (7) and the `/jobs/run` replay test in
+  `tests/callback-idempotency.test.ts` pass. E2E of the Calendar button not run: Playwright browsers cannot be
+  downloaded in this sandbox.
+- **Follow-up.** KAN-180 (timeline) can show `outputs.checkpoint` per run. Images are not checkpointed (Retry images).
 
 ### KAN-180 (17) Complete editorial execution timeline for every Calendar item (stages, durations, inputs, outputs, costs, evidence, failures, traces)
 

@@ -18,6 +18,7 @@ import { PublicationPanel } from "@/components/editorial/PublicationPanel";
 import { QualityPanel } from "@/components/editorial/QualityPanel";
 import { ResearchEvidence } from "@/components/editorial/ResearchEvidence";
 import { getLatestResearch } from "@/lib/editorial/research-briefs";
+import { hasResearchCheckpoint } from "@/lib/editorial/checkpoints";
 import { claimPage, researchOverview, type ClaimPage, type ResearchOverview } from "@/lib/editorial/research-evidence";
 import { getQualityReport, type QualityReport } from "@/lib/editorial/quality/report";
 import { QualityError } from "@/lib/editorial/quality/service";
@@ -251,7 +252,7 @@ function pendingNote(i: CalendarItem): string | null {
 }
 
 type Option = { slug: string; label: string };
-type CalendarData = { item: CalendarItem; pipeline: PipelineRow | null; quality: QualityReport | null; research: { overview: ResearchOverview; first: ClaimPage } | null; reverify: ReverifyStatus | null; maintenance: MaintenanceView | null; outcome: ItemOutcome | null; categories: Option[]; owners: { id: string; name: string }[]; linkablePosts: LinkablePostOption[]; published: { id: string; title: string; path: string | null }[] };
+type CalendarData = { item: CalendarItem; pipeline: PipelineRow | null; quality: QualityReport | null; research: { overview: ResearchOverview; first: ClaimPage } | null; reverify: ReverifyStatus | null; maintenance: MaintenanceView | null; outcome: ItemOutcome | null; canResume: boolean; categories: Option[]; owners: { id: string; name: string }[]; linkablePosts: LinkablePostOption[]; published: { id: string; title: string; path: string | null }[] };
 
 function CalendarRecord({ data, tz, today, topicPart }: { data: CalendarData; tz: string; today: string; topicPart: ReactNode }) {
   const { item, categories, owners, linkablePosts, published } = data;
@@ -281,6 +282,7 @@ function CalendarRecord({ data, tz, today, topicPart }: { data: CalendarData; tz
           agentRunStep: item.agentRunStep,
           agentStartedAt: item.agentStartedAt,
           reviewComments: Array.isArray(brief.reviewComments) ? brief.reviewComments : [],
+          canResume: data.canResume,
         }}
         linkablePosts={linkablePosts}
         today={today}
@@ -477,7 +479,9 @@ export async function loadRecordDetails(row: WorkspaceRow): Promise<RecordDetail
     const maintenance = item.postId && item.phase === "published" ? await maintenanceForPost(item.postId, db).catch(() => null) : null;
     // The Results page's report for this article (D-370): its 7, 28, 56 and 90-day windows and the suggested next step.
     const outcome = item.phase === "published" ? await outcomeForItem(item.id, db).catch(() => null) : null;
-    calendar = { item, pipeline, quality, research, reverify, maintenance, outcome, categories, owners, linkablePosts, published };
+    // D-391 (KAN-177): "Resume from failed stage" only for a failed draft whose research finished (a checkpoint exists).
+    const canResume = item.draft === "failed" && item.source !== "git" ? await hasResearchCheckpoint(db, item.id).catch(() => false) : false;
+    calendar = { item, pipeline, quality, research, reverify, maintenance, outcome, canResume, categories, owners, linkablePosts, published };
   }
   // KAN-159 (D-394): what the item's AI work cost, failed runs and retried attempts included. Read-only.
   const cost = item ? await itemCost(item.id, db).catch(() => null) : null;

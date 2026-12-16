@@ -126,6 +126,13 @@ its deadline with nothing more specific to say does too; a pod that never pulled
 retrying run's next attempt at once (`POST /flows/runs/{id}/retry`; for a failed, timed-out or cancelled run the same
 call starts it once more as a new run, idempotency key `retry:<run id>`).
 
+**Resume from failed stage (D-391).** A drafting chain that failed after its research finished is resumed from the
+Calendar (admins, audited, one at a time): content_research_agent_flow runs with `resume: true`, computes the hash of
+what it would research from (`app/flows/checkpoints.py`) and asks `POST /editorial/research/{calendarId}/checkpoint`.
+With the same hash as the stored checkpoint (`seo_flow_checkpoints`, lineage `calendar:<id>`, stage `research`) it
+reuses that brief with no model calls and ends `research_complete`, so draft_topic_flow follows as usual; otherwise
+it records why (`outputs.checkpoint.reason`) and researches. Automatic retries are unchanged.
+
 ### Event triggers
 
 ```python
