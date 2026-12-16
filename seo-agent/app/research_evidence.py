@@ -323,6 +323,22 @@ def _other_figures(claim: str, evidence: str) -> bool:
     return not any(x.family in shared and any(y.family == x.family and compare_quantities(x, y) != "different" for y in b) for x in a)
 
 
+def _both_states(clause: str, cm: _Markers, best: str, ev: list[tuple[str, _Markers]]) -> bool:
+    """Whether a passage gives a figure for both sides of a change, so "before" in one clause and "after" in another are
+    two states, not the claim read the other way round (KAN-175, Case 2): "query latency dropped from 120 ms to 45 ms
+    after the migration" against "before the migration it was 120 ms; after the migration it is 45 ms". The claim clause
+    and the clause compared with it state figures of one family, and another clause of the passage, with the claim's
+    order word, states a figure of that family too; the figures then decide (match_quantities, with the change facet).
+    Mirrors bothStates in polarity.ts."""
+    side = _single(cm.axes.get("order"))
+    if side is None:
+        return False
+    families = {q.family for q in quantities_of(clause)} & {q.family for q in quantities_of(best)}
+    return bool(families) and any(
+        c != best and _single(m.axes.get("order")) == side and any(q.family in families for q in quantities_of(c)) for c, m in ev
+    )
+
+
 def polarity_contradiction(claim: str, passage: str) -> PolarityConflict | None:
     """The first contradiction between a claim and a passage: for each claim clause (two content words or more), the
     passage clause that carries most of its content words is compared when it carries at least POLARITY_OVERLAP."""
@@ -344,6 +360,8 @@ def polarity_contradiction(claim: str, passage: str) -> PolarityConflict | None:
         if _other_figures(clause, best[0]):
             continue
         got = compare_polarity(cm, best[1])
+        if got and got.kind == "order" and _both_states(clause, cm, best[0], ev):
+            continue
         if got:
             got.overlap, got.claim_clause, got.evidence_clause = round(best_share, 2), clause, best[0]
             return got

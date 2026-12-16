@@ -661,6 +661,30 @@ describe("quantities with units (KAN-164)", () => {
         expect(c.reason).toContain(`states ${other}`);
       }
     });
+
+    it("KAN-175 Case 2: an old value is never support; the current one supports; before and after are two states, not a reversal", () => {
+      const was = "The server timeout was 30 seconds before the update. The server timeout is now 60 seconds.";
+      // the old value stated as the current one is contradicted, however the change is written
+      for (const evidence of [
+        was,
+        "The server timeout was previously 30 seconds and is currently 60 seconds.",
+        "The server timeout used to be 30 seconds, but it is 60 seconds since the 2.0 release.",
+        "Before the update, the server timeout was 30 seconds. After the update, the server timeout is 60 seconds.",
+      ]) {
+        const c = judged("The server timeout is 30 seconds.", evidence);
+        expect([evidence, c.verdict, c.method, c.blocking]).toEqual([evidence, "contradicted", "quantity_compare", true]);
+      }
+      expect(judged("The database needs 8 GB of memory.", "The database needed 8 GB of memory before the upgrade and needs 16 GB of memory since the upgrade.").verdict).toBe("contradicted");
+      // an old value alone, with no current one, is never support
+      expect(judged("The server timeout is 30 seconds.", "The server timeout was 30 seconds before the update.").verdict).not.toBe("supported");
+      // the current value supports
+      expect(judged("The server timeout is 60 seconds.", was)).toMatchObject({ verdict: "supported", blocking: false });
+      expect(judged("The database needs 16 GB of memory.", "The database needed 8 GB of memory before the upgrade and needs 16 GB of memory since the upgrade.").verdict).toBe("supported");
+      // a change from the old to the new value is the two states, not the order read the other way round
+      expect(judged("Query latency dropped from 120 ms to 45 ms after the migration.", "Before the migration, query latency was 120 ms; after the migration it is 45 ms.")).toMatchObject({ verdict: "supported", blocking: false });
+      // without figures, before against after is still an order contradiction
+      expect(judged("Run the schema check after the migration.", "Run the schema check before the migration. After the migration, restart the pods.")).toMatchObject({ verdict: "contradicted", method: "polarity_order" });
+    });
   });
 
   it("judges an article with mixed quantities claim by claim, and counts claims by kind", () => {

@@ -218,3 +218,27 @@ def test_the_same_rewording_with_another_number_is_still_a_conflict() -> None:
     assert ev["claims"][0]["support"] == "conflicting_sources" and len(ev["conflicts"]) == 1
     ev = renewal("Certificates rotate every 90 days, with renewal at 45 days, which leaves 45 days to notice a failure.")
     assert ev["claims"][0]["support"] == "conflicting_sources" and len(ev["conflicts"]) == 1
+
+
+# --- KAN-175 Case 2: a source with an old and a current value -------------------------------------------------------------
+
+TIMEOUT_DOCS = "https://docs.example-proxy.dev/server/timeouts"
+TIMEOUT_OLD_BLOG = "https://proxy-notes.example.org/timeouts"
+TIMEOUT_NEW_BLOG = "https://proxy-weekly.example.net/timeouts"
+
+
+def test_a_claim_of_the_old_value_corroborates_no_source() -> None:
+    pages = {
+        TIMEOUT_DOCS: "The server timeout was 30 seconds before the update. The server timeout is now 60 seconds.",
+        TIMEOUT_OLD_BLOG: "The server timeout is 30 seconds.",
+        TIMEOUT_NEW_BLOG: "The server timeout is now 60 seconds.",
+    }
+
+    def run(claim: str, *urls: str) -> dict:
+        return assess([ClaimInput(1, claim, [(u, "") for u in urls])], ledger(pages), official_hosts=())
+
+    old = run("The server timeout is 30 seconds", TIMEOUT_DOCS, TIMEOUT_OLD_BLOG)
+    assert old["claims"][0]["support"] == "conflicting_sources" and old["claims"][0]["supportingUrls"] == []
+    new = run("The server timeout is 60 seconds", TIMEOUT_DOCS, TIMEOUT_NEW_BLOG)
+    assert new["claims"][0]["support"] == "supported" and new["conflicts"] == []
+    assert set(new["claims"][0]["supportingUrls"]) == {TIMEOUT_DOCS, TIMEOUT_NEW_BLOG}

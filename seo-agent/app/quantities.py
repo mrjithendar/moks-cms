@@ -252,8 +252,8 @@ _FACET_WORDS: tuple[tuple[str, str, str], ...] = (
     ("period", "week", "per week|a week|weekly|/week|/wk"),
     ("period", "month", "per month|a month|monthly|/month|/mo"),
     ("period", "year", "per year|a year|yearly|annually|annual|/year|/yr"),
-    ("change", "previous", rf"previously|formerly|used to|no longer|originally|initially|(?:before|prior to) (?:the |a |an |this |that |our |its )?{_EVENTS}"),
-    ("change", "current", rf"now|currently|today|(?:after|since) (?:the |a |an |this |that |our |its )?{_EVENTS}"),
+    ("change", "previous", rf"previously|formerly|used to|no longer|originally|initially|(?:before|prior to) (?:the |a |an |this |that |our |its )?(?:v?\d+(?:\.\d+)*)?\s*{_EVENTS}"),
+    ("change", "current", rf"now|currently|today|(?:after|since) (?:the |a |an |this |that |our |its )?(?:v?\d+(?:\.\d+)*)?\s*{_EVENTS}"),
     ("component", "api", "api|apis|api gateway|api gateways"),
     ("component", "worker", "worker|workers|background worker|background workers|background job|background jobs"),
     # a word that names some component without saying which: against a named one it is unclear, never a mismatch
