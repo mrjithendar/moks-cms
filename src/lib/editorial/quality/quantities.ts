@@ -17,6 +17,8 @@
  * meant.
  */
 
+import { PRODUCTS } from "../intent";
+
 export type QuantityFamily = string;
 export type QuantityDimension = "memory" | "storage" | "cpu" | "duration" | "retention" | "rate" | "port" | "count" | "percentage" | "currency";
 export type Quantity = {
@@ -44,8 +46,28 @@ export type Quantity = {
  * new value) and its subject words (the database, the worker node, the API's timeout). Two figures can only support or
  * contradict each other when they are figures of the same thing.
  */
-export type QuantityFacet = "resource" | "side" | "flow" | "traffic" | "allocation" | "operation" | "environment" | "bound" | "statistic" | "period" | "version" | "change";
-export type QuantityContext = { facets: Partial<Record<QuantityFacet, string[]>>; subject: string[] };
+export type QuantityFacet =
+  | "resource"
+  | "side"
+  | "flow"
+  | "traffic"
+  | "allocation"
+  | "operation"
+  | "environment"
+  | "bound"
+  | "statistic"
+  | "period"
+  | "version"
+  | "change"
+  | "component"
+  | "role"
+  | "scope"
+  | "metric";
+/**
+ * names: the products and other named things its part of the sentence states ("Redis", "PostgreSQL"), lower-case.
+ * nouns: the words of the noun phrases its part opens with a determiner ("the cache", "each node"), stemmed.
+ */
+export type QuantityContext = { facets: Partial<Record<QuantityFacet, string[]>>; subject: string[]; names?: string[]; nouns?: string[] };
 export type QuantityComparison = "equal" | "different" | "ambiguous" | "incomparable";
 
 // --- exact rationals ------------------------------------------------------------------------------------------------
@@ -215,7 +237,22 @@ export function quantitiesOf(text: string): Quantity[] {
 // --- association (KAN-164): what each figure is a figure of ------------------------------------------------------------
 
 // Shared with quantities.py: keep the word lists and patterns identical.
+/** What a figure can be before or after: "before the migration", "after the upgrade". */
+const EVENTS = "(?:update|upgrade|migration|change|release|rollout|fix|patch|switch|cutover|deploy|deployment|refactor|rewrite|move|outage|incident)s?";
 const FACET_WORDS: [QuantityFacet, string, string][] = [
+  // Read first: "per server" is one server's share, "read replicas" a role, "failed requests" a metric.
+  [
+    "scope",
+    "unit",
+    "(?:each|every)(?=\\s?[a-z])|per[- ](?:node|nodes|pod|pods|instance|instances|host|hosts|replica|replicas|broker|brokers|machine|machines|vm|vms|worker|workers|server|servers|container|containers|core|cores|cpu|cpus|user|users|tenant|tenants|request)",
+  ],
+  ["scope", "total", "total|in total|combined|overall|aggregate|altogether|cluster-wide|across the cluster|whole cluster|entire cluster"],
+  ["role", "primary", "primary|primaries|master|masters|leader|leaders|writer node|write node"],
+  ["role", "replica", "read replica|read replicas|replica|replicas|secondary|secondaries|follower|followers|standby|standbys|reader node|read node"],
+  ["metric", "latency", "latency|latencies|response time|response times|round-trip time|round-trip times|rtt"],
+  ["metric", "errors", "error rate|error rates|errors|error|failure rate|failure rates|failed requests|5xx|5xx errors"],
+  ["metric", "throughput", "throughput|rps|qps|tps"],
+  ["metric", "availability", "availability|uptime"],
   ["resource", "memory", "memory|ram|heap|mem|buffer|buffers|swap"],
   ["resource", "storage", "storage|disk|disks|volume|volumes|ssd|ssds|hdd|hdds|pvc|pvcs|filesystem|filesystems"],
   ["resource", "cpu", "cpu|cpus|vcpu|vcpus|core|cores"],
@@ -247,8 +284,12 @@ const FACET_WORDS: [QuantityFacet, string, string][] = [
   ["period", "week", "per week|a week|weekly|/week|/wk"],
   ["period", "month", "per month|a month|monthly|/month|/mo"],
   ["period", "year", "per year|a year|yearly|annually|annual|/year|/yr"],
-  ["change", "previous", "previously|formerly|used to|no longer"],
-  ["change", "current", "now|currently"],
+  ["change", "previous", `previously|formerly|used to|no longer|originally|initially|(?:before|prior to) (?:the |a |an |this |that |our |its )?${EVENTS}`],
+  ["change", "current", `now|currently|today|(?:after|since) (?:the |a |an |this |that |our |its )?${EVENTS}`],
+  ["component", "api", "api|apis|api gateway|api gateways"],
+  ["component", "worker", "worker|workers|background worker|background workers|background job|background jobs"],
+  // a word that names some component without saying which: against a named one it is unclear, never a mismatch
+  ["component", "service", "service|services|application|applications|app|apps|system|systems|backend|backends"],
 ];
 /** Facets that only make sense for some families: a Kubernetes request or limit is one of memory or CPU. */
 const FACET_FAMILIES: Partial<Record<QuantityFacet, RegExp>> = { allocation: /^(?:bytes|cpu)$/ };
@@ -265,7 +306,31 @@ const GENERIC = new Set(
 );
 const stem = (w: string) => w.replace(/(ing|ed|es|s)$/, "");
 
-export const QUANTITY_FACETS: readonly QuantityFacet[] = ["resource", "side", "flow", "traffic", "allocation", "operation", "environment", "bound", "statistic", "period", "version", "change"];
+// New facets go last: the order decides which facet a reviewer is told about first.
+export const QUANTITY_FACETS: readonly QuantityFacet[] = [
+  "resource",
+  "side",
+  "flow",
+  "traffic",
+  "allocation",
+  "operation",
+  "environment",
+  "bound",
+  "statistic",
+  "period",
+  "version",
+  "change",
+  "component",
+  "role",
+  "scope",
+  "metric",
+];
+/** Facets where one side naming a value and the other naming none leaves a person to decide (production against "the database"). */
+const SPECIFIC: readonly QuantityFacet[] = ["environment", "role"];
+/** Values that name a facet without saying which one: against a named value they are unclear, never a mismatch. */
+const VAGUE: Partial<Record<QuantityFacet, string>> = { component: "service" };
+/** A figure stated in the past tense ("was 300 seconds"): an old value where the same passage gives a current one. */
+const PAST = /(?<![\w-])(?:was|were|had been)(?![\w-])/i;
 
 function facetsOf(text: string, family: string): { facets: Partial<Record<QuantityFacet, string[]>>; rest: string } {
   const facets: Partial<Record<QuantityFacet, Set<string>>> = {};
@@ -289,6 +354,44 @@ function facetsOf(text: string, family: string): { facets: Partial<Record<Quanti
   const out: Partial<Record<QuantityFacet, string[]>> = {};
   for (const f of QUANTITY_FACETS) if (facets[f]) out[f] = [...facets[f]!].sort();
   return { facets: out, rest };
+}
+
+/**
+ * The named things of a part (KAN-164): products and platforms (the shared PRODUCTS list), and words written as names
+ * (a capital inside the word or after the sentence's first word: "PostgreSQL", "the Billing service", "S3").
+ */
+function namesOf(rest: string, sentenceStart: boolean): string[] {
+  const out = new Set<string>();
+  let first = sentenceStart;
+  for (const m of rest.matchAll(/[A-Za-z][A-Za-z0-9+-]*/g)) {
+    const w = m[0];
+    const lower = w.toLowerCase();
+    const initial = first;
+    first = false;
+    if (GENERIC.has(lower) || lower.length < 2) continue;
+    const named = PRODUCTS.has(lower) || /[A-Z0-9]/.test(w.slice(1)) || (!initial && /^[A-Z]/.test(w));
+    if (named) out.add(lower);
+  }
+  return [...out].sort();
+}
+
+const DETERMINER = /(?<![\w-])(?:the|a|an|our|your|its|their|this|that|these|those|each|every|my)\s+/gi;
+/** Where a noun phrase ends: a verb of being or a preposition (the GENERIC words end it too, and a word ending -ed or -ing). */
+const PHRASE_END = new Set("is be am it of in on at by to as or if so no".split(" "));
+
+/** The words of the noun phrases a part opens with a determiner: "the cache" in "the cache uses 8 GB" (KAN-164). */
+function nounsOf(rest: string): string[] {
+  const out = new Set<string>();
+  for (const m of rest.matchAll(DETERMINER)) {
+    const after = rest.slice(m.index! + m[0].length);
+    for (const [w] of after.matchAll(/[^\s]+/g)) {
+      const word = w.toLowerCase().replace(/['’]s$/, "").replace(/[^a-z0-9-]/g, "");
+      if (!word || PHRASE_END.has(word) || GENERIC.has(word) || (word.length > 4 && /(?:ed|ing)$/.test(word))) break;
+      if (word.length >= 3 && /[a-z]/.test(word)) out.add(stem(word));
+      if (/[.,;:!?()]$/.test(w)) break;
+    }
+  }
+  return [...out].sort();
 }
 
 function subjectOf(rest: string): string[] {
@@ -319,7 +422,8 @@ function placeQuantities(src: string, qs: Quantity[]): void {
     from = m.index! + m[0].length;
   }
   sentences.push([from, src.length]);
-  for (const [s0, s1] of sentences) {
+  const placed: { q: Quantity; sentence: number; past: boolean; facets: Partial<Record<QuantityFacet, string[]>>; subject: string[]; names: string[]; nouns: string[] }[] = [];
+  for (const [n, [s0, s1]] of sentences.entries()) {
     const inside = qs.filter((q) => q.start >= s0 && q.end <= s1);
     if (!inside.length) continue;
     const cuts: [number, number][] = [];
@@ -333,11 +437,15 @@ function placeQuantities(src: string, qs: Quantity[]): void {
       }
       cuts.push(last ? [a + last.index!, a + last.index! + last[0].length] : [inside[i + 1]!.start, inside[i + 1]!.start]);
     }
+    // a semicolon ends a clause: "throughput improved 3x; p99 40 ms" gives 40 ms nothing of the throughput
+    const lead = blanked.slice(s0, inside[0]!.start).lastIndexOf(";");
+    const tail = blanked.slice(inside[inside.length - 1]!.end, s1).indexOf(";");
+    const [p0, p1] = [lead < 0 ? s0 : s0 + lead + 1, tail < 0 ? s1 : inside[inside.length - 1]!.end + tail];
     const parts = inside.map((q, i) => {
-      const start = i === 0 ? s0 : cuts[i - 1]![1];
-      const end = i === inside.length - 1 ? s1 : cuts[i]![0];
+      const start = i === 0 ? p0 : cuts[i - 1]![1];
+      const end = i === inside.length - 1 ? p1 : cuts[i]![0];
       const { facets, rest } = facetsOf(blanked.slice(start, end), q.family);
-      return { q, start, facets, subject: subjectOf(rest) };
+      return { q, start, facets, subject: subjectOf(rest), names: namesOf(rest, start === s0), nouns: nounsOf(rest), past: PAST.test(blanked.slice(start, end)) };
     });
     // "from 30 seconds to 60 seconds": the first is the old value, the second the new one
     for (let i = 0; i + 1 < inside.length; i++) {
@@ -353,12 +461,34 @@ function placeQuantities(src: string, qs: Quantity[]): void {
       if (named.size === 1) for (const p of parts) p.facets[f] ??= [...named];
     }
     parts.forEach((p, i) => {
+      if (p.names.length) return;
+      const near = [...parts.slice(0, i).reverse(), ...parts.slice(i + 1)].find((x) => x.names.length);
+      if (near) p.names = near.names;
+    });
+    parts.forEach((p, i) => {
       if (p.subject.length) return;
       const near = [...parts.slice(0, i).reverse(), ...parts.slice(i + 1)].find((x) => x.subject.length);
       if (near) p.subject = near.subject;
     });
-    for (const p of parts) {
-      p.q.context = { facets: p.facets, subject: p.subject };
+    for (const p of parts) placed.push({ q: p.q, sentence: n, past: p.past, facets: p.facets, subject: p.subject, names: p.names, nouns: p.nouns });
+  }
+  // "The TTL was 300 seconds; it is now 600": a figure in the past tense is the old value where a figure of the same
+  // thing in the same or the next sentence is the current one. Alone, "was" says nothing about what holds now.
+  for (const p of placed) {
+    if (!p.past || p.facets.change) continue;
+    const now = placed.some(
+      (o) =>
+        o !== p &&
+        o.q.family === p.q.family &&
+        Math.abs(o.sentence - p.sentence) <= 1 &&
+        o.facets.change?.includes("current") &&
+        (!o.subject.length || !p.subject.length || o.subject.some((w) => p.subject.includes(w))),
+    );
+    if (now) p.facets.change = ["previous"];
+  }
+  {
+    for (const p of placed) {
+      p.q.context = { facets: p.facets, subject: p.subject, ...(p.names.length ? { names: p.names } : {}), ...(p.nouns.length ? { nouns: p.nouns } : {}) };
       // the dimension a reviewer reads follows the figure's own words: "16 GB of memory and 8 GB of storage"
       const own = p.facets.resource ?? [];
       if (p.q.family === "bytes" && own.length === 1 && (own[0] === "memory" || own[0] === "storage")) p.q.dimension = own[0];
@@ -366,7 +496,14 @@ function placeQuantities(src: string, qs: Quantity[]): void {
   }
 }
 
-type Relation = { kind: "aligned" | "unclear" | "mismatch"; facet: QuantityFacet | "subject" | null; closeness: number; subject: "shared" | "disjoint" | "none" };
+type Relation = {
+  kind: "aligned" | "unclear" | "mismatch";
+  facet: QuantityFacet | "subject" | null;
+  closeness: number;
+  subject: "shared" | "disjoint" | "none";
+  /** The subject, a named thing, a noun or a facet both name alike ties the two to one thing. */
+  anchored?: boolean;
+};
 const EMPTY: QuantityContext = { facets: {}, subject: [] };
 
 /**
@@ -378,8 +515,10 @@ const EMPTY: QuantityContext = { facets: {}, subject: [] };
  * treats them as a mismatch only where the evidence ties another figure to the claim's subject.
  */
 function relate(c: QuantityContext, e: QuantityContext): Relation {
+  // "Redis uses 8 GB" against "Postgres uses 8 GB": figures of two named things
+  if (c.names?.length && e.names?.length && !e.names.some((n) => c.names!.includes(n))) return { kind: "mismatch", facet: "subject", closeness: 0, subject: "disjoint" };
   let closeness = 0;
-  let unclear: QuantityFacet | null = null;
+  let unclear: QuantityFacet | "subject" | null = null;
   for (const f of QUANTITY_FACETS) {
     const a = c.facets[f];
     const b = e.facets[f];
@@ -388,18 +527,36 @@ function relate(c: QuantityContext, e: QuantityContext): Relation {
       closeness += 1;
       continue;
     }
-    if (!a || !b) continue;
-    if (!b.some((v) => a.includes(v))) return { kind: "mismatch", facet: f, closeness: 0, subject: "none" };
+    if (!a || !b) {
+      // "the production database" against "the database": the evidence may be of another environment or role
+      if (a && !unclear && SPECIFIC.includes(f)) unclear = f;
+      continue;
+    }
+    if (!b.some((v) => a.includes(v))) {
+      const vague = VAGUE[f];
+      if (vague && (a.includes(vague) || b.includes(vague))) {
+        unclear ??= f;
+        continue;
+      }
+      return { kind: "mismatch", facet: f, closeness: 0, subject: "none" };
+    }
     closeness += 1;
     if (!unclear && b.some((v) => !a.includes(v))) unclear = f;
   }
+  // "the cache" against "the database": maybe another thing, maybe the same in other words; a person decides
+  if (!unclear && c.nouns?.length && e.nouns?.length && !e.nouns.some((n) => c.nouns!.includes(n))) unclear = "subject";
   let subject: Relation["subject"] = "none";
   if (c.subject.length && e.subject.length) {
     const shared = e.subject.filter((w) => c.subject.includes(w)).length;
     subject = shared ? "shared" : "disjoint";
     closeness += shared / (c.subject.length + e.subject.length - shared);
   } else if (!c.subject.length && !e.subject.length) closeness += 1;
-  return { kind: unclear ? "unclear" : "aligned", facet: unclear, closeness, subject };
+  const anchored =
+    subject === "shared" ||
+    (e.names ?? []).some((n) => (c.names ?? []).includes(n)) ||
+    (e.nouns ?? []).some((n) => (c.nouns ?? []).includes(n)) ||
+    QUANTITY_FACETS.some((f) => c.facets[f] && e.facets[f]);
+  return { kind: unclear ? "unclear" : "aligned", facet: unclear, closeness, subject, anchored };
 }
 
 /** The facet (or the subject) that tells two evidence figures apart where the claim names neither. */
@@ -486,6 +643,11 @@ export type QuantityMatch = {
   unclear: { claim: Quantity; evidence: Quantity[]; facet: QuantityFacet | "subject" }[];
   /** Claim quantities the evidence states with the equal value only for something else (8 GB of storage for 8 GB of memory). */
   misplaced: { claim: Quantity; evidence: Quantity; facet: QuantityFacet | "subject" }[];
+  /**
+   * Claim quantities stated by an equal figure tied to the same thing by more than a paraphrase's guess: the same subject
+   * word, named thing or noun, or a facet both name ("the primary database", "per month").
+   */
+  anchored: Quantity[];
 };
 
 /**
@@ -495,10 +657,23 @@ export type QuantityMatch = {
  * tells apart is unclear. Equal figures of something else never support.
  */
 export function matchQuantities(claim: Quantity[], evidence: Quantity[]): QuantityMatch {
-  const out: QuantityMatch = { ok: true, missing: [], conflicts: [], ambiguous: [], unclear: [], misplaced: [] };
+  const out: QuantityMatch = { ok: true, missing: [], conflicts: [], ambiguous: [], unclear: [], misplaced: [], anchored: [] };
+  // An evidence figure that states one claim figure of the same named thing ("kept for 30 days" for "kept for 30 days")
+  // is that figure's: it cannot also contradict another claim figure of the family ("every 6 hours").
+  const taken = new Set(
+    evidence.filter((e) =>
+      claim.some((c) => {
+        if (e.family !== c.family || compareQuantities(c, e) !== "equal") return false;
+        const r = relate(c.context ?? EMPTY, e.context ?? EMPTY);
+        return r.kind === "aligned" && r.subject === "shared";
+      }),
+    ),
+  );
   for (const c of claim) {
     const cc = c.context ?? EMPTY;
-    const related = evidence.filter((e) => e.family === c.family).map((e) => ({ e, cmp: compareQuantities(c, e), rel: relate(cc, e.context ?? EMPTY) }));
+    const related = evidence
+      .filter((e) => e.family === c.family && (!taken.has(e) || compareQuantities(c, e) === "equal"))
+      .map((e) => ({ e, cmp: compareQuantities(c, e), rel: relate(cc, e.context ?? EMPTY) }));
     // Where the evidence ties a figure of this family to the claim's subject (the database), a figure it ties to
     // another subject only (the cache) is of something else. Alone, a subject in other words (a paraphrase) is no mismatch.
     const named = related.some((x) => x.rel.subject === "shared");
@@ -511,7 +686,10 @@ export function matchQuantities(claim: Quantity[], evidence: Quantity[]): Quanti
     const eqAligned = eq.find((x) => x.rel.kind === "aligned");
     if (eqAligned) {
       const split = diff.map((d) => [d, distinguishing(cc, eqAligned.e.context ?? EMPTY, d.e.context ?? EMPTY)] as const).find(([, f]) => f);
-      if (!split) continue;
+      if (!split) {
+        if (eqAligned.rel.anchored) out.anchored.push(c);
+        continue;
+      }
       out.ok = false;
       out.missing.push(c);
       out.unclear.push({ claim: c, evidence: [eqAligned.e, split[0].e], facet: split[1]! });
@@ -528,7 +706,8 @@ export function matchQuantities(claim: Quantity[], evidence: Quantity[]): Quanti
       out.ambiguous.push({ claim: c, evidence: amb.e });
       continue;
     }
-    const conflict = diff.find((x) => x.rel.kind === "aligned");
+    // a different value contradicts only a figure of the same thing: words in common, or none to compare
+    const conflict = diff.find((x) => x.rel.kind === "aligned" && x.rel.subject !== "disjoint");
     if (conflict) {
       out.conflicts.push({ claim: c, evidence: conflict.e });
       continue;

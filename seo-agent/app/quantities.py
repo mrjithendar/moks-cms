@@ -18,6 +18,8 @@ from fractions import Fraction
 from itertools import pairwise
 from typing import Any
 
+from .intent import PRODUCTS
+
 __all__ = ["IMPERATIVE", "QUANTITY_FACETS", "Quantity", "QuantityContext", "QuantityMatch", "compare_quantities", "context_words", "match_quantities", "quantities_of", "quantity_claim", "restated", "strip_quantities", "unread_figure"]
 
 
@@ -38,6 +40,10 @@ class QuantityContext:
 
     facets: dict[str, list[str]] = field(default_factory=dict)
     subject: list[str] = field(default_factory=list)
+    # the products and other named things its part states ("Redis", "PostgreSQL"), lower-case
+    names: list[str] = field(default_factory=list)
+    # the words of the noun phrases its part opens with a determiner ("the cache", "each node"), stemmed
+    nouns: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -196,7 +202,23 @@ def quantities_of(text: str) -> list[Quantity]:
 # --- association (KAN-164): what each figure is a figure of -------------------------------------------------------------
 
 # Shared with quantities.ts: keep the word lists and patterns identical.
+# What a figure can be before or after: "before the migration", "after the upgrade".
+_EVENTS = r"(?:update|upgrade|migration|change|release|rollout|fix|patch|switch|cutover|deploy|deployment|refactor|rewrite|move|outage|incident)s?"
 _FACET_WORDS: tuple[tuple[str, str, str], ...] = (
+    # Read first: "per server" is one server's share, "read replicas" a role, "failed requests" a metric.
+    (
+        "scope",
+        "unit",
+        r"(?:each|every)(?=\s?[a-z])|per[- ](?:node|nodes|pod|pods|instance|instances|host|hosts|replica|replicas|broker|brokers|machine|machines|vm|vms|worker|workers"
+        r"|server|servers|container|containers|core|cores|cpu|cpus|user|users|tenant|tenants|request)",
+    ),
+    ("scope", "total", "total|in total|combined|overall|aggregate|altogether|cluster-wide|across the cluster|whole cluster|entire cluster"),
+    ("role", "primary", "primary|primaries|master|masters|leader|leaders|writer node|write node"),
+    ("role", "replica", "read replica|read replicas|replica|replicas|secondary|secondaries|follower|followers|standby|standbys|reader node|read node"),
+    ("metric", "latency", "latency|latencies|response time|response times|round-trip time|round-trip times|rtt"),
+    ("metric", "errors", "error rate|error rates|errors|error|failure rate|failure rates|failed requests|5xx|5xx errors"),
+    ("metric", "throughput", "throughput|rps|qps|tps"),
+    ("metric", "availability", "availability|uptime"),
     ("resource", "memory", "memory|ram|heap|mem|buffer|buffers|swap"),
     ("resource", "storage", "storage|disk|disks|volume|volumes|ssd|ssds|hdd|hdds|pvc|pvcs|filesystem|filesystems"),
     ("resource", "cpu", "cpu|cpus|vcpu|vcpus|core|cores"),
@@ -228,8 +250,12 @@ _FACET_WORDS: tuple[tuple[str, str, str], ...] = (
     ("period", "week", "per week|a week|weekly|/week|/wk"),
     ("period", "month", "per month|a month|monthly|/month|/mo"),
     ("period", "year", "per year|a year|yearly|annually|annual|/year|/yr"),
-    ("change", "previous", "previously|formerly|used to|no longer"),
-    ("change", "current", "now|currently"),
+    ("change", "previous", rf"previously|formerly|used to|no longer|originally|initially|(?:before|prior to) (?:the |a |an |this |that |our |its )?{_EVENTS}"),
+    ("change", "current", rf"now|currently|today|(?:after|since) (?:the |a |an |this |that |our |its )?{_EVENTS}"),
+    ("component", "api", "api|apis|api gateway|api gateways"),
+    ("component", "worker", "worker|workers|background worker|background workers|background job|background jobs"),
+    # a word that names some component without saying which: against a named one it is unclear, never a mismatch
+    ("component", "service", "service|services|application|applications|app|apps|system|systems|backend|backends"),
 )
 # Facets that only make sense for some families: a Kubernetes request or limit is one of memory or CPU.
 _FACET_FAMILIES = {"allocation": re.compile(r"^(?:bytes|cpu)$")}
@@ -260,7 +286,31 @@ _GENERIC_WORDS = frozenset(
         "respectively same"
     ).split()
 )
-QUANTITY_FACETS = ("resource", "side", "flow", "traffic", "allocation", "operation", "environment", "bound", "statistic", "period", "version", "change")
+# New facets go last: the order decides which facet a reviewer is told about first.
+QUANTITY_FACETS = (
+    "resource",
+    "side",
+    "flow",
+    "traffic",
+    "allocation",
+    "operation",
+    "environment",
+    "bound",
+    "statistic",
+    "period",
+    "version",
+    "change",
+    "component",
+    "role",
+    "scope",
+    "metric",
+)
+# Facets where one side naming a value and the other naming none leaves a person to decide (production against "the database").
+_SPECIFIC = ("environment", "role")
+# Values that name a facet without saying which one: against a named value they are unclear, never a mismatch.
+_VAGUE = {"component": "service"}
+# A figure stated in the past tense ("was 300 seconds"): an old value where the same passage gives a current one.
+_PAST = re.compile(r"(?<![\w-])(?:was|were|had been)(?![\w-])", re.I | re.A)
 _EMPTY = QuantityContext()
 
 
@@ -291,6 +341,46 @@ def _facets_of(text: str, family: str) -> tuple[dict[str, list[str]], str]:
     return {f: sorted(found[f]) for f in QUANTITY_FACETS if f in found}, rest
 
 
+_NAME_WORD = re.compile(r"[A-Za-z][A-Za-z0-9+-]*")
+
+
+def _names_of(rest: str, sentence_start: bool) -> list[str]:
+    """The named things of a part (KAN-164): products and platforms (the shared PRODUCTS list), and words written as
+    names (a capital inside the word or after the sentence's first word). Mirrors namesOf in quantities.ts."""
+    out: set[str] = set()
+    first = sentence_start
+    for m in _NAME_WORD.finditer(rest):
+        w = m.group(0)
+        lower = w.lower()
+        initial, first = first, False
+        if lower in _GENERIC_WORDS or len(lower) < 2:
+            continue
+        if lower in PRODUCTS or re.search(r"[A-Z0-9]", w[1:]) or (not initial and w[0].isupper()):
+            out.add(lower)
+    return sorted(out)
+
+
+_DETERMINER = re.compile(r"(?<![\w-])(?:the|a|an|our|your|its|their|this|that|these|those|each|every|my)\s+", re.I | re.A)
+# Where a noun phrase ends: a verb of being or a preposition (the generic words end it too, and a word ending -ed or -ing).
+_PHRASE_END = frozenset("is be am it of in on at by to as or if so no".split())
+
+
+def _nouns_of(rest: str) -> list[str]:
+    """The words of the noun phrases a part opens with a determiner: "the cache" in "the cache uses 8 GB" (KAN-164).
+    Mirrors nounsOf in quantities.ts."""
+    out: set[str] = set()
+    for m in _DETERMINER.finditer(rest):
+        for w in rest[m.end() :].split():
+            word = re.sub(r"[^a-z0-9-]", "", re.sub(r"['’]s$", "", w.lower()))
+            if not word or word in _PHRASE_END or word in _GENERIC_WORDS or (len(word) > 4 and re.search(r"(?:ed|ing)$", word)):
+                break
+            if len(word) >= 3 and re.search(r"[a-z]", word):
+                out.add(_stem(word))
+            if re.search(r"[.,;:!?()]$", w):
+                break
+    return sorted(out)
+
+
 def _subject_of(rest: str) -> list[str]:
     out: set[str] = set()
     for w in _WORD.findall(rest.lower()):
@@ -318,7 +408,8 @@ def _place(src: str, qs: list[Quantity]) -> list[Quantity]:
         pos = m.end()
     sentences.append((pos, len(src)))
     placed: dict[int, Quantity] = {}
-    for s0, s1 in sentences:
+    found: list[dict[str, Any]] = []
+    for n, (s0, s1) in enumerate(sentences):
         inside = [q for q in qs if q.start >= s0 and q.end <= s1]
         if not inside:
             continue
@@ -332,12 +423,28 @@ def _place(src: str, qs: list[Quantity]) -> list[Quantity]:
                 if last:
                     break
             cuts.append((a.end + last.start(), a.end + last.end()) if last else (b.start, b.start))
+        # a semicolon ends a clause: "throughput improved 3x; p99 40 ms" gives 40 ms nothing of the throughput
+        lead = blanked[s0 : inside[0].start].rfind(";")
+        tail = blanked[inside[-1].end : s1].find(";")
+        p0 = s0 if lead < 0 else s0 + lead + 1
+        p1 = s1 if tail < 0 else inside[-1].end + tail
         parts: list[dict[str, Any]] = []
         for i, q in enumerate(inside):
-            start = s0 if i == 0 else cuts[i - 1][1]
-            end = s1 if i == len(inside) - 1 else cuts[i][0]
+            start = p0 if i == 0 else cuts[i - 1][1]
+            end = p1 if i == len(inside) - 1 else cuts[i][0]
             facets, rest = _facets_of(blanked[start:end], q.family)
-            parts.append({"q": q, "start": start, "facets": facets, "subject": _subject_of(rest)})
+            parts.append(
+                {
+                    "q": q,
+                    "start": start,
+                    "facets": facets,
+                    "subject": _subject_of(rest),
+                    "names": _names_of(rest, start == s0),
+                    "nouns": _nouns_of(rest),
+                    "past": bool(_PAST.search(blanked[start:end])),
+                    "sentence": n,
+                }
+            )
         # "from 30 seconds to 60 seconds": the first is the old value, the second the new one
         for older, newer in pairwise(parts):
             if older["q"].family != newer["q"].family:
@@ -351,17 +458,38 @@ def _place(src: str, qs: list[Quantity]) -> list[Quantity]:
                 for p in parts:
                     p["facets"].setdefault(f, sorted(named))
         for i, p in enumerate(parts):
+            if p["names"]:
+                continue
+            near = next((x for x in [*reversed(parts[:i]), *parts[i + 1 :]] if x["names"]), None)
+            if near:
+                p["names"] = near["names"]
+        for i, p in enumerate(parts):
             if p["subject"]:
                 continue
             near = next((x for x in [*reversed(parts[:i]), *parts[i + 1 :]] if x["subject"]), None)
             if near:
                 p["subject"] = near["subject"]
-        for p in parts:
-            q = p["q"]
-            facets = {f: p["facets"][f] for f in QUANTITY_FACETS if f in p["facets"]}
-            own = facets.get("resource", [])
-            dimension = own[0] if q.family == "bytes" and len(own) == 1 and own[0] in ("memory", "storage") else q.dimension
-            placed[q.start] = replace(q, dimension=dimension, context=QuantityContext(facets, p["subject"]))
+        found.extend(parts)
+    # "The TTL was 300 seconds; it is now 600": a figure in the past tense is the old value where a figure of the same
+    # thing in the same or the next sentence is the current one. Alone, "was" says nothing about what holds now.
+    for p in found:
+        if not p["past"] or "change" in p["facets"]:
+            continue
+        if any(
+            o is not p
+            and o["q"].family == p["q"].family
+            and abs(o["sentence"] - p["sentence"]) <= 1
+            and "current" in o["facets"].get("change", [])
+            and (not o["subject"] or not p["subject"] or any(w in p["subject"] for w in o["subject"]))
+            for o in found
+        ):
+            p["facets"]["change"] = ["previous"]
+    for p in found:
+        q = p["q"]
+        facets = {f: p["facets"][f] for f in QUANTITY_FACETS if f in p["facets"]}
+        own = facets.get("resource", [])
+        dimension = own[0] if q.family == "bytes" and len(own) == 1 and own[0] in ("memory", "storage") else q.dimension
+        placed[q.start] = replace(q, dimension=dimension, context=QuantityContext(facets, p["subject"], p["names"], p["nouns"]))
     return [placed.get(q.start, q) for q in qs]
 
 
@@ -371,12 +499,16 @@ class _Relation:
     facet: str | None
     closeness: float
     subject: str = "none"  # shared | disjoint | none
+    anchored: bool = False  # the subject, a named thing, a noun or a facet both name alike ties the two to one thing
 
 
 def _relate(c: QuantityContext, e: QuantityContext) -> _Relation:
     """How an evidence figure's context relates to a claim figure's (mirrors relate in quantities.ts). Subjects with no
     word in common are reported, not judged here: match_quantities treats them as a mismatch only where the evidence ties
     another figure to the claim's subject."""
+    # "Redis uses 8 GB" against "Postgres uses 8 GB": figures of two named things
+    if c.names and e.names and not any(n in c.names for n in e.names):
+        return _Relation("mismatch", "subject", 0, "disjoint")
     closeness = 0.0
     unclear: str | None = None
     for f in QUANTITY_FACETS:
@@ -388,12 +520,22 @@ def _relate(c: QuantityContext, e: QuantityContext) -> _Relation:
             closeness += 1
             continue
         if not a or not b:
+            # "the production database" against "the database": the evidence may be of another environment or role
+            if a and unclear is None and f in _SPECIFIC:
+                unclear = f
             continue
         if not any(v in a for v in b):
+            vague = _VAGUE.get(f)
+            if vague and (vague in a or vague in b):
+                unclear = unclear or f
+                continue
             return _Relation("mismatch", f, 0)
         closeness += 1
         if unclear is None and any(v not in a for v in b):
             unclear = f
+    # "the cache" against "the database": maybe another thing, maybe the same in other words; a person decides
+    if unclear is None and c.nouns and e.nouns and not any(n in c.nouns for n in e.nouns):
+        unclear = "subject"
     subject = "none"
     if c.subject and e.subject:
         shared = sum(1 for w in e.subject if w in c.subject)
@@ -401,7 +543,13 @@ def _relate(c: QuantityContext, e: QuantityContext) -> _Relation:
         closeness += shared / (len(c.subject) + len(e.subject) - shared)
     elif not c.subject and not e.subject:
         closeness += 1
-    return _Relation("unclear" if unclear else "aligned", unclear, closeness, subject)
+    anchored = (
+        subject == "shared"
+        or any(n in c.names for n in e.names)
+        or any(n in c.nouns for n in e.nouns)
+        or any(c.facets.get(f) and e.facets.get(f) for f in QUANTITY_FACETS)
+    )
+    return _Relation("unclear" if unclear else "aligned", unclear, closeness, subject, bool(anchored))
 
 
 def _distinguishing(c: QuantityContext, x: QuantityContext, y: QuantityContext) -> str | None:
@@ -486,15 +634,35 @@ class QuantityMatch:
     unclear: list[tuple[Quantity, list[Quantity], str]] = field(default_factory=list)
     # KAN-164: the equal figure stated only of something else (8 GB of storage for 8 GB of memory)
     misplaced: list[tuple[Quantity, Quantity, str]] = field(default_factory=list)
+    # KAN-164: claim quantities stated by an equal figure tied to the same thing by more than a paraphrase's guess: the
+    # same subject word, named thing or noun, or a facet both name ("the primary database", "per month")
+    anchored: list[Quantity] = field(default_factory=list)
 
 
 def match_quantities(claim: list[Quantity], evidence: list[Quantity]) -> QuantityMatch:
     """How the quantities of a claim fare against an evidence text's (KAN-164): a number supports only when it is a
     figure of the same thing. Mirrors matchQuantities in quantities.ts."""
     out = QuantityMatch()
+    # An evidence figure that states one claim figure of the same named thing ("kept for 30 days" for "kept for 30 days")
+    # is that figure's: it cannot also contradict another claim figure of the family ("every 6 hours").
+    taken = [
+        e
+        for e in evidence
+        if any(
+            e.family == c.family
+            and compare_quantities(c, e) == "equal"
+            and (r := _relate(c.context or _EMPTY, e.context or _EMPTY)).kind == "aligned"
+            and r.subject == "shared"
+            for c in claim
+        )
+    ]
     for c in claim:
         cc = c.context or _EMPTY
-        related = [(e, compare_quantities(c, e), _relate(cc, e.context or _EMPTY)) for e in evidence if e.family == c.family]
+        related = [
+            (e, compare_quantities(c, e), _relate(cc, e.context or _EMPTY))
+            for e in evidence
+            if e.family == c.family and (not any(e is t for t in taken) or compare_quantities(c, e) == "equal")
+        ]
         # Where the evidence ties a figure of this family to the claim's subject, one tied to another subject only is of
         # something else. Alone, a subject in other words (a paraphrase) is no mismatch.
         named = any(x[2].subject == "shared" for x in related)
@@ -511,6 +679,8 @@ def match_quantities(claim: list[Quantity], evidence: list[Quantity]) -> Quantit
         if eq_aligned is not None:
             split = next(((d, f) for d in diff if (f := _distinguishing(cc, eq_aligned[0].context or _EMPTY, d[0].context or _EMPTY))), None)
             if split is None:
+                if eq_aligned[2].anchored:
+                    out.anchored.append(c)
                 continue
             out.ok = False
             out.missing.append(c)
@@ -525,7 +695,8 @@ def match_quantities(claim: list[Quantity], evidence: list[Quantity]) -> Quantit
         if amb is not None:
             out.ambiguous.append((c, amb[0]))
             continue
-        conflict = next((x for x in diff if x[2].kind == "aligned"), None)
+        # a different value contradicts only a figure of the same thing: words in common, or none to compare
+        conflict = next((x for x in diff if x[2].kind == "aligned" and x[2].subject != "disjoint"), None)
         if conflict is not None:
             out.conflicts.append((c, conflict[0]))
             continue
