@@ -647,11 +647,13 @@ Not started.
 ### KAN-181 (27) Measurable enterprise readiness acceptance criteria and final evidence-based readiness report
 
 In Progress. Report: [enterprise-readiness-report.md](enterprise-readiness-report.md) (D-402). Version 1 merged as
-e0a6a1b (#712, every check green on 6d07fe5). Version 2 checked on master `c6fe744` (2026-12-16 12:50 UTC). Verdict:
-not ready. Final acceptance criteria A1 to A9 (review section 7) and B1 to B14 (this ticket's targets) each carry a
-metric, evidence and state; `tests/enterprise-readiness-report.test.ts` refuses a Pass without linked evidence and a
-ready verdict while any of A1 to A9 is open. Pass: A1 (150 of 150 regression cases, the review's cases 1 to 3 give
-the expected verdicts), A4, B5, B10, B14. Open or Blocked: production checks that wait on the paused automation, and
+e0a6a1b (#712, every check green on 6d07fe5). Version 3 checked on master `f53450e` (2026-12-16 13:10 UTC), with a
+release verification table: every epic merge up to `f53450e` is deployed (KAN-164 and KAN-167 part 2 included).
+Verdict: not ready. Final acceptance criteria A1 to A9 (review section 7) and B1 to B14 (this ticket's targets) each
+carry a metric, evidence and state; `tests/enterprise-readiness-report.test.ts` refuses a Pass without linked evidence
+and a ready verdict while any of A1 to A9 is open. Pass: A4, B10, B14. Fail: A1, A2, B1, B5, because the second
+review's four factual cases (another entity, an old value, another role, another metric) are accepted as supported in
+both checkers (D12). Open or Blocked: production checks that wait on the paused automation, and
 the owner's steps (real-archive restore, alert delivery, ruleset, reconciliation decisions, 20-draft evaluation,
 72-hour observation), with exact steps in section 5 of the report. This ticket stays out of Done while any of A1 to
 A9 is not Pass.
