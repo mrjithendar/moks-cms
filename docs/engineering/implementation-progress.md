@@ -39,7 +39,7 @@ Last updated: 2026-12-16 04:05 UTC.
 | 09 | Content-aware visual generation | In progress | #586 |
 | 10 | Engineering Lab verification | Deployed | #595, #602, #607, #629, #638 |
 | 11 | Content quality and factual accuracy | In progress | #598 |
-| 12 | Enterprise publishing governance | In progress | #605, #630, checks after publication (PR below) |
+| 12 | Enterprise publishing governance | In progress | #605, #630, #648 |
 | 13 | Self-maintaining technical content | Not started | None |
 | 14 | SEO intelligence and continuous improvement | Not started | None |
 | 15 | Enterprise production readiness | In progress | #615, #621 |
@@ -207,17 +207,21 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   a day, 10 X spike topics).
 - **Outstanding requirements:** The after-window measurement, which needs the finder running; switching it back on is
   the owner's call.
-- **Related PR numbers:** #575, #579, and the D-372 pull request
-- **Commit SHA:** b63ed8f4 (#575), 67d47a02 (#579)
+- **Related PR numbers:** #575, #579, #653
+- **Commit SHA:** b63ed8f4 (#575), 67d47a02 (#579), 17081009 (#653)
 - **Tests executed:** #575: seo-agent ruff, mypy, pytest (1813 passed, 25 skipped; the one failure was the Lab
   tool-cache test fixed in #577); `npm run lint`, typecheck, build; vitest 3119 passed, 1 skipped.
-- **CI status:** #575 passed (run 49583509396). #579 passed on the PR (run 49633440900).
+- **CI status:** #575 passed (run 49583509396). #579 passed on the PR (run 49633440900). #653 passed on the PR
+  (run 49720860231).
 - **Deployment status:** #575 deployed (run 49583509396: `publish` and `rollout` succeeded). #579 deployed (run
   49634379249: `publish` and `rollout` succeeded, rollout finished 20:10 UTC); its starter sources are imported
-  disabled.
-- **Production verification:** Not possible yet: the owner stopped `find_content_topics_flow` on 2026-12-15, so no
-  production window after #575 exists.
-- **Remaining risks:** Yield stays supply-limited until the sources change.
+  disabled. #653 deployed (run 49721770000: `publish` and `rollout` succeeded, rollout finished 05:01 UTC on
+  2026-12-16).
+- **Production verification:** After #653, the live discovery settings show the nine seed keywords, the two X
+  searches, an X interval of 1440 minutes, and 10 X spike topics in the SEO settings (read through the admin MCP
+  at 05:05 UTC on 2026-12-16). The news source list is not readable through the MCP, so the feed switch is not yet
+  checked in production. No yield window exists: the owner stopped `find_content_topics_flow` on 2026-12-15.
+- **Remaining risks:** Yield is unmeasured until the finder runs again.
 - **Owner decisions required:** Whether to turn the finder back on. The eight readiness decisions are answered
   (2026-12-15: all recommendations).
 
@@ -568,21 +572,30 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   follow-up (caches, article index, search engine submission; retried without publishing again), sitemap inclusion
   (left out on purpose by the sitemaps' own rule passes with the reason), internal links in the article to
   unpublished posts, and the promotion hand-off (reported). D-354.
-- **Outstanding requirements:** one governed rollback action for calendar posts (today: restore a revision in the
-  editor, approve, publish); governance statuses are shown by the API only; separate timezone, provider-failure,
-  duplicate-callback and interruption tests beyond the existing concurrency and refusal tests.
-- **Related PR numbers:** #605 (merged), #630 (merged), checks after publication (open, draft)
-- **Commit SHA:** #605 b2e09699; #630 f2886342 (squash of head 171f66b7)
+- **Governed rollback (follow-up PR, no migration):** an admin rolls a published calendar post back to a version this
+  item published, with a reason and the version they saw; the restored content hash must equal the published one,
+  and the approval and a `rolled_back` record commit with it. D-354.
+- **Resilience tests (follow-up PR, tests only):** time zone boundaries (the scheduled instant to the millisecond,
+  an IST time on the previous UTC day, daylight-saving gaps and repeats), changed schedules, unreachable live pages
+  and failing follow-ups, duplicate callbacks and rollbacks, and interruptions inside a rollback or a live check.
+- **Outstanding requirements:** governance statuses are shown by the API only.
+- **Related PR numbers:** #605 (merged), #630 (merged), #648 (merged, checks after publication), #654 (merged,
+  governed rollback), resilience tests (open, draft)
+- **Commit SHA:** #605 b2e09699; #630 f2886342 (squash of head 171f66b7); #648 98166cb5 (squash of head c949c87a); #654 b9d6c0eb (squash of head 58fb3d9d)
 - **Tests executed:** #605: full local run 274 files, 3242 passed, 1 skipped; typecheck clean; lint 0 errors;
-  `npm run build` passes. #630: full local run 3373 passed, 1 skipped, typecheck, lint, build. Checks after
-  publication: see its PR.
+  `npm run build` passes. #630: full local run 3373 passed, 1 skipped, typecheck, lint, build. #648: editorial
+  publication tests 49 passed; full local run 3425 passed, 1 skipped, 2 failed in files it does not touch (the same
+  two failed on master then); typecheck, lint, `npm run build` pass. #654: full local run 3442 passed, 1 skipped;
+  typecheck, lint, build. Resilience tests: see its PR.
 - **CI status:** #605 green (both workflows) before merge; release run 49704869304 passed. #630 was merged at
   171f66b7 while `test (4/4)` was red: the 0107 rollback keeps its archive table, which
   `tests/seo-v2-drafts.test.ts` ("migration 0012 … touching only its own tables") does not expect; the Phase 15
-  thread owns that test fix.
+  thread owns that test fix. #648 green (both workflows, run 49716278754: test 1-4, check, seo-agent) before
+  merge. #654 green on 58fb3d9d (test 1-4, check, seo-agent, hygiene) before merge.
 - **Deployment status:** #605 deployed (release run 49704869304: `publish` and `rollout` succeeded, 03:02 UTC).
   #630: its release run 49711627884 was cancelled (D-362: only the newest master commit is released), so it rolls out
-  with the next master release; not confirmed yet.
+  with the next master release; not confirmed yet. #648's release run 49716689326 was cancelled the same way. The
+  release run for master be8a54b1 (#651, which carries #630 and #648) is 49717965934; not confirmed yet.
 - **Production verification:** None
 - **Remaining risks:** Existing Git items without a confirmable `posts:write` push now need one approval; scheduled
   ones wait at their time instead of publishing. A queued publish request publishes images that finished while it

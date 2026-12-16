@@ -395,6 +395,96 @@ export async function retryPublication(calendarId: string, actor: Actor, opts: {
   return (await lifecycleOf(calendarId, db))!;
 }
 
+// --- Rollback (D-354) -------------------------------------------------------------------------------------------------
+
+/** The fields a rollback restores: everything editorial_content_hash covers except the URL (collection, slug). */
+const ROLLBACK_FIELDS = [
+  "title", "description", "body", "category", "tags", "contentType", "canonicalUrl", "featuredImage", "sources", "seoTitle", "seoDescription",
+  "socialTitle", "socialDescription", "socialImage", "noindex", "membersOnly", "customJsonLd", "sponsored", "sponsor",
+] as const;
+
+export type RollbackTarget = { version: number; contentHash: string; at: string; by: string; event: "published" | "rolled_back" };
+
+/**
+ * The versions of the item's post that a rollback may restore: each was published from this calendar item (or put
+ * live by an earlier rollback), so a person approved exactly that content (its content hash). Newest first; the live
+ * content itself and versions with no saved revision are left out.
+ */
+export async function rollbackTargets(calendarId: string, db?: Db): Promise<{ currentVersion: number | null; targets: RollbackTarget[] }> {
+  db ??= await getDb();
+  const [cur] = rowsOf<{ post_id: string | null; version: number | null; hash: string | null; status: string | null }>(
+    await db.execute(sql`select c.post_id, p.version, p.status, case when p.id is null then null else editorial_content_hash(p.id) end as hash
+      from seo_editorial_calendar c left join post p on p.id = c.post_id and p.deleted_at is null where c.id = ${calendarId}`),
+  );
+  if (!cur?.post_id || cur.version === null || cur.status !== "published") return { currentVersion: cur?.version ?? null, targets: [] };
+  const rows = rowsOf<{ post_version: number; content_hash: string; created_at: string | Date; actor: string; event: "published" | "rolled_back" }>(
+    await db.execute(sql`
+      select distinct on (a.post_version) a.post_version, a.content_hash, a.created_at, a.actor, a.event
+      from seo_publication_audit a
+      where a.calendar_id = ${calendarId} and a.post_id = ${cur.post_id} and a.event in ('published', 'rolled_back')
+        and a.post_version is not null and a.content_hash is not null and a.post_version < ${cur.version} and a.content_hash <> ${cur.hash}
+        and exists (select 1 from revision r where r.entity = 'post' and r.entity_id = ${cur.post_id}::text and r.version = a.post_version)
+      order by a.post_version desc, a.created_at desc`),
+  );
+  return {
+    currentVersion: cur.version,
+    targets: rows.map((r) => ({ version: Number(r.post_version), contentHash: r.content_hash, at: new Date(r.created_at).toISOString(), by: r.actor, event: r.event })),
+  };
+}
+
+/**
+ * Roll a published calendar post back to an earlier published version, as one governed action (D-354): an admin
+ * signed in as themselves, a reason, the version they saw (no lost edit), and a version this item published before.
+ * The content of that revision is restored through the post's own update path (a new version; history is never
+ * rewritten); inside the same transaction its content hash must equal the hash that was approved and published, the
+ * person's approval of it is recorded and a `rolled_back` governance record is written, so none exists without the
+ * others. The URL is never changed (a version with another URL is refused). Then the live check runs again.
+ */
+export async function rollbackToVersion(
+  calendarId: string,
+  actor: Actor,
+  input: { version: number; reason: string; expectedVersion: number },
+  deps: VerifyDeps = {},
+): Promise<{ version: number; restoredVersion: number; verification: Verification | null }> {
+  requireApprover(actor, "roll back a published post");
+  const reason = input.reason.trim().slice(0, 1000);
+  if (!reason) throw new PublicationError("Say why the post is rolled back.", 400, "invalid");
+  const db = await getDb();
+  const [item] = rowsOf<{ post_id: string | null; status: string | null; version: number | null; collection: string | null; slug: string | null }>(
+    await db.execute(sql`select c.post_id, p.status, p.version, p.collection, p.slug from seo_editorial_calendar c left join post p on p.id = c.post_id and p.deleted_at is null where c.id = ${calendarId}`),
+  );
+  if (!item) throw new PublicationError("Calendar item not found.", 404, "not_found");
+  if (!item.post_id || item.status !== "published" || item.version === null) throw new PublicationError("Only a published post can be rolled back.", 409, "not_published");
+  const postId = item.post_id;
+  if (item.version !== input.expectedVersion) throw new PublicationError(`The post changed since you opened it (it is at version ${item.version} now). Reload and choose again.`, 409, "conflict");
+  const { targets } = await rollbackTargets(calendarId, db);
+  const target = targets.find((t) => t.version === input.version);
+  if (!target) throw new PublicationError(`Version ${input.version} was not published from this item, or it is what is live now, so it cannot be rolled back to here. The editor's history can restore it; it then needs an approval.`, 409, "not_a_target");
+  const { getAutosave, getRevision } = await import("../revisions");
+  if (await getAutosave(actor, "post", postId)) throw new PublicationError("You have unsaved editor changes for this post. Save or discard them first.", 409, "conflict");
+  const [rev] = rowsOf<{ id: string }>(await db.execute(sql`select id from revision where entity = 'post' and entity_id = ${postId} and version = ${input.version} order by created_at desc limit 1`));
+  const prev = (await getRevision("post", postId, rev!.id)).payload as Record<string, unknown>;
+  if (prev.collection !== item.collection || prev.slug !== item.slug) throw new PublicationError(`Version ${input.version} had another URL (/${String(prev.collection)}/${String(prev.slug)}). A rollback never moves the post; restore it in the editor.`, 409, "url_changed");
+  const patch = Object.fromEntries(ROLLBACK_FIELDS.filter((f) => f in prev).map((f) => [f, prev[f]]));
+  const detail = { fromVersion: item.version, restoredVersion: input.version, reason };
+  const row = await updatePost(actor, postId, patch, {
+    baseVersion: item.version,
+    reason: "rollback",
+    inTransaction: async (tx) => {
+      const [h] = rowsOf<{ hash: string }>(await tx.execute(sql`select editorial_content_hash(${postId}::uuid) as hash`));
+      if (h?.hash !== target.contentHash) throw new PublicationError(`Version ${input.version} could not be restored exactly as it was published; nothing was changed.`, 409, "rollback_mismatch");
+      await recordApproval(tx, calendarId, actor, "approve", `Rollback to version ${input.version}: ${reason}`);
+      await appendPublicationAudit(tx, { calendarId, event: "rolled_back", actor, detail });
+    },
+  });
+  recordEditorialPublication("rolled_back");
+  await audit(actor, "seo.calendar.publication_rolled_back", calendarId, { postId, ...detail, newVersion: row.version }, { db });
+  await lifecycleNote(calendarId, "publication", { actor: actor.label, reason: `Rolled back to version ${input.version} (now version ${row.version}): ${reason}`.slice(0, 1000), detail, db });
+  const [pub] = rowsOf<{ id: string }>(await db.execute(sql`select id from seo_publications where calendar_id = ${calendarId} and status = 'published' order by created_at desc limit 1`));
+  const verification = pub ? await verifyPublication(pub.id, { ...deps, attempt: 1, final: true, by: actor.label }).catch((err) => (log.warn("live check after a rollback failed to run", { operation: "editorial_rollback", err }), null)) : null;
+  return { version: row.version, restoredVersion: input.version, verification };
+}
+
 /** A person checks the live page of the item's published attempt again (one check, its result stored). */
 export async function verifyAgain(calendarId: string, actor: Actor, deps: VerifyDeps = {}): Promise<Verification> {
   requireApprover(actor, "check a publication again");
@@ -1204,7 +1294,9 @@ export type PublicationView = {
   /** D-192: the seven requirements for Publish now (the viewer's press is the approval), and a pending request. */
   checklist: Checklist;
   request: PublishRequest | null;
-  actions: { approve: boolean; reject: boolean; validate: boolean; retry: boolean; cancel: boolean; verify: boolean; publish: boolean; withdraw: boolean };
+  actions: { approve: boolean; reject: boolean; validate: boolean; retry: boolean; cancel: boolean; verify: boolean; publish: boolean; withdraw: boolean; rollback: boolean };
+  /** D-354: the versions a rollback may restore (newest first) and the version the post is at now. */
+  rollback: { currentVersion: number | null; targets: { version: number; at: string; by: string }[] };
   /** D-354: the publishing status in the governance policy's words, and the newest immutable governance records. */
   governance: { status: GovernanceStatus; label: string; audit: AuditRecord[] };
   /** The fields' and states' names in words (the panel is a client component). */
@@ -1220,11 +1312,12 @@ export async function publicationView(calendarId: string, viewer?: Actor | null)
   const [lifecycle, publications, events] = await Promise.all([lifecycleOf(calendarId, db), publicationsFor(calendarId, 20, db), listLifecycleEvents(calendarId, 50, db)]);
   const mode: EligibilityMode = snap.snapshot.postStatus === "scheduled" ? "publish" : "schedule";
   const approver = canApprove(viewer) ? viewer : null;
-  const [eligibility, now, request, audit] = await Promise.all([
+  const [eligibility, now, request, audit, rollback] = await Promise.all([
     publicationEligibility(calendarId, { mode, db, settings }),
     publicationEligibility(calendarId, { mode: "publish_now", db, settings, approver }),
     publishRequestOf(calendarId, db),
     publicationAuditOf(calendarId, { limit: 20, db }),
+    rollbackTargets(calendarId, db),
   ]);
   const d = snap.derived;
   const status = governanceStatus({ draft: d.draft, publication: d.publication, postStatus: snap.snapshot.postStatus, rejected: snap.snapshot.rejected, cancelled: snap.snapshot.publicationCancelled });
@@ -1246,7 +1339,9 @@ export async function publicationView(calendarId: string, viewer?: Actor | null)
       verify: publications.some((p) => p.status === "published"),
       publish: Boolean(approver) && d.publication !== "published" && d.publication !== "publishing" && snap.snapshot.postStatus !== null && !request,
       withdraw: Boolean(approver) && request !== null,
+      rollback: Boolean(approver) && rollback.targets.length > 0,
     },
+    rollback: { currentVersion: rollback.currentVersion, targets: rollback.targets.map(({ version, at, by }) => ({ version, at, by })) },
     governance: { status, label: GOVERNANCE_LABELS[status], audit },
     labels: { fields: FIELD_LABELS, states: LIFECYCLE_LABELS },
   };

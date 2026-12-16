@@ -346,7 +346,7 @@ const oneOf = (v: string, allowed: readonly string[] | Set<string>) => ((Array.i
 
 type EditorialRegistry = { transitions: Counter; tick: Histogram; tickItems: Counter; held: Counter; images: Counter; xRequests: Counter; outcomes: Counter; validation: Counter; publications: Counter; outOfOrder: Counter };
 /** D-181: what one publication attempt of a calendar post ended as (lib/editorial/publication.ts). */
-export const PUBLICATION_OUTCOMES = ["published", "verified", "verification_failed", "waiting", "held", "ineligible", "duplicate", "failed", "retrying", "lost", "cancelled"] as const;
+export const PUBLICATION_OUTCOMES = ["published", "verified", "verification_failed", "waiting", "held", "ineligible", "duplicate", "failed", "retrying", "lost", "cancelled", "rolled_back"] as const;
 const LIFECYCLE_FIELDS = ["topic", "validation", "draft", "asset", "publication"];
 const ged = globalThis as unknown as { __editorialMetrics?: EditorialRegistry };
 function editorialRegistry(): EditorialRegistry {

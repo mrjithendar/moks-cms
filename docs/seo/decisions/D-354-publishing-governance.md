@@ -78,6 +78,24 @@
   promotion off, not eligible, opportunities already scored, or picked up by the next promotion run; nothing is
   posted). A failed check follows the existing retries and the final alert; the post stays published and a person
   decides. "Check again" re-runs all of them without publishing again.
-- **Not in this change (left open, recorded in the tracker).** Rollback of a calendar post to an earlier revision as
-  one governed action (today: restore a revision in the editor, which makes the approval stale, then approve and
-  publish it); governance statuses are shown by the API only.
+- **Rollback of a calendar post (follow-up, no migration).** One governed action: Pipeline → Publication → "Earlier
+  published versions" → Roll back to this version (`POST …/publication {action: "rollback", version,
+  expectedVersion, reason}`, `rollbackToVersion`). Allowed only to an admin signed in as themselves (API keys, the
+  automation and flows are refused), with a reason, on a published post, from the version the person saw (a newer
+  save is refused), and only to a version this item published before (a `published` or `rolled_back` record, so a
+  person once approved exactly that content hash) that still has its revision. The revision's content fields (all
+  that `editorial_content_hash` covers except the URL) are restored through `updatePost`: a new version, history kept,
+  the URL never moved (a version with another URL is refused; the editor's history can restore it, and it then needs
+  an approval). Inside that transaction the restored content hash must equal the published one, the person's approval
+  of it is recorded ("Rollback to version N: reason") and a `rolled_back` record is appended; a mismatch changes
+  nothing. Nothing is published again (no new attempt): the post stays live with the restored content, the follow-up
+  (caches, search engines) runs as for any live edit, and the live check runs again. Two rollbacks at once: one wins,
+  the other is refused because the post changed. Quality checks are not run again: the restored content is the one
+  that passed them and was approved.
+- **Resilience tests (follow-up, tests only).** `tests/editorial-publication.test.ts` "Phase 12 resilience" holds
+  these rules under the spec's failure cases: a post is never published before its instant (stored in UTC; local
+  times, including daylight-saving gaps and repeats, resolve to one instant through `publishAtOf`); a moved time
+  keeps the approval and publishes once; an unreachable live page or a failing follow-up is retried without
+  publishing again; duplicate callbacks and a rollback sent twice take effect once; an interrupted rollback leaves
+  nothing behind, and a pending live check is taken up by the sweep.
+- **Not in this change (left open, recorded in the tracker).** Governance statuses are shown by the API only.
