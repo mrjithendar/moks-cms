@@ -45,7 +45,7 @@ Several agents share master, so migration and decision numbers are reserved per 
 | 24  | [KAN-173](https://jithendardharmapuri.atlassian.net/browse/KAN-173) | P2       | 14 (KAN-156)                             | KAN-159.                                                                                  | Deployed | KAN-173-content-roi | [#687](https://github.com/mrjithendar/moks-cms/pull/687) | a63893b | Green | 2026-12-16 09:50 UTC | Blocked: Results needs admin sign-in; MCP get_overview gives site totals only |
 | 25  | [KAN-176](https://jithendardharmapuri.atlassian.net/browse/KAN-176) | P2 | 11 (KAN-153) | KAN-161, KAN-164, KAN-179 for passing. | Merged | KAN-176-quality-regression-dataset | [#693](https://github.com/mrjithendar/moks-cms/pull/693) | c9f5ba7 | Green | No runtime change (tests and docs) | Not needed: runs in CI on every change |
 | 26  | [KAN-178](https://jithendardharmapuri.atlassian.net/browse/KAN-178) | P2       | 15 (KAN-157)                             | P0 tickets merged and deployed; KAN-162, KAN-165.                                         | To Do  |        |     |           |     |          |                     |
-| 27  | [KAN-181](https://jithendardharmapuri.atlassian.net/browse/KAN-181) | P2       | 15 (KAN-157)                             | All tickets.                                                                              | To Do  |        |     |           |     |          |                     |
+| 27  | [KAN-181](https://jithendardharmapuri.atlassian.net/browse/KAN-181) | P2       | 15 (KAN-157)                             | All tickets.                                                                              | In Progress | claude/project-thread-pf59ng | Draft (report) |  | Running | Docs only | Not ready: see report |
 
 ## Files shared between tickets
 
@@ -556,4 +556,10 @@ Not started.
 
 ### KAN-181 (27) Measurable enterprise readiness acceptance criteria and final evidence-based readiness report
 
-Not started.
+In Progress. Report: [enterprise-readiness-report.md](enterprise-readiness-report.md) (D-402), version 1 checked on
+master `28850bf`. Verdict: not ready. Final acceptance criteria A1 to A9 (review section 7) and B1 to B14 (this
+ticket's targets) each carry a metric, evidence and state; `tests/enterprise-readiness-report.test.ts` refuses a Pass
+without linked evidence and a ready verdict while any of A1 to A9 is open. Pass today: A4 (browser tests at six
+widths), B10, B14. Fail: A1, A2 (review cases 1 to 3 still supported with high confidence, D1), B1, B5. The rest wait
+on open PRs, a production run or the owner (section 5 of the report has the exact steps). This ticket stays out of
+Done while any of A1 to A9 is not Pass. The report is refreshed as other tickets land.

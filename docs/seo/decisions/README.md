@@ -209,3 +209,11 @@ Numbers D-125, D-129, D-133, D-135–D-137, D-186 and D-187 have no entry (taken
 - `src/lib/editorial/quality/regression.ts` (new): runs a case, compares it with its expected outcome, checks the dataset.
 - `tests/quality-regression.test.ts` (new), `scripts/quality-regression.ts` (new, `npm run quality:regression`),
   report `docs/quality/regression/report.md` and `history.json`.
+
+## An evidence-based enterprise readiness report decides when epic KAN-158 is done (D-402, 2026-12-16)
+
+- `docs/engineering/enterprise-readiness-report.md` (new): verdict, final acceptance criteria with state and
+  evidence, tickets by evidence stage, remaining defects, owner actions, production dependencies.
+- `tests/enterprise-readiness-report.test.ts` (new): no Pass without linked evidence, no ready verdict while a final
+  acceptance criterion is open, every ticket of the epic listed once.
+- `docs/engineering/enterprise-hardening-progress.md`: KAN-181 row and section.
