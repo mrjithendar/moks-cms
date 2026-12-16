@@ -15,8 +15,11 @@ On each call, for every enabled schedule:
   schedule's inputs, which the flow's input model checks, and the idempotency key `schedule:<id>:<slot>` (D-176): a
   slot claimed twice (a restored database, a retried call after the claim) still starts one run. A run of the same flow and target that is still going
   counts as fired (`already_running`), as it did with the CronJobs.
-- The outcome goes back on the row: last_status (started | already_running | failed), last_run_id, last_error. Those
-  and last_slot / last_fired_at are the only columns the agent writes (scripts/db-role.sql).
+- A flow with a precheck (PRECHECKS, G-PERF-3) is asked first whether it has anything to do; when it says no, nothing
+  starts (no run pod) and the slot is recorded `skipped` with its reason in last_error. A precheck that fails or cannot
+  answer never stops the run: the flow starts as before.
+- The outcome goes back on the row: last_status (started | already_running | failed | skipped), last_run_id,
+  last_error. Those and last_slot / last_fired_at are the only columns the agent writes (scripts/db-role.sql).
 
 Only flows in CRON_FLOWS can be scheduled: never publish_flow, the drafting flows or the per-story news flows.
 """
@@ -24,6 +27,7 @@ Only flows in CRON_FLOWS can be scheduled: never publish_flow, the drafting flow
 from __future__ import annotations
 
 import logging
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
@@ -34,6 +38,23 @@ from .runs import RunError
 log = logging.getLogger("seo_agent.schedules")
 
 SLOT_FORMAT = "%Y%m%dT%H%MZ"
+
+
+# A precheck gets the schedule's inputs and returns why the flow has nothing to do now, or None to start it.
+Precheck = Callable[[dict[str, Any]], Awaitable[str | None]]
+
+
+def reverify_precheck(web: Any) -> Precheck:
+    """G-PERF-3 (Phase 10): reverify_published_flow starts a run pod only when a post is due or a person asked. The web
+    app's /editorial/reverify/next with `peek` answers without claiming anything."""
+
+    async def check(_inputs: dict[str, Any]) -> str | None:
+        r = await web.reverify_next({"runId": "schedule-precheck", "peek": True})
+        if not isinstance(r, dict) or "due" not in r:
+            return None  # an older web app without peek: start the flow as before
+        return None if r.get("due") else f"nothing due: {str(r.get('reason') or 'no post to re-verify')[:300]}"
+
+    return check
 
 
 class SchedulesUnavailable(Exception):
@@ -115,7 +136,15 @@ def due_slot(row: dict[str, Any], now: datetime, catchup: timedelta) -> tuple[da
     return due, None
 
 
-async def dispatch(store: ScheduleStore, runner: Any, *, schedulable: frozenset[str], now: datetime | None = None, catchup: timedelta = timedelta(minutes=60)) -> dict[str, Any]:
+async def dispatch(
+    store: ScheduleStore,
+    runner: Any,
+    *,
+    schedulable: frozenset[str],
+    now: datetime | None = None,
+    catchup: timedelta = timedelta(minutes=60),
+    prechecks: Mapping[str, Precheck] | None = None,
+) -> dict[str, Any]:
     """One tick: start every enabled schedule that is due. Never raises for one schedule; each outcome is reported."""
     now = (now or datetime.now(UTC)).astimezone(UTC)
     rows = await store.enabled()
@@ -132,8 +161,16 @@ async def dispatch(store: ScheduleStore, runner: Any, *, schedulable: frozenset[
         if not await store.claim(str(row["id"]), slot):
             continue  # another call already started this time (or a later one)
         status, run_id, err = "failed", None, None
+        skip: str | None = None
+        if flow in schedulable and prechecks and flow in prechecks:
+            try:
+                skip = await prechecks[flow](dict(row.get("inputs") or {}))
+            except Exception as e:  # a precheck never stops a run: start the flow as before
+                log.warning(f"schedule {name}: precheck failed, starting the flow", extra={"event": "schedule_precheck_failed", "schedule": name, "error": f"{type(e).__name__}: {str(e)[:300]}"})
         if flow not in schedulable:
             err = f"{flow} cannot be scheduled"
+        elif skip:
+            status, err = "skipped", skip
         else:
             try:
                 r = await runner.kickoff(flow, dict(row.get("inputs") or {}), triggered_by="cron", actor=f"schedule:{name}", idempotency_key=f"schedule:{row['id']}:{slot}")
@@ -143,7 +180,12 @@ async def dispatch(store: ScheduleStore, runner: Any, *, schedulable: frozenset[
                 err = str(e)[:500]
             except Exception as e:  # the next schedule still runs; this one says why it did not
                 err = f"{type(e).__name__}: {str(e)[:300]}"
-        await store.record(str(row["id"]), slot, status, run_id, err)
+        try:
+            await store.record(str(row["id"]), slot, status, run_id, err)
+        except Exception as e:  # `skipped` needs moks-cms migration 0102; until then the slot stays `starting`
+            if status != "skipped":
+                raise
+            log.warning(f"schedule {name}: could not record skipped", extra={"event": "schedule_record_failed", "schedule": name, "error": f"{type(e).__name__}: {str(e)[:300]}"})
         fired = {"schedule": name, "flow": flow, "slot": slot, "status": status, "run_id": run_id, "error": err}
         out["fired"].append(fired)
         log.info(f"schedule {name}: {status}", extra={"event": "schedule_fired", **fired})

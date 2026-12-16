@@ -157,6 +157,26 @@ describe("the flow's callbacks", () => {
     expect(readerLine("# lab:session=s\ncmctl version --client")).toBe("cmctl version --client");
   });
 
+  it("a peek says whether a run would get a post, and claims nothing (G-PERF-3)", async () => {
+    expect(await rv.reverifyNextCallback({ runId: "schedule-precheck", peek: true })).toMatchObject({ post: null, due: false, posts: 0 });
+    const postId = await livePost("Rotating certificates", [ev("cmctl version --client")]);
+    expect(await rv.reverifyNextCallback({ runId: "schedule-precheck", peek: true })).toMatchObject({ post: null, due: true, reason: "it was never re-verified", posts: 1 });
+    expect(await row(postId)).toBeUndefined(); // nothing claimed
+    // Held by a live run: not due. Held by a run that ended without a report: due again, as the real call would free it.
+    const runId = crypto.randomUUID();
+    await db.execute(sql`insert into seo_flow_runs (run_id, flow_name, target_id, status, triggered_by) values (${runId}::uuid, 'reverify_published_flow', 'site', 'running', 'cron')`);
+    expect((await rv.reverifyNextCallback({ runId })).post?.id).toBe(postId);
+    await db.execute(sql`update seo_post_reverify set requested_at = now() where post_id = ${postId}`);
+    expect(await rv.reverifyNextCallback({ runId: "schedule-precheck", peek: true })).toMatchObject({ due: false });
+    await db.execute(sql`update seo_flow_runs set status = 'failed' where run_id = ${runId}::uuid`);
+    expect(await rv.reverifyNextCallback({ runId: "schedule-precheck", peek: true })).toMatchObject({ due: true, reason: "a person asked for it (Re-verify)" });
+    expect(await row(postId)).toMatchObject({ run_id: runId }); // the peek let nothing go
+    // Checked this week and no request: nothing due.
+    await rv.reverifyNextCallback({ runId: "run-2" });
+    await rv.reverifyReportCallback({ runId: "run-2", postId, results: [{ evidenceId: "ev_1", mode: "sandbox", command: "cmctl version --client", outcome: "passed", reason: "exit 0", exitCode: 0 }] });
+    expect(await rv.reverifyNextCallback({ runId: "schedule-precheck", peek: true })).toMatchObject({ due: false });
+  });
+
   it("lets go of a post whose run ended without a report", async () => {
     const postId = await livePost("Rotating certificates", [ev("cmctl version --client")]);
     const runId = crypto.randomUUID();

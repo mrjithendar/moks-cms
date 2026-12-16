@@ -8,7 +8,7 @@ import { flowInfo, SCHEDULABLE_FLOWS } from "@/lib/crewai/flows";
 import { describeCron, hasSchedules, listSchedules, type Schedule } from "@/lib/crewai/schedules";
 import { getPublishedConfig } from "@/lib/site-config/store";
 
-const LAST: Record<string, string> = { starting: "starting", started: "started", already_running: "previous run still going", failed: "not started" };
+const LAST: Record<string, string> = { starting: "starting", started: "started", already_running: "previous run still going", failed: "not started", skipped: "skipped, nothing to do" };
 
 function Last({ s }: { s: Schedule }) {
   if (!s.last.firedAt) return <span className="whitespace-nowrap text-xs text-fg-subtle">not yet</span>;
@@ -19,7 +19,7 @@ function Last({ s }: { s: Schedule }) {
         {s.last.runId ? <Link href={`/admin/crewai/runs/${s.last.runId}`} className="text-fg hover:underline">{LAST[s.last.status ?? ""] ?? s.last.status}</Link> : <span className="text-fg">{LAST[s.last.status ?? ""] ?? s.last.status}</span>}
       </p>
       <p className="text-fg-subtle"><Ago iso={s.last.firedAt} /></p>
-      {s.last.error && <p className="max-w-xs text-danger [overflow-wrap:anywhere]">{s.last.error}</p>}
+      {s.last.error && <p className={`max-w-xs [overflow-wrap:anywhere] ${s.last.status === "skipped" ? "text-fg-subtle" : "text-danger"}`}>{s.last.error}</p>}
     </div>
   );
 }

@@ -406,27 +406,29 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 ## Phase 10: Engineering Lab verification
 
 - **Phase name:** Engineering Lab verification
-- **Status:** In review
+- **Status:** In review (#602, G-PERF-3); verification records merged and rolled out (#595)
 - **Original requirements:** Lab-verified articles with a PostgreSQL backup and restore flagship demo and a "How we
   tested this" section; decide on the two unused pool emulators; reverify only when a post is due (Phase 01 row 22).
 - **Completed requirements:** Verification records per tested block with seven collector-decided outcomes, checksum,
   evidence expiry and second sanitization (D-349); Job cleanup and image digest in lab results; reader "How we tested
   this" section without an article-wide claim unless every runnable example passed; PostgreSQL backup and recovery
-  flagship fixture, local demo and CI regression tests.
-- **Outstanding requirements:** Reverify only when a post is due (G-PERF-3, next PR of this phase). Owner decisions
-  below.
-- **Related PR numbers:** #595
-- **Commit SHA:** Pending
-- **Tests executed:** seo-agent: ruff, mypy, `tests/test_verification_records.py` 39 passed,
-  `tests/test_lab_flagship.py` 6 passed as a non-root user with PostgreSQL 16.15 (3 skip as root), lab suites 608
-  passed. Web: typecheck pass, eslint on changed files clean, `tests/verification-summary.test.tsx` 15 passed,
-  `tests/article-route.test.tsx` passed.
-- **CI status:** Running on #595
-- **Deployment status:** Not deployed
-- **Production verification:** None
+  flagship fixture, local demo and CI regression tests (#595). Re-verify starts no pod when nothing is due: peek on
+  `/editorial/reverify/next`, slot recorded `skipped`, migration 0102 (G-PERF-3, D-349 addendum, #602).
+- **Outstanding requirements:** Owner decisions below.
+- **Related PR numbers:** #595 (merged), #602 (G-PERF-3)
+- **Commit SHA:** 08dc8030bdf8a3905968c80cbe0709ab1ea48496 (#595)
+- **Tests executed:** #595: seo-agent ruff, mypy, full pytest 1906 passed 28 skipped, `tests/test_lab_flagship.py` 6
+  passed as a non-root user with PostgreSQL 16.15, web typecheck, lint, vitest 3215 passed, build. G-PERF-3: seo-agent
+  ruff, mypy, `tests/test_console.py` and `tests/test_tools_api.py` passed, schedule test against PostgreSQL 16 with
+  migration 0102 passed; `tests/editorial-reverify.test.ts` 14 passed.
+- **CI status:** #595 and #602 green on every check (seo-agent with `LAB_FLAGSHIP_REQUIRED=1`, tests 1-4/4, images,
+  hygiene).
+- **Deployment status:** #595 released and rolled out (workflow run 49693146835: website, crews and lab images
+  published, rollout succeeded 2026-12-16 01:40 UTC). #602 rolls out after its merge.
+- **Production verification:** None yet. Records start with the next lab run of each draft.
 - **Remaining risks:** The production lab image has no PostgreSQL programs, so the flagship runs in CI, not in the
   production lab. `k3s-ro` blocks run read-only against the site's own cluster, not a disposable one (existing D-202
-  behaviour). Records start with the next lab run of each draft; posts verified earlier show no section until then.
+  behaviour). Posts verified before #595 show no "How we tested this" section until their next lab run.
 - **Owner decisions required:** Add PostgreSQL client and server to the lab image so the flagship can run in the
   production lab, or keep it in CI; keep or remove the two unused pool emulators (Phase 01 row 22).
 
