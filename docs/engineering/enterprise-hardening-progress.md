@@ -20,7 +20,7 @@ Several agents share master, so migration and decision numbers are reserved per 
 | Req | Key                                                                 | Priority | Original phase                           | Depends on                                                                                | Status | Branch | PR  | Merge SHA | CI  | Deployed | Production verified |
 | --- | ------------------------------------------------------------------- | -------- | ---------------------------------------- | ----------------------------------------------------------------------------------------- | ------ | ------ | --- | --------- | --- | -------- | ------------------- |
 | 01  | [KAN-161](https://jithendardharmapuri.atlassian.net/browse/KAN-161) | P0       | 11 (KAN-153); 07 (KAN-149)               | None. Unblocks KAN-164, KAN-175 and KAN-176.                                              | Deployed | KAN-161-polarity-contradictions | [#670](https://github.com/mrjithendar/moks-cms/pull/670) | 695fcdc | Green | 2026-12-16 08:19 UTC | Pending: needs a new crew draft whose evidence contradicts a claim |
-| 02  | [KAN-164](https://jithendardharmapuri.atlassian.net/browse/KAN-164) | P0       | 11 (KAN-153); 08 (KAN-150)               | KAN-161 (shares judge())                                                                  | CI verified | KAN-164-quantity-claims | [#679](https://github.com/mrjithendar/moks-cms/pull/679) |           |     |          |                     |
+| 02  | [KAN-164](https://jithendardharmapuri.atlassian.net/browse/KAN-164) | P0       | 11 (KAN-153); 08 (KAN-150)               | KAN-161 (shares judge())                                                                  | Deployed | KAN-164-quantity-claims | [#679](https://github.com/mrjithendar/moks-cms/pull/679) | edd4e6d | Green | 2026-12-16 09:17 UTC | Yes: quality baseline over the site repository, 737 quantity claims (was 0) |
 | 03  | [KAN-169](https://jithendardharmapuri.atlassian.net/browse/KAN-169) | P0       | 04 (KAN-146)                             | None. Finder stays paused; verification uses the manual refresh only with owner approval. | Deployed | KAN-169-discovery-decision-accounting | [#674](https://github.com/mrjithendar/moks-cms/pull/674) | ed2d846 | Green | Yes (2026-12-16 08:35 UTC) | Blocked: finder paused by owner |
 | 04  | [KAN-172](https://jithendardharmapuri.atlassian.net/browse/KAN-172) | P0       | 07 (KAN-149)                             | KAN-161 (contradicted verdicts feed corroboration).                                       | To Do  |        |     |           |     |          |                     |
 | 05  | [KAN-175](https://jithendardharmapuri.atlassian.net/browse/KAN-175) | P0       | 07 (KAN-149); 11 (KAN-153)               | KAN-161 and KAN-164.                                                                      | To Do  |        |     |           |     |          |                     |
@@ -31,7 +31,7 @@ Several agents share master, so migration and decision numbers are reserved per 
 | 10  | [KAN-160](https://jithendardharmapuri.atlassian.net/browse/KAN-160) | P1       | 05 (KAN-147); 14 (KAN-156)               | KAN-163 for decision outcomes.                                                            | Implemented | KAN-160-intent-overlap | [#685](https://github.com/mrjithendar/moks-cms/pull/685) |           | Pending |          |                     |
 | 11  | [KAN-163](https://jithendardharmapuri.atlassian.net/browse/KAN-163) | P1       | 05 (KAN-147); 13 (KAN-155); 14 (KAN-156) | KAN-160.                                                                                  | To Do  |        |     |           |     |          |                     |
 | 12  | [KAN-166](https://jithendardharmapuri.atlassian.net/browse/KAN-166) | P1       | 06 (KAN-148)                             | KAN-159 (cost estimate per article).                                                      | To Do  |        |     |           |     |          |                     |
-| 13  | [KAN-168](https://jithendardharmapuri.atlassian.net/browse/KAN-168) | P1       | 08 (KAN-150)                             | KAN-161 for judge changes.                                                                | Implemented | KAN-168-author-experiences |     |           | Pending |          |                     |
+| 13  | [KAN-168](https://jithendardharmapuri.atlassian.net/browse/KAN-168) | P1       | 08 (KAN-150)                             | KAN-161 for judge changes.                                                                | In Review | KAN-168-author-experiences | [#682](https://github.com/mrjithendar/moks-cms/pull/682) | c88763b | Green | 2026-12-16 09:37 UTC | Pending: owner adds an experience |
 | 14  | [KAN-171](https://jithendardharmapuri.atlassian.net/browse/KAN-171) | P1       | 08 (KAN-150); 11 (KAN-153)               | None.                                                                                     | To Do  |        |     |           |     |          |                     |
 | 15  | [KAN-174](https://jithendardharmapuri.atlassian.net/browse/KAN-174) | P1       | 09 (KAN-151); 08 (KAN-150)               | KAN-179.                                                                                  | To Do  |        |     |           |     |          |                     |
 | 16  | [KAN-177](https://jithendardharmapuri.atlassian.net/browse/KAN-177) | P1       | 02 (KAN-144)                             | KAN-180 (timeline shows stages).                                                          | Implemented | claude/project-thread-8s3opl | [#668](https://github.com/mrjithendar/moks-cms/pull/668) |           | Green |          |                     |
@@ -42,8 +42,8 @@ Several agents share master, so migration and decision numbers are reserved per 
 | 21 | [KAN-165](https://jithendardharmapuri.atlassian.net/browse/KAN-165) | P1 | 15 (KAN-157) | Owner steps. | Implemented | claude/project-thread-voetkr | moks-cms#671; k8s-deployments#136 |  |  |  |  |
 | 22  | [KAN-167](https://jithendardharmapuri.atlassian.net/browse/KAN-167) | P1       | 03 (KAN-145); 15 (KAN-157)               | None.                                                                                     | CI verified | KAN-167-responsive-e2e | [#666](https://github.com/mrjithendar/moks-cms/pull/666) |           | [run 49747981900](https://github.com/mrjithendar/moks-cms/actions/runs/49747981900): e2e 18 of 18 passed |          |                     |
 | 23  | [KAN-170](https://jithendardharmapuri.atlassian.net/browse/KAN-170) | P1       | 03 (KAN-145); 02 (KAN-144)               | None.                                                                                     | To Do  |        |     |           |     |          |                     |
-| 24  | [KAN-173](https://jithendardharmapuri.atlassian.net/browse/KAN-173) | P2       | 14 (KAN-156)                             | KAN-159.                                                                                  | To Do  |        |     |           |     |          |                     |
-| 25  | [KAN-176](https://jithendardharmapuri.atlassian.net/browse/KAN-176) | P2 | 11 (KAN-153) | KAN-161, KAN-164, KAN-179 for passing. | Implemented | KAN-176-quality-regression-dataset |  |  | Pending |  |  |
+| 24  | [KAN-173](https://jithendardharmapuri.atlassian.net/browse/KAN-173) | P2       | 14 (KAN-156)                             | KAN-159.                                                                                  | Implemented | KAN-173-content-roi |     |           |     |          |                     |
+| 25  | [KAN-176](https://jithendardharmapuri.atlassian.net/browse/KAN-176) | P2 | 11 (KAN-153) | KAN-161, KAN-164, KAN-179 for passing. | Implemented | KAN-176-quality-regression-dataset | [#693](https://github.com/mrjithendar/moks-cms/pull/693) |  | Pending |  |  |
 | 26  | [KAN-178](https://jithendardharmapuri.atlassian.net/browse/KAN-178) | P2       | 15 (KAN-157)                             | P0 tickets merged and deployed; KAN-162, KAN-165.                                         | To Do  |        |     |           |     |          |                     |
 | 27  | [KAN-181](https://jithendardharmapuri.atlassian.net/browse/KAN-181) | P2       | 15 (KAN-157)                             | All tickets.                                                                              | To Do  |        |     |           |     |          |                     |
 
@@ -121,6 +121,11 @@ Each ticket adds its evidence here under its own heading: what changed, tests ru
   contradicted at medium confidence by another value of the same subject). Writer and research checks compare by value.
 - Local results (2026-12-16): vitest quality-claims 38 passed; pytest 1983 passed, 28 skipped; ruff, mypy, lint and
   typecheck clean. Browser tests not run locally (no browser in the sandbox).
+- Merged as edd4e6d (#679); release run 49759458001 (master cdf921f) rolled out 2026-12-16 09:17 UTC. Jira In Review.
+- Production verification (the ticket's procedure, `scripts/quality-baseline.ts` read-only over the site repository,
+  136 revisions, 2026-12-16): claims 877 before (d054a6b) and 1256 after (88fa371); quantity 737 after, 0 before;
+  number 436, version 271, date 93 and first_hand 107 unchanged. A sample of the new claims showed HTTP status codes
+  ("502s") read as seconds; fixed in a follow-up PR on branch KAN-164-status-codes.
 - Risk: a figures-only percent contradiction is now medium confidence (it was low); as before it blocks a crew draft, like any
   contradicted claim; an instruction sentence that only sets a value is not checked.
 
@@ -259,6 +264,8 @@ Not started.
 - Local results (2026-12-16, before rebase on 2c0b941): vitest 3545 passed, 1 skipped; pytest 1980 passed, 28
   skipped; lint, typecheck, docs:check, ruff and mypy clean. Browser tests not run locally (the sandbox cannot
   download Playwright browsers).
+- CI green on #682 at 7f66d58; squash-merged as c88763b; released by run 49761245470 (master 0f33136e), rollout
+  finished 2026-12-16 09:37 UTC. Jira KAN-168 In Review.
 - Production check (owner step): add an experience on Author profile, then read the next crew draft's quality run
   (claim with evidence `experience:<id>`, gauge count). Nothing in production was changed to test it.
 - Risk: relevance and the organisation check are lexical ("at <Name>" only).
@@ -385,11 +392,20 @@ Not started.
 
 ### KAN-173 (24) Measure content ROI, organic search performance, content decay, conversions and cost per organic click
 
-Not started.
+- **Decision.** D-399. Read-only, no migration: `src/lib/editorial/roi.ts` combines the existing outcome windows (D-156,
+  D-351), AI cost (D-394), GA4 key events and the site analysis's `content_decay` finding.
+- **Shown.** Results: a Return column per article and one expandable Content ROI section (cohorts by source, category,
+  month published) with "Export cohorts CSV"; ROI columns appended to the per-article CSV.
+- **Acceptance.** Cost per organic click only when clicks > 0, else "no clicks yet" (also "not measured yet", "no AI
+  cost recorded"); GA4 not connected reads "GA4 not connected". `tests/editorial-roi.test.ts` fails on master (no ROI
+  module) and passes on the branch.
+- **Production check.** Open Calendar → Performance summary → Content ROI, or the cohorts CSV (admin sign-in). MCP
+  `get_overview` reports site KPIs only, so it cannot show this.
+- **Rollback.** Revert the pull request.
 
 ### KAN-176 (25) Permanent content quality regression dataset with at least 100 representative test cases
 
-Implemented on branch KAN-176-quality-regression-dataset. Decision D-400, no migration.
+Implemented on branch KAN-176-quality-regression-dataset, draft PR [#693](https://github.com/mrjithendar/moks-cms/pull/693). Decision D-400, no migration.
 
 - What changed: 115 labelled cases in `tests/fixtures/quality-regression/` (contradiction 15, numerical 15, first-person 10, version 11, duplicate topic 13, invalid citation 11, incorrect command 12, writing quality 11, fabricated image 7, governance 10), each with real input, whether it should be flagged or pass, and its expected outcome. `src/lib/editorial/quality/regression.ts` runs each case through the code that decides it today and compares; `tests/quality-regression.test.ts` runs them all in CI, where a regression or an unexpected pass fails the build. `npm run quality:regression` writes `docs/quality/regression/report.md` and `history.json`.
 - Recorded result at commit b48bf64: 112 pass, 3 expected fail, 0 fail. Known failures: contradiction-08 (an unquantified statement is not extracted as a claim, KAN-175), writing-quality-10 (generic filler not flagged, KAN-171), duplicate-topic-09 ("Reduce EKS costs" next to "Cutting Amazon EKS spend" scores 0.67 under 0.75 even with Search Console evidence: a KAN-160 follow-up, found after KAN-160 merged).

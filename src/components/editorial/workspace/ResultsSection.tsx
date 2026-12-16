@@ -31,6 +31,7 @@ import { topicCoveragePage, type CoveragePage } from "@/lib/seo-intel/topic-cove
 import { CostOverviewDetails, money } from "./CostParts";
 import { COVERAGE_PAGE_SIZE, TopicCoverageCard } from "./TopicCoverageCard";
 import { PROVIDER_LABEL, type ArticleCitations } from "@/lib/seo-intel/ai-citations";
+import { conversionsLabel, costPerClickLabel, decayLabel, usd4, type ArticleRoi, type CohortRoi, type RoiView } from "@/lib/editorial/roi";
 
 type Raw = Record<string, string | string[] | undefined>;
 const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
@@ -65,6 +66,86 @@ function exportHref(q: ResultsQuery) {
   const params = new URLSearchParams(Object.entries(q).filter(([k, v]) => v && v !== DEFAULTS[k as keyof ResultsQuery]) as [string, string][]);
   const s = params.toString();
   return `/api/admin/editorial/results/export${s ? `?${s}` : ""}`;
+}
+
+/** The cohort CSV (one row per source, category and month of publication) for the same filters. */
+function cohortExportHref(q: ResultsQuery) {
+  const h = exportHref(q);
+  return `${h}${h.includes("?") ? "&" : "?"}kind=cohorts`;
+}
+
+/** KAN-173 (D-399): what the article cost against what it brought, in the Articles table's Return column. */
+function RoiCell({ roi }: { roi: ArticleRoi | undefined }) {
+  if (!roi) return <span className="text-fg-subtle">—</span>;
+  return (
+    <span className="block min-w-36 space-y-0.5 text-xs text-fg-muted" data-testid="roi-cell">
+      <span className="block text-sm tabular-nums text-fg">{roi.costRuns > 0 ? usd4(roi.costUsd) : "no AI cost recorded"}</span>
+      <span className="block">Per click, 28 days: {costPerClickLabel(roi.costPerClick28)}</span>
+      <span className="block">Per click, 90 days: {costPerClickLabel(roi.costPerClick90)}</span>
+      <span className="block">Key events: {conversionsLabel(roi.conversions28)} in 28 days, {conversionsLabel(roi.conversions90)} in 90 days</span>
+      {roi.decay.state === "decaying" ? (
+        <span className="mt-1 block w-fit rounded-full bg-warning-soft px-2 py-0.5 font-medium text-warning-strong" title={`Found by the site analysis of ${dayLabel(roi.decay.analysisDate)}`}>{decayLabel(roi.decay)}</span>
+      ) : (
+        <span className="block text-fg-subtle">{decayLabel(roi.decay)}</span>
+      )}
+    </span>
+  );
+}
+
+const COHORT_TITLES = { bySource: "By source", byCategory: "By category", byMonth: "By month published" } as const;
+
+/** KAN-173 (D-399): cost against organic clicks and key events per cohort, one expandable section of Results. */
+function RoiCohorts({ roi, q }: { roi: RoiView; q: ResultsQuery }) {
+  const t = roi.totals;
+  const label = (kind: keyof typeof COHORT_TITLES, k: string) => (kind === "bySource" ? sourceLabel(k) : kind === "byCategory" ? categoryLabel(k) : k);
+  const row = (kind: keyof typeof COHORT_TITLES, c: CohortRoi) => (
+    <tr key={`${kind}-${c.key}`}>
+      <td className={`${td} min-w-32 [overflow-wrap:anywhere]`}>{label(kind, c.key)}</td>
+      <td className={`${td} tabular-nums`}>{n(c.articles)}</td>
+      <td className={`${td} tabular-nums`}>{usd4(c.costUsd)}</td>
+      <td className={`${td} tabular-nums`}>{n(c.clicks28)} <span className="block text-xs text-fg-subtle">per click: {costPerClickLabel(c.costPerClick28)}</span></td>
+      <td className={`${td} tabular-nums`}>{n(c.clicks90)} <span className="block text-xs text-fg-subtle">per click: {costPerClickLabel(c.costPerClick90)}</span></td>
+      <td className={`${td} tabular-nums`}>{c.conversions28 === null && c.conversions90 === null ? <span className="text-xs text-fg-subtle">no GA4 numbers</span> : `${n(c.conversions28)} / ${n(c.conversions90)}`}<span className="block text-xs text-fg-subtle">28 / 90 days</span></td>
+      <td className={`${td} tabular-nums`}>{n(c.decaying)}</td>
+    </tr>
+  );
+  return (
+    <details className="rounded-xl border border-line bg-surface p-4" data-testid="roi-cohorts">
+      <summary className="cursor-pointer text-sm font-semibold text-fg">
+        Content ROI: {usd4(t.costUsd)} AI cost; per organic click in the first 28 days: {costPerClickLabel(t.costPerClick28)}
+      </summary>
+      <p className="mt-2 text-xs text-fg-subtle">
+        AI cost is what LiteLLM priced on each article&rsquo;s flow runs (a floor). Cost per click divides it by Search Console clicks in the window, only for measured articles with a recorded cost and at least one click; otherwise it says why. Key events are GA4&rsquo;s (the events marked as key events in GA4); without GA4 they are not shown. Decaying counts articles the latest site analysis flagged for content decay.
+      </p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <a href={cohortExportHref(q)} className={buttonClass("secondary", BUTTON)} download>
+          Export cohorts CSV
+        </a>
+      </div>
+      {/* A grouping with one cohort only repeats the totals above (as the by-source and by-category breakdowns). */}
+      {(Object.keys(COHORT_TITLES) as (keyof typeof COHORT_TITLES)[]).filter((kind) => roi[kind].length > 1).map((kind) => (
+        <div key={kind} className="mt-4">
+          <h4 className="text-sm font-semibold text-fg">{COHORT_TITLES[kind]}</h4>
+          <Table
+            stack="grid"
+            head={
+              <tr>
+                <th className={th}>Cohort</th>
+                <th className={th}>Articles</th>
+                <th className={th}>AI cost</th>
+                <th className={th}>Clicks, 28 days</th>
+                <th className={th}>Clicks, 90 days</th>
+                <th className={th}>Key events</th>
+                <th className={th}>Decaying</th>
+              </tr>
+            }
+          >
+            {roi[kind].map((c) => row(kind, c))}
+          </Table>
+        </div>
+      ))}
+    </details>
+  );
 }
 
 /** Every number of a window: its hover title, and the lines a tap opens under the number (D-335: a phone has no hover). */
@@ -307,6 +388,7 @@ export function ResultsSection({ data, raw, timeZone: tz }: { data: ResultsData;
                       <SortHeader q={q} keep={keep} sort="published" label="Published" />
                       <SortHeader q={q} keep={keep} sort="predicted" label="Predicted" />
                       {WINDOWS.map((w) => <SortHeader key={w.key} q={q} keep={keep} sort={w.key} label={w.label} />)}
+                      <th className={th}>Return</th>
                     </tr>
                   }
                 >
@@ -358,10 +440,13 @@ export function ResultsSection({ data, raw, timeZone: tz }: { data: ResultsData;
                           <WindowCell row={r} k={w.key} metric={q.metric} today={v.today} />
                         </td>
                       ))}
+                      <td className={td}>
+                        <RoiCell roi={v.roi.byArticle[r.calendarId]} />
+                      </td>
                     </tr>
                   ))}
                 </Table>
-                <p className="text-xs text-fg-subtle">Tap or click a number for the whole window: its dates, clicks, impressions, position, sessions, key events and ranking queries. A suggested action shows once an article has enough Search Console data; it changes nothing until you act. The CSV export has every number.</p>
+                <p className="text-xs text-fg-subtle">Tap or click a number for the whole window: its dates, clicks, impressions, position, sessions, key events and ranking queries. A suggested action shows once an article has enough Search Console data; it changes nothing until you act. Return is the article&rsquo;s AI cost, its cost per organic click (only once it has clicks), its GA4 key events and whether the site analysis found content decay. The CSV export has every number.</p>
               </section>
 
               {(v.bySource.length > 1 || v.byCategory.length > 1) && (
@@ -372,6 +457,8 @@ export function ResultsSection({ data, raw, timeZone: tz }: { data: ResultsData;
               )}
             </>
           )}
+
+          {v.rows.length > 0 && <RoiCohorts roi={v.roi} q={q} />}
 
           {/* KAN-159 (D-394): the period's AI cost by flow, model, crew agent, item and topic, failed work and drift against LiteLLM. */}
           <details className="rounded-xl border border-line bg-surface p-4">
