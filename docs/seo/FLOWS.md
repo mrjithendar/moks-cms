@@ -450,6 +450,11 @@ review UI is unchanged (it reads the latest `seo_flow_runs` row for a draft).
   step, its log and the model calls; Sync history and MCP `list_flow_runs(status=failed)` show the error; the
   state is kept in `state_json`. Fix the cause and rerun (Re-run, Run with parameters, the schedule's Run now, or for drafts
   "Regenerate"). Alert `SeoFlowRepeatedFailures`.
+- <a id="agent-outage"></a>**Agent outage:** when the web app cannot reach the agent it uses the legacy path by itself
+  (no new calendar drafts; scheduled posts publish from the web worker). After 10 minutes of that, the editorial alert
+  recipients get one email, and one more when the agent answers again (`lib/seo-agent/agent-down-alert.ts`); metrics
+  `moks_seo_agent_up` / `moks_seo_agent_down_seconds`, alert `SeoAgentLegacyFallback`. Check the reason on Settings →
+  SEO agent (Check again), then the agent container's logs.
 - **Stale flows:** `SeoFlowStale` fires when a flow hasn't succeeded within twice its schedule (from
   `seo_flow_last_success_timestamp_seconds`). Check the schedule's Last column in CrewAI console → Schedules,
   `kubectl -n jithendar get cronjob seo-flow-dispatcher` (and its last Jobs' logs) and the last runs.

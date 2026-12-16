@@ -532,7 +532,7 @@ async function databaseGauges(): Promise<string> {
       gauge("jithendar_jobs", "Background jobs by status.", jobs.map((j) => ({ labels: { status: j.status }, value: Number(j.n) }))),
       gauge("jithendar_database_up", "1 when the database answered the last metrics query.", [{ value: 1 }]),
     ].join("\n");
-    const full = [text, await seoGauges(db, sql, rowsOf), await mediaGauges(db, sql, rowsOf), await editorialGauges(db, sql, rowsOf), await llmSpendGauges(db)].filter(Boolean).join("\n");
+    const full = [text, await seoGauges(db, sql, rowsOf), await mediaGauges(db, sql, rowsOf), await editorialGauges(db, sql, rowsOf), await llmSpendGauges(db), await agentHealthGauges(db)].filter(Boolean).join("\n");
     dbCache = { at: Date.now(), text: full };
     return full;
   } catch {
@@ -580,6 +580,29 @@ async function llmSpendGauges(db: Awaited<ReturnType<typeof import("@/db").getDb
       gauge("moks_llm_budget_spend_usd", "LiteLLM spend in USD for each budget with a maximum, at the last spend check.", by((x) => x.spendUsd)),
       gauge("moks_llm_budget_max_usd", "LiteLLM maximum in USD for each budget that has one.", by((x) => x.maxUsd)),
       gauge("moks_llm_spend_check_timestamp_seconds", "Unix time of the last LiteLLM spend check.", [{ value: Math.round(Date.parse(s.checkedAt) / 1000) }]),
+    ].join("\n");
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Phase 02 (G-RUN-7): the SEO agent's state at the last health check (lib/seo-agent/agent-down-alert.ts), from the
+ * database, so every replica exports the same values. Absent until the first check. Label mode: auto, forced on,
+ * forced off (SEO_ORCHESTRATOR); only "auto" is an outage when it is 0.
+ */
+async function agentHealthGauges(db: Awaited<ReturnType<typeof import("@/db").getDb>>): Promise<string> {
+  try {
+    const { lastAgentHealth } = await import("./seo-agent/agent-down-alert");
+    const s = await lastAgentHealth(db);
+    if (!s?.checkedAt || s.up === undefined) return "";
+    const mode = (s.mode ?? "auto").replace(/ /g, "_");
+    const checked = Date.parse(s.checkedAt);
+    const down = !s.up && s.since ? Math.max(0, Math.round((checked - Date.parse(s.since)) / 1000)) : 0;
+    return [
+      gauge("moks_seo_agent_up", "1 when the SEO agent was found and used at the last health check, 0 when the site was on the legacy path.", [{ labels: { mode }, value: s.up ? 1 : 0 }]),
+      gauge("moks_seo_agent_down_seconds", "Seconds the SEO agent had been down at the last health check (0 while up).", [{ labels: { mode }, value: down }]),
+      gauge("moks_seo_agent_check_timestamp_seconds", "Unix time of the last SEO agent health check.", [{ value: Math.round(checked / 1000) }]),
     ].join("\n");
   } catch {
     return "";
