@@ -1,6 +1,7 @@
 import Link from "@/components/admin/AdminLink";
 import type { ReactNode } from "react";
 import type { EditorialSettings } from "@/lib/editorial/policy";
+import type { MaintenanceAttention } from "@/lib/editorial/maintenance";
 import type { BrokenPost, DriftPost } from "@/lib/editorial/reverify";
 import type { StuckItem } from "@/lib/editorial/stuck-alerts";
 import { PauseAutomationButton } from "./PauseAutomationButton";
@@ -27,6 +28,8 @@ export type AttentionInput = {
   reverifyBroken?: BrokenPost[];
   /** D-299: live posts whose commands still pass but printed something else than their golden output (a warning). */
   reverifyDrift?: DriftPost[];
+  /** D-353: live articles content maintenance found outdated, with a moved or broken reference, or a correction waiting. */
+  maintenance?: MaintenanceAttention[];
   policyHref: string;
   stuckHref: string;
   /** Where the failed items and the drafts waiting for review are listed (the Calendar's own filters since D-306). */
@@ -144,6 +147,34 @@ export function attentionRows(a: AttentionInput): Row[] {
               </li>
             ))}
             {drift.length > shown.length && <li>…and {drift.length - shown.length} more.</li>}
+          </ul>
+        </details>
+      ),
+    });
+  }
+  const maint = a.maintenance ?? [];
+  if (maint.length > 0) {
+    const shown = maint.slice(0, 10);
+    const waiting = maint.filter((m) => m.status === "awaiting_approval").length;
+    rows.push({
+      id: "maintenance",
+      tone: "warning",
+      text: (
+        <>
+          {maint.length} live {s(maint.length, "article needs", "articles need")} maintenance (content maintenance){waiting ? `, ${waiting} with a tested correction waiting for your approval` : ""}. Nothing changes in a live article until you approve a correction.
+        </>
+      ),
+      action: <Link className="font-medium underline" href={maint[0]!.href}>Open {maint.length === 1 ? "it" : "the first"}</Link>,
+      detail: (
+        <details className="mt-1">
+          <summary className="cursor-pointer text-xs">Which</summary>
+          <ul className="mt-1 space-y-1 text-xs">
+            {shown.map((i) => (
+              <li key={i.id} className="[overflow-wrap:anywhere]">
+                <Link className="font-medium underline" href={i.href}>{i.title}</Link> · {i.label}{i.reason ? `: ${i.reason}` : ""}
+              </li>
+            ))}
+            {maint.length > shown.length && <li>…and {maint.length - shown.length} more.</li>}
           </ul>
         </details>
       ),

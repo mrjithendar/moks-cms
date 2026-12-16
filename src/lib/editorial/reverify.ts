@@ -200,6 +200,7 @@ type PostRow = {
   requested_at: string | Date | null;
   verdict: string | null;
   golden: unknown;
+  fixes?: unknown;
 };
 
 const iso = (v: string | Date | null | undefined) => (v == null ? null : new Date(v).toISOString());
@@ -214,9 +215,10 @@ async function publishedWithEvidence(db: Db, postId?: string): Promise<PostRow[]
         order by d.article_id, d.created_at desc
       )
       select p.id, p.title, p.collection, p.slug, p.body, p.published_at, l.calendar_id, l.document -> 'lab_evidence' as evidence,
-        r.run_id, r.checked_at, r.requested_at, r.verdict, r.golden
+        r.run_id, r.checked_at, r.requested_at, r.verdict, r.golden, m.applied_fixes as fixes
       from post p join latest l on l.article_id = p.id
       left join seo_post_reverify r on r.post_id = p.id
+      left join seo_post_maintenance m on m.post_id = p.id
       where p.status = 'published' and p.deleted_at is null and jsonb_typeof(l.document -> 'lab_evidence') = 'array'
         ${postId ? sql`and p.id = ${postId}` : sql``}`),
   );
@@ -227,7 +229,32 @@ const acceptedOf = (raw: unknown): AcceptedOutputs => {
   const v = evidenceOf(raw);
   return v && typeof v === "object" && !Array.isArray(v) ? (v as AcceptedOutputs) : {};
 };
-const commandsOf = (r: PostRow) => reverifyCommands(evidenceOf(r.evidence), r.body ?? "", acceptedOf(r.golden));
+/**
+ * D-353: the recordings with the substitutions of corrections an editor approved (content maintenance). A recording is
+ * rewritten only while the corrected text is in the article (a rolled-back correction leaves the original); it then has
+ * no golden output or expected-output marker (its output may differ by design) and is re-verified as before. Pure.
+ */
+export function rewriteEvidence(evidence: unknown, body: string, fixes: unknown): unknown {
+  const list = Array.isArray(fixes) ? (fixes as { from?: unknown; to?: unknown }[]).filter((f) => typeof f?.from === "string" && typeof f?.to === "string" && f.from) : [];
+  if (!list.length || !Array.isArray(evidence)) return evidence;
+  return evidence.map((e) => {
+    if (!e || typeof e !== "object" || typeof (e as { command?: unknown }).command !== "string") return e;
+    const r = e as Record<string, unknown> & { command: string };
+    let fixed = r.command;
+    for (const f of list) fixed = fixed.split(f.from as string).join(f.to as string);
+    if (fixed === r.command || !body.includes(shownLine(fixed))) return e;
+    const lab = r.lab && typeof r.lab === "object" ? Object.fromEntries(Object.entries(r.lab as Record<string, unknown>).filter(([k]) => k !== "expect")) : r.lab;
+    return { ...r, command: fixed, stdout: null, output_mismatch: true, corrected: true, ...(lab ? { lab } : {}) };
+  });
+}
+
+const commandsOf = (r: PostRow) => reverifyCommands(rewriteEvidence(evidenceOf(r.evidence), r.body ?? "", evidenceOf(r.fixes)), r.body ?? "", acceptedOf(r.golden));
+
+/** The commands a published post's re-verification runs (content maintenance's inventory and correction tests). */
+export async function reverifyCommandsFor(db: Db, postId: string): Promise<ReverifyCommand[]> {
+  const [r] = await publishedWithEvidence(db, postId);
+  return r ? commandsOf(r) : [];
+}
 
 /** A callback error for the agent; loaded on use, as git-import.ts does. */
 async function fail(message: string, status: number, code: string): Promise<never> {
@@ -278,12 +305,18 @@ export async function reverifyNextCallback(body: unknown, now = new Date()) {
   );
   if (!claimed.length) return { post: null, reason: "another run took this post at the same moment", posts: withCommands.length };
   const r = chosen.r;
-  log.info("re-verification post handed out", { operation: "reverify", postId: r.id, runId, requested: pick.requested, commands: chosen.commands.length });
+  // D-353: while a content-maintenance correction of this post is being tested, the run gets its corrected commands.
+  const { commandsForClaim } = await import("./maintenance");
+  const handed = await commandsForClaim(db, r.id, runId, chosen.commands).catch((err: unknown) => {
+    log.warn("content maintenance claim hook failed", { operation: "reverify", postId: r.id, err });
+    return { commands: chosen.commands, correction: false };
+  });
+  log.info("re-verification post handed out", { operation: "reverify", postId: r.id, runId, requested: pick.requested, commands: chosen.commands.length, correction: handed.correction });
   return {
     post: { id: r.id, title: r.title, path: `/${r.collection}/${r.slug}`, calendarId: r.calendar_id, lastCheckedAt: iso(r.checked_at), lastVerdict: r.verdict },
-    commands: chosen.commands,
+    commands: handed.commands,
     requested: pick.requested,
-    reason: pick.reason,
+    reason: handed.correction ? "testing a proposed correction of this post's examples (content maintenance)" : pick.reason,
     posts: withCommands.length,
   };
 }
@@ -353,6 +386,18 @@ export async function reverifyReportCallback(body: unknown) {
     await db.execute(sql`select run_id, verdict, broken_since from seo_post_reverify where post_id = ${b.postId}`),
   );
   if (!row || row.run_id !== b.runId) return { ok: true, ignored: true };
+  // D-353: a run that tested a proposed correction decides the correction; the live post's verdict and outputs stay.
+  const maintenance = await import("./maintenance");
+  const corrected = await maintenance.reportForCorrection(db, b.postId, b.runId, b.results).catch((err: unknown) => {
+    log.warn("content maintenance report hook failed", { operation: "reverify", postId: b.postId, err });
+    return null;
+  });
+  if (corrected) {
+    await db.execute(sql`update seo_post_reverify set run_id = null, last_run_id = ${b.runId}, note = ${`The run ${b.runId} tested a proposed correction (${corrected}); this post's own check is still due.`}, updated_at = now() where post_id = ${b.postId}`);
+    await maintenance.scanPost(db, b.postId).catch((err: unknown) => log.warn("content maintenance scan failed", { operation: "reverify", postId: b.postId, err }));
+    log.info("re-verification tested a correction", { operation: "reverify", postId: b.postId, runId: b.runId, correction: corrected });
+    return { ok: true, correction: corrected };
+  }
   const verdict = verdictOf(b.results, row.verdict);
   const n = (o: string) => b.results.filter((r) => r.outcome === o).length;
   // D-299: only a passed command drifts; the new output is kept only with the drift (Accept new output takes it).
@@ -367,6 +412,13 @@ export async function reverifyReportCallback(body: unknown) {
       note = ${b.note}, broken_since = ${brokenSince}, updated_at = now()
     where post_id = ${b.postId}`);
   log.info("re-verification reported", { operation: "reverify", postId: b.postId, runId: b.runId, verdict, passed: n("passed"), broken: n("broken"), unchecked: n("unchecked"), drift: drifted });
+  // D-353: a minimal audit record of the run (counts only), then the post's maintenance status from the new verdict.
+  try {
+    await maintenance.recordVerificationRun(db, b.postId, b.runId, { verdict, passed: n("passed"), broken: n("broken"), unchecked: n("unchecked"), drift: drifted });
+    await maintenance.scanPost(db, b.postId);
+  } catch (err) {
+    log.warn("content maintenance after a re-verification failed", { operation: "reverify", postId: b.postId, err });
+  }
   return { ok: true, verdict };
 }
 

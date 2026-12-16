@@ -27,6 +27,7 @@ import { getCategories } from "@/lib/categories";
 import { calendarSectionHref, keepOf, LEGACY_DISCOVERY_KEYS, openPanelsOf, panelToggleHref, withPanels, type CalendarPanel as PanelId } from "@/lib/editorial/calendar-address-keys";
 import { resolveDiscoveryScope } from "@/lib/editorial/discovery-activity";
 import { discoveryAddress } from "@/lib/editorial/legacy-calendar-addresses";
+import { maintenanceAttention } from "@/lib/editorial/maintenance";
 import { brokenLivePosts, driftLivePosts } from "@/lib/editorial/reverify";
 import { editorialTimeZone } from "@/lib/editorial/pipeline";
 import { planDashboard } from "@/lib/editorial/plan-dashboard";
@@ -117,7 +118,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
   const discoveryPeriod = isOpen("discovery") ? discoveryPeriodOf(raw, now, tz) : null;
 
   const stuckSettings = await getStuckSettings();
-  const [page, counts, options, categories, settings, stuck, pastDue, gitUndated, reverifyBroken, reverifyDrift, openRow, reviewWaiting, planner, connection, review, discovery, results, promotion] = await Promise.all([
+  const [page, counts, options, categories, settings, stuck, pastDue, gitUndated, reverifyBroken, reverifyDrift, maintenance, openRow, reviewWaiting, planner, connection, review, discovery, results, promotion] = await Promise.all([
     queryWorkspace(f),
     workspaceCounts(f),
     filterOptions(),
@@ -129,6 +130,8 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
     // D-291 / D-299: live posts whose lab-verified commands broke or drifted at the weekly re-verification.
     brokenLivePosts().catch(() => []),
     driftLivePosts().catch(() => []),
+    // D-353: live articles content maintenance found needing a person.
+    maintenanceAttention().catch(() => []),
     open ? workspaceRow(open) : Promise.resolve(null),
     adminBadges().then((b) => b.review).catch(() => null),
     // The panels' data, only for the open ones.
@@ -300,6 +303,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
         gitUndatedHref={href({ status: "validated", source: "git", page: null })}
         reverifyBroken={reverifyBroken}
         reverifyDrift={reverifyDrift}
+        maintenance={maintenance}
         policyHref={calendarSettingsHref("editorial-publishing")}
         stuckHref={calendarSettingsHref("stuck-alerts")}
       />

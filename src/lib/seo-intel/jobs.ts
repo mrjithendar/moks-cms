@@ -24,7 +24,7 @@ import { syncGa4PagePairs, syncGa4Window, syncGscWindow } from "./sync";
  *   window, status, rows, API requests, retries, error and correlation id, and records Prometheus metrics.
  * - Backfills are manual only and resumable: each job handles a time-boxed slice and enqueues the rest.
  */
-export const JOB_TYPES = ["gsc_sync", "ga4_sync", "gsc_backfill", "ga4_backfill", "technical_scan", "recommendations", "report_weekly", "report_monthly", "retention", "outcomes", "drafts_weekly", "drafts_digest", "keywords_refresh", "auto_links", "link_check", "dataforseo_keywords", "serp_ranks", "backlinks", "ai_visibility", "x_topic_counts"] as const;
+export const JOB_TYPES = ["gsc_sync", "ga4_sync", "gsc_backfill", "ga4_backfill", "technical_scan", "recommendations", "report_weekly", "report_monthly", "retention", "outcomes", "drafts_weekly", "drafts_digest", "keywords_refresh", "auto_links", "link_check", "dataforseo_keywords", "serp_ranks", "backlinks", "ai_visibility", "x_topic_counts", "content_maintenance"] as const;
 export type JobType = (typeof JOB_TYPES)[number];
 export type Trigger = "schedule" | "manual" | "backfill";
 export const JOB_KIND = "seo";
@@ -385,6 +385,8 @@ export function dueSlots(s: SeoSettings, now: Date): { type: JobType; slot: stri
   // X topic spikes: daily, only once the owner has set the hour (empty = "Run now" only).
   const x = s.x;
   if (x.enabled && x.topics.length && x.hourUtc !== null && h >= x.hourUtc) out.push({ type: "x_topic_counts", slot: day });
+  // D-353: daily content maintenance (inventories, registry releases, signals, tested corrections). No model is called.
+  if (h >= 5) out.push({ type: "content_maintenance", slot: day });
   if (h >= 2) out.push({ type: "retention", slot: day });
   if (h >= 9) out.push({ type: "outcomes", slot: day });
   return out;

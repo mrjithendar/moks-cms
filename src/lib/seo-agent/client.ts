@@ -52,7 +52,7 @@ export type FlowName = "backup_flow" | "gsc_sync_flow" | "ga4_sync_flow" | "tech
  * web app starts the first for a calendar draft and the console may start any again. */
 export type ResearchDraftingFlowName = "content_research_agent_flow" | "draft_topic_flow" | "add_images_to_draft_flow";
 /** The SEO jobs' own flows (D-170, seo-agent/app/flows/jobs.py): each runs one web app job, no model call. */
-export type SeoJobFlowName = "recommendations_flow" | "keywords_refresh_flow" | "outcomes_flow" | "retention_flow" | "drafts_digest_flow" | "auto_links_flow" | "link_check_flow" | "dataforseo_keywords_flow" | "serp_ranks_flow" | "backlinks_flow" | "ai_visibility_flow";
+export type SeoJobFlowName = "recommendations_flow" | "keywords_refresh_flow" | "outcomes_flow" | "retention_flow" | "drafts_digest_flow" | "auto_links_flow" | "link_check_flow" | "dataforseo_keywords_flow" | "serp_ranks_flow" | "backlinks_flow" | "ai_visibility_flow" | "content_maintenance_flow";
 /** The queue flows (D-171, seo-agent/app/flows/queue.py): each runs the queued jobs of one kind, no model call itself. */
 export type QueueFlowName = "seo_backfill_flow" | "search_submission_flow" | "report_data_flow" | "report_email_flow" | "rag_sync_flow" | "alt_text_flow" | "content_export_flow";
 /** News desk flows a person may start (docs/news/ARCHITECTURE.md). The dispatcher is started by its CronJob only. */

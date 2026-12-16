@@ -48,6 +48,7 @@ JOB_WORDS = {
     "serp_ranks": "the DataForSEO live Google ranks (every tracked keyword)",
     "backlinks": "the DataForSEO backlinks snapshot (the site's referring domains)",
     "ai_visibility": "the AI visibility check (the tracked prompts asked to AI assistants)",
+    "content_maintenance": "the content maintenance scan (dependency inventory, release checks, outdated or broken examples, Lab-tested corrections for review)",
 }
 LEVELS = {"debug": logging.DEBUG, "info": logging.INFO, "warn": logging.WARNING, "error": logging.ERROR}
 MAX_LINES = 200
@@ -160,12 +161,13 @@ DataForSeoKeywordsFlow = _job_flow("dataforseo_keywords_flow", "dataforseo_keywo
 SerpRanksFlow = _job_flow("serp_ranks_flow", "serp_ranks")
 BacklinksFlow = _job_flow("backlinks_flow", "backlinks")
 AiVisibilityFlow = _job_flow("ai_visibility_flow", "ai_visibility")
+ContentMaintenanceFlow = _job_flow("content_maintenance_flow", "content_maintenance")
 
 # flow name → (class, job type): app/flows/__init__.py registers each.
 JOB_FLOW_CLASSES: dict[str, tuple[type[SeoFlow[JobState]], str]] = {
     cls.FLOW: (cls, cls.JOB)  # type: ignore[attr-defined]
     for cls in (
         GscSyncFlow, Ga4SyncFlow, TechAuditFlow, RecommendationsFlow, KeywordsRefreshFlow, OutcomesFlow, RetentionFlow, DraftsDigestFlow,
-        AutoLinksFlow, LinkCheckFlow, DataForSeoKeywordsFlow, SerpRanksFlow, BacklinksFlow, AiVisibilityFlow,
+        AutoLinksFlow, LinkCheckFlow, DataForSeoKeywordsFlow, SerpRanksFlow, BacklinksFlow, AiVisibilityFlow, ContentMaintenanceFlow,
     )
 }

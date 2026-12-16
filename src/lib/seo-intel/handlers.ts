@@ -64,6 +64,10 @@ registerSeoHandler("serp_ranks", async (ctx) => (await import("./dataforseo")).r
 registerSeoHandler("backlinks", async (ctx) => (await import("./dataforseo")).runBacklinks(ctx));
 registerSeoHandler("x_topic_counts", async (ctx) => (await import("./x-topics")).runXTopicCounts(ctx));
 registerSeoHandler("ai_visibility", async (ctx) => (await import("./ai-visibility")).runAiVisibility(ctx));
+registerSeoHandler("content_maintenance", async (ctx) => {
+  const r = await (await import("../editorial/maintenance")).runContentMaintenance({ db: ctx.db, now: ctx.now });
+  return { status: r.failed && r.failed === r.posts ? "failed" : r.failed ? "partial" : "succeeded", rows: r.scanned, detail: r as unknown as Record<string, unknown> };
+});
 
 export { seoJobHandler, runSeoJob } from "./jobs";
 export { draftJobHandler } from "./drafts";
