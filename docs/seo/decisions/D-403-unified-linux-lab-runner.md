@@ -24,3 +24,5 @@
   (new: status of Phases 16 to 25); `tests/lab-transformation-progress.test.ts` (new). No code, setting, schedule,
   Kubernetes object or host was changed.
 - **Rollback.** Revert the pull request; nothing depends on these documents.
+- **Partly superseded** by D-405 on 2026-12-16: points 1 to 3 and the outbound-only runner are replaced by Kubernetes
+  Jobs on `linux-lab` joined as a dedicated tainted worker. Points 4 to 6 still hold.

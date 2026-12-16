@@ -34,6 +34,8 @@ const req = (url: string, token: string, init: { method?: string; body?: unknown
 let db: Db;
 let enrollKey: string;
 beforeEach(async () => {
+  // D-405 retired the API; the preserved code is still tested with the switch on.
+  vi.stubEnv("LAB_RUNNER_API_ENABLED", "1");
   db = await freshDb();
   await db.insert(schema.user).values([
     { id: "admin", name: "Admin", email: "admin@example.com", role: "admin" },
@@ -41,7 +43,28 @@ beforeEach(async () => {
   ]);
   enrollKey = (await createApiKey(admin, { name: "lab runner enrolment", scopes: ["lab:runner-enroll"] })).key;
 });
-afterEach(() => setDbForTests(undefined));
+afterEach(() => {
+  setDbForTests(undefined);
+  vi.unstubAllEnvs();
+});
+
+describe("Lab runner API retirement (KAN-190 Phase 17.1, D-405)", () => {
+  it("answers 410 on every runner route unless the test switch is on", async () => {
+    vi.stubEnv("LAB_RUNNER_API_ENABLED", "");
+    const answers = [
+      await register.POST(req("/api/v1/lab/runners/register", enrollKey, { body: {} })),
+      await heartbeatRoute.POST(req("/api/v1/lab/runner/heartbeat", "lr_x", { body: {} })),
+      await selfRoute.GET(req("/api/v1/lab/runner/self", "lr_x", { method: "GET" })),
+      await unregisterRoute.POST(req("/api/v1/lab/runner/unregister", "lr_x", { body: {} })),
+    ];
+    for (const res of answers) {
+      expect(res.status).toBe(410);
+      expect(((await res.json()) as { error: { code: string } }).error.code).toBe("retired");
+    }
+    const rows = rowsOf(await db.execute(sql`SELECT count(*)::int AS n FROM lab_runner`)) as { n: number }[];
+    expect(rows[0]?.n).toBe(0);
+  });
+});
 
 async function registerRunner(name = "linux-lab", key = enrollKey) {
   const res = await register.POST(req("/api/v1/lab/runners/register", key, { body: { name, version: "0.1.0", capabilities: caps, host } }));

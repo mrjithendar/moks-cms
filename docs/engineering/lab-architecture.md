@@ -7,6 +7,11 @@ of `moks-cms`, `jithendar.com/kubernetes` and `k8s-deployments` on 2026-12-16 an
 
 Progress of the phases is tracked in [lab-transformation-progress.md](lab-transformation-progress.md).
 
+> **Plan changed on 2026-12-16 (D-405, KAN-188 rewritten by the owner).** Sections 2 and 3 are the Phase 16 audit, kept
+> as a dated snapshot. Sections 4 to 7 now describe the new target: the Lab runs as Kubernetes Jobs on `linux-lab`,
+> joined to the existing K3s cluster as a dedicated, tainted worker. The standalone runner of D-403 and D-404 is
+> retired, not deleted.
+
 ## 1. Scope and sources
 
 | Area | Where it lives | Read for this audit |
@@ -109,92 +114,104 @@ One measurement is not a capacity plan: Phase 19 re-measures with the owner's de
 | D4 | Host identity is trust-on-first-use in both workflows (`StrictHostKeyChecking=accept-new`, `ssh-keyscan`) | `linux-lab-desktop.yml`, `lab-secrets.yml` | Phase 16 PR: optional pinned host key; a warning when not set |
 | D5 | The health check verifies only MemoryMax and TasksMax; Docker, the web stack and `moks-lab` tests have no limits; 10 of 11.7 GiB for the desktop leaves little for anything else | `roles/linux_desktop/tasks/healthcheck.yml`, `resources.yml` | Phase 16 PR verifies every configured limit; re-sizing is Phase 19 with the owner's approval |
 | D6 | The reconnection test can pass with zero displays and does not fail on a tunnel timeout; with xrdp `MaxSessions 2` and two owner sessions, the test user can be refused | `contabo-k3s/desktop-session-test.sh`, `sesman.ini.j2` | Phase 16 PR |
-| D7 | The CMS cannot reach the host (no client code, no secret mounted, egress blocked); the `moks-lab` allow-list relies on cluster SNAT addresses | Section 2.3 F11 | Replaced by the outbound runner (Phases 17 and 18) |
+| D7 | The CMS cannot reach the host (no client code, no secret mounted, egress blocked); the `moks-lab` allow-list relies on cluster SNAT addresses | Section 2.3 F11 | Replaced by Lab Jobs on the `linux-lab` worker (Phases 17.1 and 18, D-405) |
 
-## 4. Target architecture
+## 4. Target architecture (D-405)
 
 ```
-                 K3s (existing)                                         linux-lab VPS (existing)
-  ┌───────────────────────────────────────────┐            ┌───────────────────────────────────────────────┐
-  │ CMS web app ── Lab admin page (Phase 24)  │            │ Personal desktop (owner, RDP, SSH) — untouched│
-  │ seo-agent ── Lab Manager (extended)       │◄── HTTPS ──│ moks-lab-runner (systemd, own slice, no sudo) │
-  │   jobs, leases, routing, recipes          │  outbound  │   ├─ automated GUI display (own account)      │
-  │ PostgreSQL ── lab_runners, lab_jobs, …    │  only      │   ├─ rootless Podman for untrusted code       │
-  │ R2 ── evidence objects (presigned upload) │            │   └─ Playwright browsers (fresh profiles)     │
-  │ CrewAI flows ── call the Lab Manager      │            └───────────────────────────────────────────────┘
-  │ vCluster / sandbox Jobs — kept where      │
-  │   stronger isolation or Kubernetes needed │
-  └───────────────────────────────────────────┘
+                        Contabo K3s cluster (existing)
+  ┌──────────────────────────────────────────┐        ┌──────────────────────────────────────────────────┐
+  │ Management nodes (server, worker-1, -2)  │        │ linux-lab (existing GNOME VPS, joined as agent)   │
+  │ CMS web app ── Lab page (Phase 24)       │        │ labels  moks.io/workload=lab, gui=true,           │
+  │ seo-agent ── Lab Manager                 │  Jobs  │         platform=linux                            │
+  │   targets, routing, recipes (19 to 21)   │ ─────► │ taint   moks.io/dedicated=lab:NoSchedule          │
+  │ PostgreSQL ── flow records, evidence     │        │ kubelet system-reserved for the owner's desktop   │
+  │ R2, LiteLLM, CrewAI, monitoring          │        │ Lab Jobs in namespace moks-lab (no token, no      │
+  │ worker-3 ── untouched, excluded          │        │   Secrets or ConfigMaps, restricted Pods)         │
+  └──────────────────────────────────────────┘        │ Personal GNOME, SSH, RDP, Guacamole, tunnel ──    │
+                                                      │   outside Kubernetes, never used by automation    │
+                                                      └──────────────────────────────────────────────────┘
 ```
 
-- **One Lab Manager.** The existing one is extended; no second scheduler, queue or broker. Jobs move into PostgreSQL
-  (fixes F1, F6).
-- **One registered runner, many capabilities.** The runner reports only what its probes prove works.
-  Registration, heartbeats and the host layout are specified in `lab-runner-protocol.md` (Phase 17, D-404); the
-  site holds the registry in table `lab_runner`.
-- **Outbound only.** The runner polls the CMS over HTTPS with a per-runner credential; nothing in the cluster connects
-  to the VM. No inbound SSH from pods, no Kubernetes agent on the VM, no GitHub Actions runner on the VM.
-- **Trust stays in the CMS.** The runner signs nothing that the site trusts. The CMS validates the lease, the attempt,
-  the nonce and the evidence checksums, and only then writes the trusted record with its own key.
-- **Strict separation.** The personal desktop account, its home directory, display and browser profile are never used
-  or read by automation. Automation has its own account, displays, temporary homes and cgroup limits.
-- **Routing.** Linux runner first for Linux CLI, GUI and browser work; disposable container on the runner for article
-  code; vCluster for Kubernetes tutorials; the Kubernetes sandbox where stronger isolation is needed; never production
-  Kubernetes. An unsupported block is reported as unsupported, never silently downgraded.
+- **One scheduler.** The existing Lab Manager creates Kubernetes Jobs, as it does today. There is no runner program on
+  the VM, no registration API, no polling, no heartbeats and no second queue (D-405 retires them).
+- **One execution worker.** Every Lab Job, retry and helper carries the three `moks.io/` labels and the toleration
+  `moks.io/dedicated=lab:NoSchedule`, and admission rejects any Lab Pod that would land elsewhere (Phase 20, KAN-193).
+  Management stays on the other nodes; nothing else tolerates the taint except reviewed system DaemonSets.
+- **No fallback.** When `linux-lab` is NotReady, cordoned or full, Lab work waits in the durable flow records and an
+  alert fires. It never runs on production workers and is never silently downgraded.
+- **Explicit join.** The cluster's Terraform names `linux-lab` explicitly (dedicated-worker mode); it never takes the VM
+  over, reinstalls it or changes its public address. Preflight, join, verify and leave are separate actions of the
+  "Linux Lab - Worker Management" workflow, and the live join needs the owner's recorded approval (Phase 17.1).
+- **Kubernetes controls replace the runner's trust model** (Phase 18, KAN-191): allowlisted reads through `k3s-ro`;
+  separate reader, operator and tokenless executor identities; operator writes only in `moks-lab`; no access to Secrets
+  or ConfigMaps, directly or through mounts, environment, projected volumes or other service accounts.
+- **Trust stays in the CMS.** Lab Jobs sign nothing the site trusts; signed evidence extends attestation v2 (Phase 22).
+- **Strict separation.** The owner's account, home directory, display, browser profile, SSH, RDP, Guacamole and tunnel
+  are outside Kubernetes. Lab Pods cannot mount host paths, use host namespaces or reach the runtime socket.
+- **Routing.** CLI, browser and GUI work goes to `linux-lab`; vCluster stays for Kubernetes tutorials; never production
+  Kubernetes for destructive tests. Windows is a future external target only; EKS is deferred.
 
 ## 5. Migration matrix
 
-Decision words: **Keep** (unchanged), **Refactor** (changed in place), **Replace** (by the runner, after acceptance),
-**Remove** (after acceptance and the owner's explicit approval). No component is removed in Phase 16.
+Decision words: **Keep** (unchanged), **Refactor** (changed in place), **Replace** (by Kubernetes Jobs on `linux-lab`,
+after acceptance), **Remove** (after acceptance and the owner's explicit approval). Updated for D-405 on 2026-12-16;
+nothing has been removed.
 
 | Component | Purpose | Resources today | Dependencies | Replacement | Risk | Decision | Rollback |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Lab Manager (`lab.py`) | Accept and route runs | Inside seo-agent (250m / 768Mi) | Flows, Job templates | Extended with runner backend and DB jobs | Medium: central path | Refactor | Feature flag back to Job-only routing |
-| In-memory pending runs | Track runs in flight | seo-agent memory | Lab Manager | `lab_jobs`, `lab_job_attempts` in PostgreSQL | Medium | Replace | Flag off; additive migrations stay unused |
-| Callback route and token | Return results from pods | — | Sandbox runner | Kept for Kubernetes Jobs; runner uses its own credential | Low | Keep | — |
-| Sandbox Jobs (`verify=sandbox`) | Run article code in the cluster | Per run, size classes | Dockerfile.lab image | Disposable rootless containers on the runner for compatible blocks; Jobs kept for the rest | Medium | Keep, then reduce | Routing flag |
-| `k3s-ro` runner | Read-only cluster commands | Per run | Restricted service account | None (must run in a cluster) | Low | Keep | — |
+| Lab Manager (`lab.py`) | Accept and route runs | Inside seo-agent (250m / 768Mi) | Flows, Job templates | Kept; Jobs pinned to `linux-lab` by labels, toleration and admission; targets in the CMS (Phases 19, 20) | Medium: central path | Refactor | Routing flag back to today's node placement |
+| In-memory pending runs | Track runs in flight | seo-agent memory | Lab Manager | Durable flow records already in PostgreSQL; Jobs reconciled after restarts (Phase 20) | Medium | Replace | Flag off |
+| Callback route and token | Return results from pods | — | Sandbox runner | Kept for every Lab Job | Low | Keep | — |
+| Sandbox Jobs (`verify=sandbox`) | Run article code in the cluster | Per run, size classes | Dockerfile.lab image | Same Jobs, scheduled on `linux-lab` | Medium | Refactor (placement) | Routing flag |
+| `k3s-ro` runner | Read-only cluster commands | Per run | Restricted service account | Extended with allowlisted reads, own reader identity (Phase 18) | Low | Refactor | Revert RBAC change |
 | vCluster slots | Kubernetes tutorials in isolation | Syncer 1 CPU, CoreDNS limits, quota 2 CPU | vCluster chart | None | Medium: F4 makes synced pods infeasible | Refactor (fix quota) | Revert quota change |
-| Emulator pool (14 services) | Cloud and middleware emulators | Up to 7.3 CPU / 11.4 GiB requests when all up; zero when idle | KEDA | Some may run as rootless containers on the runner after Phase 21; decided per service on measured use | Medium | Keep, review in Phase 25 | Manifests restorable from git |
-| Emulator sidecars | Small emulators inside a run's pod | Per run | `lab_emulators.toml` | Same set as containers on the runner for runner jobs | Low | Keep | — |
-| Browser pool (`lab-pool-browser`) | Headless browser for captures | 1 CPU / 1–2 GiB when up | US proxy, policy | Playwright on the runner (headless and headed) | Medium: proxy and policy must match | Replace after Phase 20 acceptance, remove after owner's yes | Re-enable ScaledObject |
-| Browser proxy (US) | Geographic consistency for captures | External VM | Browser | Kept and used by the runner's browsers | Low | Keep | — |
+| Emulator pool (14 services) | Cloud and middleware emulators | Up to 7.3 CPU / 11.4 GiB requests when all up; zero when idle | KEDA | Decided per service on measured use; may move to `linux-lab` | Medium | Keep, review in Phase 25 | Manifests restorable from git |
+| Emulator sidecars | Small emulators inside a run's pod | Per run | `lab_emulators.toml` | Same, inside Lab Pods on `linux-lab` | Low | Keep | — |
+| Browser pool (`lab-pool-browser`) | Headless browser for captures | 1 CPU / 1–2 GiB when up | US proxy, policy | Playwright Jobs on `linux-lab`, headless and headed (Phase 21) | Medium: proxy and policy must match | Replace after acceptance, remove after owner's yes | Re-enable ScaledObject |
+| Browser proxy (US) | Geographic consistency for captures | External VM | Browser | Kept and used by Lab browser Jobs | Low | Keep | — |
 | Tool cache | Reuse downloads | 1 pod always (F5) | R2 copy | Kept; fix scale-to-zero and pin image | Low | Refactor | Revert manifest |
-| BuildKit sidecar | Container image builds | Per run, Unconfined | Sandbox Jobs | Rootless Podman builds on the runner for simple builds; sidecar kept otherwise | Medium | Keep, review in Phase 25 | — |
+| BuildKit sidecar | Container image builds | Per run, Unconfined | Sandbox Jobs | Reviewed against Phase 18 admission (no privileged Pods) | Medium | Keep, review in Phase 18 | — |
 | qemu failover | Other CPU architectures | Per run | Sandbox image | None | Low | Keep | — |
 | Lab research Job | Research how to verify a topic | Per run | LiteLLM key | None | Low | Keep | — |
 | Demo backend | Local development | None | — | None | Low | Keep | — |
-| Evidence entries, attestation v2 | Trusted verification records | — | `SEO_AGENT_TOKEN` | Extended with runner evidence, checksums and server-side validation (Phase 22, with KAN-182) | High: trust model | Refactor | Historical records keep verifying unchanged |
-| Re-verification | Freshness of published posts | Scheduled flow | Recordings | Can route to the runner | Low | Keep | — |
+| Evidence entries, attestation v2 | Trusted verification records | — | `SEO_AGENT_TOKEN` | Extended with signed Lab evidence and server-side validation (Phase 22, with KAN-182) | High: trust model | Refactor | Historical records keep verifying unchanged |
+| Re-verification | Freshness of published posts | Scheduled flow | Recordings | Routes to `linux-lab` like other Lab Jobs | Low | Keep | — |
 | Lab settings section (read-only) | Show Lab settings | — | `/internal/lab/settings` | Folded into the single Lab admin page (Phase 24) | Low | Refactor | Menu flag |
 | `/internal/lab/demand` (unauthenticated) | Wake pool emulators | — | Pool | Authenticated (F8) | Low | Refactor | Revert |
 | `linux-lab` personal desktop roles | Owner's desktop and access | Desktop slice | — | None | High if touched | Keep (only D2, D3, D5, D6 check fixes) | Revert PR |
-| `moks_lab` forced-command account | SSH-in test path for the CMS | Root-owned script | Secret `linux-lab-ssh`, allow-list | Outbound runner; tests move into recipes | Low: not switched on | Replace, remove after owner's yes (Phase 25) | Role stays in git |
-| Secret `linux-lab-ssh`, "Lab secrets" workflow | Give the CMS the SSH key and host key | Secret in cluster | `moks_lab` | Runner credential | Low: unused (F11) | Remove after owner's yes (Phase 25) | Re-run the workflow |
+| `moks_lab` forced-command account | SSH-in test path for the CMS | Root-owned script | Secret `linux-lab-ssh`, allow-list | Lab Jobs on the worker; tests move into recipes | Low: not switched on | Replace, remove after owner's yes (Phase 25) | Role stays in git |
+| Secret `linux-lab-ssh`, "Lab secrets" workflow | Give the CMS the SSH key and host key | Secret in cluster | `moks_lab` | None needed (Kubernetes scheduling) | Low: unused (F11) | Remove after owner's yes (Phase 25) | Re-run the workflow |
+| `linux-lab` as K3s agent | Dedicated execution worker | Whole VM minus kubelet reservations for the desktop | Private network, API on 6443, flannel | — (new) | High: owner's desktop shares the VM | Keep (new, Phase 17.1, joined only with the owner's approval) | Worker Management leave: cordon, drain, uninstall agent, restore config |
+| Runner program `lab-runner/` (Phase 17) | Standalone systemd runner | None: never installed | Registration API | Kubernetes Jobs on `linux-lab` | Low | Remove after parity and owner's yes; retired now (D-405), probes kept as reference | Revert D-405 PR |
+| Runner registration API `/api/v1/lab/runners/*` | Register and heartbeat a runner | None | `lab_runner`, scope `lab:runner-enroll` | None | Low | Replace: answers 410 (D-405), code kept | Set `LAB_RUNNER_API_ENABLED=1` or revert |
+| Table `lab_runner` (migration 0118) | Runner registry | Empty | Registration API | Execution targets (Phase 19, KAN-192) | Low | Refactor in Phase 19, no destructive reversal | Migration history kept |
+| Workflow "Linux Lab - Runner Management", role `moks_lab_runner` | Install and manage the runner | None: never run against the host | `linux-lab` SSH key | Workflow "Linux Lab - Worker Management" | Low | Replace: reduced to status and uninstall (Phase 17.1) | Revert k8s-deployments PR |
+| Desktop guard in `linux-lab.yml` (standalone mode) | Keep k3s off the desktop VM | — | Inventory | Explicit `linux_lab_mode` with a dedicated-worker mode | Medium | Refactor (Phase 17.1) | Mode back to standalone |
 | GitHub Actions self-hosted runner on the VM | — | — | — | Not introduced (owner's rule) | — | — | — |
 
-## 6. Capacity plan (to confirm in Phase 19)
+## 6. Capacity plan (to measure in Phase 18)
 
-- The owner's desktop keeps priority. With 11.7 GiB on the host, today's 10 GiB desktop ceiling leaves about 1.7 GiB
-  for the system, Docker, the web desktop and any automation, so automation cannot run safely until the desktop's
-  limits are re-measured and re-sized with the owner's approval (proposal: MemoryHigh 6 GiB, MemoryMax 7 GiB, a higher
-  CPU weight for the personal slice than for automation).
-- Initial runner concurrency: one GUI or browser job and one light CLI job. A job is admitted only when measured free
-  memory and CPU cover its declared needs.
-- The runner's own slice caps all automation together; each job gets its own transient scope inside it.
+- The owner's desktop keeps priority. `linux-lab` has 6 CPUs and 11.7 GiB; the desktop slice today allows up to 10 GiB
+  and 5 CPUs. The kubelet on `linux-lab` reserves capacity for the desktop and the system with `system-reserved`
+  (provisional: 3.5 CPUs and 8 GiB, so roughly 2.5 CPUs and 3.5 GiB are allocatable to Lab Pods), set at join time and
+  re-measured with a personal RDP session active in Phase 18.
+- A `ResourceQuota` and `LimitRange` in `moks-lab` cap all Lab Pods together; at most one GUI job runs at a time.
+- System DaemonSets that tolerate every taint (flannel, kube-proxy equivalents, monitoring agents) count against the
+  same allocatable space and are reviewed in Phase 18 before Lab Jobs are admitted.
 
 ## 7. Security model of the target (summary)
 
-- No sudo for the runner or automation accounts; no privileged containers; no Docker socket; rootless Podman only;
-  no host mounts other than a per-job work directory; network off or limited per recipe.
-- The personal home directory is mode 0700 and the runner unit sets `ProtectHome=yes`; automation never uses the
-  personal browser profile or display.
-- The runner holds a per-runner credential, revocable from the CMS; it never holds the CMS attestation key, production
-  database credentials, Kubernetes credentials or the owner's SSH or RDP secrets.
-- Job payloads are signed by the CMS; results carry the lease token, a nonce and artifact checksums; replays and stale
-  attempts are rejected.
-- Article content and generated code are untrusted. Only approved, versioned recipes run on the host; article code runs
-  only in disposable containers. No AI-generated host shell commands.
+- Lab Pods run tokenless (`automountServiceAccountToken: false`) in `moks-lab` as non-root with a read-only root
+  filesystem where possible; admission rejects privileged Pods, host namespaces, `hostPath`, runtime sockets, added
+  capabilities and Pods that reference Secrets or ConfigMaps or another service account.
+- Separate identities: a reader (allowlisted reads, extending `k3s-ro`), an operator (creates approved workloads and
+  ClusterIP services only in `moks-lab`) and the tokenless executor. None can change RBAC or exec into production Pods.
+- Network policies limit Lab Pods to what a recipe declares; no access to the cluster API, databases or management
+  services.
+- The owner's home directory, display, browser profile, SSH and RDP stay outside Kubernetes and are never mounted.
+- Article content and generated code are untrusted and run only inside Lab Pods; approved, pinned recipes only.
+- No GitHub self-hosted runner on the VM. The CMS attestation key never reaches a Lab Pod.
 
 ## 8. Not changed by Phase 16
 

@@ -236,6 +236,13 @@ Numbers D-125, D-129, D-133, D-135–D-137, D-186 and D-187 have no entry (taken
   acceptance criterion is open, every ticket of the epic listed once.
 - `docs/engineering/enterprise-hardening-progress.md`: KAN-181 row and section.
 
+## The Lab runs as Kubernetes Jobs on linux-lab, a dedicated tainted K3s worker (D-405, 2026-12-16)
+
+- Supersedes D-404 and the runner parts of D-403 after the owner's new plan in Jira (KAN-188). The standalone runner,
+  its registration API and its workflow are retired, not deleted; migration 0118 stays as history.
+- `docs/engineering/lab-architecture.md` and `lab-transformation-progress.md` updated; the runner routes answer 410
+  (`src/lib/lab-runner/http.ts`); the `lab:runner-enroll` option left Admin → API keys.
+
 ## The Linux Lab runner registers with the site and sends heartbeats over HTTPS (D-404, 2026-12-16)
 
 - `lab-runner/` (new): the runner program (standard library only) with preflight, register, status, verify, pause,

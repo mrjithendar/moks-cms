@@ -39,9 +39,6 @@ export function CreateKeyForm() {
           <label className="flex items-center gap-2" title="Import a CrewAI configuration bundle: plans, or applied in one transaction. A deployment restores crewconfig/ with it. Admins only.">
             <input type="checkbox" name="scopes" value="crewai:import" /> crewai:import <span className="text-fg-subtle">(configuration import, admins)</span>
           </label>
-          <label className="flex items-center gap-2" title="Register the MOKS Lab runner on the linux-lab VPS once; the site then gives the runner its own credential. Nothing else. Admins only.">
-            <input type="checkbox" name="scopes" value="lab:runner-enroll" /> lab:runner-enroll <span className="text-fg-subtle">(Lab runner registration, admins)</span>
-          </label>
         </fieldset>
         <Field label="Expires" htmlFor="expiresInDays">
           <Select id="expiresInDays" name="expiresInDays" defaultValue="90">
