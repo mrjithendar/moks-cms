@@ -22,7 +22,7 @@ Several agents share master, so migration and decision numbers are reserved per 
 | 01  | [KAN-161](https://jithendardharmapuri.atlassian.net/browse/KAN-161) | P0       | 11 (KAN-153); 07 (KAN-149)               | None. Unblocks KAN-164, KAN-175 and KAN-176.                                              | Deployed | KAN-161-polarity-contradictions | [#670](https://github.com/mrjithendar/moks-cms/pull/670) | 695fcdc | Green | 2026-12-16 08:19 UTC | Pending: needs a new crew draft whose evidence contradicts a claim |
 | 02  | [KAN-164](https://jithendardharmapuri.atlassian.net/browse/KAN-164) | P0       | 11 (KAN-153); 08 (KAN-150)               | KAN-161 (shares judge())                                                                  | Deployed | KAN-164-quantity-claims | [#679](https://github.com/mrjithendar/moks-cms/pull/679) | edd4e6d | Green | 2026-12-16 09:17 UTC | Yes: quality baseline over the site repository, 737 quantity claims (was 0) |
 | 03  | [KAN-169](https://jithendardharmapuri.atlassian.net/browse/KAN-169) | P0       | 04 (KAN-146)                             | None. Finder stays paused; verification uses the manual refresh only with owner approval. | Deployed | KAN-169-discovery-decision-accounting | [#674](https://github.com/mrjithendar/moks-cms/pull/674) | ed2d846 | Green | Yes (2026-12-16 08:35 UTC) | Blocked: finder paused by owner |
-| 04  | [KAN-172](https://jithendardharmapuri.atlassian.net/browse/KAN-172) | P0       | 07 (KAN-149)                             | KAN-161 (contradicted verdicts feed corroboration).                                       | To Do  |        |     |           |     |          |                     |
+| 04  | [KAN-172](https://jithendardharmapuri.atlassian.net/browse/KAN-172) | P0       | 07 (KAN-149)                             | KAN-161 (contradicted verdicts feed corroboration).                                       | In review | KAN-172-source-credibility | | | | | |
 | 05  | [KAN-175](https://jithendardharmapuri.atlassian.net/browse/KAN-175) | P0       | 07 (KAN-149); 11 (KAN-153)               | KAN-161 and KAN-164.                                                                      | To Do  |        |     |           |     |          |                     |
 | 06  | [KAN-179](https://jithendardharmapuri.atlassian.net/browse/KAN-179) | P0       | 09 (KAN-151)                             | None.                                                                                     | Deployed | KAN-179-fake-evidence-images | [#672](https://github.com/mrjithendar/moks-cms/pull/672) | 2c0b941 | Green | 2026-12-16, release of master d054a6b | Pending: read media jobs after the next draft |
 | 07  | [KAN-182](https://jithendardharmapuri.atlassian.net/browse/KAN-182) | P0       | 10 (KAN-152)                             | None. KAN-132 runtime work stays separate (Phase 16).                                     | Deployed | claude/project-thread-ofxv3s | [#676](https://github.com/mrjithendar/moks-cms/pull/676) | 1400791 | Green | 2026-12-16 08:53 UTC | Pending: needs a post's next lab run (Re-verify) |
@@ -142,7 +142,25 @@ Merged and deployed from branch KAN-169-discovery-decision-accounting, PR [#674]
 
 ### KAN-172 (04) Source credibility scoring and mandatory evidence validation
 
-Not started.
+Branch KAN-172-source-credibility. Decision D-379. No migration.
+
+- Root causes on master (b785126c): `attribute()` kept a claim with a source and no support record verified;
+  `criticalBlockers()` ignored evidence checks that could not run, so with the quality gate off a crew draft whose
+  claim check was missing or unverified could be approved; no score said how far a source can be trusted.
+- What changed: a deterministic credibility score (0–100, six weighted factors, stored with each factor's points) for
+  every cited source, the distribution in the run detail and log; Research checks gain the minimum (default 60) and the
+  weights; a crew draft's claim backed only by sources below the minimum is unsupported (`low_credibility`) with an
+  actionable reason; claims need a support record to be verified; missing or unverified evidence checks are critical
+  unless the article is known to be a person's. Research details show the scores and factors, weakest first.
+- Tests: seo-agent `tests/test_research_evidence.py` (score table: official docs 85, unread docs 55, vendor site 58,
+  unrelated page 48, other major version 75; corroboration and a vendor blog the docs contradict; weights and minimum
+  validation; scores stored on the brief); `tests/quality-claims.test.ts` (weak-only claim blocked, unscored and
+  person-written not gated, research brief to critical blocker with the gate off, fail-closed blockers);
+  `tests/research-evidence-view.test.tsx`; `tests/editorial-research.test.ts` (settings). All new tests fail on master.
+  Quality regression dataset: governance-11 and governance-12 added; 06, 08, 09 and 10 completed with the other evidence checks.
+- Production check (not run): after the next research run, read the item's research brief through MCP or Research
+  details and confirm each source has a score and the run log names the distribution. No run is started for this.
+- Rollback: revert the PR. Scored briefs keep an extra JSON key that older code ignores.
 
 ### KAN-175 (05) Detect conflicting research sources, unsupported claims, negations and incompatible statements
 

@@ -135,6 +135,8 @@ export type EvidenceItem = {
   retrievedAt: string | null;
   /** KAN-168: where an approved experience happened (ref "experience:<id>"); a claim naming another organisation is not supported by it. */
   scope?: string;
+  /** KAN-172: the credibility score (0–100) of the source behind a research or excerpt item; absent on briefs stored before it. */
+  credibility?: number | null;
 };
 
 export type EvaluatedClaim = {

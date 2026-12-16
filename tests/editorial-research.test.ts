@@ -45,23 +45,34 @@ async function itemWithDraft(brief: Record<string, unknown> = {}) {
 
 describe("research checks (D-152)", () => {
   it("start empty, refuse invalid minimums, and travel to the agent in the calendar brief", async () => {
-    expect(await research.getResearchSettings()).toEqual({ minSources: null, minSourcesNews: null, researcherMaxTokens: 8192, webSearch: false, webSearchMaxPerRun: null });
+    expect(await research.getResearchSettings()).toEqual({ minSources: null, minSourcesNews: null, researcherMaxTokens: 8192, webSearch: false, webSearchMaxPerRun: null, minCredibility: 60, credibilityWeights: null });
     await expect(research.saveResearchSettings({ minSources: 0, minSourcesNews: null }, "admin")).rejects.toMatchObject({ status: 400 });
     await research.saveResearchSettings({ minSources: 2, minSourcesNews: 3 }, "admin");
     const { id } = await itemWithDraft();
     const brief = await callbacks.calendarBrief(id);
-    expect(brief.researchRules).toEqual({ minSources: 2, minSourcesNews: 3, researcherMaxTokens: 8192, webSearch: false });
+    expect(brief.researchRules).toEqual({ minSources: 2, minSourcesNews: 3, researcherMaxTokens: 8192, webSearch: false, minCredibility: 60, credibilityWeights: null });
   });
 
   it("keep the researcher's output limit (D-189) at 8,192 until changed, within the range an agent may have", async () => {
     // An install saved before D-189 (no limit stored) keeps its minimums and gets the limit it always had.
     await research.saveResearchSettings({ minSources: 1, minSourcesNews: 2 }, "admin");
-    expect(await research.getResearchSettings()).toEqual({ minSources: 1, minSourcesNews: 2, researcherMaxTokens: 8192, webSearch: false, webSearchMaxPerRun: null });
+    expect(await research.getResearchSettings()).toEqual({ minSources: 1, minSourcesNews: 2, researcherMaxTokens: 8192, webSearch: false, webSearchMaxPerRun: null, minCredibility: 60, credibilityWeights: null });
     for (const bad of [255, 64_001, 1.5, "16000", null]) await expect(research.saveResearchSettings({ researcherMaxTokens: bad }, "admin")).rejects.toMatchObject({ status: 400 });
     await research.saveResearchSettings({ researcherMaxTokens: 16_000 }, "admin");
-    expect(await research.getResearchSettings()).toEqual({ minSources: 1, minSourcesNews: 2, researcherMaxTokens: 16_000, webSearch: false, webSearchMaxPerRun: null });
+    expect(await research.getResearchSettings()).toEqual({ minSources: 1, minSourcesNews: 2, researcherMaxTokens: 16_000, webSearch: false, webSearchMaxPerRun: null, minCredibility: 60, credibilityWeights: null });
     const { id } = await itemWithDraft();
-    expect((await callbacks.calendarBrief(id)).researchRules).toEqual({ minSources: 1, minSourcesNews: 2, researcherMaxTokens: 16_000, webSearch: false });
+    expect((await callbacks.calendarBrief(id)).researchRules).toEqual({ minSources: 1, minSourcesNews: 2, researcherMaxTokens: 16_000, webSearch: false, minCredibility: 60, credibilityWeights: null });
+  });
+
+  it("keep the source credibility minimum (KAN-172) at 60 and weights that add up to 100, and send both to the agent", async () => {
+    for (const bad of [-1, 101, 59.5, "70"]) await expect(research.saveResearchSettings({ minCredibility: bad }, "admin")).rejects.toMatchObject({ status: 400 });
+    await expect(research.saveResearchSettings({ credibilityWeights: { tier: 50, domain: 10, version: 10, freshness: 10, retrieval: 30, corroboration: 10 } }, "admin")).rejects.toMatchObject({ status: 400 });
+    await expect(research.saveResearchSettings({ credibilityWeights: { tier: 100 } }, "admin")).rejects.toMatchObject({ status: 400 });
+    const weights = { tier: 40, domain: 10, version: 10, freshness: 10, retrieval: 30, corroboration: 0 };
+    await research.saveResearchSettings({ minCredibility: 70, credibilityWeights: weights }, "admin");
+    expect(await research.getResearchSettings()).toMatchObject({ minCredibility: 70, credibilityWeights: weights });
+    const { id } = await itemWithDraft();
+    expect((await callbacks.calendarBrief(id)).researchRules).toMatchObject({ minCredibility: 70, credibilityWeights: weights });
   });
 
   it("shows a research failure as Research failed on the calendar, with what was missing", async () => {

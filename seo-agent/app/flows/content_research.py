@@ -45,7 +45,20 @@ from ..crews.skills import editorial_tags
 from ..lab_research import call_lab_research, lab_research_on, research_cost
 from ..logs import RUN_ONLY
 from ..narrate import count
-from ..research_evidence import RETRIEVAL_SINK, SUPPORTED, TIER_RANK, TIERS, ClaimInput, Retrievals, assess, mixed_versions, url_key
+from ..research_evidence import (
+    RETRIEVAL_SINK,
+    SUPPORTED,
+    TIER_RANK,
+    TIERS,
+    ClaimInput,
+    Retrievals,
+    assess,
+    credibility_weights,
+    min_credibility,
+    mixed_versions,
+    product_words,
+    url_key,
+)
 from ..runs import INSTANCE_ONLY
 from ..state import ContentResearchState
 from ..tools import LAB_RESEARCH, WEB_TOOLS
@@ -272,7 +285,28 @@ def evidence_assessment(
     published = {url_key(g.url): g.published_at for g in given if g.published_at}
     published |= {url_key(x.url): x.published_at for x in out.sources if x.published_at and url_key(x.url)}
     official = tuple(getattr(settings, "docs_allowlist", ()) or ()) + tuple(sorted(retrievals.official_hosts))
-    return assess(fact_claims(out), retrievals, official_hosts=official, published=published, time_sensitive=time_sensitive(brief), now=now)
+    rules = brief.get("researchRules") or {}
+    return assess(
+        fact_claims(out),
+        retrievals,
+        official_hosts=official,
+        published=published,
+        time_sensitive=time_sensitive(brief),
+        now=now,
+        product=product_words(str(brief.get("title") or ""), str(brief.get("targetKeyword") or "")),
+        weights=credibility_weights(rules.get("credibilityWeights")),
+        minimum=min_credibility(rules.get("minCredibility")),
+    )
+
+
+def credibility_line(c: dict[str, Any]) -> str:
+    """KAN-172: the run log's words for the sources' credibility scores."""
+    if not c.get("sources"):
+        return ""
+    below = int(c.get("belowMinimum") or 0)
+    return f"; source credibility {c['min']} to {c['max']} (median {c['median']})" + (
+        f", {count(below, 'source')} below the minimum of {c['minimum']}" if below else ""
+    )
 
 
 def docs_unread(model: dict[str, Any]) -> list[str]:
@@ -471,6 +505,8 @@ def enrich_sources(sources: list[dict[str, Any]], ev: dict[str, Any]) -> list[di
             "retrieved": bool(m.get("retrieved")),
             "stale": bool(m.get("stale")),
         }
+        if isinstance(m.get("credibility"), dict):
+            extra["credibility"] = m["credibility"]  # KAN-172: score, factor points and the hosts that agree
         if m.get("retrievedAt"):
             extra["accessedAt"] = str(m["retrievedAt"])
         if tier in ("official_docs", "release_notes"):
@@ -712,6 +748,7 @@ class ContentResearchFlow(SeoFlow[ContentResearchState]):
                             "versionMismatches",
                         )
                     },
+                    "credibility": es.get("credibility") or {},
                 }
             )
             log.log(
@@ -723,8 +760,13 @@ class ContentResearchFlow(SeoFlow[ContentResearchState]):
                 + (f", {es['not_retrieved']} cited to a source never read" if es["not_retrieved"] else "")
                 + (f", {es['no_source']} with no source" if es["no_source"] else "")
                 + (f"; {count(es['staleSources'], 'stale source')}" if es["staleSources"] else "")
-                + (f"; {count(es['versionMismatches'], 'version mismatch', 'version mismatches')}" if es["versionMismatches"] else ""),
-                extra={"event": "research_evidence", **{k: es[k] for k in ("supported", "contradicted", "partial", "unsupported", "not_retrieved", "no_source")}},
+                + (f"; {count(es['versionMismatches'], 'version mismatch', 'version mismatches')}" if es["versionMismatches"] else "")
+                + credibility_line(es.get("credibility") or {}),
+                extra={
+                    "event": "research_evidence",
+                    **{k: es[k] for k in ("supported", "contradicted", "partial", "unsupported", "not_retrieved", "no_source")},
+                    "credibility": es.get("credibility") or {},
+                },
             )
             log.info(
                 f"The researcher returned {count(len(o.facts), 'fact')} ({sum(1 for f in o.facts if f.source_url)} with a source), {count(len(o.sources), 'source')}, {count(len(o.conflicts), 'conflict')} and {count(len(o.open_questions), 'open question')}",

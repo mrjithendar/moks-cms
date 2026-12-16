@@ -291,6 +291,69 @@ function facts(over: Partial<import("@/lib/editorial/quality/checks").QualityFac
 const status = (results: Result[], id: string) => results.find((r) => r.checkId === id)?.status;
 const stored = (results: Result[]) => results.map((r) => ({ ...r, ...checks.CHECK_BY_ID.get(r.checkId)! })) as unknown as Stored[];
 
+describe("source credibility and fail-closed evidence (KAN-172)", () => {
+  const BODY = "Cold starts dropped by 40% after enabling the cache.";
+  const FARM = "https://content-farm.example.net/cold-starts";
+  const research = (score: number | null) => ({
+    status: "complete",
+    sources: [{ id: "s1", url: FARM, ...(score === null ? {} : { credibility: { score, factors: { tier: 3, domain: 0, version: 10, freshness: 5, retrieval: 30, corroboration: 0 } } }) }],
+    claims: [{ id: "c1", claim: BODY, evidence: BODY, sourceIds: ["s1"], verified: true, support: "supported" }],
+    details: { evidence: [{ id: "e1", claimId: "c1", sourceId: "s1", url: FARM, status: "supported", excerpt: BODY }] },
+  });
+  const evidence = (score: number | null) => evidenceOf({ research: research(score), document: null, brief: null }).evidence;
+
+  it("a crew-draft claim whose only support is a source below the minimum is unsupported and blocks", () => {
+    expect(evidence(48).map((e) => e.credibility)).toEqual([48, 48]);
+    const c = one(BODY, ctx({ evidence: evidence(48), minCredibility: 60 }));
+    expect(c).toMatchObject({ verdict: "unsupported", method: "low_credibility", confidence: "high", blocking: true });
+    expect(c.reason).toContain("content-farm.example.net");
+    expect(c.reason).toContain("48, below the minimum of 60");
+    expect(c.reason).toContain("Cite a source that scores at least 60");
+  });
+
+  it("a source at or above the minimum, an unscored source (older briefs), a person's article and no minimum all keep the old verdict", () => {
+    expect(one(BODY, ctx({ evidence: evidence(60), minCredibility: 60 })).verdict).toBe("supported");
+    expect(one(BODY, ctx({ evidence: evidence(null), minCredibility: 60 })).verdict).toBe("supported");
+    expect(one(BODY, ctx({ aiDrafted: false, evidence: evidence(48), minCredibility: 60 })).verdict).toBe("supported");
+    expect(one(BODY, ctx({ evidence: evidence(48), minCredibility: 0 })).verdict).toBe("supported");
+    // A strong source beside the weak one supports it.
+    const strong = ev({ kind: "excerpt", ref: "evidence:e9", text: BODY, url: "https://docs.example.com/cache", credibility: 85 });
+    expect(one(BODY, ctx({ evidence: [...evidence(48), strong], minCredibility: 60 }))).toMatchObject({ verdict: "supported", evidenceRef: "evidence:e9" });
+  });
+
+  it("from the research brief to the quality blockers: a weak-only claim is a critical blocker with the gate off", () => {
+    const f = facts({ body: BODY, settings: { enabled: false, images: { minWidth: null, minHeight: null, maxBytes: null }, duplicateSimilarity: null }, claimContext: ctx({ evidence: evidence(48), minCredibility: 60 }) });
+    const results = checks.ruleChecks(f);
+    const claim = results.find((r) => r.checkId === "claim_evidence")!;
+    expect(claim.status).toBe("failed");
+    expect(claim.explanation).toContain("rest only on sources below the credibility minimum");
+    expect(claim.evidence).toMatchObject({ lowCredibility: 1, aiDrafted: true });
+    expect(results.find((r) => r.checkId === "research_sources")!.evidence).toMatchObject({ aiDrafted: true });
+    expect(checks.criticalBlockers(stored(results)).map((b) => b.checkId)).toContain("claim_evidence");
+    // The same brief with a credible source: no claim blocker.
+    const ok = checks.ruleChecks(facts({ body: BODY, claimContext: ctx({ evidence: evidence(85), minCredibility: 60 }) }));
+    expect(checks.criticalBlockers(stored(ok)).map((b) => b.checkId)).not.toContain("claim_evidence");
+  });
+
+  it("fails closed: missing or unverified evidence checks are critical unless the article is known to be a person's", () => {
+    const ids = (xs: { checkId: string }[]) => xs.map((x) => x.checkId);
+    // No result at all (a run that stopped before its checks): every evidence check is critical.
+    expect(ids(checks.criticalBlockers([]))).toEqual(expect.arrayContaining(["claim_evidence", "research_sources", "factual_evidence"]));
+    // Missing research for a crew draft with no claim result is critical; for a person's article (research check says so) it is not.
+    const noResearch = { checkId: "research_sources", status: "failed" as const, explanation: "none", evidence: { counts: {}, aiDrafted: true } };
+    expect(ids(checks.criticalBlockers([noResearch]))).toContain("research_sources");
+    expect(ids(checks.criticalBlockers([{ ...noResearch, evidence: { counts: {}, aiDrafted: false } }]))).not.toContain("research_sources");
+    // A person's article: no fact-check (no crew draft) is not critical.
+    const person = [
+      { checkId: "claim_evidence", status: "passed" as const, explanation: "ok", evidence: { aiDrafted: false, material: 2 } },
+      { checkId: "factual_evidence", status: "unverified" as const, explanation: "No fact-check", evidence: {} },
+    ];
+    expect(ids(checks.criticalBlockers(person))).not.toContain("factual_evidence");
+    // Runs of the earlier check version keep the old rule: only failures are critical.
+    expect(checks.criticalBlockers([], "quality-v1")).toEqual([]);
+  });
+});
+
 describe("quantities with units (KAN-164)", () => {
   type Fixture = {
     extract: { text: string; quantities: { raw: string; family: string; dimension: string; base: string; binary: string | null }[] }[];
@@ -445,8 +508,9 @@ describe("the Phase 11 checks", () => {
     const score = checks.qualityScore(s)!;
     expect(score).toBeGreaterThan(0);
     expect(checks.readinessOf(s).readiness).toBe("blocked");
-    // Only failed counts as critical; an unverified check blocks readiness but is not a critical blocker by itself.
-    expect(checks.criticalBlockers([{ ...s[0]!, checkId: "claim_evidence", status: "unverified" }])).toEqual([]);
+    // KAN-172: an unverified claim check of a crew draft is critical too (fail closed); a person's article keeps the old rule.
+    expect(checks.criticalBlockers([{ ...s[0]!, checkId: "claim_evidence", status: "unverified", evidence: {} }]).map((b) => b.checkId)).toContain("claim_evidence");
+    expect(checks.criticalBlockers([{ ...s[0]!, checkId: "claim_evidence", status: "unverified", evidence: { aiDrafted: false } }])).toEqual([]);
   });
 
   it("runs of the earlier check version are not blocked by checks added later", () => {

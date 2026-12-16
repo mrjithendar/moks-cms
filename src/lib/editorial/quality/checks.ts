@@ -246,9 +246,10 @@ export function ruleChecks(f: QualityFacts, claims: EvaluatedClaim[] = claimsOf(
   {
     const counts = { post: p.sources.length, draft: f.draft?.sources.length ?? 0, research: f.research?.sources ?? 0 };
     const total = counts.post + counts.draft + counts.research;
-    if (f.research?.status === "insufficient") out.push(r("research_sources", "failed", "The research brief says the sources found were not enough to write this article.", { counts }));
-    else if (total === 0) out.push(r("research_sources", "failed", "No research sources are recorded for this article: none on the post, the crew's draft or a research brief.", { counts }));
-    else out.push(r("research_sources", "passed", `${plural(total, "source")} recorded (post ${counts.post}, draft ${counts.draft}, research ${counts.research}).`, { counts, sources: p.sources.slice(0, 20).map((s) => s.url) }));
+    const ai = aiDrafted(f); // KAN-172: kept with the result, so the gate knows whose article it is
+    if (f.research?.status === "insufficient") out.push(r("research_sources", "failed", "The research brief says the sources found were not enough to write this article.", { counts, aiDrafted: ai }));
+    else if (total === 0) out.push(r("research_sources", "failed", "No research sources are recorded for this article: none on the post, the crew's draft or a research brief.", { counts, aiDrafted: ai }));
+    else out.push(r("research_sources", "passed", `${plural(total, "source")} recorded (post ${counts.post}, draft ${counts.draft}, research ${counts.research}).`, { counts, aiDrafted: ai, sources: p.sources.slice(0, 20).map((s) => s.url) }));
   }
   {
     const errors = (f.draft?.flags ?? []).filter((x) => x.severity === "error" && !x.resolved); // a person marked the others fixed (D-198)
@@ -703,9 +704,12 @@ export function evidenceChecks(f: QualityFacts, claims: EvaluatedClaim[]): Check
     // KAN-164: claims counted by kind (quantity: sizes, durations, retention, ports, … with units).
     const kinds: Record<string, number> = {};
     for (const c of claims) for (const k of c.kinds) kinds[k] = (kinds[k] ?? 0) + 1;
-    const ev = { claims: claims.length, material: material.length, verdicts: byVerdict(claims), kinds, polarity, blocking: blocking.map((c) => c.key).slice(0, 50), aiDrafted: ai };
+    // KAN-172: claims whose only support is a source below the credibility minimum.
+    const weak = blocking.filter((c) => c.method === "low_credibility");
+    const ev = { claims: claims.length, material: material.length, verdicts: byVerdict(claims), kinds, polarity, blocking: blocking.map((c) => c.key).slice(0, 50), aiDrafted: ai, lowCredibility: weak.length };
+    const weakLine = weak.length ? ` ${plural(weak.length, "claim")} rest only on sources below the credibility minimum: cite a stronger source (official documentation first) or accept them after checking.` : "";
     if (!material.length) out.push(r("claim_evidence", "skipped", claims.length ? `Only opinions: ${plural(claims.length, "sentence")} framed as the writer's view.` : "No material factual claim (a figure, a quantity with a unit, a version, date, production or first-hand claim) found.", ev));
-    else if (blocking.length) out.push(r("claim_evidence", "failed", `${plural(blocking.length, "claim")} of ${material.length} without evidence or a person's acceptance: ${list(blocking.map(line), 3)}`, ev));
+    else if (blocking.length) out.push(r("claim_evidence", "failed", `${plural(blocking.length, "claim")} of ${material.length} without evidence or a person's acceptance: ${list(blocking.map(line), 3)}${weakLine}`, ev));
     else if (open.length) out.push(r("claim_evidence", "warning", `Written by a person: ${plural(open.length, "claim")} with no evidence on record for the reviewer to confirm: ${list(open.map(line), 3)}`, ev));
     else out.push(r("claim_evidence", "passed", `All ${plural(material.length, "material claim")} are stated by evidence on record or accepted by a person.`, ev));
   }
@@ -859,15 +863,32 @@ export function summaryOf(checks: Pick<StoredCheck, "status">[]): Partial<Record
  */
 export const CRITICAL_CHECKS: ReadonlySet<string> = new Set(["claim_evidence", "citation_validity", "execution_evidence", "software_versions", "factual_evidence", "research_sources"]);
 
+/** KAN-172: the checks that say whether an article's claims rest on evidence (claim evidence, research, fact-check). */
+export const EVIDENCE_CHECKS: ReadonlySet<string> = new Set(["claim_evidence", "research_sources", "factual_evidence"]);
+
 /**
- * The critical blockers among a run's checks: a critical check that failed (not one that could not be made). Missing
- * research counts only for a crew draft that states material claims: evidence is mandatory where there is something
- * to evidence, and a person's own article has its author as its source (D-355).
+ * The critical blockers among a run's checks: a critical check that failed. Missing research counts only for a crew
+ * draft that states material claims: evidence is mandatory where there is something to evidence, and a person's own
+ * article has its author as its source (D-355).
+ *
+ * KAN-172 (D-379): fail closed. Whether the article is a person's comes from the claim evidence check; when that check
+ * gave no answer (no result, or one with no aiDrafted) and the research check does not say either, the article counts
+ * as a crew draft. An evidence check that
+ * could not be made (unverified, or no result recorded) is then critical too, so a missing check never lets an article
+ * through with the quality gate off. Runs of the earlier check version (before claim evidence existed) keep the old rule.
  */
 export function criticalBlockers(checks: (Pick<StoredCheck, "checkId" | "status" | "explanation"> & { evidence?: Record<string, unknown> })[], version: string = QUALITY_VERSION): GateFailure[] {
   const claimEv = checks.find((c) => c.checkId === "claim_evidence")?.evidence ?? {};
-  const evidenceNeeded = claimEv.aiDrafted === true && Number(claimEv.material ?? 0) > 0;
-  return blockingFailures(checks, version).filter((f) => CRITICAL_CHECKS.has(f.checkId) && f.status === "failed" && (f.checkId !== "research_sources" || evidenceNeeded));
+  const known = typeof claimEv.aiDrafted === "boolean";
+  const current = CHECKS.some((d) => d.id === "claim_evidence" && appliesTo(d, version));
+  // The research check records it too, for a run whose claim check is missing.
+  const personWritten = claimEv.aiDrafted === false || (!known && checks.find((c) => c.checkId === "research_sources")?.evidence?.aiDrafted === false);
+  const evidenceNeeded = known ? claimEv.aiDrafted === true && Number(claimEv.material ?? 0) > 0 : current && !personWritten;
+  return blockingFailures(checks, version).filter((f) => {
+    if (!CRITICAL_CHECKS.has(f.checkId)) return false;
+    if (f.status === "failed") return f.checkId !== "research_sources" || evidenceNeeded;
+    return current && !personWritten && EVIDENCE_CHECKS.has(f.checkId);
+  });
 }
 
 /**
