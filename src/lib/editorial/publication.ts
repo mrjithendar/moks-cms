@@ -225,7 +225,7 @@ export async function approvePublication(calendarId: string, actor: Actor, opts:
   }
   await refuseCriticalBlockers(db, calendarId, row.post_id);
   await recordApproval(db, calendarId, actor, "approve", opts.note ?? null);
-  await audit(actor, "seo.calendar.approve", calendarId, { postId: row.post_id, note: opts.note ?? null });
+  await audit(actor, "seo.calendar.approve", calendarId, { postId: row.post_id, note: opts.note ?? null }, { db });
   const changes = await syncLifecycle([calendarId], { actor: actor.label, reason: opts.note ? `Approved: ${opts.note}` : "Approved for publication.", db });
   if (!changes.some((c) => c.field === "draft")) await lifecycleNote(calendarId, "draft", { actor: actor.label, reason: opts.note ? `Approved again: ${opts.note}` : "Approved again.", db });
   return (await lifecycleOf(calendarId, db))!;
@@ -268,7 +268,7 @@ export async function rejectDraft(calendarId: string, actor: Actor, reason: stri
     where id = ${calendarId}`);
   await clearPublishRequest(db, calendarId);
   await moveTo(calendarId, "validation_failed", { actor: actor.label, db, note: `Rejected by ${actor.label}: ${why}`.slice(0, 1000), detail: { rejected: true } });
-  await audit(actor, "seo.calendar.reject", calendarId, { postId: row.post_id, reason: why.slice(0, 1000) });
+  await audit(actor, "seo.calendar.reject", calendarId, { postId: row.post_id, reason: why.slice(0, 1000) }, { db });
   await notePublicationAudit(db, { calendarId, event: "approval_cleared", actor, detail: { reason: why.slice(0, 1000), rejected: true } });
   await sync(calendarId, actor.label, `Rejected: ${why}`, {}, db);
   return (await lifecycleOf(calendarId, db))!;
@@ -286,7 +286,7 @@ export async function markTopicValidated(calendarId: string, actor: Actor, reaso
   await db.execute(sql`
     update seo_editorial_calendar set validation_override_by = ${actor.label.slice(0, 200)}, validation_override_at = now(), validation_override_reason = ${why.slice(0, 1000)}, updated_at = now()
     where id = ${calendarId}`);
-  await audit(actor, "seo.calendar.validation_override", calendarId, { from: derived.validation, reason: why.slice(0, 1000) });
+  await audit(actor, "seo.calendar.validation_override", calendarId, { from: derived.validation, reason: why.slice(0, 1000) }, { db });
   await sync(calendarId, actor.label, `Marked validated: ${why}`, { override: true }, db);
   return (await lifecycleOf(calendarId, db))!;
 }
@@ -317,7 +317,7 @@ export async function cancelPublication(calendarId: string, actor: Actor, reason
     where id = ${calendarId}`);
   await clearPublishRequest(db, calendarId);
   await moveTo(calendarId, "content_validated", { actor: actor.label, db, note: `Publication cancelled by ${actor.label}${why ? `: ${why}` : ""}. Approve or schedule it again to publish it.`.slice(0, 1000), from: ["scheduled", "publish_failed"] });
-  await audit(actor, "seo.calendar.publication_cancel", calendarId, { postId: row.post_id, reason: why, cancelledAttempts: pending.map((p) => p.id) });
+  await audit(actor, "seo.calendar.publication_cancel", calendarId, { postId: row.post_id, reason: why, cancelledAttempts: pending.map((p) => p.id) }, { db });
   await notePublicationAudit(db, { calendarId, event: "publication_cancelled", actor, detail: { reason: why, cancelledAttempts: pending.map((p) => p.id) } });
   recordEditorialPublication("cancelled");
   await sync(calendarId, actor.label, `Publication cancelled${why ? `: ${why}` : ""}`, {}, db);
@@ -353,7 +353,7 @@ export async function afterPostUnpublished(postId: string, actor: Actor, opts: {
       where calendar_id = ${id} and status = 'published' and error_type is distinct from 'unpublished'`);
     await clearPublishRequest(db, id);
     await moveTo(id, "content_validated", { actor: actor.label, db, note, from: ["published"] });
-    await audit(actor, "seo.calendar.unpublished", id, { postId });
+    await audit(actor, "seo.calendar.unpublished", id, { postId }, { db });
     await notePublicationAudit(db, { calendarId: id, event: "unpublished", actor });
     await sync(id, actor.label, "Unpublished in the post editor", { unpublished: true }, db);
   }
@@ -373,7 +373,7 @@ export async function retryPublication(calendarId: string, actor: Actor, opts: {
   if (!row.post_id) throw new PublicationError("There is no post to publish.", 409);
   if (row.post_status === "scheduled" && row.next_publish_at) {
     await db.execute(sql`update seo_editorial_calendar set next_publish_at = null, updated_at = now() where id = ${calendarId}`);
-    await audit(actor, "seo.calendar.publication_retry", calendarId, { postId: row.post_id, now: true });
+    await audit(actor, "seo.calendar.publication_retry", calendarId, { postId: row.post_id, now: true }, { db });
     await lifecycleNote(calendarId, "publication", { actor: actor.label, reason: "Retry now: the waiting time after the failed attempt is skipped.", db });
     return (await lifecycleOf(calendarId, db))!;
   }
@@ -389,7 +389,7 @@ export async function retryPublication(calendarId: string, actor: Actor, opts: {
     update seo_editorial_calendar set schedule_origin = 'person', scheduled_by = ${actor.id}, publish_attempts = 0, next_publish_at = null, last_publish_error = null, updated_at = now()
     where id = ${calendarId}`);
   await moveTo(calendarId, "scheduled", { actor: actor.label, db, note: null, detail: { publishAt: at, retry: true } });
-  await audit(actor, "seo.calendar.publication_retry", calendarId, { postId: row.post_id, publishAt: at });
+  await audit(actor, "seo.calendar.publication_retry", calendarId, { postId: row.post_id, publishAt: at }, { db });
   recordEditorialPublication("retrying");
   await sync(calendarId, actor.label, "Publication retried.", { publishAt: at }, db);
   return (await lifecycleOf(calendarId, db))!;
@@ -518,7 +518,7 @@ async function recordPublishRequest(db: Db, calendarId: string, actor: Actor, r:
       publish_request_text_hash = editorial_text_hash(post_id),
       publication_cancelled_by = null, publication_cancelled_at = null, publication_cancelled_reason = null, updated_at = now()
     where id = ${calendarId}`);
-  await audit(actor, "seo.calendar.publish_requested", calendarId, { mode: r.mode, publishAt: r.publishAt, reasons: r.reasons });
+  await audit(actor, "seo.calendar.publish_requested", calendarId, { mode: r.mode, publishAt: r.publishAt, reasons: r.reasons }, { db });
   await notePublicationAudit(db, { calendarId, event: "publish_requested", actor, detail: { mode: r.mode, publishAt: r.publishAt, reasons: r.reasons } });
   recordEditorialPublication("waiting");
   await lifecycleNote(calendarId, "publication", { actor: actor.label, reason: `${r.mode === "publish_now" ? "Publish" : "Schedule"} requested by ${actor.label}: ${r.note}`, detail: { request: r.mode, reasons: r.reasons }, db }).catch(() => undefined);
@@ -561,7 +561,7 @@ async function settleReviewDraft(db: Db, postId: string, outcome: { published: t
 async function withdrawRequest(db: Db, calendarId: string, postId: string | null, by: string, why: string, actor: string): Promise<void> {
   await clearPublishRequest(db, calendarId);
   if (postId) await settleReviewDraft(db, postId, { published: false, reason: why });
-  await audit({ id: null, label: actor }, "seo.calendar.publish_request_withdrawn", calendarId, { requestedBy: by, reason: why.slice(0, 1000) });
+  await audit({ id: null, label: actor }, "seo.calendar.publish_request_withdrawn", calendarId, { requestedBy: by, reason: why.slice(0, 1000) }, { db });
   await notePublicationAudit(db, { calendarId, event: "publish_request_withdrawn", actor: { label: actor }, detail: { requestedBy: by, reason: why.slice(0, 1000) } });
   await lifecycleNote(calendarId, "publication", { actor, reason: `The publish request by ${by} was withdrawn: ${why}`.slice(0, 1000), db }).catch(() => undefined);
 }
@@ -766,13 +766,13 @@ async function notEligible(db: Db, item: DueCalendarItem, elig: Eligibility): Pr
   const duplicate = elig.reasons.some((r) => r.code === "already_published");
   if (elig.verdict === "hold") {
     await moveTo(item.id, "validation_failed", { actor: AUTOMATION, db, note: `Not published at its time: ${line}`.slice(0, 1000), detail: { issues: elig.reasons.map((r) => r.message).slice(0, 20) } });
-    await audit({ id: null, label: AUTOMATION }, "seo.calendar.publish_held", item.id, { postId: item.postId, issues: elig.reasons.map((r) => r.message).slice(0, 20) });
+    await audit({ id: null, label: AUTOMATION }, "seo.calendar.publish_held", item.id, { postId: item.postId, issues: elig.reasons.map((r) => r.message).slice(0, 20) }, { db });
     const { recordEditorialPublishHeld } = await import("../metrics");
     recordEditorialPublishHeld();
     recordEditorialPublication("held");
   } else {
     await db.execute(sql`update seo_editorial_calendar set pipeline_note = ${`Not published: ${line}`.slice(0, 1000)} where id = ${item.id}`);
-    await audit({ id: null, label: AUTOMATION }, "seo.calendar.publish_refused", item.id, { postId: item.postId, reasons: elig.reasons.map((r) => r.code) });
+    await audit({ id: null, label: AUTOMATION }, "seo.calendar.publish_refused", item.id, { postId: item.postId, reasons: elig.reasons.map((r) => r.code) }, { db });
     recordEditorialPublication(duplicate ? "duplicate" : "ineligible");
   }
   await sync(item.id, AUTOMATION, `Not published at its time: ${line}`, { reasons: elig.reasons.map((r) => r.code) }, db);
@@ -1093,11 +1093,11 @@ export async function verifyPublication(id: string, opts: VerifyDeps & { attempt
   }
   if (state === "passed") {
     recordEditorialPublication("verified");
-    await audit({ id: null, label: by }, "seo.calendar.publication_verified", calendarId, { publicationId: id, url, checks: checks.map((c) => c.key) });
+    await audit({ id: null, label: by }, "seo.calendar.publication_verified", calendarId, { publicationId: id, url, checks: checks.map((c) => c.key) }, { db });
     await notePublicationAudit(db, { calendarId, event: "verified", actor: { label: by }, publicationId: id, detail: { url, attempt: opts.attempt, checks: checks.map((c) => c.key) } });
   } else if (state === "failed") {
     recordEditorialPublication("verification_failed");
-    await audit({ id: null, label: by }, "seo.calendar.publication_verification_failed", calendarId, { publicationId: id, url, checks });
+    await audit({ id: null, label: by }, "seo.calendar.publication_verification_failed", calendarId, { publicationId: id, url, checks }, { db });
     await notePublicationAudit(db, { calendarId, event: "verification_failed", actor: { label: by }, publicationId: id, detail: { url, attempt: opts.attempt, failing } });
     log.warn("calendar publication failed its live check", { operation: "editorial_publish", outcome: "verification_failed" });
     const { sendSeoAlert } = await import("../seo-intel/notify");

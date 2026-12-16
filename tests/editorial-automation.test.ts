@@ -158,6 +158,20 @@ describe("editorial settings", () => {
     const resumed = await settingsLib.setPaused(false, "", { id: "admin", label: "admin@example.com" });
     expect(resumed.after).toMatchObject({ paused: false, pauseReason: "", pausedAt: null, pausedBy: null });
   });
+
+  it("keeps both changes when a pause and a settings save land at the same moment (G-CFG-8)", async () => {
+    const admin = { id: "admin", label: "admin@example.com" };
+    // Both start before either writes: without the lock the later write dropped the other's change.
+    await Promise.all([
+      settingsLib.setPaused(true, "Bad news cycle", admin, NOW),
+      settingsLib.saveEditorialSettings({ ...settingsLib.DEFAULT_EDITORIAL_SETTINGS, limits: { perDay: 3, perWeek: null, minGapMinutes: null } }, admin, NOW),
+      settingsLib.setPaused(true, "Bad news cycle", admin, NOW),
+    ]);
+    const saved = await settingsLib.getEditorialSettings();
+    expect(saved.limits.perDay).toBe(3);
+    expect(saved.paused).toBe(true);
+    expect(saved.pausedBy).toBe("admin@example.com");
+  });
 });
 
 describe("editorial pipeline", () => {
