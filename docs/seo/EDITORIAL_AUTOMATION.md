@@ -181,7 +181,7 @@ failed, lost, cancelled, retrying, verified, verification_failed.
 
 **A wait is not a failure.** A person's Publish, Publish now, Schedule or Approve & publish (single or bulk) whose only
 unmet reasons are self-clearing waits (`images_pending`, `quality_pending`, `visual_audit_pending`,
-`article_incomplete`, `not_due`; `eligibility.ts onlySelfClearing`) records a publish request on the item
+`article_incomplete` (not for a person's request, D-351), `not_due`; `eligibility.ts onlySelfClearing`) records a publish request on the item
 (`publish_request_by/_by_label/_at/_mode/_publish_at/_source/_note`, audit `seo.calendar.publish_requested`) and
 answers "Will publish when …" (`queuedMessage`). `publishRequestsTick` (editorial tick, before `publicationSweep`) runs
 `publicationEligibility` in the requested mode with the person as approver: eligible → `publishPost` in their name;
@@ -189,6 +189,25 @@ still waiting → note updated; hold, refusal, approver no longer an admin, or a
 (`seo_calendar_events`, lifecycle). Holds and refusals fail at once, as before. Withdraw request
 (`POST …/publication {action:"withdraw"}`), Cancel and Reject clear it. Bulk summaries: "X done, Y queued (waiting),
 Z failed." (`lib/bulk-summary.ts`).
+
+**Bound to the text (D-351).** A request stores `publish_request_text_hash = editorial_text_hash(post)` (the content
+hash without the cover, the social image and inline image lines). The tick withdraws it when the text changed, and
+`calendarPublishGate.check` compares it again with the calendar row locked (409 `request_text_changed`). A request is
+not queued while `article_incomplete` is among the reasons (no text to approve yet). Requests stored before migration
+0102 without a hash keep the earlier behaviour.
+
+## Publishing governance (D-351)
+
+- **Git pushes.** `brief.git_publish_rights` is set on every push (`git-import.ts recordPushRights`): true only for an
+  admin with `posts:write` (`governance.ts pushHasPublishRights`). Only then does a Git item skip the approval
+  (`gitSelfApproved`, `GIT_SELF_APPROVED_SQL`, used by requirement 5, both publishing transactions and the pipeline).
+- **Append-only audit** `seo_publication_audit`: approved (same statement as the approval), published (inside the
+  publishing transaction), approval_cleared, publish_requested, publish_request_withdrawn, publication_cancelled,
+  publish_refused, verified, verification_failed, follow_up_done (once per attempt), follow_up_failed, unpublished; each
+  with post version and content hash. A trigger refuses UPDATE, DELETE and TRUNCATE. `publicationAuditOf` pages it.
+- **Governance status** `governanceStatus()`: Draft, Awaiting review, Changes requested, Approved, Scheduled,
+  Publishing, Published, Failed, Withdrawn, Archived, derived from the lifecycle; returned with the newest records by
+  `GET /api/admin/editorial/items/{id}/publication` (`?audit=1&before=&limit=` for older records).
 
 **Readiness checklist** (`readinessChecklist`, `GET /api/admin/editorial/readiness?id|postId&mode`): the seven
 requirements as OK / Waiting / Blocked with reasons, in the editor, the review queue and Pipeline → Publication.

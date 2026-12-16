@@ -453,7 +453,7 @@ export async function updatePost(
   actor: Actor,
   id: string,
   patch: unknown,
-  opts: { baseVersion?: number; reason?: string; incompleteDrafts?: boolean; notifySearchEngines?: boolean; allowDuplicate?: boolean; approvalSource?: ApprovalSource } = {},
+  opts: { baseVersion?: number; reason?: string; incompleteDrafts?: boolean; notifySearchEngines?: boolean; allowDuplicate?: boolean; approvalSource?: ApprovalSource; requestTextHash?: string | null } = {},
 ): Promise<SavedPost> {
   const current = await getPostRow(actor, id);
   if (current.deletedAt) throw new PostError("This post is in the trash. Restore it first.", 409);
@@ -471,7 +471,7 @@ export async function updatePost(
   const warnings = [...checked, ...dup.warnings];
   // A calendar post going live passes the publication requirements first (D-181, lib/editorial/publication.ts).
   const calendarGate = goingLive(current.status, merged.status)
-    ? await (await import("./editorial/publication")).calendarPublishGate(actor, id, { status: merged.status, publishedAt: merged.publishedAt ?? null, body: merged.body, hasCover: Boolean(merged.featuredImage) }, { approvalSource: opts.approvalSource })
+    ? await (await import("./editorial/publication")).calendarPublishGate(actor, id, { status: merged.status, publishedAt: merged.publishedAt ?? null, body: merged.body, hasCover: Boolean(merged.featuredImage) }, { approvalSource: opts.approvalSource, requestTextHash: opts.requestTextHash })
     : null;
   const db = await getDb();
   let row: PostRow | undefined;
@@ -546,7 +546,7 @@ function goingLive(from: string, to: string): boolean {
  * Publish now, or schedule when the publication time is in the future. Keeps the original
  * publication date of a post that was published before (e.g. imported or republished).
  */
-export async function publishPost(actor: Actor, id: string, patch: Record<string, unknown>, opts: { baseVersion?: number; allowDuplicate?: boolean; approvalSource?: ApprovalSource } = {}, now = new Date()) {
+export async function publishPost(actor: Actor, id: string, patch: Record<string, unknown>, opts: { baseVersion?: number; allowDuplicate?: boolean; approvalSource?: ApprovalSource; requestTextHash?: string | null } = {}, now = new Date()) {
   const current = await getPostRow(actor, id);
   const when = typeof patch.publishedAt === "string" && patch.publishedAt ? new Date(patch.publishedAt) : (current.publishedAt ?? now);
   const scheduled = when.getTime() > now.getTime() + 30_000;

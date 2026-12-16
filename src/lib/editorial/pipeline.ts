@@ -9,6 +9,7 @@ import { publishPost, updatePost, PostError, type Actor } from "../posts";
 import { OUTLINE_MARKER } from "../seo-intel/calendar";
 import { syncCalendarStatus } from "./calendar-status";
 import { GIT_DRAFT_KIND, isGitItem } from "./git-import";
+import { gitSelfApproved } from "./governance";
 import { blockingFlag } from "./draft-flags";
 import { contentIssues, publicationEligibility, reasonsLine } from "./eligibility";
 import { syncLifecycle, syncOpenLifecycles } from "./lifecycle";
@@ -421,8 +422,9 @@ async function qualityStep(db: Db, item: ReadyRow): Promise<void> {
   const { readiness, failures } = readinessOf(checks, run.version);
   if (readiness === "ready_for_review") {
     const warnings = checks.filter((c) => c.status === "warning").length;
-    if (isGitItem(item.brief)) {
-      // D-223: an article pushed from Git needs no approval: its author wrote it. It goes on to be scheduled.
+    if (gitSelfApproved(item.brief)) {
+      // D-223: an article pushed from Git with publish rights needs no approval: its author wrote it and pushed it to
+      // be published. It goes on to be scheduled. A posts:draft key's push waits for a person (D-351, G-SEC-1).
       await moveTo(item.id, "content_validated", {
         actor: AUTOMATION,
         db,
@@ -724,8 +726,9 @@ async function advanceReady(db: Db, settings: EditorialSettings, now: Date, seen
       } else if (item.pipeline_state === "content_validated") {
         // With the quality gate on, nothing reaches the policy without a person's approval: an item validated before the
         // gate was switched on is checked first, and an approved article edited afterwards is checked (and approved) again.
-        // D-223: a Git article needs no approval; only a change since its checks sends it back.
-        const git = isGitItem(item.brief);
+        // D-223: a Git article pushed with publish rights needs no approval; only a change since its checks sends it
+        // back. Pushed with a draft-only key, it is approved by a person and follows the policy like any draft (D-351).
+        const git = gitSelfApproved(item.brief);
         if (quality && ((!git && !item.quality_approved) || item.changed)) {
           const note = item.quality_approved ? "Changed after approval: checking it again." : "The quality gate is on: checking it before a person approves it.";
           await moveTo(item.id, "images_generated", { actor: AUTOMATION, db, from: ["content_validated"], note });

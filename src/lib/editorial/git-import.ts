@@ -97,7 +97,7 @@ type PostLike = { id: string; title: string; collection: string; slug: string; c
  * against, then "Drafted, images pending" and add_images_to_draft_flow. Starting the flow may fail (agent down, the
  * pause): the editorial tick plans the images itself after IMAGES_FLOW_GRACE_MS, so nothing waits for ever.
  */
-export async function enterCalendar(post: PostLike, actor: Actor, db?: Db): Promise<GitCalendar> {
+export async function enterCalendar(post: PostLike, actor: Actor, db?: Db, opts: { publishRights?: boolean } = {}): Promise<GitCalendar> {
   db ??= await getDb();
   const { createItemWithMeta } = await import("../seo-intel/calendar");
   const fingerprint = gitFingerprint(post.collection, post.slug);
@@ -118,6 +118,7 @@ export async function enterCalendar(post: PostLike, actor: Actor, db?: Db): Prom
       validation_override_by = ${GIT_SOURCE}, validation_override_at = coalesce(validation_override_at, now()), validation_override_reason = ${GIT_VALIDATION_REASON},
       updated_at = now()
     where id = ${calendarId}`);
+  await recordPushRights(db, calendarId, opts.publishRights === true, actor);
   const [d] = rowsOf<{ id: string }>(
     await db.execute(sql`
       insert into seo_drafts (article_id, collection, kind, trigger, status, base_version, calendar_id, base_snapshot, summary, document)
@@ -154,6 +155,19 @@ async function startImages(calendarId: string, draftId: string, postId: string, 
   }
 }
 
+/**
+ * G-SEC-1 (D-351): whether the latest push of the article came from someone with publish rights (an admin's posts:write
+ * key, post-files.ts). Only then does the push stand in for a person's approval (D-223, governance.ts gitSelfApproved);
+ * a posts:draft key's push waits for an approval like any other draft. Each push sets it again: a later push with a
+ * draft-only key takes the exemption away.
+ */
+async function recordPushRights(db: Db, calendarId: string, rights: boolean, actor: Actor): Promise<void> {
+  const { GIT_PUBLISH_RIGHTS } = await import("./governance");
+  await db.execute(sql`
+    update seo_editorial_calendar set brief = coalesce(brief, '{}'::jsonb) || ${JSON.stringify({ [GIT_PUBLISH_RIGHTS]: rights, git_pushed_by: actor.label.slice(0, 200) })}::jsonb, updated_at = now()
+    where id = ${calendarId}`);
+}
+
 /** The Git item of a post, if it has one, with the draft its images are recorded against. */
 export async function gitItemOf(postId: string, db?: Db): Promise<{ id: string; state: string; draftId: string | null } | null> {
   db ??= await getDb();
@@ -176,8 +190,9 @@ const REPUSH_FROM = ["article_drafted", "images_generated", "image_generation_fa
  * push keeps it when the file has none (post-files.ts). Its marked commands run in the lab again (D-201): the flags
  * of the last check go, and add_images_to_draft_flow starts again for the new version (its images are kept).
  */
-export async function afterGitUpdate(item: { id: string; draftId: string | null }, actor: Actor, db?: Db): Promise<string> {
+export async function afterGitUpdate(item: { id: string; draftId: string | null }, actor: Actor, db?: Db, opts: { publishRights?: boolean } = {}): Promise<string> {
   db ??= await getDb();
+  await recordPushRights(db, item.id, opts.publishRights === true, actor);
   const draftId = item.draftId;
   let post: { id: string; version: number } | undefined;
   if (draftId) {
