@@ -42,7 +42,7 @@ Last updated: 2026-12-16 15:00 UTC.
 - Status: In progress.
 - Delivered: `docs/engineering/lab-architecture.md` (current state, findings F1 to F11, host defects D1 to D7, measured
   `linux-lab` baseline, target, migration matrix, capacity plan); this file; decision D-403.
-- Pull requests: this documentation pull request in `moks-cms`; the host check fixes (D2 to D6) in `k8s-deployments`.
+- Pull requests: moks-cms #732 (this documentation); k8s-deployments #153 (host check fixes D2 to D6). Jira subtasks KAN-199, KAN-200, KAN-201.
 - Evidence: source references in lab-architecture.md; the measured baseline from the "Linux Lab - Desktop Management"
   configure run on 2026-12-16 14:16 UTC.
 - Not done: D1 and D7 and findings F4 to F10 are tracked for later phases; nothing was changed on any host or cluster.
