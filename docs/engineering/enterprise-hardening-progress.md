@@ -31,7 +31,7 @@ Several agents share master, so migration and decision numbers are reserved per 
 | 10  | [KAN-160](https://jithendardharmapuri.atlassian.net/browse/KAN-160) | P1       | 05 (KAN-147); 14 (KAN-156)               | KAN-163 for decision outcomes.                                                            | Implemented | KAN-160-intent-overlap | [#685](https://github.com/mrjithendar/moks-cms/pull/685) |           | Pending |          |                     |
 | 11  | [KAN-163](https://jithendardharmapuri.atlassian.net/browse/KAN-163) | P1       | 05 (KAN-147); 13 (KAN-155); 14 (KAN-156) | KAN-160.                                                                                  | To Do  |        |     |           |     |          |                     |
 | 12  | [KAN-166](https://jithendardharmapuri.atlassian.net/browse/KAN-166) | P1       | 06 (KAN-148)                             | KAN-159 (cost estimate per article).                                                      | To Do  |        |     |           |     |          |                     |
-| 13  | [KAN-168](https://jithendardharmapuri.atlassian.net/browse/KAN-168) | P1       | 08 (KAN-150)                             | KAN-161 for judge changes.                                                                | Implemented | KAN-168-author-experiences |     |           | Pending |          |                     |
+| 13  | [KAN-168](https://jithendardharmapuri.atlassian.net/browse/KAN-168) | P1       | 08 (KAN-150)                             | KAN-161 for judge changes.                                                                | In Review | KAN-168-author-experiences | [#682](https://github.com/mrjithendar/moks-cms/pull/682) | c88763b | Green | 2026-12-16 09:37 UTC | Pending: owner adds an experience |
 | 14  | [KAN-171](https://jithendardharmapuri.atlassian.net/browse/KAN-171) | P1       | 08 (KAN-150); 11 (KAN-153)               | None.                                                                                     | To Do  |        |     |           |     |          |                     |
 | 15  | [KAN-174](https://jithendardharmapuri.atlassian.net/browse/KAN-174) | P1       | 09 (KAN-151); 08 (KAN-150)               | KAN-179.                                                                                  | To Do  |        |     |           |     |          |                     |
 | 16  | [KAN-177](https://jithendardharmapuri.atlassian.net/browse/KAN-177) | P1       | 02 (KAN-144)                             | KAN-180 (timeline shows stages).                                                          | Implemented | claude/project-thread-8s3opl | [#668](https://github.com/mrjithendar/moks-cms/pull/668) |           | Green |          |                     |
@@ -264,6 +264,8 @@ Not started.
 - Local results (2026-12-16, before rebase on 2c0b941): vitest 3545 passed, 1 skipped; pytest 1980 passed, 28
   skipped; lint, typecheck, docs:check, ruff and mypy clean. Browser tests not run locally (the sandbox cannot
   download Playwright browsers).
+- CI green on #682 at 7f66d58; squash-merged as c88763b; released by run 49761245470 (master 0f33136e), rollout
+  finished 2026-12-16 09:37 UTC. Jira KAN-168 In Review.
 - Production check (owner step): add an experience on Author profile, then read the next crew draft's quality run
   (claim with evidence `experience:<id>`, gauge count). Nothing in production was changed to test it.
 - Risk: relevance and the organisation check are lexical ("at <Name>" only).
