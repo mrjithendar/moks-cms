@@ -532,7 +532,7 @@ async function databaseGauges(): Promise<string> {
       gauge("jithendar_jobs", "Background jobs by status.", jobs.map((j) => ({ labels: { status: j.status }, value: Number(j.n) }))),
       gauge("jithendar_database_up", "1 when the database answered the last metrics query.", [{ value: 1 }]),
     ].join("\n");
-    const full = [text, await seoGauges(db, sql, rowsOf), await mediaGauges(db, sql, rowsOf), await editorialGauges(db, sql, rowsOf), await llmSpendGauges(db), await agentHealthGauges(db)].filter(Boolean).join("\n");
+    const full = [text, await seoGauges(db, sql, rowsOf), await mediaGauges(db, sql, rowsOf), await editorialGauges(db, sql, rowsOf), await llmSpendGauges(db), await agentHealthGauges(db), await backupHealthGauges(db), await dispatchHealthGauges(db)].filter(Boolean).join("\n");
     dbCache = { at: Date.now(), text: full };
     return full;
   } catch {
@@ -603,6 +603,43 @@ async function agentHealthGauges(db: Awaited<ReturnType<typeof import("@/db").ge
       gauge("moks_seo_agent_up", "1 when the SEO agent was found and used at the last health check, 0 when the site was on the legacy path.", [{ labels: { mode }, value: s.up ? 1 : 0 }]),
       gauge("moks_seo_agent_down_seconds", "Seconds the SEO agent had been down at the last health check (0 while up).", [{ labels: { mode }, value: down }]),
       gauge("moks_seo_agent_check_timestamp_seconds", "Unix time of the last SEO agent health check.", [{ value: Math.round(checked / 1000) }]),
+    ].join("\n");
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Phase 15 (D-357): backup health at the last round (lib/backup/health.ts), from the database, so every replica exports
+ * the same values. Absent until the first round. The Prometheus rule BackupOverdue reads moks_backup_overdue.
+ */
+async function backupHealthGauges(db: Awaited<ReturnType<typeof import("@/db").getDb>>): Promise<string> {
+  try {
+    const { lastBackupHealth } = await import("./backup/health");
+    const s = await lastBackupHealth(db);
+    if (!s?.checkedAt) return "";
+    const ts = (v?: string | null) => (v ? Math.round(Date.parse(v) / 1000) : 0);
+    return [
+      gauge("moks_backup_last_success_timestamp_seconds", "Unix time the last completed backup finished (0 = none).", [{ value: ts(s.lastSuccessAt) }]),
+      gauge("moks_backup_last_failure_timestamp_seconds", "Unix time the last failed backup operation finished, within the last 48 hours of rounds (0 = none seen).", [{ value: ts(s.lastFailureAt) }]),
+      gauge("moks_backup_overdue", "1 when backups are scheduled and the last completed backup is older than BACKUP_ALERT_MAX_AGE_HOURS.", [{ value: s.overdue ? 1 : 0 }]),
+      gauge("moks_backup_check_timestamp_seconds", "Unix time of the last backup health round.", [{ value: ts(s.checkedAt) }]),
+    ].join("\n");
+  } catch {
+    return "";
+  }
+}
+
+/** Phase 15 (D-357): schedules the dispatcher missed or could not start at the last round (lib/seo-agent/dispatcher-alert.ts). */
+async function dispatchHealthGauges(db: Awaited<ReturnType<typeof import("@/db").getDb>>): Promise<string> {
+  try {
+    const { lastDispatchHealth } = await import("./seo-agent/dispatcher-alert");
+    const s = await lastDispatchHealth(db);
+    if (!s?.checkedAt) return "";
+    return [
+      gauge("moks_schedule_dispatch_missed", "Enabled schedules due more than 15 minutes ago that the dispatcher has not started, at the last check.", [{ value: s.missed?.length ?? 0 }]),
+      gauge("moks_schedule_start_failed", "Schedules fired in the last 6 hours whose flow could not start, at the last check.", [{ value: s.failed?.length ?? 0 }]),
+      gauge("moks_schedule_dispatch_check_timestamp_seconds", "Unix time of the last schedule dispatch check.", [{ value: Math.round(Date.parse(s.checkedAt) / 1000) }]),
     ].join("\n");
   } catch {
     return "";

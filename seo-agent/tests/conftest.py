@@ -259,6 +259,10 @@ class FakeWebApp:
         self.calls.append(("gsc", topic or article_id))
         return [{"query": "kubernetes ingress tls", "impressions": 900, "clicks": 30, "position": 6.2}, {"query": "email me at bob@example.com", "impressions": 3, "clicks": 0, "position": 40}]
 
+    async def gsc_queries_for_articles(self, article_ids: list[str], limit: int = 20) -> dict[str, list[dict[str, Any]]]:
+        self.calls.append(("gsc_batch", tuple(article_ids)))
+        return {aid: [{"query": "kubernetes ingress tls", "impressions": 900, "clicks": 30, "position": 6.2}] for aid in article_ids}
+
     async def fetch_docs(self, url: str, run_id: str | None = None) -> dict[str, Any]:
         self.calls.append(("fetch_docs", url) if run_id is None else ("fetch_docs", url, run_id))
         if url in self.docs:

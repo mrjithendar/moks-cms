@@ -78,7 +78,7 @@ groups:
     labels:
       severity: warning
     annotations:
-      summary: '{{ $labels.flow }} has not succeeded within twice its schedule (check its CronJob seo-flow-* and the run errors)'
+      summary: '{{ $labels.flow }} has not succeeded within twice its schedule (check the schedule in Settings, the seo-flow-dispatcher CronJob and the run errors)'
       runbook_url: https://github.com/moks-tech/moks-cms/blob/master/docs/seo/FLOWS.md#scheduling
   - alert: SeoMcpAuthFailureSpike
     expr: sum by (server) (increase(seo_mcp_auth_failures_total{job="seo-agent"}[15m])) > 30
@@ -87,21 +87,6 @@ groups:
     annotations:
       summary: '{{ $value }} rejected MCP bearer tokens in 15 minutes on /mcp/{{ $labels.server }} (token guessing or a broken client; kill switch ADMIN_MCP_ENABLED=false)'
       runbook_url: https://github.com/moks-tech/moks-cms/blob/master/docs/seo/MCP.md#operations
-  - alert: SeoLlmBudget80
-    expr: max(seo_llm_budget_used_ratio{job="seo-agent"}) >= 0.8 and max(seo_llm_budget_used_ratio{job="seo-agent"}) < 1
-    for: 15m
-    labels:
-      severity: info
-    annotations:
-      summary: SEO LLM spend is at {{ $value | humanizePercentage }} of the monthly budget (v2 and the v4 flows share it)
-      runbook_url: https://github.com/moks-tech/moks-cms/blob/master/docs/seo/COSTS.md#budget-controls
-  - alert: SeoLlmBudgetReached
-    expr: max(seo_llm_budget_used_ratio{job="seo-agent"}) >= 1
-    labels:
-      severity: warning
-    annotations:
-      summary: 'SEO LLM monthly budget reached: new drafting/report flow runs pause (paused_budget) until next month or a higher cap'
-      runbook_url: https://github.com/moks-tech/moks-cms/blob/master/docs/seo/COSTS.md#budget-controls
   - alert: LiteLlmBudget80
     expr: max by (scope) (moks_llm_budget_used_ratio{job="jithendar-com"}) >= 0.8 and max by (scope) (moks_llm_budget_used_ratio{job="jithendar-com"}) < 1
     labels:
@@ -141,6 +126,46 @@ groups:
     annotations:
       summary: The SEO agent health check has not run for over 15 minutes (the web worker is down)
       runbook_url: https://github.com/moks-tech/moks-cms/blob/master/docs/seo/FLOWS.md#agent-outage
+  - alert: SchedulesNotDispatched
+    expr: max(moks_schedule_dispatch_missed{job="jithendar-com"}) > 0
+    for: 10m
+    labels:
+      severity: warning
+    annotations:
+      summary: '{{ $value }} flow schedules missed their start time: check the seo-flow-dispatcher CronJob and the agent logs'
+      runbook_url: https://github.com/moks-tech/moks-cms/blob/master/docs/seo/FLOWS.md#scheduling
+  - alert: ScheduleStartFailed
+    expr: max(moks_schedule_start_failed{job="jithendar-com"}) > 0
+    for: 5m
+    labels:
+      severity: info
+    annotations:
+      summary: '{{ $value }} flow schedules fired but could not start their flow in the last 6 hours (see the schedule error in Settings)'
+      runbook_url: https://github.com/moks-tech/moks-cms/blob/master/docs/seo/FLOWS.md#scheduling
+  - alert: ScheduleDispatchCheckStale
+    expr: time() - max(moks_schedule_dispatch_check_timestamp_seconds{job="jithendar-com"}) > 1800
+    for: 15m
+    labels:
+      severity: info
+    annotations:
+      summary: The flow schedule check has not run for over 30 minutes (the web worker is down, or no SEO agent is in use)
+      runbook_url: https://github.com/moks-tech/moks-cms/blob/master/docs/seo/FLOWS.md#scheduling
+  - alert: BackupOverdue
+    expr: max(moks_backup_overdue{job="jithendar-com"}) > 0
+    for: 30m
+    labels:
+      severity: warning
+    annotations:
+      summary: 'No backup has completed within its allowed age (36 hours for a daily schedule): see Backups in the admin'
+      runbook_url: https://github.com/moks-tech/moks-cms/blob/master/docs/BACKUPS.md#alerts
+  - alert: BackupFailedRecently
+    expr: max(moks_backup_last_failure_timestamp_seconds{job="jithendar-com"}) > max(moks_backup_last_success_timestamp_seconds{job="jithendar-com"})
+    for: 15m
+    labels:
+      severity: warning
+    annotations:
+      summary: 'The newest backup run failed after the last successful one: see its error in Backups in the admin'
+      runbook_url: https://github.com/moks-tech/moks-cms/blob/master/docs/BACKUPS.md#alerts
   - alert: AskBlogErrorRate
     expr: "sum(increase(seo_ask_requests_total{job=\"seo-agent\", outcome=\"error\"}[30m]))\n  / clamp_min(sum(increase(seo_ask_requests_total{job=\"seo-agent\"}[30m])), 1) > 0.2\nand sum(increase(seo_ask_requests_total{job=\"\
       seo-agent\"}[30m])) >= 10\n"

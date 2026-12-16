@@ -100,8 +100,9 @@ export async function newsFetch(body: unknown, deps: FetchDeps = {}) {
 
 /** The CMS author for desk drafts: the job's author slug if it maps to a user, else the first admin (a person). */
 async function deskActor(db: Db, authorSlug: string | null): Promise<Actor> {
-  const [byAuthor] = authorSlug ? rowsOf<{ id: string }>(await db.execute(sql`select u.id from author_profile p join "user" u on u.id = p.user_id where p.slug = ${authorSlug} and u.role in ('admin', 'author') limit 1`)) : [];
-  const [admin] = byAuthor ? [byAuthor] : rowsOf<{ id: string }>(await db.execute(sql`select id from "user" where role = 'admin' order by created_at limit 1`));
+  const { newsAuthorUserId } = await import("../editorial/news-topics");
+  const authorId = await newsAuthorUserId(db, authorSlug);
+  const [admin] = authorId ? [{ id: authorId }] : rowsOf<{ id: string }>(await db.execute(sql`select id from "user" where role = 'admin' order by created_at limit 1`));
   if (!admin) throw new CallbackError("No admin user exists to own news drafts.", 409, "no_author");
   return { id: admin.id, role: "admin", label: "news-desk" };
 }

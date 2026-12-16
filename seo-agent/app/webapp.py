@@ -64,6 +64,8 @@ class WebApp(Protocol):
     async def read_article(self, ref: str) -> dict[str, Any]: ...
     async def published_articles(self) -> list[dict[str, Any]]: ...
     async def gsc_queries(self, *, topic: str | None = None, article_id: str | None = None, limit: int = 20) -> list[dict[str, Any]]: ...
+    # Phase 01 row 29 (G-PERF-4): the same queries for up to 100 articles in one call, by article id.
+    async def gsc_queries_for_articles(self, article_ids: list[str], limit: int = 20) -> dict[str, list[dict[str, Any]]]: ...
     # KAN-109: documents=True (research mode with Docling) returns a PDF or Office file whole, base64, under "document".
     async def fetch_docs(self, url: str, run_id: str | None = None, *, documents: bool = False) -> dict[str, Any]: ...
     async def check_links(self, body: dict[str, Any]) -> dict[str, Any]: ...
@@ -291,6 +293,10 @@ class HttpWebApp:
     async def gsc_queries(self, *, topic: str | None = None, article_id: str | None = None, limit: int = 20) -> list[dict[str, Any]]:
         params = {k: v for k, v in {"topic": topic, "articleId": article_id, "limit": str(limit)}.items() if v}
         return (await self._req("GET", "/gsc/queries", params=params))["queries"]
+
+    async def gsc_queries_for_articles(self, article_ids: list[str], limit: int = 20) -> dict[str, list[dict[str, Any]]]:
+        """Phase 01 row 29 (G-PERF-4): one call for up to 100 articles; an unknown id comes back with no queries."""
+        return dict((await self._req("POST", "/gsc/queries/articles", json={"articleIds": article_ids, "limit": limit})).get("byArticle") or {})
 
     async def fetch_docs(self, url: str, run_id: str | None = None, *, documents: bool = False) -> dict[str, Any]:
         return await self._req("POST", "/fetch-docs", json={"url": url, **({"runId": run_id} if run_id else {}), **({"documents": True} if documents else {})})
