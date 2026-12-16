@@ -219,20 +219,30 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 ## Phase 06: Intelligent editorial scheduling
 
 - **Phase name:** Intelligent editorial scheduling
-- **Status:** Not started
+- **Status:** In review
 - **Original requirements:** Scheduling that respects the owner's per-run cap on the web side as well as the agent
   (code default 5, live setting 1), a per-run total, a spend guard for "all valid topics", and the 7-topic test
-  (Phase 01 row 17).
-- **Completed requirements:** None
-- **Outstanding requirements:** All.
-- **Related PR numbers:** None
-- **Commit SHA:** None
-- **Tests executed:** None
-- **CI status:** None
-- **Deployment status:** None
-- **Production verification:** None
-- **Remaining risks:** None recorded
-- **Owner decisions required:** The live cap of 1 per run stays as set unless the owner changes it.
+  (Phase 01 row 17). The owner's Phase 06 brief adds editorial strategies, category diversity and a reason for every
+  topic scheduled or left waiting.
+- **Completed requirements:** Editorial strategies by fixed rules; Phase 05 opportunity score in SEO opportunity
+  (weights-v2); one topic per category first with Spread categories on; a waiting reason on every unselected topic and
+  on one with no slot; the owner's limit enforced by the web commit across a run's requests (G-CFG-1); at most five
+  drafts started at once per run, the rest to the editorial tick (G-CFG-2); the mandatory 7-topic, 5-limit test and
+  tests for concurrent workers, active and expired claims, unavailable slots and per-day limits (D-349).
+- **Outstanding requirements:** None in code. With the topic finder off in production the hourly reconsideration of
+  the valid backlog does not run (validation and manual runs still schedule).
+- **Related PR numbers:** pending
+- **Commit SHA:** pending
+- **Tests executed:** vitest editorial-topic-flows (41), research-drafting, calendar-leftovers, topic-lifecycle;
+  seo-agent pytest; typecheck; eslint.
+- **CI status:** pending
+- **Deployment status:** pending
+- **Production verification:** pending
+- **Remaining risks:** `weights-v2` scores differ from v1 for topics with a Phase 05 opportunity score (they rank
+  higher when it is high). Strategy rules are keyword-based and can misname a topic; they only label it and do not
+  change its score.
+- **Owner decisions required:** The live cap of 1 per run stays as set unless the owner changes it. Whether scheduling
+  should also run on its own schedule while the topic finder is off.
 
 ## Phase 07: Evidence-driven content research
 

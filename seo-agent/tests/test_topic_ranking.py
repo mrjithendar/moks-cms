@@ -135,7 +135,7 @@ def test_every_topic_gets_a_rank_and_an_explanation() -> None:
     assert ranked[0].explanation.startswith("Rank 1 of 2, score ") and ranked[1].explanation.startswith("Rank 2 of 2")
     assert "SEO opportunity 90% (+22.5)" in ranked[0].explanation
     p = ranked[0].payload()
-    assert set(p) == {"candidateId", "score", "factors", "contributions", "penalties", "explanation"}
+    assert set(p) == {"candidateId", "strategy", "score", "factors", "contributions", "penalties", "explanation"}
 
 
 def test_title_similarity_matches_the_web_apps_rules() -> None:
