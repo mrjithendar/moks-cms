@@ -131,6 +131,11 @@ No threshold, duplicate rule, provider limit or live setting changed.
 | 7 | Search Console gaps | Keep `gapMinImpressions` at 50. Lowering it to 15 or 20 would turn clusters of a handful of searches into topics; Phase 04 says not to weaken quality thresholds automatically. Revisit when the site's impressions grow. | None |
 | 8 | Switch discovery back on | Needed for any after-numbers (below). | Provider credits as above |
 
+**Owner's answer (2026-12-15 20:15 UTC):** "Do all the recommended stuff". Decisions 1, 2 and 4 are applied by
+migration 0109 (D-372): project feeds on and the six GitHub API sources they replace off, the four new seed keywords,
+the two X searches with X asked every 1440 minutes, and 10 spike topics. Decisions 3, 5, 6 and 7 keep things as they
+are. Decision 8, switching discovery back on, stays with the owner.
+
 ### After-numbers: measurement plan
 
 Not measured: discovery has not run since 14:00 UTC on 2026-12-15, so no run carries #575's ledger. Once the owner

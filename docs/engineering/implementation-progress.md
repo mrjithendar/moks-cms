@@ -202,13 +202,12 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 - **Completed requirements:** Run ledger, provider-aware Run now, new technology versions as new topics, a
   rate-limited robots.txt read as a temporary refusal, and the yield analysis
   [topic-discovery-yield.md](topic-discovery-yield.md) (#575); release feeds skip pre-releases and project release
-  feeds for starters (#579).
-- **Outstanding requirements:** The owner's decisions on the production readiness review (eight, with
-  recommendations, in [topic-discovery-yield.md](topic-discovery-yield.md): X, DataForSEO seeds, content ideas, the
-  scheduling cap, Search Console gaps, release sources) and the after-window measurement, which needs the finder
-  running. The new starter sources are imported disabled, so nothing changes in production until the owner enables
-  them.
-- **Related PR numbers:** #575, #579
+  feeds for starters (#579); the owner chose every recommendation of the readiness review, applied by migration
+  0109 (D-372: project feeds on and the GitHub sources they replace off, four new seed keywords, two X searches once
+  a day, 10 X spike topics).
+- **Outstanding requirements:** The after-window measurement, which needs the finder running; switching it back on is
+  the owner's call.
+- **Related PR numbers:** #575, #579, and the D-372 pull request
 - **Commit SHA:** b63ed8f4 (#575), 67d47a02 (#579)
 - **Tests executed:** #575: seo-agent ruff, mypy, pytest (1813 passed, 25 skipped; the one failure was the Lab
   tool-cache test fixed in #577); `npm run lint`, typecheck, build; vitest 3119 passed, 1 skipped.
@@ -219,9 +218,8 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 - **Production verification:** Not possible yet: the owner stopped `find_content_topics_flow` on 2026-12-15, so no
   production window after #575 exists.
 - **Remaining risks:** Yield stays supply-limited until the sources change.
-- **Owner decisions required:** Whether to turn the finder back on, and the eight decisions listed in
-  [topic-discovery-yield.md](topic-discovery-yield.md) (among them X searches and trend locations, DataForSEO seed
-  keywords, which cost credits, and the release sources).
+- **Owner decisions required:** Whether to turn the finder back on. The eight readiness decisions are answered
+  (2026-12-15: all recommendations).
 
 ## Phase 05: Topic validation and ranking
 

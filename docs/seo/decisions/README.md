@@ -52,3 +52,10 @@ Numbers D-125, D-129, D-133, D-135–D-137, D-186 and D-187 have no entry (taken
 - `src/lib/editorial/git-import.ts`: parked reason `create_push`.
 - `src/app/api/v1/posts/by-path/[collection]/[slug]/route.ts`, `docs/EDITOR.md`, user guide: the `exists` answer.
 - Tests: `tests/editorial-git-parked.test.ts`.
+
+## Every draft sent as a file counts as a Git article (D-371, 2026-12-16)
+
+- `src/lib/post-files.ts` `pushPostFile`: an unchanged push of a draft with no calendar item parks it (`parkFromFile`).
+- `src/lib/editorial/git-import.ts`: parked reason `unchanged_push`.
+- `docs/EDITOR.md`, user guide: the `unchanged` answer.
+- Tests: `tests/editorial-git-parked.test.ts`.
