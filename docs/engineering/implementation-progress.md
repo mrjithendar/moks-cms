@@ -34,7 +34,7 @@ Last updated: 2026-12-16 01:45 UTC.
 | 04 | Intelligent topic discovery | In progress | #575, #579 |
 | 05 | Topic validation and ranking | In progress | #582 |
 | 06 | Intelligent editorial scheduling | Not started | None |
-| 07 | Evidence-driven content research | Deployed | #583; moks-rag #49 |
+| 07 | Evidence-driven content research | In progress | #583, #597, #604; moks-rag #49 |
 | 08 | Engineering-grade content writing | In progress | #584 |
 | 09 | Content-aware visual generation | In progress | #586 |
 | 10 | Engineering Lab verification | Not started | None |
@@ -277,7 +277,7 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 ## Phase 07: Evidence-driven content research
 
 - **Phase name:** Evidence-driven content research
-- **Status:** Deployed
+- **Status:** In progress
 - **Original requirements:** Research grounded in retrieved, inspectable evidence: source priority (official docs,
   release notes, original research, publications, internal knowledge, site articles, other); a structured brief (topic,
   research questions, intent, audience, claims, source URL and title, retrieved excerpt, version, publication date,
@@ -292,11 +292,12 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   beside recall@K, MRR and latency; draft technical fixture. #583 (merged 2026-12-16 01:12 UTC, 159b8e35): deterministic claim support check against
   the text the researcher retrieved (a URL alone stays unverified), source tiers, versions, staleness and version
   mismatches, structured brief details with evidence records (migration 0100), supported-only gap facts, draft
-  sources kept through a revision, unpublished moks-rag passages never evidence (D-347).
-- **Outstanding requirements:** Phase 01 row 18 (G-AI-2, G-AI-3, G-AI-4: Lab research cost
-  and routing, calls outside the token cap). Showing the evidence records in the admin. A real MOKS-RAG evaluation run
-  with the technical fixture against the live collection (no metric has been measured yet).
-- **Related PR numbers:** #583; moks-rag #49
+  sources kept through a revision, unpublished moks-rag passages never evidence (D-347). #604 (open, D-352): Lab
+  research cost and tokens in the run's cost and token cap, the research model URL must be on the LiteLLM host, and
+  image review, alt text and visual audit calls stop at the run's token cap (Phase 01 row 18).
+- **Outstanding requirements:** Merge and release #604. Showing the evidence records in the admin. A real MOKS-RAG
+  evaluation run with the technical fixture against the live collection (no metric has been measured yet).
+- **Related PR numbers:** #583, #597 (tracker), #604; moks-rag #49
 - **Commit SHA:** moks-rag 9e8749f5; moks-cms 159b8e35
 - **Tests executed:** #583: seo-agent ruff, mypy (185 files), pytest 1884 passed and 25 skipped; web lint,
   typecheck, Vitest 3207 passed, build; migration 0100 apply and rollback test. moks-rag #49: ruff check and format, pytest (rag-api CI job).
