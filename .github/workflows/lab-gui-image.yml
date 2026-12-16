@@ -82,11 +82,21 @@ jobs:
         run: |
           set -euo pipefail
           lab() { docker run --rm --user 1001:1001 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:exec,mode=1777 lab-gui:ci "$@"; }
-          lab python3 -m app.execution.lab_recipe_runner --recipe browser-screenshot --inputs '{"url": "https://10.0.0.1/"}' | tail -1 | jq -e '.outcome == "refused"'
-          lab python3 -m app.execution.lab_recipe_runner --recipe cli-tool-version | tail -1 | jq -e '.outcome == "refused"'
-          lab python3 -m app.execution.lab_recipe_runner --recipe claude-code-sample | tail -1 \
-            | jq -e '.outcome == "error" and (.steps[0].detail | test("LAB_LLM_KEY")) and .steps[1].status == "not_run"'
+          # check <exit code> <jq filter> <command...>: the runner exits 2 when it refuses and 1 on an error, so the
+          # exit code is checked as well as the evidence line, instead of letting pipefail stop the step.
+          check() {
+            local want=$1 filter=$2 rc=0
+            shift 2
+            "$@" > raw.txt || rc=$?
+            tail -1 raw.txt > ev.json
+            jq -e "$filter" ev.json
+            if [ "$rc" != "$want" ]; then echo "exit code $rc, expected $want"; exit 1; fi
+          }
+          check 2 '.outcome == "refused"' lab python3 -m app.execution.lab_recipe_runner --recipe browser-screenshot --inputs '{"url": "https://10.0.0.1/"}'
+          check 2 '.outcome == "refused"' lab python3 -m app.execution.lab_recipe_runner --recipe cli-tool-version
+          check 1 '.outcome == "error" and (.steps[0].detail | test("LAB_LLM_KEY")) and .steps[1].status == "not_run"' \
+            lab python3 -m app.execution.lab_recipe_runner --recipe claude-code-sample
           # A headed recipe in a Pod that cannot start a display (no writable /tmp/.X11-unix) is refused, not run headless.
-          docker run --rm --user 1001:1001 --cap-drop ALL --read-only --tmpfs /tmp:exec,mode=1777 -e PATH=/usr/local/bin:/usr/bin:/bin \
-            --entrypoint sh lab-gui:ci -c 'ln -s /nonexistent /tmp/.X11-unix && python3 -m app.execution.lab_recipe_runner --recipe browser-headed-check --inputs "{\"url\": \"https://example.com/\"}" | tail -1' \
-            | jq -e '.outcome == "refused" and (.plan.reasons | join(" ") | test("not run headless"))'
+          check 2 '.outcome == "refused" and (.plan.reasons | join(" ") | test("not run headless"))' \
+            docker run --rm --user 1001:1001 --cap-drop ALL --read-only --tmpfs /tmp:exec,mode=1777 -e PATH=/usr/local/bin:/usr/bin:/bin \
+            --entrypoint sh lab-gui:ci -c 'ln -s /nonexistent /tmp/.X11-unix && exec python3 -m app.execution.lab_recipe_runner --recipe browser-headed-check --inputs "{\"url\": \"https://example.com/\"}"'
