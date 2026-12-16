@@ -64,6 +64,7 @@ export const INVENTORY: InventoryEntry[] = [
   { table: "privacy_request", columns: ["user_id", "email", "actor_id"], by: "account", exported: "privacyRequests", erasure: "kept", note: "The record of each export and erasure: what was asked, by whom, when, and counts of what was done (never the data). Kept; the email address is removed when an erasure for it completes, a keyed hash stays so an admin can confirm the address was erased." },
   { table: "api_key", columns: ["user_id"], by: "account", exported: "apiKeys", erasure: "erased", note: "API keys: name, scopes and dates (never the key). Deleted, so every key stops working." },
   { table: "seo_mcp_grants", columns: ["user_id"], by: "account", exported: "assistantConnections", erasure: "erased", note: "AI assistants (MCP clients) allowed to use the site: client, scopes, dates. Deleted with their codes and tokens." },
+  { table: "lab_runner", columns: ["registered_by"], by: "account", exported: null, erasure: "anonymised", note: "The Lab runner record (D-404): which admin's enrolment key registered it. Kept for the Lab, without who registered it." },
 
   // Writing (staff).
   { table: "author_profile", columns: ["user_id"], by: "account", exported: "authorProfile", erasure: "erased", note: "The public author page and byline. Deleted." },
