@@ -336,6 +336,43 @@ Topic discovery:
 A Search Console gaps failure is reported (`errors`, the run ends `partial`) instead of counting as 0 gaps. The run's
 row records `trigger` `schedule` for a scheduled run and `manual` with the person for any other (from `seo_flow_runs`).
 
+#### Candidate decisions and accounting (KAN-169, D-378)
+
+Every raw candidate of a run gets exactly one decision, with the rule that decided it:
+
+| Decision | Decided by | Rule |
+|---|---|---|
+| `created` | `/candidates` | `new_topic` (target: the new topic's id) |
+| `merged_into` | `/candidates` | `same_story_as_open_topic` (the flow's `mergeInto`; target: the open topic) |
+| `seen_before` | `/candidates` | `found_in_earlier_run`, `repeated_in_run`, `items_seen_before`, `same_fingerprint` |
+| `already_covered` | `/candidates` | `published_or_scheduled` (target: the title it repeats), `site_covers` (target: the article's path) |
+| `duplicate_of` | the flow | `exact_title`, `same_story_by_meaning` (target: the candidate kept) |
+| `no_demand` | the flow | `search_volume` (detail: metric and value) |
+| `unusable` | the flow | `title_under_3_characters` |
+| `over_cap`, `source_error` | none today | in the vocabulary; discovery has no per-run cap, and a failing source keeps what it answered |
+
+The flow gives each raw candidate a key (`candidateKey`: source kind, item and words, the same on a replay). The web
+app records the stored candidates' decisions in the same transaction as the candidates and returns them; the flow sends
+its own with `/finish`. Both go to `seo_discovery_decisions` (migration 0111), idempotent on `(run_id, candidate_key)`
+(a replayed callback adds no row; the first decision stands), kept 30 days (the daily retention tick).
+
+The ledger's `unaccounted` is signed (negative: counted twice). The run ends `accounting_error` (sync status `failed`,
+error "Accounting error: …") when the funnel's steps do not add up to the raw count, a raw candidate has no decision or
+more than one, or a decision names no raw candidate; `/finish` also checks that the rows recorded equal the funnel's raw
+count. A run that made no new topic records `ledger.zeroResult`: per source, off, not due, provider limit, failed,
+asked and returned nothing, or found N candidates all filtered (counts by decision). Calendar → Discovery → a run's
+Details shows these reasons and every candidate grouped by decision, 25 a page. MCP `list_flow_runs` / `get_flow_run`
+carry `discovery_decisions` (counts) and `discovery_accounting`. Metrics: `seo_discovery_decisions_total{decision}`,
+`seo_discovery_accounting_errors_total`.
+
+#### Discovery accounting errors
+
+Alert `SeoDiscoveryAccountingError`: a run's decisions did not add up. Open Calendar → Discovery, the run's Details:
+the error names the problem (candidates with no decision, counted twice, or a stray decision) and Every candidate lists
+what was recorded. The run's topics are stored as usual; only its outcome is failed. A cause is a code defect (a step
+that counts a candidate without deciding it): fix it with a regression test. Nothing to repair in the data; the
+decisions age out after 30 days.
+
 ### validate_calendar_topic_flow
 
 | Step | What |

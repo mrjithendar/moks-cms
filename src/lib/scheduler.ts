@@ -103,7 +103,7 @@ async function calendarSyncTick() {
 
 const retentionState = globalThis as unknown as { __retentionDay?: string };
 
-/** Once a day per replica: finished jobs, expired rate-limit counters and (when configured) old audit entries. */
+/** Once a day per replica: finished jobs, expired rate-limit counters, (when configured) old audit entries and discovery decisions older than 30 days. */
 async function retentionTick(now: Date) {
   const day = now.toISOString().slice(0, 10);
   if (retentionState.__retentionDay === day) return;
@@ -111,7 +111,7 @@ async function retentionTick(now: Date) {
   try {
     const { pruneOperationalTables } = await import("./retention");
     const removed = await pruneOperationalTables(now);
-    if (removed.jobs || removed.rateLimits || removed.auditLog) log.info("old rows removed", { operation: "retention", ...removed });
+    if (removed.jobs || removed.rateLimits || removed.auditLog || removed.discoveryDecisions) log.info("old rows removed", { operation: "retention", ...removed });
     const { purgeExpiredReports } = await import("./reports/service");
     const reports = await purgeExpiredReports(now);
     if (reports) log.info("expired reports deleted", { operation: "retention", reports });

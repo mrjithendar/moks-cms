@@ -86,6 +86,14 @@ groups:
         annotations:
           summary: '{{ $value }} rejected MCP bearer tokens in 15 minutes on /mcp/{{ $labels.server }} (token guessing or a broken client; kill switch ADMIN_MCP_ENABLED=false)'
           runbook_url: 'https://github.com/moks-tech/moks-cms/blob/master/docs/seo/MCP.md#operations'
+      # KAN-169 (D-378): a topic discovery run whose candidate decisions did not add up to its raw candidates.
+      - alert: SeoDiscoveryAccountingError
+        expr: sum(increase(seo_discovery_accounting_errors_total{job="seo-agent"}[2h])) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: 'A topic discovery run failed its accounting check: its candidate decisions do not add up to the raw candidates (Calendar, Discovery panel, the run''s details)'
+          runbook_url: 'https://github.com/moks-tech/moks-cms/blob/master/docs/seo/EDITORIAL_AUTOMATION.md#discovery-accounting-errors'
       # D-345: the LiteLLM budgets themselves (team and keys with a maximum), as the web's spend check last read them.
       # The same check emails the editorial alert recipients at 80/90/95/100%; these rules are for Alertmanager.
       # Phase 15 (D-357) removed SeoLlmBudget80 and SeoLlmBudgetReached: nothing emits seo_llm_budget_used_ratio.
