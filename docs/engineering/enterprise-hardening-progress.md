@@ -39,7 +39,7 @@ Several agents share master, so migration and decision numbers are reserved per 
 | 18  | [KAN-183](https://jithendardharmapuri.atlassian.net/browse/KAN-183) | P1       | 08 (KAN-150)                             | None.                                                                                     | CI verified | claude/project-thread-m5z0e5 | [#669](https://github.com/mrjithendar/moks-cms/pull/669) |           | Green on 379a313 |          | Pending: read skills over MCP after release |
 | 19  | [KAN-159](https://jithendardharmapuri.atlassian.net/browse/KAN-159) | P1       | 15 (KAN-157)                             | None.                                                                                     | To Do  |        |     |           |     |          |                     |
 | 20  | [KAN-162](https://jithendardharmapuri.atlassian.net/browse/KAN-162) | P1       | 02 (KAN-144); 12 (KAN-154)               | KAN-184 (audit tx).                                                                       | To Do  |        |     |           |     |          |                     |
-| 21  | [KAN-165](https://jithendardharmapuri.atlassian.net/browse/KAN-165) | P1       | 15 (KAN-157)                             | Owner steps.                                                                              | To Do  |        |     |           |     |          |                     |
+| 21 | [KAN-165](https://jithendardharmapuri.atlassian.net/browse/KAN-165) | P1 | 15 (KAN-157) | Owner steps. | Implemented | claude/project-thread-voetkr | moks-cms#671; k8s-deployments#136 |  |  |  |  |
 | 22  | [KAN-167](https://jithendardharmapuri.atlassian.net/browse/KAN-167) | P1       | 03 (KAN-145); 15 (KAN-157)               | None.                                                                                     | CI verified | KAN-167-responsive-e2e | [#666](https://github.com/mrjithendar/moks-cms/pull/666) |           | [run 49747981900](https://github.com/mrjithendar/moks-cms/actions/runs/49747981900): e2e 18 of 18 passed |          |                     |
 | 23  | [KAN-170](https://jithendardharmapuri.atlassian.net/browse/KAN-170) | P1       | 03 (KAN-145); 02 (KAN-144)               | None.                                                                                     | To Do  |        |     |           |     |          |                     |
 | 24  | [KAN-173](https://jithendardharmapuri.atlassian.net/browse/KAN-173) | P2       | 14 (KAN-156)                             | KAN-159.                                                                                  | To Do  |        |     |           |     |          |                     |
@@ -235,7 +235,22 @@ Not started.
 
 ### KAN-165 (21) [Verify] Production monitoring: Prometheus rules, Alertmanager, notification delivery test and GitHub required checks
 
-Not started.
+Decision D-396. No migration. Status: Implemented; delivery not verified in production until the owner steps below.
+
+- **Site (moks-cms).** Settings → Email & notifications → Send a test → Send test alert: a synthetic Alertmanager
+  payload through the webhook's own code path with the configured token; admin only, three per ten minutes, audited
+  as `alerts.test`, token never logged. It names the failure: webhook off, token mismatch, no mail provider, no
+  recipients, send failed. `tests/master-ruleset.test.ts` checks every required check in `master-ruleset.json` is a
+  job a pull-request workflow reports. The seven rules the worker already emails carry `delivered_by: web-worker`.
+- **Cluster (k8s-deployments#136).** The 29 editorial rules appended to `alerts.yml` (78 rules, promtool SUCCESS),
+  Alertmanager routes `delivered_by="web-worker"` to `discard`, promtool rule tests for five rules, promtool in CI,
+  README "Test delivery end to end".
+- **Owner steps (not done here).** 1. The same long random token in Secrets `monitoring/alertmanager-webhook` and
+  `jithendar/jithendar-com-alertmanager`. 2. `terraform apply` of minikube-infrastructure (applies Alertmanager, the
+  29 rules and the discard route). 3. Restart the site. 4. Send test alert in the admin, and the amtool test from the
+  Alertmanager pod; confirm both emails. 5. Prometheus → Alerts lists the `moks-cms-*` groups. 6. Import
+  `docs/engineering/master-ruleset.json` as a ruleset on master.
+- **Not run here.** Playwright (no browser in the sandbox); helm-based tests run in CI only.
 
 ### KAN-167 (22) [Verify] Responsive browser testing and end-to-end editorial workflow testing on mobile and desktop
 

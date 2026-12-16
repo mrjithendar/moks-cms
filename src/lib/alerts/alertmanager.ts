@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, type Db } from "@/db";
 import { log } from "../log";
+import { readBodyTextOrNull } from "../read-body";
 import { recordAlertmanagerNotification, type AlertmanagerOutcome } from "../metrics";
 import { sendSeoAlertResult, type SeoAlertResult } from "../seo-intel/notify";
 import { claimRound } from "../tick-claim";
@@ -144,7 +145,8 @@ export function formatNotification(p: AlertmanagerPayload): { subject: string; t
   return { subject, text };
 }
 
-export type WebhookResult = { status: number; body: string; outcome: AlertmanagerOutcome | "disabled" };
+/** `reason` says why a 200 sent nothing (`no_recipients` or `mail_not_configured`); the admin test alert shows it. */
+export type WebhookResult = { status: number; body: string; outcome: AlertmanagerOutcome | "disabled"; reason?: string };
 
 type Deps = {
   db?: Db;
@@ -189,8 +191,24 @@ export async function deliverNotification(raw: string, deps: Deps = {}): Promise
     await db.execute(sql`delete from setting where key = ${key}`).catch(() => undefined);
     return finish({ status: 503, body: "Sending failed; retry.", outcome: "failed" }, fields);
   }
-  if (result !== "sent") return finish({ status: 200, body: `Not sent: ${result}.`, outcome: "no_recipients" }, { ...fields, reason: result });
+  if (result !== "sent") return finish({ status: 200, body: `Not sent: ${result}.`, outcome: "no_recipients", reason: result }, { ...fields, reason: result });
   return finish({ status: 200, body: "Sent.", outcome: "sent" }, fields);
+}
+
+/**
+ * One webhook request, as the route answers it: off (404) without a token, 401 on a missing or wrong token, 413 over
+ * the size cap, then deliverNotification. The route and the admin test alert (lib/alerts/test-alert.ts, D-396) both
+ * go through here, so the test exercises the same token check, validation, dedupe and email path.
+ * `token` overrides the environment (tests); undefined reads ALERTMANAGER_WEBHOOK_TOKEN.
+ */
+export async function handleWebhookRequest(req: Request, deps: Deps & { token?: string | null } = {}): Promise<WebhookResult> {
+  const token = deps.token === undefined ? webhookToken() : deps.token;
+  if (!token) return { status: 404, body: "Not found.", outcome: "disabled" };
+  if (!authorized(req.headers.get("authorization"), token)) return finish({ status: 401, body: "Unauthorized.", outcome: "unauthorized" });
+  // Authorised, but still stop reading at the limit, with or without a Content-Length.
+  const raw = await readBodyTextOrNull(req, MAX_BODY_CHARS);
+  if (raw === null) return finish({ status: 413, body: "Too large.", outcome: "invalid" });
+  return deliverNotification(raw, deps);
 }
 
 /** Records the metric and the log line for any answer (no token, no recipient addresses). */

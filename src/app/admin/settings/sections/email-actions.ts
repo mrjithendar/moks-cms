@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { adminActor } from "@/lib/admin";
+import { sendTestAlert } from "@/lib/alerts/test-alert";
 import { EmailSettingsError, saveEmailSettings, sendTestEmail, type EmailSummary } from "@/lib/mail";
 import { PostError } from "@/lib/posts";
 import { settingsCategoryHref } from "@/lib/settings-areas";
@@ -41,6 +42,19 @@ export async function testEmailAction(_prev: EmailFormState, form: FormData): Pr
     const r = await sendTestEmail(actor, String(form.get("provider") ?? ""), String(form.get("testTo") ?? ""));
     revalidatePath(settingsCategoryHref("email"));
     return r.ok ? { ok: `Test email sent to ${String(form.get("testTo"))}. Check that it arrived (and not in spam).` } : { error: `The test email failed: ${r.error}` };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+export type AlertTestState = { ok?: string; error?: string };
+
+/** Settings → Email & notifications → Test message → "Send test alert" (D-396): one synthetic Alertmanager notification through the webhook path. */
+export async function testAlertAction(): Promise<AlertTestState> {
+  const actor = await adminActor();
+  try {
+    const r = await sendTestAlert(actor);
+    return r.ok ? { ok: r.message } : { error: r.message };
   } catch (error) {
     return failure(error);
   }

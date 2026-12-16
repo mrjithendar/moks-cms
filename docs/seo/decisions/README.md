@@ -128,3 +128,11 @@ Numbers D-125, D-129, D-133, D-135–D-137, D-186 and D-187 have no entry (taken
   list was 34 px wider than its box at 768 px).
 - Docs: `docs/seo/OPERATIONS.md`, enterprise hardening tracker, production readiness report.
 - Tests: `tests/e2e-browser-coverage.test.ts`; browser results from the CI job.
+
+## Test alert through the real webhook path; editorial rules in the cluster (D-396, 2026-12-16)
+
+- `src/lib/alerts/test-alert.ts`, `src/app/admin/settings/sections/AlertTest.tsx`: Send test alert in Settings →
+  Email & notifications, admin only, three per ten minutes, audited, token never logged; posts a synthetic payload
+  through `handleWebhookRequest` (`src/lib/alerts/alertmanager.ts`).
+- `docs/seo/prometheus-alerts.yml`: worker-delivered rules labelled `delivered_by: web-worker` (Alertmanager discards
+  them). `tests/master-ruleset.test.ts` keeps the ruleset's required checks real.
