@@ -175,3 +175,16 @@ def test_a_model_reported_conflict_alone_resolves_nothing() -> None:
     b = brief_body(st, out, error=None, model={}, given=[], evidence=evidence_assessment(out, ledger(), settings(), st.brief, []))
     assert [c["origin"] for c in b["conflicts"]] == ["model_reported"] and b["claims"][0]["support"] == "supported"
     assert "Must resolve" not in writer_input({"title": "x"}, b, []).notes
+
+
+def test_a_disputed_claim_corroborates_no_source_kan_172() -> None:
+    mirror = "https://k8s-mirror.example.io/pod-lifecycle"
+    pages = {**PAGES, mirror: "Pod lifetime. The default termination grace period is 30 seconds for every pod."}
+    claim = "The default termination grace period is 30 seconds"
+    agreed = assess([ClaimInput(1, claim, [(DOCS, ""), (mirror, "")])], ledger(pages), official_hosts=OFFICIAL)
+    by_url = {s["url"]: s for s in agreed["sources"]}
+    assert agreed["claims"][0]["support"] == "supported" and by_url[DOCS]["credibility"]["corroboratingHosts"]
+    disputed = assess([ClaimInput(1, claim, [(DOCS, ""), (mirror, ""), (BLOG, "")])], ledger(pages), official_hosts=OFFICIAL)
+    by_url = {s["url"]: s for s in disputed["sources"]}
+    assert disputed["claims"][0]["support"] == "conflicting_sources"
+    assert by_url[DOCS]["credibility"]["corroboratingHosts"] == []  # the blog disagrees: the mirror backs nothing yet

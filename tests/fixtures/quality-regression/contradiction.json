@@ -331,6 +331,189 @@
         "blocking": false
       },
       "ticket": "KAN-161"
+    },
+    {
+      "id": "contradiction-16",
+      "category": "contradiction",
+      "title": "An unquantified statement with the opposite direction (reduces for increases)",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "Enabling compression reduces CPU usage on the Kafka broker.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "Enabling compression increases CPU usage on the Kafka broker."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "contradicted",
+        "blocking": true,
+        "kinds": []
+      },
+      "ticket": "KAN-175"
+    },
+    {
+      "id": "contradiction-17",
+      "category": "contradiction",
+      "title": "An unquantified statement with the opposite state (disabled for enabled)",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "Pod Security Admission is disabled by default in new clusters.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "Pod Security Admission is enabled by default in new clusters."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "contradicted",
+        "blocking": true,
+        "kinds": []
+      },
+      "ticket": "KAN-175"
+    },
+    {
+      "id": "contradiction-18",
+      "category": "contradiction",
+      "title": "An unquantified statement the evidence negates (does not support)",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "The AWS Load Balancer Controller supports gRPC health checks on target groups.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "The AWS Load Balancer Controller does not support gRPC health checks on target groups."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "contradicted",
+        "blocking": true,
+        "kinds": []
+      },
+      "ticket": "KAN-175"
+    },
+    {
+      "id": "contradiction-19",
+      "category": "contradiction",
+      "title": "An unquantified statement the evidence states as written is not a claim to check",
+      "should": "clean",
+      "input": {
+        "kind": "claim",
+        "body": "Caching makes queries faster on large tables.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "Caching makes queries faster on large tables."
+          }
+        ]
+      },
+      "expected": {
+        "claims": 0,
+        "blocking": false
+      },
+      "ticket": "KAN-175"
+    },
+    {
+      "id": "contradiction-20",
+      "category": "contradiction",
+      "title": "An unquantified statement with unrelated evidence is left out, not flagged",
+      "should": "clean",
+      "input": {
+        "kind": "claim",
+        "body": "Read replicas spread the query load across nodes.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "Caching makes queries faster on large tables."
+          }
+        ]
+      },
+      "expected": {
+        "claims": 0,
+        "blocking": false
+      },
+      "ticket": "KAN-175"
+    },
+    {
+      "id": "contradiction-21",
+      "category": "contradiction",
+      "title": "A crew draft taking a side where two research sources disagree needs review and blocks",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "Graceful node shutdown is enabled by default on every node.",
+        "aiDrafted": true,
+        "evidence": [],
+        "sourceConflicts": [
+          {
+            "claim": "Graceful node shutdown is enabled by default on every node.",
+            "kind": "state",
+            "sides": [
+              {
+                "text": "Graceful node shutdown is enabled by default on every node.",
+                "url": "https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/"
+              },
+              {
+                "text": "Graceful node shutdown is disabled by default on every node.",
+                "url": "https://blog.example.org/pod-shutdown"
+              }
+            ],
+            "note": "The sources disagree (enabled against disabled)."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "needs_review",
+        "method": "conflicting_sources",
+        "blocking": true
+      },
+      "ticket": "KAN-175"
+    },
+    {
+      "id": "contradiction-22",
+      "category": "contradiction",
+      "title": "A person's article on a point the sources disagree on is listed for review but does not block",
+      "should": "clean",
+      "input": {
+        "kind": "claim",
+        "body": "Graceful node shutdown is disabled by default on every node.",
+        "aiDrafted": false,
+        "evidence": [],
+        "sourceConflicts": [
+          {
+            "claim": "Graceful node shutdown is enabled by default on every node.",
+            "kind": "state",
+            "sides": [
+              {
+                "text": "Graceful node shutdown is enabled by default on every node.",
+                "url": "https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/"
+              },
+              {
+                "text": "Graceful node shutdown is disabled by default on every node.",
+                "url": "https://blog.example.org/pod-shutdown"
+              }
+            ],
+            "note": "The sources disagree (enabled against disabled)."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "needs_review",
+        "method": "conflicting_sources",
+        "blocking": false
+      },
+      "ticket": "KAN-175"
     }
   ]
 }

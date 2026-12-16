@@ -38,8 +38,13 @@
      contradiction-08). Such a sentence is now a claim (with no kind) when an evidence item states its opposite
      (KAN-161 polarity rule) or it takes a side where the research sources disagree; every other plain sentence is
      still left out, so articles do not grow a claim per sentence. The regression case's expected-fail marker is off.
+     Seven new regression cases (contradiction-16 to 22) cover direction, state and negation in plain statements,
+     agreeing and unrelated plain statements (not claims), and a side of a source conflict in a crew draft (blocks)
+     and in a person's article (listed, does not block).
   7. *Calendar.* Editorial Calendar → Details → Research shows the claim as *Sources disagree* (filterable) and lists
      each conflict with its origin, both statements and the reason.
+- **With KAN-172 (D-379).** A claim the sources disagree on corroborates no source: its supporting excerpts do not
+  raise any page's credibility score.
 - **Behaviour change.** A claim with one supporting and one contradicting excerpt was `contradicted`; it is now
   `conflicting_sources` (both are unverified; the new status says why).
 - **Not changed.** No migration, no new service, queue or model call, no LiteLLM change, no production setting.
