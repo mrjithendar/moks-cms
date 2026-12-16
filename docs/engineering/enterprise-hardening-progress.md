@@ -544,6 +544,11 @@ Decision D-396. No migration. Status: Implemented; delivery not verified in prod
   Alertmanager pod; confirm both emails. 5. Prometheus → Alerts lists the `moks-cms-*` groups. 6. Import
   `docs/engineering/master-ruleset.json` as a ruleset on master.
 - **Not run here.** Playwright (no browser in the sandbox); helm-based tests run in CI only.
+- **Reconciliation (independent review, section 4, read-only).** The generated rules are now 31: KAN-162 added
+  `EditorialEmergencyModeNotNormal`. `scripts/build-alerts.py --compare` against k8s-deployments master: 30 of 31
+  identical, that rule missing. Alertmanager config `amtool check-config` SUCCESS; routing 17 rules to the site, 14 to
+  `discard`. Required checks are not enforced on master (the only ruleset targets no branch). Remaining owner steps,
+  exact commands and the block to paste: `docs/engineering/monitoring-owner-actions.md`.
 
 ### KAN-167 (22) [Verify] Responsive browser testing and end-to-end editorial workflow testing on mobile and desktop
 
