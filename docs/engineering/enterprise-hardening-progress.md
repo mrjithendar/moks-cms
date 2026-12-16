@@ -40,12 +40,12 @@ Several agents share master, so migration and decision numbers are reserved per 
 | 19  | [KAN-159](https://jithendardharmapuri.atlassian.net/browse/KAN-159) | P1       | 15 (KAN-157)                             | None.                                                                                     | Deployed | KAN-159-cost-attribution | [#673](https://github.com/mrjithendar/moks-cms/pull/673) | 94ad09c | Green | 2026-12-16 09:04 UTC | Blocked: per-article view needs admin sign-in; MCP gives totals only |
 | 20 | [KAN-162](https://jithendardharmapuri.atlassian.net/browse/KAN-162) | P1 | 02 (KAN-144); 12 (KAN-154) | KAN-184 (audit tx). | Deployed | KAN-162-emergency-controls | [#698](https://github.com/mrjithendar/moks-cms/pull/698) | 17424c4 | Green on 5b1638a | 2026-12-16 10:41 UTC (release d692b17) | Pending: owner OK to set Drain briefly |
 | 21 | [KAN-165](https://jithendardharmapuri.atlassian.net/browse/KAN-165) | P1 | 15 (KAN-157) | Owner steps. | Implemented | claude/project-thread-voetkr | moks-cms#671; k8s-deployments#136 |  |  |  |  |
-| 22  | [KAN-167](https://jithendardharmapuri.atlassian.net/browse/KAN-167) | P1       | 03 (KAN-145); 15 (KAN-157)               | None.                                                                                     | Part 1 deployed; part 2 implemented | KAN-167-responsive-e2e; KAN-167-editorial-workflow-e2e | [#666](https://github.com/mrjithendar/moks-cms/pull/666); [#714](https://github.com/mrjithendar/moks-cms/pull/714) | 0284f80 (#666) | #666: [run 49747981900](https://github.com/mrjithendar/moks-cms/actions/runs/49747981900), e2e 18 of 18 passed; #714: pending | 2026-12-16 08:53 UTC (#666) | Not run: both are CI-only by design; a full production run would create content and spend budget (needs owner OK) |
+| 22  | [KAN-167](https://jithendardharmapuri.atlassian.net/browse/KAN-167) | P1       | 03 (KAN-145); 15 (KAN-157)               | None.                                                                                     | Deployed (parts 1 and 2) | KAN-167-responsive-e2e; KAN-167-editorial-workflow-e2e | [#666](https://github.com/mrjithendar/moks-cms/pull/666); [#714](https://github.com/mrjithendar/moks-cms/pull/714) | 0284f80 (#666); eb5f1aa (#714) | #666: [run 49747981900](https://github.com/mrjithendar/moks-cms/actions/runs/49747981900), e2e 18 of 18 passed; #714: all checks green on a018bd8 | 2026-12-16 08:53 UTC (#666); 12:58 UTC (#714, release f53450e) | Not run: both are CI-only by design; a full production run would create content and spend budget (needs owner OK) |
 | 23  | [KAN-170](https://jithendardharmapuri.atlassian.net/browse/KAN-170) | P1       | 03 (KAN-145); 02 (KAN-144)               | None.                                                                                     | Deployed | KAN-170-editorial-inventory | [#689](https://github.com/mrjithendar/moks-cms/pull/689) | 4468b0a | Green on 464180a | 2026-12-16 10:06 UTC | Pending: owner runs the inventory read only in production |
 | 24  | [KAN-173](https://jithendardharmapuri.atlassian.net/browse/KAN-173) | P2       | 14 (KAN-156)                             | KAN-159.                                                                                  | Deployed | KAN-173-content-roi | [#687](https://github.com/mrjithendar/moks-cms/pull/687) | a63893b | Green | 2026-12-16 09:50 UTC | Blocked: Results needs admin sign-in; MCP get_overview gives site totals only |
 | 25  | [KAN-176](https://jithendardharmapuri.atlassian.net/browse/KAN-176) | P2 | 11 (KAN-153) | KAN-161, KAN-164, KAN-179 for passing. | Merged | KAN-176-quality-regression-dataset | [#693](https://github.com/mrjithendar/moks-cms/pull/693) | c9f5ba7 | Green | No runtime change (tests and docs) | Not needed: runs in CI on every change |
 | 26  | [KAN-178](https://jithendardharmapuri.atlassian.net/browse/KAN-178) | P2       | 15 (KAN-157)                             | P0 tickets merged and deployed; KAN-162, KAN-165.                                         | To Do  |        |     |           |     |          |                     |
-| 27  | [KAN-181](https://jithendardharmapuri.atlassian.net/browse/KAN-181) | P2       | 15 (KAN-157)                             | All tickets.                                                                              | In Progress | claude/project-thread-pf59ng | [#712](https://github.com/mrjithendar/moks-cms/pull/712) (v1) | e0a6a1b | Green on 6d07fe5 | Docs only | Not ready: see report |
+| 27  | [KAN-181](https://jithendardharmapuri.atlassian.net/browse/KAN-181) | P2       | 15 (KAN-157)                             | All tickets.                                                                              | In Progress | claude/project-thread-pf59ng | [#712](https://github.com/mrjithendar/moks-cms/pull/712) (v1), [#721](https://github.com/mrjithendar/moks-cms/pull/721) (v3), [#727](https://github.com/mrjithendar/moks-cms/pull/727) (runbooks) | e0a6a1b, 3320760, 94363f2 | Green | Docs only | Not ready: see report |
 
 ## Files shared between tickets
 
@@ -593,10 +593,16 @@ Decision D-397. No migration.
 - **Tests.** 46 pass locally after merging master; 15 of the 41 original workflow tests fail on the code before the
   fix. The first CI run on #714 failed 30 of them because master gained KAN-172 (a research claim needs the
   agent's support record) and KAN-171 (source copying is a seventh critical check): the fixture claims now carry
-  `support: "supported"` as the agent sends it, and the key assertion covers seven checks (28 cases). CI: pending on #714.
+  `support: "supported"` as the agent sends it, and the key assertion covers seven checks (28 cases). CI: every check
+  green on a018bd8 (master with KAN-175 and KAN-176 merged in).
 - **Not covered, not faked.** The agent's own flows and crews, real model output, the real Lab sandbox, real image
   models, the real public site.
 - **Reported to KAN-164.** A paraphrase carrying the same three numbers was judged to contradict its claim.
+- **Merged and live.** #714 merged as eb5f1aa (user approved, 2026-12-16 12:16 UTC). Its own release built and
+  smoke-tested the image but the registry push failed ("unknown blob") on both architectures; one re-run was replaced
+  by newer merges in the release queue. The release of master f53450e (run 49800116283), which contains eb5f1aa,
+  published and rolled out at 12:58 UTC. Production verification not run (a full production run creates content and
+  spends budget; needs owner OK).
 
 ### KAN-170 (23) Reconcile historical published articles, drafts, Git articles, scheduled content, failed runs, queued workflows and orphaned records (read-only inventory first)
 
@@ -665,14 +671,15 @@ Not started. Plan for the owner's approval written: [72h-validation-plan.md](72h
 ### KAN-181 (27) Measurable enterprise readiness acceptance criteria and final evidence-based readiness report
 
 In Progress. Report: [enterprise-readiness-report.md](enterprise-readiness-report.md) (D-402). Version 1 merged as
-e0a6a1b (#712, every check green on 6d07fe5). Version 3.2 checked on master `74b7378` (2026-12-16 13:35 UTC), with a
-release verification table: every epic merge up to `74b7378` is deployed (KAN-164, KAN-167 part 2, KAN-170's #724 and
-KAN-175's D11 fix #726 included).
+e0a6a1b (#712), version 3 as 3320760 (#721); final acceptance runbook and 72-hour plan merged as 94363f2 (#727,
+prepared, not run; subtasks KAN-186 and KAN-187). Version 3.3 checked on master `57b741a` (2026-12-16, 16:00 UTC),
+with a release verification table: every epic merge up to `57b741a` is deployed, the second review's fixes included
+(KAN-164 #728, KAN-176 #722, KAN-175 #729, whose release needed a re-run after a registry error).
 Verdict: not ready. Final acceptance criteria A1 to A9 (review section 7) and B1 to B14 (this ticket's targets) each
 carry a metric, evidence and state; `tests/enterprise-readiness-report.test.ts` refuses a Pass without linked evidence
-and a ready verdict while any of A1 to A9 is open. Pass: A4, B10, B14. Fail: A1, A2, B1, B5, because the second
-review's four factual cases (another entity, an old value, another role, another metric) are accepted as supported in
-both checkers (D12). Open or Blocked: production checks that wait on the paused automation, and
-the owner's steps (real-archive restore, alert delivery, ruleset, reconciliation decisions, 20-draft evaluation,
-72-hour observation), with exact steps in section 5 of the report. This ticket stays out of Done while any of A1 to
+and a ready verdict while any of A1 to A9 is open. Pass: A1, A4, B5, B10, B14 (D12 fixed: the second review's four
+cases block in TypeScript and are not supported in Python; dataset 198 of 198). Open or Blocked: no open P0 defect,
+but KAN-185's real-archive restore and the production checks that wait on the paused automation, and the owner's
+steps (alert delivery, ruleset, reconciliation decisions, 20-draft evaluation, 72-hour observation), with exact steps
+in section 5 of the report and in final-acceptance-runbook.md. This ticket stays out of Done while any of A1 to
 A9 is not Pass.
