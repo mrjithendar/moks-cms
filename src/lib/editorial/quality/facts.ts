@@ -15,6 +15,7 @@ import { articleTopicText, authorContextFor, experienceEvidence, type AuthorExpe
 import type { EvidenceItem } from "./types";
 import { getResearchSettings } from "../research";
 import { MIN_CREDIBILITY_DEFAULT } from "../research-policy";
+import { closestPost } from "./originality";
 
 /**
  * Article quality validation (D-180): everything the rules look at, read from the database for one post as it is now.
@@ -360,10 +361,14 @@ async function loadInternalLinks(db: Db, body: string): Promise<QualityFacts["in
   return out;
 }
 
-async function loadSimilar(db: Db, post: PostFacts): Promise<QualityFacts["similar"]> {
+/**
+ * The most similar live post by text (TF-IDF cosine, duplicate_content), and (KAN-171) the published post whose wording
+ * the article overlaps most by shingles (originality_score). One read of the corpus for both.
+ */
+async function loadSimilar(db: Db, post: PostFacts): Promise<{ similar: QualityFacts["similar"]; corpusMatch: QualityFacts["corpusMatch"] }> {
   const { loadLinkCorpus, tfidf, cosine } = await import("@/lib/seo-intel/internal-links");
   const corpus = (await loadLinkCorpus(db)).filter((d) => d.id !== post.id);
-  if (!corpus.length) return null;
+  if (!corpus.length) return { similar: null, corpusMatch: null };
   const self = { id: post.id, path: post.path, title: post.title, body: post.body, category: post.category, tags: post.tags, publishedAt: null, queries: [] };
   const vectors = tfidf([...corpus, self]);
   let best: QualityFacts["similar"] = null;
@@ -371,7 +376,7 @@ async function loadSimilar(db: Db, post: PostFacts): Promise<QualityFacts["simil
     const score = cosine(vectors.get(self.id), vectors.get(d.id));
     if (!best || score > best.score) best = { path: d.path, title: d.title, score: Math.round(score * 1000) / 1000 };
   }
-  return best;
+  return { similar: best, corpusMatch: closestPost(post.body, corpus) };
 }
 
 async function loadCannibalization(db: Db, post: PostFacts): Promise<QualityFacts["cannibalization"]> {
@@ -452,6 +457,7 @@ export async function gatherFacts(db: Db, target: { postId: string; calendarId?:
   const [{ draft, document }, researchRow] = await Promise.all([loadDraft(db, calendar?.id ?? null, post.id), calendar ? loadResearchRow(db, calendar.id) : Promise.resolve(null)]);
   const author = await authorContextFor(db, { ownerId: calendar?.owner_id ?? null, articleText: articleTopicText({ title: post.title, description: post.description, category: post.category, tags: post.tags, brief: calendar?.brief ?? null }) }, now);
   const ev = evidenceOf({ research: researchRow, document, brief: calendar?.brief ?? null, experiences: author.experiences });
+  const { similar, corpusMatch } = await loadSimilar(db, post);
   const resolvedBlocks = (draft?.flags ?? []).filter((x) => x.resolved).map((x) => labBlockForFlag(x.message, ev.transcript)).filter((b): b is number => b !== null);
   const facts: QualityFacts = {
     now,
@@ -464,7 +470,7 @@ export async function gatherFacts(db: Db, target: { postId: string; calendarId?:
     images,
     requested: requestedOf(calendar?.brief ?? null),
     duplicates,
-    similar: await loadSimilar(db, post),
+    similar,
     internalLinks: await loadInternalLinks(db, post.body),
     cannibalization: await loadCannibalization(db, post),
     siblings: calendar ? await loadSiblings(db, calendar, post.id) : { sameTopic: [], samePost: [], sameTitle: [] },
@@ -486,6 +492,7 @@ export async function gatherFacts(db: Db, target: { postId: string; calendarId?:
     },
     lab: { transcript: ev.transcript, resolvedBlocks },
     researchSources: ev.researchSources,
+    corpusMatch,
   };
   return { facts, hash, calendar };
 }

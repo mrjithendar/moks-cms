@@ -54,6 +54,7 @@ from .base import SeoFlow, log_validation
 from .content_research import RESEARCH_TAGS, evidence_assessment, researcher_spec, run_tags, seed_retrievals
 from .gap_research import gap_researcher_input, merge_gap_facts, unsupported_claims
 from .lab_verify import LabVerification, lab_tag_note
+from .shingles import source_texts
 from .writing import WRITING_FORMATS, content_types_for, format_guide, format_tags, infer_format, issue_flags, support_text, writing_issues
 
 log = logging.getLogger("seo_agent.flows.draft_topic")
@@ -540,6 +541,7 @@ class DraftTopicFlow(LabVerification, SeoFlow[DraftTopicState]):
             exempt=s.current_draft,
             recorded=bool(s.evidence),
             section=bool(s.sections),
+            sources=source_texts(s.research),
         )
         if not issues:
             rec.detail["writing_issues"] = 0

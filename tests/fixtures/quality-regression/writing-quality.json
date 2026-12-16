@@ -176,10 +176,8 @@
           "generic_content"
         ]
       },
-      "knownFailure": {
-        "ticket": "KAN-171",
-        "explanation": "No deterministic rule reads generic or derivative phrasing; the article rules only measure length, headings, links and readability. KAN-171 adds originality and generic-content detection (set the finding id it reports here when it lands)."
-      }
+      "note": "Flagged as a warning by design (KAN-171 acceptance: 'Generic intro flagged'; 'below threshold is a warning, copying a source above X% is a blocker'). The editor shows Generic wording; in a crew draft's quality run the same filler lowers the Originality score below the minimum, an advisory check, and the writer is sent back once. It does not block approval on its own: copying a source does (writing-quality-12). Same assertion as before KAN-171: the finding must be reported.",
+      "ticket": "KAN-171"
     },
     {
       "id": "writing-quality-11",
@@ -197,6 +195,85 @@
           "h1_in_body"
         ]
       }
+    },
+    {
+      "id": "writing-quality-12",
+      "category": "writing_quality",
+      "title": "A paragraph copied word for word from a research source blocks approval",
+      "should": "flag",
+      "input": {
+        "kind": "originality",
+        "body": "We moved a three-node test cluster from the Cluster Autoscaler to Karpenter and timed every step against our own deployment. Pending pods waited forty seconds for a node before, and eleven seconds after.\n\n## Background\n\nKarpenter is an open-source node lifecycle management project built for Kubernetes. It observes the aggregate resource requests of unschedulable pods and makes decisions to launch and terminate nodes to minimize scheduling latencies and infrastructure cost.",
+        "sources": [
+          {
+            "url": "https://karpenter.sh/docs/",
+            "text": "Karpenter is an open-source node lifecycle management project built for Kubernetes. Adding Karpenter to a Kubernetes cluster can dramatically improve the efficiency and cost of running workloads on that cluster. Karpenter observes the aggregate resource requests of unschedulable pods and makes decisions to launch and terminate nodes to minimize scheduling latencies and infrastructure cost."
+          }
+        ]
+      },
+      "expected": {
+        "source_copying": "failed"
+      },
+      "ticket": "KAN-171"
+    },
+    {
+      "id": "writing-quality-13",
+      "category": "writing_quality",
+      "title": "The same paragraph quoted with its source named is not copying",
+      "should": "clean",
+      "input": {
+        "kind": "originality",
+        "body": "We moved a three-node test cluster from the Cluster Autoscaler to Karpenter and timed every step against our own deployment. Pending pods waited forty seconds for a node before, and eleven seconds after.\n\n## Background\n\nThe Karpenter documentation describes it this way:\n\n> Karpenter is an open-source node lifecycle management project built for Kubernetes. It observes the aggregate resource requests of unschedulable pods and makes decisions to launch and terminate nodes to minimize scheduling latencies and infrastructure cost.",
+        "sources": [
+          {
+            "url": "https://karpenter.sh/docs/",
+            "text": "Karpenter is an open-source node lifecycle management project built for Kubernetes. Adding Karpenter to a Kubernetes cluster can dramatically improve the efficiency and cost of running workloads on that cluster. Karpenter observes the aggregate resource requests of unschedulable pods and makes decisions to launch and terminate nodes to minimize scheduling latencies and infrastructure cost."
+          }
+        ]
+      },
+      "expected": {
+        "source_copying": "passed",
+        "lacks": [
+          "source_copying"
+        ]
+      },
+      "ticket": "KAN-171"
+    },
+    {
+      "id": "writing-quality-14",
+      "category": "writing_quality",
+      "title": "Generic filler gets a low originality score in the quality run",
+      "should": "flag",
+      "input": {
+        "kind": "originality",
+        "body": "## Introduction\n\nIn today's fast-paced digital world, security is more important than ever. Secrets Manager is a game-changer that unlocks endless possibilities. Let's dive in and explore everything you need to know.\n"
+      },
+      "expected": {
+        "has": [
+          "originality_score"
+        ],
+        "source_copying": "skipped"
+      },
+      "note": "Same filler body through the quality run: Originality score is a warning (advisory check), not a blocker, by design (KAN-171, D-389). Source copying is skipped because there are no research sources.",
+      "ticket": "KAN-171"
+    },
+    {
+      "id": "writing-quality-15",
+      "category": "writing_quality",
+      "title": "A specific, first-hand article is not called generic",
+      "should": "clean",
+      "input": {
+        "kind": "article_rules",
+        "title": "Rotating database passwords with Secrets Manager",
+        "description": "How to switch on automatic rotation for an RDS password, test it, and keep applications connected while it changes.",
+        "body": "## What we changed\n\nWe turned on automatic rotation for the orders database password on a 30-day schedule and ran the first rotation by hand.\n\n## What broke\n\nTwo workers cached the old password and failed for four minutes until their connection pools recycled. We now read the secret on each new connection.\n"
+      },
+      "expected": {
+        "lacks": [
+          "generic_content"
+        ]
+      },
+      "ticket": "KAN-171"
     }
   ]
 }

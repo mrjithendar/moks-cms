@@ -464,6 +464,9 @@ const INTEGRATIONS: SettingsGroup[] = [
       r("Minimum image width and height (px)", "Every image the article shows must be at least this large. Empty: not checked.", "empty (not checked)"),
       r("Largest image file (KB)", "Every image file must be at most this large. Empty: not checked.", "empty (not checked)"),
       r("Duplicate content: text similarity (%)", "At or above it, the duplicate-content check fails. Empty: the closest live post is reported, never failed.", "empty (reported only)"),
+      r("Minimum originality score", "KAN-171: under it, the originality score (0–100: overlap with research sources and the site's posts, boilerplate, repeated paragraphs, and Lab output, author's experience or own diagrams) is a warning. Empty: the score is reported only.", "60"),
+      r("Copying: article found in one source (%)", "Above it, the source-copying check fails: that much of the article's wording (quotes and code left out) is found in a single research source. Blocks approval even with the quality gate off.", "15"),
+      r("Copying: paragraph found in one source (%)", "At or above it, a paragraph of 20 words or more is a copy of that source and the source-copying check fails.", "60"),
     ],
   },
   {

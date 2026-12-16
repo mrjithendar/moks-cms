@@ -217,3 +217,11 @@ Numbers D-125, D-129, D-133, D-135–D-137, D-186 and D-187 have no entry (taken
 - `tests/enterprise-readiness-report.test.ts` (new): no Pass without linked evidence, no ready verdict while a final
   acceptance criterion is open, every ticket of the epic listed once.
 - `docs/engineering/enterprise-hardening-progress.md`: KAN-181 row and section.
+
+## Originality score, and copying a research source blocks approval (D-389, 2026-12-16)
+
+- Quality report shows "Originality score" (0–100, a warning below the minimum or with a generic introduction) and
+  "Source copying" (blocks approval when a paragraph or a large share of the article is word for word from one
+  research source; quotes and code are left out).
+- Settings → Quality review → Originality holds the three thresholds. The writer is sent back once when it copies.
+- `scripts/originality-baseline.ts` scores the published articles, read only.
