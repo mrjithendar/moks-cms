@@ -109,3 +109,12 @@ Numbers D-125, D-129, D-133, D-135–D-137, D-186 and D-187 have no entry (taken
 - `src/lib/editorial/research-vocabulary.ts`, `research-evidence.ts`, `ResearchEvidence.tsx`, user guide.
 - Tests: `tests/quality-claims.test.ts`, `seo-agent/tests/test_claim_polarity.py`, fixture
   `seo-agent/tests/fixtures/claim_polarity.json`.
+
+## Your skills keep every version, preview through the agent, and roll back (D-393, 2026-12-16)
+
+- `src/db/migrations/0115_skill_versions.sql` (rollback `src/db/rollback/0115_skill_versions.down.sql`): immutable
+  `seo_agent_skill_versions`, backfilled.
+- `src/lib/seo-agent/skills.ts`, `client.ts`; routes `src/app/api/admin/seo/skills/[id]/{versions,rollback,preview}`;
+  `src/components/seo/SkillHistory.tsx`, `SkillsManager.tsx`; user guide.
+- `seo-agent/app/skill_registry/registry.py` (`preview_admin`), `app/main.py` (`POST /skills/admin/preview`).
+- Tests: `tests/skill-versions.test.ts`, `seo-agent/tests/test_agent_admin.py`.
