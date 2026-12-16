@@ -30,7 +30,7 @@ Last updated: 2026-12-16 01:35 UTC.
 | --- | --- | --- | --- |
 | 01 | Editorial architecture audit | CI verified | #570 |
 | 02 | Editorial workflow reliability | In progress | #574, #577, #578, #581, #585, #588, #589, #591, #593, #596 |
-| 03 | Unified editorial calendar | In progress | #580 |
+| 03 | Unified editorial calendar | Deployed | #580 |
 | 04 | Intelligent topic discovery | In progress | #575, #579 |
 | 05 | Topic validation and ranking | In progress | None yet |
 | 06 | Intelligent editorial scheduling | Not started | None |
@@ -155,7 +155,7 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 ## Phase 03: Unified editorial calendar
 
 - **Phase name:** Unified editorial calendar
-- **Status:** In progress
+- **Status:** Deployed
 - **Original requirements:** One Calendar entry in the admin menu (`/admin/calendar`) with no child navigation; Plan,
   Discovery, Review, Results and Promotion merged into the Calendar workspace (header, summary, needs attention,
   planner, unified list, expandable details, discovery activity, performance); Editorial Settings as a full-width
@@ -165,16 +165,20 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   Discovery activity, Performance and Promotion as panels that open in place on the Calendar page; the planner and
   the unified list on that page; Editorial settings as one page of expandable sections; redirects from the old
   addresses, with their query (from the PR description; not yet checked in production).
-- **Outstanding requirements:** Screenshots from 375 to 1920 px and the Playwright e2e run (the PR says neither was
-  run: no browser in its workspace).
+- **Outstanding requirements:** Screenshots from 375 to 1920 px and the Playwright e2e run. Neither has run: the
+  workspace that built #580 has no browser, and on 2026-12-16 `npx playwright install chromium` was refused there
+  (the workspace points `PLAYWRIGHT_DOWNLOAD_HOST` at an address that does not answer). They need a machine with
+  Chrome; the e2e specs that open `/admin/review` were updated in #580 to look inside the Review queue panel.
 - **Related PR numbers:** #580
 - **Commit SHA:** 7f480909
-- **Tests executed:** Recorded in #580: full Vitest run, `tests/calendar-panels.test.ts` 16/16, typecheck, ESLint,
-  build.
+- **Tests executed:** Recorded in #580: full Vitest run after rebasing on a0d3d47 (3155 passed, 1 skipped, 0 failed),
+  `tests/calendar-panels.test.ts` 16/16, typecheck, ESLint (0 errors), build.
 - **CI status:** #580's PR checks passed (runs 49636470106, 49636469828).
-- **Deployment status:** Release run 49638410344 in progress at 20:30 UTC.
+- **Deployment status:** Released: run 49638410344 on the merge passed release website (amd64, arm64), publish and
+  rollout (rollout passed 20:30 UTC).
 - **Production verification:** None
-- **Remaining risks:** Admin menu files are also changed by UI work in another channel; conflicts to resolve at merge.
+- **Remaining risks:** Layouts at 375 to 1920 px are checked only by markup tests until the screenshots run; no live
+  page has been checked after the release.
 - **Owner decisions required:** None recorded
 
 ## Phase 04: Intelligent topic discovery
