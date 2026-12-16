@@ -52,6 +52,16 @@ describe("intent signatures and overlap (pure, shared fixture)", () => {
     }
   });
 
+  it("reads cost and saving words as one need (intent-v2: reduce costs, cutting spend)", () => {
+    const a = intentSignature("Reduce EKS costs with Spot instances");
+    const b = intentSignature("Cutting Amazon EKS spend using Spot capacity");
+    expect(a.expanded).toEqual(["cost", "eks", "reduce", "spot"]);
+    expect(b.expanded).toEqual(a.expanded);
+    expect(compareIntent(a, b)).toMatchObject({ overlap: true, rule: "same_intent", score: 1 });
+    expect(compareIntent(intentSignature("How to reduce EKS costs"), intentSignature("Lowering your Amazon EKS spend"))).toMatchObject({ overlap: true, score: 0.88 });
+    expect(compareIntent(intentSignature("Reduce EKS costs"), intentSignature("Reduce EKS pod startup latency")).overlap).toBe(false);
+  });
+
   it("catches what the title near-duplicate check misses (the regression on master)", () => {
     // The known failure case of the ticket: no shared title, same search need.
     expect(isNearDuplicateTitle("Karpenter on EKS", ["EKS autoscaling"])).toBeNull();
@@ -78,7 +88,7 @@ describe("intent signatures and overlap (pure, shared fixture)", () => {
     ]);
     expect(m?.target).toMatchObject({ kind: "article", id: "p1" });
     const stored = storedOverlap(m!, true);
-    expect(stored).toMatchObject({ version: "intent-v1", outcome: "update_existing", target: { kind: "article", path: "/blog/eks-autoscaling" }, signature: { primary: "karpenter" } });
+    expect(stored).toMatchObject({ version: "intent-v2", outcome: "update_existing", target: { kind: "article", path: "/blog/eks-autoscaling" }, signature: { primary: "karpenter" } });
     expect(stored.reason).toContain("your article “EKS autoscaling” (/blog/eks-autoscaling)");
     expect(storedOverlap(m!, false).outcome).toBe("kept");
     expect(bestOverlap(["Karpenter on EKS"], [{ kind: "topic", id: "t1", title: "GKE autoscaling with Cluster Autoscaler" }])).toBeNull();
@@ -217,7 +227,7 @@ describe("discovery records an intent overlap through decision accounting", () =
     const r = await discovery.saveCandidates({ runId: "run-1", candidates: [{ candidateKey: "news:karpenter", title: "Karpenter on EKS", sources: [{ kind: "news" as const, ref: "k" }], signals: {} }] });
     expect(r.created).toBe(0);
     expect(r.decisions).toEqual([expect.objectContaining({ decision: "already_covered", rule: "same_search_intent", target: "EKS autoscaling" })]);
-    expect(r.decisions[0]!.detail).toMatchObject({ intent: "informational", version: "intent-v1" });
+    expect(r.decisions[0]!.detail).toMatchObject({ intent: "informational", version: "intent-v2" });
     const [kept] = rowsOf<{ status: string; validation: { checks: { key: string }[] } }>(await db.execute(sql`select status, validation from seo_topic_candidates where title = 'Karpenter on EKS'`));
     expect(kept).toMatchObject({ status: "rejected", validation: { checks: [{ key: "intent_overlap" }] } });
   });

@@ -166,7 +166,7 @@ def test_the_strategist_sees_the_overlap_evidence_without_the_signal_history() -
 def test_kan160_the_strategist_sees_each_topics_intent_and_which_close_article_asks_the_same() -> None:
     ctx = {"overlaps": [{"path": "/blog/eks-autoscaling", "title": "EKS autoscaling", "similarity": 0.82, "flagged": True}, {"path": "/blog/helm", "title": "How to deploy apps with Helm", "similarity": 0.4}]}
     s = candidate_of(claimed(A, "Karpenter on EKS"), ctx)["signals"]
-    assert s["intent"] == {"version": "intent-v1", "intent": "informational", "primary": "karpenter", "products": ["eks", "karpenter"], "versions": []}
+    assert s["intent"] == {"version": "intent-v2", "intent": "informational", "primary": "karpenter", "products": ["eks", "karpenter"], "versions": []}
     same, other = s["site_overlaps"]
     assert same["intent_overlap"]["overlap"] is True and same["intent_overlap"]["rule"] == "same_intent"
     assert other["intent_overlap"]["overlap"] is False

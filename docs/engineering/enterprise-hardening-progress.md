@@ -243,6 +243,8 @@ Merged from branch KAN-160-intent-overlap, PR [#685](https://github.com/mrjithen
 - Production check: pending. The finder stays paused; verification is the next validation run of a manual topic that overlaps a published article (check `intent_overlap`, reason on the topic, metric above). Jira KAN-160 is In Review.
 - Risks: `overlaps` is optional and zod drops unknown fields, so either deploy order is safe. Rollback: revert the PR.
 
+- Follow-up (intent-v2): the KAN-176 dataset case duplicate-topic-09 ("Reduce EKS costs" vs "Cutting Amazon EKS spend") failed at 0.67. Cost and saving words now read as one need in both languages; the case passes with its expected-fail marker removed (dataset 113 pass, 2 expected fail, 0 fail).
+
 ### KAN-163 (11) Intelligent content decisions: create, update, merge, expand, refresh and retire
 
 Not started.
