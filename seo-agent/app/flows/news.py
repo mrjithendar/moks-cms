@@ -136,7 +136,6 @@ class NewsHelpers:
             settings=self.deps.settings,
             news=news,
             clock=x.get("clock") or (lambda: datetime.now(UTC)),
-            crew_factory=x.get("news_crew"),
             extra=x,
         )
 

@@ -328,7 +328,7 @@ All model access is meant to go through LiteLLM aliases defined in `site:litellm
 | report | analyst, site_analyst | `report_flow` |
 | promotion | copywriter, strategist | `promotion_flow`, `content_ideas_flow` |
 | visual | art_director, prompt_engineer, reviewer, librarian, infographic_writer, diagram_writer | `image_generation_flow`, `video_generation_flow` |
-| news | six agents | no live caller (dead code, G-DUP-5) |
+| news | retired | removed in D-365 (G-DUP-5); its agents stay listed so stored skills stay valid |
 | custom | admin-defined, 1-8 agents | `custom_flow` steps |
 
 Common run path: sequential process, no delegation, no code execution, `max_retry_limit=1`, per-run token cap
@@ -351,7 +351,7 @@ Common run path: sequential process, no delegation, no code execution, `max_retr
 
 - **Packaged skills** (D-177, `app/data/skills/`, assignments in `app/data/skill_assignments.yaml:15-55`): ten,
   every one assigned. Caps: 6 skills and 20,000 characters per agent (`app/crews/skills.py:61-64`).
-- **Admin skills** (D-96, `src/lib/seo-agent/skills.ts:93-410`). Six of them target the dead news crew (G-DUP-6).
+- **Admin skills** (D-96, `src/lib/seo-agent/skills.ts:93-410`). The six that targeted the dead news crew were removed in D-365 (G-DUP-6).
 - **Tools** are allowlisted per agent: vector search, read article, allowlisted docs fetch, GSC queries, release
   versions, style guide, capture output, web search and official site (when web search is on), Lab research (when
   `SEO_LAB_RESEARCH_CREW` is set).

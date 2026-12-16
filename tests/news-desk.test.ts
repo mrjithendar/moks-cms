@@ -158,6 +158,10 @@ describe("fetch callback", () => {
     expect(h["User-Agent"]).toMatch(/^JithendarNewsDesk\/1\.0 \(\+https:\/\/jithendar\.com/);
   });
 
+  it("D-365: the News Desk crew's draft, cover and image callbacks are gone", async () => {
+    for (const p of ["/news/drafts", "/news/media", "/news/images/generate", "/news/drafts/00000000-0000-4000-8000-000000000001/image"]) expect((await cb("POST", p, {})).status).toBe(404);
+  });
+
   it("refuses robots-disallowed paths, other hosts for a feed, paywalled hosts and http", async () => {
     const id = await source("https://blocked.example.org/news/feed.xml");
     const f = fakeFetcher({ "https://blocked.example.org/robots.txt": { status: 200, body: "User-agent: *\nDisallow: /news/" } });
@@ -206,7 +210,9 @@ async function newsDraft(doc: Record<string, unknown> = NEWS_DOC, output: "news"
   const [cl] = rowsOf<{ id: string }>(await db.execute(sql`insert into news_clusters (title, topics) values ('Kubernetes 1.35', '[{"slug":"kubernetes","p":0.9}]') returning id`));
   await db.execute(sql`insert into news_candidates (run_id, job_id, cluster_id, features, score, breakdown, model_version, decision, reason) values (${run!.id}, ${job.id}, ${cl!.id}, '{"recency":1}', 0.72, '{"model":"v1-weighted"}', 'v1-weighted', 'selected', 'selected')`);
   const [a] = rowsOf<{ id: string }>(await db.execute(sql`insert into news_articles (job_id, run_id, cluster_id, status, generated_doc, score, expires_after_days) values (${job.id}, ${run!.id}, ${cl!.id}, 'drafting', ${JSON.stringify(doc)}::jsonb, 0.72, 7) returning id`));
-  const r = await cb("POST", "/news/drafts", { articleId: a!.id, jobId: job.id, jobName: "Daily", document: doc, flags: [], categories: ["kubernetes"], tags: ["kubernetes"], image: null, runId: run!.id, author: "jithendar-dharmapuri", ...(output === "article" ? { output } : {}) });
+  // D-365: the agent no longer saves news drafts (the News Desk crew is gone); a draft is made the way the crew's were,
+  // so the review, publish and correction paths for existing news drafts stay covered.
+  const r = { status: 200, body: await callbacks.newsSaveDraft({ articleId: a!.id, jobId: job.id, jobName: "Daily", document: doc, flags: [], categories: ["kubernetes"], tags: ["kubernetes"], image: null, runId: run!.id, author: "jithendar-dharmapuri", ...(output === "article" ? { output } : {}) }) };
   return { job, articleId: a!.id, clusterId: cl!.id, res: r as { status: number; body: { draftId: string; postId: string; errors: string[] } } };
 }
 

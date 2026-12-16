@@ -1,5 +1,9 @@
 # Quality gates
 
+> **Removed (D-365, 2026-12-16).** These gates checked the News Desk crew's drafts. The crew had no live caller
+> after `news_draft_flow` was removed, and the crew, `app/news/quality.py` and its tests were removed with it. This
+> page is kept as a record of what the gates checked.
+
 Code, not the model's judgement (`seo-agent/app/news/quality.py`). A draft reaches the review queue only if every
 gate passes; otherwise it is saved as `failed_quality` with the reasons and the closest-matching passages, visible in the
 run detail. Failed drafts are not retried automatically (N-13); "Retry failed drafts" re-drafts on demand. After the

@@ -216,10 +216,10 @@ Per content flow (`news_jobs` row; edited at Console → Flows → Content flows
 | config.dedupe_window_days | 7 | 1-60 days | |
 | config.language, length_min_words, length_max_words | en, 350, 1200 | words | |
 | config.author, default_categories, writing/image_profile_version | none | — | |
-| config.models | {} | researcher, analyst, writer, fact_checker, seo_editor, art_director → claude-* | wins over every other model source (`crews/common.py:323`) |
+| config.models | {} | researcher, analyst, writer, fact_checker, seo_editor, art_director → claude-* | **dead**: the News Desk crew's per-agent models; the crew was removed (D-365) |
 | config.budget.llm_daily_usd / llm_monthly_usd | 1.0 / 15.0 | USD | **dead** (`news/budget.py:3-6,62`) |
 | config.budget.image_daily_usd / image_monthly_usd | 0.5 / 5.0 | USD | per job, job time zone |
-| config.budget.max_tokens_per_draft | 120,000 | 10,000-400,000 tokens | replaces CREW_MAX_TOKENS_PER_RUN for the news crew (`news/crew.py:125`, `news/desk.py:686`) |
+| config.budget.max_tokens_per_draft | 120,000 | 10,000-400,000 tokens | **dead**: it set the News Desk crew's token cap; the crew was removed (D-365) |
 | config.diversity.max_per_topic_per_day / max_per_source_per_day | 2 / 2 | 1-20 | |
 | config.image.enabled / provider / variants | true / profile's / none | 1-4 | provider wins over NEWS_IMAGE_PROVIDER |
 | config.digest_size | 5 | 2-12 | |

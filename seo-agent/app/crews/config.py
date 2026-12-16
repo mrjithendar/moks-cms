@@ -6,7 +6,7 @@ What an admin can change from the CrewAI console (moks-cms /admin/crewai/crews, 
 - each task's instructions and, where the code does not parse it, its expected output.
 
 What stays in code (guardrails): the untrusted-data rule and the skills rule in every system prompt, the data blocks
-a task gets, each task's output contract (JSON shapes, the NEEDS_FACT_CHECK marker, the news crew's rules), the
+a task gets, each task's output contract (JSON shapes, the NEEDS_FACT_CHECK marker), the
 sequential process, no delegation, memory or code execution, the token and wall-clock caps, and which flows run which
 crew. A crew's structure (its agents and tasks, their order and context) is code too.
 
@@ -45,10 +45,11 @@ from .common import OBJECTIVE_MAX, AgentDef
 log = logging.getLogger("seo_agent.crews")
 
 FETCH_TIMEOUT_S = 5.0
-CREW_IDS = ("optimization", "report", "promotion", "news", "visual")
-# Crews that were defined in code and are gone (D-197: the Editorial crew, with new_article_flow). A spec crew may not
-# take their keys: old skills, prompt versions and runs still name them.
-RETIRED_CREW_IDS = ("editorial",)
+CREW_IDS = ("optimization", "report", "promotion", "visual")
+# Crews that were defined in code and are gone (D-197: the Editorial crew, with new_article_flow; D-365: the News Desk
+# crew, which nothing ran after news_draft_flow was removed). A spec crew may not take their keys: old skills, prompt
+# versions and runs still name them.
+RETIRED_CREW_IDS = ("editorial", "news")
 PLACEHOLDER = re.compile(r"\{([a-z][a-z0-9_]*)\}")
 # A LiteLLM model alias (app/config.py ALIAS_RE). Which provider and model it stands for is set in LiteLLM.
 MODEL_RE = r"^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,99}$"
@@ -267,10 +268,9 @@ def catalogue(crew: CrewDef) -> dict[str, Any]:
 
 def registry() -> dict[str, CrewDef]:
     """Every crew's definition, from the crew modules (imported here, not at module load: they import this one)."""
-    from ..news import crew as news
     from . import optimization, promotion, report, visual
 
-    return {c.crew: c for c in (optimization.CREW, report.CREW, promotion.CREW, news.CREW, visual.CREW)}
+    return {c.crew: c for c in (optimization.CREW, report.CREW, promotion.CREW, visual.CREW)}
 
 
 # --- the configuration a run uses ---------------------------------------------------------------------------------------

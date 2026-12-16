@@ -201,168 +201,6 @@
      "output_editable": true
     }
    ]
-  },
-  {
-   "crew": "news",
-   "label": "News desk crew",
-   "description": "Writes one news story or digest from the news desk's clustered items: fact sheet, analysis, draft, fact check, SEO metadata and a cover brief.",
-   "categories": [
-    "content"
-   ],
-   "prompt_version": "news-crew-v1",
-   "default_hash": "c50423812ac4c19f",
-   "tools": [
-    "read_news_item",
-    "fetch_allowlisted",
-    "vector_search_site",
-    "fact_sheet",
-    "writing_profile",
-    "gsc_queries_for_topic",
-    "image_profile"
-   ],
-   "models": [
-    "claude-fable-5-1",
-    "claude-haiku-5-5",
-    "claude-opus-5-5",
-    "claude-sonnet-5-5"
-   ],
-   "replay_flows": [
-    "news_draft_flow",
-    "news_playground_flow"
-   ],
-   "agents": [
-    {
-     "key": "researcher",
-     "role": "News researcher",
-     "goal": "Build a fact sheet: every claim the story supports, each with its source URL and a short verbatim snippet. Prefer primary sources (release notes, advisories, docs).",
-     "backstory": "You research technology news for DevOps, cloud and AI engineers. You only record what a fetched source says. You never guess numbers, versions, dates, names or quotes.",
-     "tools": [
-      "read_news_item",
-      "fetch_allowlisted",
-      "vector_search_site"
-     ],
-     "max_tokens": null
-    },
-    {
-     "key": "analyst",
-     "role": "Analyst",
-     "goal": "Explain why the story matters for DevOps/cloud/AI engineers: impact, who is affected, what to do, migration notes, and commands or config only when a source shows them.",
-     "backstory": "You are a senior platform engineer. Your analysis is original and practical, and every factual statement in it comes from the fact sheet.",
-     "tools": [
-      "fact_sheet",
-      "vector_search_site"
-     ],
-     "max_tokens": null
-    },
-    {
-     "key": "writer",
-     "role": "News writer",
-     "goal": "Write the article in MDX following the job's writing profile, using only facts from the fact sheet, in your own words.",
-     "backstory": "You write concise, original news analysis. You summarise; you never copy source paragraphs. Direct quotes: at most one per source, 25 words or fewer, attributed.",
-     "tools": [
-      "fact_sheet",
-      "writing_profile"
-     ],
-     "max_tokens": null
-    },
-    {
-     "key": "fact_checker",
-     "role": "Fact-checker",
-     "goal": "Check every claim in the draft against the fact sheet. Remove unsupported claims; flag doubtful ones; verify numbers, versions, dates and names exactly.",
-     "backstory": "You are strict. A claim without a matching fact-sheet entry is removed, not softened.",
-     "tools": [
-      "fact_sheet"
-     ],
-     "max_tokens": null
-    },
-    {
-     "key": "seo_editor",
-     "role": "SEO editor",
-     "goal": "Produce the final NewsDraft JSON: title \u2264 60 characters, meta description 120\u2013155, slug, headings, NewsArticle JSON-LD, categories/tags from the suggestions, \u2264 3 internal links to existing site paths.",
-     "backstory": "You edit for clarity and search intent without clickbait. Internal links only to paths returned by vector_search_site.",
-     "tools": [
-      "gsc_queries_for_topic",
-      "vector_search_site"
-     ],
-     "max_tokens": null
-    },
-    {
-     "key": "art_director",
-     "role": "Art director",
-     "goal": "Write the cover image brief from the image profile and the article: an abstract technical illustration, no people, faces, logos, trademarks, brand names or text.",
-     "backstory": "You brief illustrators for a technology publication. Concepts are abstract (infrastructure, networks, data, security), never real products or people.",
-     "tools": [
-      "image_profile"
-     ],
-     "max_tokens": null
-    }
-   ],
-   "tasks": [
-    {
-     "key": "research",
-     "agent": "researcher",
-     "label": "Fact sheet",
-     "instructions": "Build the fact sheet for this story. Read the items (read_news_item) and fetch primary sources (fetch_allowlisted) where they exist. Return JSON matching FactSheet.",
-     "expected_output": "One JSON object: {claims: [{id, claim, source_url, snippet, kind}], primary_sources: [url], open_questions: []}.",
-     "variables": [],
-     "contract": "Starts with the crew's rules (CREW_RULES: sources only, no copying, no invented facts, a Why it matters section, no Sources section). Then the story and sources blocks; the answer is parsed as FactSheet.",
-     "output_editable": false
-    },
-    {
-     "key": "analysis",
-     "agent": "analyst",
-     "label": "Analysis",
-     "instructions": "Write the analysis for engineers from the fact sheet: why it matters, who is affected, what to do, migration notes, commands (only if a source shows them, with its URL).",
-     "expected_output": "Analysis notes: why it matters, who is affected, what to do, migration, commands with source URLs.",
-     "variables": [],
-     "contract": "Starts with the crew's rules (CREW_RULES: sources only, no copying, no invented facts, a Why it matters section, no Sources section). Then the story block.",
-     "output_editable": true
-    },
-    {
-     "key": "write",
-     "agent": "writer",
-     "label": "Draft",
-     "instructions": "Write the article body in MDX (no H1, no Sources section) following the writing profile. Include a '## Why it matters' section. {digest}",
-     "expected_output": "Title, dek, key takeaways and the MDX body.",
-     "variables": [
-      "digest"
-     ],
-     "contract": "Starts with the crew's rules (CREW_RULES: sources only, no copying, no invented facts, a Why it matters section, no Sources section). Then the story block, the writing profile and any feedback. {digest} is the digest instruction in a digest, else empty.",
-     "output_editable": true
-    },
-    {
-     "key": "check",
-     "agent": "fact_checker",
-     "label": "Fact check",
-     "instructions": "Fact-check the draft against the fact sheet. Return the corrected body, then a list of removed claims and flagged claims with reasons.",
-     "expected_output": "Corrected MDX body, removed claims, flagged claims.",
-     "variables": [],
-     "contract": "Starts with the crew's rules (CREW_RULES: sources only, no copying, no invented facts, a Why it matters section, no Sources section).",
-     "output_editable": true
-    },
-    {
-     "key": "seo",
-     "agent": "seo_editor",
-     "label": "Final draft (JSON)",
-     "instructions": "Produce the final draft as JSON matching NewsDraft: title (\u2264 60 chars), dek, meta_description (120\u2013155), slug_suggestion, body_mdx (the fact-checked body), key_takeaways, why_it_matters, headings, sources (only URLs from the fact sheet, with publisher), fact_check_report, categories and tags (from the suggestions), internal_links (\u2264 3, only paths from vector_search_site), schema_jsonld (@type NewsArticle, headline, description), reading_time_minutes, confidence, warnings{digest_items}.",
-     "expected_output": "One JSON object matching NewsDraft.",
-     "variables": [
-      "digest_items"
-     ],
-     "contract": "Starts with the crew's rules (CREW_RULES: sources only, no copying, no invented facts, a Why it matters section, no Sources section). Then the story block and any feedback; the answer is parsed as NewsDraft. {digest_items} is ', digest_items' in a digest, else empty.",
-     "output_editable": false
-    },
-    {
-     "key": "art",
-     "agent": "art_director",
-     "label": "Cover brief",
-     "instructions": "Write the cover image brief as JSON matching ImageBrief: subject, composition, style_notes, avoid (always include people, faces, logos, trademarks, text). Use image_profile.",
-     "expected_output": "One JSON object matching ImageBrief.",
-     "variables": [],
-     "contract": "Then the story block; the answer is parsed as ImageBrief.",
-     "output_editable": false
-    }
-   ]
   }
  ],
  "flows": [
@@ -1589,38 +1427,6 @@
  ],
  "tools": [
   {
-   "name": "fact_sheet",
-   "description": "The researcher's fact sheet: every allowed claim with its source URL and snippet. Input: anything.",
-   "groups": [
-    "news"
-   ],
-   "read_only": true,
-   "custom": false,
-   "crews": [
-    "news"
-   ],
-   "agents": [
-    "news.analyst",
-    "news.fact_checker",
-    "news.writer"
-   ]
-  },
-  {
-   "name": "fetch_allowlisted",
-   "description": "Fetch a primary source (release notes, advisory, docs): https and allowlisted domains only. Input: the URL.",
-   "groups": [
-    "news"
-   ],
-   "read_only": true,
-   "custom": false,
-   "crews": [
-    "news"
-   ],
-   "agents": [
-    "news.researcher"
-   ]
-  },
-  {
    "name": "fetch_allowlisted_docs",
    "description": "Fetch an official documentation page (https, allowlisted domains only); returns its main text, at most 12,000 characters. Input: the URL. A long page ends with the anchors of the sections that did not fit: add one (url#anchor) to read from that section.",
    "groups": [
@@ -1672,21 +1478,6 @@
    ]
   },
   {
-   "name": "image_profile",
-   "description": "The job's image profile: style prompt, negative prompt, palette, safety rules. Input: anything.",
-   "groups": [
-    "news"
-   ],
-   "read_only": true,
-   "custom": false,
-   "crews": [
-    "news"
-   ],
-   "agents": [
-    "news.art_director"
-   ]
-  },
-  {
    "name": "read_article",
    "description": "Read one of this site's articles by path (/blog/slug) or id. Input: the path or id.",
    "groups": [
@@ -1703,21 +1494,6 @@
     "editorial.writer",
     "optimization.analyst",
     "optimization.editor"
-   ]
-  },
-  {
-   "name": "read_news_item",
-   "description": "Read the full text of one news item from this story's sources. Input: the item id.",
-   "groups": [
-    "news"
-   ],
-   "read_only": true,
-   "custom": false,
-   "crews": [
-    "news"
-   ],
-   "agents": [
-    "news.researcher"
    ]
   },
   {
@@ -1749,38 +1525,6 @@
    "agents": [
     "editorial.researcher",
     "editorial.seo_editor"
-   ]
-  },
-  {
-   "name": "vector_search_site",
-   "description": "Search this site's own articles by meaning. Input: a short query.",
-   "groups": [
-    "news"
-   ],
-   "read_only": true,
-   "custom": false,
-   "crews": [
-    "news"
-   ],
-   "agents": [
-    "news.analyst",
-    "news.researcher",
-    "news.seo_editor"
-   ]
-  },
-  {
-   "name": "writing_profile",
-   "description": "The job's writing profile: style, structure, tone, audience, banned phrases, required sections. Input: anything.",
-   "groups": [
-    "news"
-   ],
-   "read_only": true,
-   "custom": false,
-   "crews": [
-    "news"
-   ],
-   "agents": [
-    "news.writer"
    ]
   }
  ],

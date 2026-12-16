@@ -7,7 +7,7 @@ skills at GET /internal/seo-agent/skills: the shipped defaults (which an admin m
 Which skills a run gets is decided here, in code, never by the model. A skill names its agents ("optimization.editor",
 or "news.*" for a whole crew) and, optionally, tags: without tags it applies to every run of its agents; with tags,
 when the run has any one of them. Each crew derives its run's tags from the ML and Search Console signals it already
-carries (`editorial_tags`, `optimization_tags`, `news_tags`, `report_tags`): the brief's intent (the editorial idea's,
+carries (`editorial_tags`, `optimization_tags`, `report_tags`): the brief's intent (the editorial idea's,
 or the ML intent model's for the item's queries), the calendar item's source, the recommendation categories, the news
 classifier's topics, the report's period.
 
@@ -44,7 +44,11 @@ log = logging.getLogger("seo_agent.crews")
 
 # The agents of crews removed from the code (D-197: the Editorial crew). Skills may still name them (the web app's
 # defaults and an admin's own); no run has them, so such a skill reaches nobody.
-RETIRED_AGENTS: dict[str, tuple[str, ...]] = {"editorial": ("researcher", "writer", "reviewer", "seo_editor")}
+RETIRED_AGENTS: dict[str, tuple[str, ...]] = {
+    "editorial": ("researcher", "writer", "reviewer", "seo_editor"),
+    # D-365: the News Desk crew, which nothing ran since news_draft_flow went (news stories are drafted by the calendar).
+    "news": ("researcher", "analyst", "writer", "fact_checker", "seo_editor", "art_director"),
+}
 # D-284: the agent that does a retired agent's job now ("<crew>.<agent>" → the retired ref). A skill that names the
 # retired agent (or "editorial.*") applies to its successor, so the shipped and admin skills for the old crew work
 # without being moved or retagged.
@@ -213,26 +217,6 @@ def optimization_tags(recommendations: Iterable[Mapping[str, Any]]) -> set[str]:
         for c in [r.get("category"), *(r.get("categories") or [])]:
             if c and _v(c):
                 tags.add(f"category:{_v(c)}")
-    return tags
-
-
-_CVE_RE = re.compile(r"\bCVE-\d{4}-\d{4,}\b", re.I)
-_VERSION_RE = re.compile(r"\bv?\d+\.\d+(?:\.\d+)?\b")
-_RELEASE_RE = re.compile(r"\b(?:releases?|released|generally available|launch(?:es|ed)?)\b", re.I)
-
-
-def news_tags(brief: Mapping[str, Any], items: Iterable[Mapping[str, Any]] = ()) -> set[str]:
-    """mode:<single|digest>, topic:<slug> (the news classifier's topics for the cluster), cve (a CVE id in the story),
-    release (a version number or a release word in a story title)."""
-    tags = {f"mode:{_v(brief.get('mode') or 'single')}"}
-    tags |= {f"topic:{_v(t)}" for t in (brief.get("topics") or []) if t and _v(t)}
-    items = list(items)
-    titles = [str(brief.get("title") or ""), *(str(s.get("title") or "") for s in (brief.get("digest_stories") or []) if isinstance(s, Mapping)), *(str(i.get("title") or "") for i in items)]
-    texts = titles + [str(i.get("clean_text") or i.get("excerpt") or "")[:3000] for i in items]
-    if any(_CVE_RE.search(t) for t in texts):
-        tags.add("cve")
-    if any(_VERSION_RE.search(t) or _RELEASE_RE.search(t) or re.search(r"\bGA\b", t) for t in titles):
-        tags.add("release")
     return tags
 
 

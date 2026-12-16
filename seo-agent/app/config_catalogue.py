@@ -29,8 +29,7 @@ from .crews.common import UNTRUSTED
 from .crews.custom import CUSTOM_TOOLS
 from .crews.skills import SKILLS_RULE
 from .flows import catalogue as flow_catalogue
-from .news.tools import NEWS_TOOL_DESCRIPTIONS
-from .tools import ALL_TOOLS, NEWS_TOOLS, TOOL_DESCRIPTIONS
+from .tools import ALL_TOOLS, TOOL_DESCRIPTIONS
 
 FORMAT = 1
 
@@ -53,12 +52,12 @@ GUARDRAILS: tuple[dict[str, str], ...] = (
 def tools() -> list[dict[str, Any]]:
     crews = crew_config.registry().values()
     out = []
-    for name in sorted(ALL_TOOLS | set(NEWS_TOOL_DESCRIPTIONS)):
-        groups = [g for g, on in (("seo", name in TOOL_DESCRIPTIONS), ("news", name in NEWS_TOOLS or name in NEWS_TOOL_DESCRIPTIONS)) if on]
+    for name in sorted(ALL_TOOLS):
+        groups = ["seo"] if name in TOOL_DESCRIPTIONS else []
         out.append(
             {
                 "name": name,
-                "description": TOOL_DESCRIPTIONS.get(name) or NEWS_TOOL_DESCRIPTIONS.get(name, ""),
+                "description": TOOL_DESCRIPTIONS.get(name, ""),
                 "groups": groups,
                 "read_only": True,
                 "custom": name in CUSTOM_TOOLS,

@@ -7,7 +7,7 @@ produced its output; the run page offers to save them as a new version.
 
 What a test run does and does not do:
 - It reads the source run's state (seo_flow_runs.state_json: the brief, the article context, the report figures, the
-  promotion articles or idea signals) and, for the news crew, the story's items and the job's writing profile.
+  promotion articles or idea signals).
 - It runs the crew with the same limits, budget guard, run history and transcripts as any run.
 - It writes nothing anywhere else: no draft, report, promotion post, idea or news article; its output stays on this
   run (outputs.result) for the console to show.
@@ -26,15 +26,13 @@ from pydantic import Field, model_validator
 from ..crews import config as crew_config
 from ..crews.report import check_numbers, facts, names
 from ..llm import BudgetExceeded
-from ..news import desk as nd
 from ..runs import INSTANCE_ONLY
 from ..state import UUID, RunState, _In
 from .base import SeoFlow
-from .news import NewsHelpers
 
 log = logging.getLogger("seo_agent.flows")
 
-CrewId = Literal["optimization", "report", "promotion", "news"]
+CrewId = Literal["optimization", "report", "promotion"]  # D-365: the news crew is gone
 OUTPUT_CHARS = 60_000  # a whole article body fits; anything longer is cut in the run's outputs
 
 
@@ -77,7 +75,7 @@ def _cut(v: Any) -> Any:
 
 
 @persist(INSTANCE_ONLY)
-class CrewTestFlow(NewsHelpers, SeoFlow[CrewTestState]):
+class CrewTestFlow(SeoFlow[CrewTestState]):
     FLOW: ClassVar[str] = "crew_test_flow"
 
     @start()
@@ -123,25 +121,30 @@ class CrewTestFlow(NewsHelpers, SeoFlow[CrewTestState]):
         finally:
             crew_config.CREW_OVERRIDE.reset(token)
 
+    def _crew(self, name: str) -> Any:
+        make = getattr(self.deps, f"{name}_crew", None)
+        if make is None:
+            raise ReplayError(f"the {name} crew is not set up in this service")
+        return make()
+
     async def _run(self, crew: str, src: dict[str, Any]) -> dict[str, Any]:
         st: dict[str, Any] = src.get("state_json") or {}
         inputs: dict[str, Any] = src.get("inputs") or {}
         flow = str(src.get("flow_name"))
-        d = self.deps
         untrusted = src.get("triggered_by") == "mcp"
         if crew == "report":
             numbers = st.get("numbers") or {}
             if not numbers:
                 raise ReplayError("the source run has no report figures (it stopped before the report was built)")
             fact_list = facts(numbers)
-            r = await d.report_crew().run(numbers, fact_list)
+            r = await self._crew("report").run(numbers, fact_list)
             self.state.add_cost(r.cost_usd, r.tokens)
             return {"status": r.status, "reason": r.reason, "tokens": r.tokens, "cost_usd": r.cost_usd, "narrative": r.narrative, "check": check_numbers(r.narrative, fact_list, names(numbers)) if r.narrative else None}
         if crew == "optimization":
             context, article_id = st.get("context") or {}, st.get("article_id") or inputs.get("article_id")
             if not context or not article_id:
                 raise ReplayError("the source run has no article context (it stopped before loading it)")
-            r = await d.optimization_crew().run(context, article_id=str(article_id), related=st.get("related") or [], feedback=st.get("feedback"), feedback_untrusted=untrusted, draft_id=None, recommendation_ids=(st.get("plan") or {}).get("recommendation_ids"))
+            r = await self._crew("optimization").run(context, article_id=str(article_id), related=st.get("related") or [], feedback=st.get("feedback"), feedback_untrusted=untrusted, draft_id=None, recommendation_ids=(st.get("plan") or {}).get("recommendation_ids"))
             self.state.add_cost(r.cost_usd, r.tokens)
             return {"status": r.status, "reason": r.reason, "tokens": r.tokens, "cost_usd": r.cost_usd, "result": r.result.model_dump() if r.result else None, "tool_calls": len(r.tool_calls)}
         if crew == "promotion":
@@ -149,36 +152,14 @@ class CrewTestFlow(NewsHelpers, SeoFlow[CrewTestState]):
                 signals = st.get("signals") or {}
                 if not signals:
                     raise ReplayError("the source run has no idea signals (it stopped before collecting them)")
-                ri = await d.promotion_crew().ideas(signals)
+                ri = await self._crew("promotion").ideas(signals)
                 self.state.add_cost(ri.cost_usd, ri.tokens)
                 return {"status": ri.status, "reason": ri.reason, "tokens": ri.tokens, "cost_usd": ri.cost_usd, "ideas": ri.ideas}
             article = next((a for a in (st.get("articles") or []) if isinstance(a, dict) and a.get("channels")), None)
             if article is None:
                 raise ReplayError("the source run has no article with channels to draft for")
-            rp = await d.promotion_crew().draft_posts(article)
+            rp = await self._crew("promotion").draft_posts(article)
             self.state.add_cost(rp.cost_usd, rp.tokens)
             return {"status": rp.status, "reason": rp.reason, "tokens": rp.tokens, "cost_usd": rp.cost_usd, "article": {k: article.get(k) for k in ("title", "url")}, "posts": rp.posts}
-        if crew == "news":
-            return await self._news(inputs)
         raise ReplayError(f"unknown crew {crew}")
 
-    async def _news(self, inputs: dict[str, Any]) -> dict[str, Any]:
-        """The story's items and the job's writing profile, as news_draft_flow and the profile playground read them."""
-        job_id = inputs.get("job_id")
-        cluster_id = inputs.get("cluster_id") or next(iter(inputs.get("cluster_ids") or []), None)
-        if not job_id or not cluster_id:
-            raise ReplayError("the source run names no news job and story")
-        d = await self.desk()
-        job = nd.as_job(await d.store.get_job(str(job_id)) or {"id": str(job_id), "name": "test run"})
-        items = (await d.store.items_by_cluster([str(cluster_id)])).get(str(cluster_id), [])[:12]
-        if not items:
-            raise ReplayError("the story's items are gone (news items are kept for a limited time)")
-        wp = await d.store.writing_profile(job.writing_profile_key, job.config.writing_profile_version) or {"key": job.writing_profile_key, "version": 0, "required_sections": ["Why it matters"], "banned_phrases": []}
-        cluster = await d.store.get_cluster(str(cluster_id)) or {"title": "story"}
-        mode = "digest" if inputs.get("mode") == "digest" else "single"
-        crew = (d.crew_factory or (lambda lm: nd.NewsDeskCrew(d.settings, lm, d.web, d.retriever)))(self.deps.llm)
-        brief = {"mode": mode, "title": cluster.get("title") or "story", "cluster_id": str(cluster_id), "length_words": [job.config.length_min_words, job.config.length_max_words]}
-        r = await crew.run(brief, items=items, writing_profile=wp, image_profile={}, allow_hosts=nd._allowed_hosts(items, d), max_tokens=job.config.budget.max_tokens_per_draft, models=job.config.models)
-        self.state.add_cost(r.cost_usd, r.tokens)
-        dr = r.draft
-        return {"status": r.status, "reason": dr.incomplete_reason, "tokens": r.tokens, "cost_usd": r.cost_usd, "draft": {"title": dr.title, "dek": dr.dek, "meta_description": dr.meta_description, "body_mdx": dr.body_mdx, "sources": [x.model_dump() for x in dr.sources], "flagged": [f.model_dump() for f in dr.fact_check_report.flagged]}}

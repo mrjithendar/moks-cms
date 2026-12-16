@@ -95,7 +95,7 @@ function SkillCard({ skill: s, ...ctx }: { skill: Skill } & Ctx) {
     <Card className={s.enabled ? "" : "opacity-75"}>
       <div className="flex flex-wrap items-start gap-2">
         <h2 className="font-mono text-sm font-semibold text-fg">{s.name}</h2>
-        <span className={`${pill} ${s.builtin ? "bg-surface-sunken text-fg-muted" : "bg-blue-50 text-blue-800 dark:bg-blue-500/10 dark:text-blue-300"}`}>{s.builtin ? "Default" : "Custom"}</span>
+        <span className={`${pill} ${s.builtin ? "bg-surface-sunken text-fg-muted" : "bg-blue-50 text-blue-800 dark:bg-blue-500/10 dark:text-blue-300"}`}>{s.retired ? "Retired default" : s.builtin ? "Default" : "Custom"}</span>
         {s.edited && <span className={`${pill} bg-warning-soft text-warning`}>Edited</span>}
         <span className={`${pill} ${s.enabled ? "bg-green-50 text-green-800 dark:bg-green-500/10 dark:text-green-300" : "bg-surface-sunken text-fg-muted"}`}>{s.enabled ? "On" : "Off"}</span>
         <span className="text-xs text-fg-subtle">v{s.version}</span>
@@ -111,7 +111,7 @@ function SkillCard({ skill: s, ...ctx }: { skill: Skill } & Ctx) {
               Reset
             </Button>
           )}
-          {!s.builtin && (
+          {(!s.builtin || s.retired) && (
             <Button type="button" size="sm" variant="danger" loading={busy} onClick={() => act(base, "DELETE", undefined, `Delete the skill ${s.name}? Runs stop using it.`)}>
               Delete
             </Button>

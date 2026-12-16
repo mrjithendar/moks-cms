@@ -468,7 +468,7 @@ async def test_one_test_run_per_crew_at_a_time(llm: FakeLlm, web: FakeWebApp) ->
     first = await c.runner.kickoff("crew_test_flow", {"crew": "report", "source_run_id": src}, triggered_by="manual")
     second = await c.runner.kickoff("crew_test_flow", {"crew": "report", "source_run_id": src}, triggered_by="manual")
     assert second["existing"] and second["run_id"] == first["run_id"]
-    other = await c.runner.kickoff("crew_test_flow", {"crew": "news", "source_run_id": src}, triggered_by="manual")
+    other = await c.runner.kickoff("crew_test_flow", {"crew": "promotion", "source_run_id": src}, triggered_by="manual")
     assert not other["existing"]  # another crew's test runs alongside
     for r in (first, other):
         await c.runner.cancel(r["run_id"])

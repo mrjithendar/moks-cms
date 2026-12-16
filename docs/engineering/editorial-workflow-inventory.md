@@ -329,5 +329,5 @@ See [editorial-architecture.md](editorial-architecture.md) section 6 for the tab
 | Crew agents | 6 visual, 3 optimization, 2 report, 2 promotion, 6 news | the 6 news agents |
 | Phase 3 agents | 7 | none |
 | Packaged skills | 10 | none unassigned; three probable overlapping pairs |
-| Admin skills | several | 6 target the dead news crew |
+| Admin skills | several | the 6 that targeted the dead news crew were removed (D-365) |
 | Tools | 11 named in allowlists | none confirmed unused |

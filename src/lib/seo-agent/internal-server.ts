@@ -31,10 +31,6 @@ const ROUTES: [method: string, pattern: RegExp, handler: (m: RegExpExecArray, bo
   // News desk (docs/news/ARCHITECTURE.md): fetch, draft creation, covers, notifications. Never publishing.
   ["POST", /^\/news\/fetch$/, (_m, b) => news.newsFetch(b)],
   ["POST", /^\/news\/schedule-calendar$/, (_m, b) => news.newsScheduleToCalendar(b)],
-  ["POST", /^\/news\/drafts$/, (_m, b) => news.newsSaveDraft(b)],
-  ["POST", /^\/news\/drafts\/([^/]+)\/image$/, (m, b) => news.newsUpdateDraftImage(m[1]!, b)],
-  ["POST", /^\/news\/media$/, (_m, b) => news.newsStoreMedia(b)],
-  ["POST", /^\/news\/images\/generate$/, (_m, b) => news.newsGenerateImage(b)],
   ["GET", /^\/news\/site-signals$/, () => news.newsSiteSignals()],
   ["POST", /^\/news\/notify$/, (_m, b) => news.newsNotify(b)],
   ["POST", /^\/news\/performance$/, () => news.newsCollectPerformance()],

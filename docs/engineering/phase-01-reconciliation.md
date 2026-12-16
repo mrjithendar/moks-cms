@@ -81,8 +81,8 @@ Statuses: Fixed · Partly fixed · Verified open · Open · Owner decision.
 | G-DUP-2 Seven topic entry points; news ingest twice | Open | #575 records a run ledger but keeps every entry point | 04 |
 | G-DUP-3 Two publication systems | Open | — | 12 |
 | G-DUP-4 `recommendations_flow` unscheduled | Fixed | Same PR: `recommendations` and `drafts_weekly` are covered by the weekly recommendations schedule (its prepare step refreshes the rules), the two reports by `report_flow`; `FLOW_OWNED_JOB_SCHEDULES` names the schedule for each and a test checks each exists. `recommendations_flow` stays the on-demand run | 14 |
-| G-DUP-5 News crew has no live caller | Open | — | 13 |
-| G-DUP-6 Six admin skills target the dead news crew | Open | — | 13 |
+| G-DUP-5 News crew has no live caller | Fixed | D-365 | 13 |
+| G-DUP-6 Six admin skills target the dead news crew | Fixed | D-365 | 13 |
 | G-DUP-7 News runs recorded twice | Open | — | 04 |
 | G-DUP-8 Two admin API trees for calendar items | Open | — | 03 |
 | G-DUP-9 Dead code and redirect-only calendar pages | Open | — | 03, 13 |

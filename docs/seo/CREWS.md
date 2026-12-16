@@ -53,7 +53,7 @@ code, per crew, by a `CrewDef` (moks-seo-agent `app/crews/config.py` and each cr
 |---|---|
 | each agent's role, goal, backstory, model (one the service has prices for), output tokens (256–64,000), iterations (1–25) | the untrusted-data rule and the skills rule in every system prompt |
 | each agent's tools, **only** from the tools the crew's agents have in code | the read-only tool allowlist (`app/tools`), the data blocks a task gets |
-| each task's instructions (placeholders such as `{kind}` filled at run time) | each task's output contract: JSON shapes, `NEEDS_FACT_CHECK:`, the news crew rules, `output_pydantic` |
+| each task's instructions (placeholders such as `{kind}` filled at run time) | each task's output contract: JSON shapes, `NEEDS_FACT_CHECK:`, `output_pydantic` |
 | a task's expected output, unless the code parses that answer | sequential process, no delegation, memory or code execution, the token and wall-clock caps, which flows run which crew |
 
 - **Versions** live in `seo_crew_configs` (web migration 0037): only what differs from the code's defaults (the agent
@@ -63,13 +63,13 @@ code, per crew, by a `CrewDef` (moks-seo-agent `app/crews/config.py` and each cr
 - **At run time** each crew reads the active versions from the web app (`GET /internal/seo-agent/crew-configs`, like
   the skills) before it builds its agents. A version entry that no longer fits the code (an agent or tool that is gone)
   is ignored with a `crew_config_ignored` warning; an unreachable web app means the code's defaults. Model precedence:
-  a per-run override (brief or news job) → the version → `SEO_CREW_MODELS` → the crew default.
+  a per-run override (the brief) → the version → `SEO_CREW_MODELS` → the crew default.
 - **Attribution:** every model call's `prompt_version` (usage rows, transcripts) is the crew's own, plus `+v<N>` for a
   version or `+test` for a test run; New article and Optimize article drafts record it as their prompt version.
 - **Test run** (`crew_test_flow`, Jenkins Replay): the edited configuration, saved or not, travels in the run's inputs
   (`{crew, source_run_id, config, version?}`) and is set for that run only (`CREW_OVERRIDE`). The flow replays the crew
   on the state of a finished run of a flow that uses it (the brief, the article context, the report figures, the
-  promotion article or idea signals; for the news crew the story's items and the job's writing profile) and keeps the
+  promotion article or idea signals) and keeps the
   output on its own run. It writes nothing else: no draft, report, post, idea or news article. Admins only
   (`triggered_by=manual`; refused for cron, flows and MCP), one at a time per crew, with the normal budget guard.
 
@@ -79,15 +79,16 @@ Every crew agent can be given **skills**: short instructions for a kind of work 
 article, how to cover a security advisory, channel norms for promotion posts), managed on **AI room → Skills**
 (`/admin/automation/skills`).
 
-- **Where they live:** the web app's `seo_agent_skills` table (migration 0035). The 22 default skills are defined in
+- **Where they live:** the web app's `seo_agent_skills` table (migration 0035). The 17 default skills are defined in
   `src/lib/seo-agent/skills.ts` (`DEFAULT_SKILLS`) and inserted when missing (`ensureDefaultSkills`), so a new default
   arrives with a deploy. Admins edit, disable and reset defaults (not delete: they would come back), and add, edit and
-  delete their own. Every change is audited (`seo.skill.*`) and bumps the skill's version when its content changes.
+  delete their own. A default the site no longer ships (the News Desk crew's six, D-365) shows as "Retired default"
+  and can be deleted. Every change is audited (`seo.skill.*`) and bumps the skill's version when its content changes.
 - **How the agent gets them:** `run_crew` calls `GET /internal/seo-agent/skills` (the enabled skills) before building
   the crew. Unreachable or slower than 10 s → the run goes on without skills (`crew_skills_unavailable`). No database
   grant: the agent reads them through the callback API like the style guide.
 - **Which agent gets which:** decided in code (`app/crews/skills.py`), never by the model. A skill names its agents
-  (`editorial.writer`, or `news.*` for a crew) and optionally tags. A crew made in the admin or in crewconfig (a spec
+  (`editorial.writer`, or `optimization.*` for a crew) and optionally tags. A crew made in the admin or in crewconfig (a spec
   crew) is named by its key (`postmortem.writer`, `postmortem.*`): it runs as `custom_<key>` (metrics, logs, the run's
   crew name), but `run_custom_crew` matches skills on the key (`build_agents(skills_crew=…)`). The web app accepts such a
   reference only when that spec crew (and agent) exists (`skills.ts` `checkSpecAgents`; a configuration import checks it
@@ -101,7 +102,6 @@ article, how to cover a security advisory, channel norms for promotion posts), m
   | Editorial | `source:<…>`, `queries:many`, `revise` | the item's source by the Calendar's rule (`sourceOf`, D-283; `ask` and `promotion` also send `source:ask` / `source:promotion`), ≥ 3 supporting queries, Improve or Regenerate (a person's feedback) |
   | Editorial (D-287: editorial_quality_flow, seo_strategist_flow) | `task:quality-review`, `task:seo` | skills for the retired `editorial.reviewer` go to the Editorial Quality Reviewer (`editorial_intelligence.quality_reviewer`), those for `editorial.seo_editor` to the SEO Strategist (`editorial_intelligence.seo_strategist`); `editorial.*` reaches both (`SUCCESSORS`). These runs carry only their `task:` tag, so untagged skills (`technical-fact-check`, `search-metadata`) apply; a skill tagged `source:<…>` or `queries:many` (`search-cluster-coverage`) reaches the SEO Strategist only on a run with that tag, and the writer through D-284 |
   | Optimization | `category:<…>` | the recommendations being implemented |
-  | News | `topic:<slug>`, `mode:<single\|digest>`, `cve`, `release` | the news classifier's topics for the cluster, the job mode, a CVE id in the story, a version or release word in a story title |
   | Report | `report:<weekly\|monthly>` | the report period |
   | Promotion | none | the copywriter and strategist are separate agents |
 
@@ -119,7 +119,7 @@ article, how to cover a security advisory, channel norms for promotion posts), m
   run in front of these admin skills (refs `name@X.Y.Z`); the same limits apply to both, an admin skill with a registry
   skill's name is left out, and every run's skill versions are recorded (`crew_skill_executions`).
 - **Tests:** `tests/test_skills.py` (agent: matching per agent and tag, rendered in the cached system block only, no
-  loader tool, failure → no skills, news tags from the story, the web app's agent list and default tags in step with
+  loader tool, failure → no skills, the web app's agent list and default tags in step with
   the crews), `tests/agent-skills.test.ts` (web app: defaults, edit/disable/reset/delete rules, validation, routes, the
   callback, the ML intent in the calendar brief).
 
