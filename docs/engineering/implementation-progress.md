@@ -36,7 +36,7 @@ Last updated: 2026-12-15 21:25 UTC.
 | 06 | Intelligent editorial scheduling | Not started | None |
 | 07 | Evidence-driven content research | In progress | None yet |
 | 08 | Engineering-grade content writing | In progress | #584 |
-| 09 | Content-aware visual generation | In progress | None yet |
+| 09 | Content-aware visual generation | In progress | #586 |
 | 10 | Engineering Lab verification | Not started | None |
 | 11 | Content quality and factual accuracy | Not started | None |
 | 12 | Enterprise publishing governance | Not started | None |
@@ -291,19 +291,46 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 
 - **Phase name:** Content-aware visual generation
 - **Status:** In progress
-- **Original requirements:** Images that follow the article's content; a result where every image is rejected is a
-  failure or a hold, never a silent keep (Phase 01 row 21).
-- **Completed requirements:** None merged yet. (#578 records an `images_failed` run as failed; the keep-the-best
-  behaviour is this phase's.)
-- **Outstanding requirements:** All.
-- **Related PR numbers:** None yet
-- **Commit SHA:** None
-- **Tests executed:** None recorded
-- **CI status:** None
-- **Deployment status:** None
-- **Production verification:** None
-- **Remaining risks:** None recorded
-- **Owner decisions required:** None recorded
+- **Original requirements:** Featured images, illustrations, infographics, architecture and workflow diagrams,
+  Mermaid and editable draw.io diagrams and genuine Lab screenshots, based on the actual article and placed only where
+  they help; LiteLLM for AI images, deterministic diagrams where practical, existing background jobs; no duplicate
+  visuals across articles; accurate captions and alt text; editable diagram sources kept; existing media storage,
+  optimized formats, no layout shift; generation history, cost and duration; regenerate a chosen visual, keep a
+  person's choice, stale jobs never overwrite newer ones; screenshots only from genuine execution; provenance and AI
+  disclosure; tests for retries, concurrent generation, provider failures and superseded images. A result where
+  every image is rejected is a failure or a hold, never a silent keep (Phase 01 row 21).
+- **Completed requirements:** In #586 (D-348): sections scored from their own text (diagram, illustration or none,
+  with the reason kept); prompts for fake screenshots, terminal output, logs or dashboards refused; a Mermaid source
+  stored beside each draw.io diagram (Copy Mermaid on the review page); illustrations and diagrams already used by
+  another article left out (checksum and image fingerprint); images the reviewer accepted none of held and the draft
+  flagged; Regenerate for one visual with up to ten earlier versions, one job at a time, refused on an approved
+  draft; a job that was superseded never overwrites the newer request, and a person's cover or image is kept;
+  provenance, AI label, cost, attempts and duration recorded per draft image; review images carry width and height.
+  Already in place before this phase and not counted here: LiteLLM image jobs, the Visual crew, the draft image plan
+  and placement, draw.io diagrams (D-209), infographics, alt text from the image, the AI label, media storage and
+  format optimization, and Lab captures.
+- **Outstanding requirements:** The image planner does not yet use the writer's image requirements from Phase 08;
+  Mermaid only for draw.io diagrams and architecture specs (no Mermaid for other infographic layouts); the
+  duplicate check reads the newest 5000 draft images and skips SVG; the fake-evidence guard reads English prompts;
+  layout-shift protection is added on the review page only (published pages unchanged); no live generation run since
+  the merge.
+- **Related PR numbers:** #586
+- **Commit SHA:** 08cbbeaaf8d07b0e11761aead9b5be77721187b9 (squash merge of e9b08e52)
+- **Tests executed:** Web typecheck, eslint on the changed folders, `scripts/check-doc-ids.mjs`, build; vitest full
+  suite 3178 passed / 1 skipped / 0 failed (after rebasing on Phase 03), and 144 passed in the seven affected files
+  after the final rebase. New: `tests/content-aware-visuals.test.ts` (12) and a D-348 block in
+  `tests/editorial-research-drafting.test.ts` (10: regenerate, concurrent regenerate, superseded job, provider
+  failure then retry, a person's cover kept, reviewer hold, duplicate across articles, cost and duration, approved
+  draft refused, fake-evidence prompt refused). No migration.
+- **CI status:** Every required job passed on the PR head e9b08e52 (test shards 1 to 4, check, seo-agent, hygiene, image website amd64 and arm64); the merged-change run 49644106515 passed scope, release website, publish and rollout.
+- **Deployment status:** Released: the moks-cms workflow run 49644106515 on the merge built and published the website image (publish passed 20:54 UTC) and the rollout job passed at 20:58 UTC on the k3s cluster.
+- **Production verification:** None. No image was generated after the merge, so no run record shows the new
+  behaviour yet.
+- **Remaining risks:** Sections that are short now get no illustration (by design), so some drafts carry fewer
+  images than before; the duplicate check could hold a draft whose diagram legitimately matches one in another
+  article.
+- **Owner decisions required:** Whether to spend a few cents of LiteLLM budget on one Regenerate in production to
+  verify it, or wait for the next scheduled draft.
 
 ## Phase 10: Engineering Lab verification
 
