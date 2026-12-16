@@ -580,29 +580,40 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   rank tracking, search intent, cannibalization, SERP features, competitor backlinks, AI citation monitoring,
   content ROI and refresh opportunities, each tied to an editorial action; 7, 28 and 90-day results; learning only
   from enough samples with human-approved strategy changes.
-- **Completed requirements:** Keyword metrics keyed by query, location and language, so each market keeps its own
-  figures (readers prefer the configured market). Rank history carries a device; mobile ranks are tracked when the
-  new Mobile setting under Rank tracking is ticked (off by default, since it doubles rank-check cost). Results add a
-  90-day window, ranking queries per window, and each article's AI generation and refresh cost. Each published
-  article's results suggest one editorial action (consolidate, refresh, review intent, improve, add internal links)
-  from fixed rules with minimum thresholds, with a link into the Calendar item; the CSV export carries the same
-  columns. Decision D-351.
+- **Completed requirements:**
+  - D-351 (#601): keyword metrics keyed by query, location and language; rank history carries a device, mobile ranks
+    when ticked (off by default); Results add a 90-day window, ranking queries and AI cost per article, and one
+    suggested editorial action per article from fixed rules with minimum thresholds; CSV export.
+  - #614 (Phase 01 rows 28 and 29): the performance audit's deep analysis is bounded (`SEO_PERFORMANCE_DEEP_MAX`,
+    default 10); internal linking batches its Search Console reads; each owned job names its schedule.
+    `recommendations_flow` stays on demand under the weekly recommendations flow.
+  - D-358 (#618, migration 0106): SERP features beyond the AI Overview, which ones link to the site, and an action
+    for each one another site holds; shown on Tracked keywords and given to research.
+  - D-359 (#622): topic cluster coverage in the Calendar's Results, with planned items and an Add topic action.
+  - D-360 (#627): AI citations per article in Results (cited answers, providers, last cited, lost citations).
+  - D-364 (this PR): every keyword-metric and rank reader reads one market only, with no fallback (Phase 15 review
+    finding 3).
 - **Outstanding requirements:** Competitor keyword gap and competitor backlinks (need a billed DataForSEO source;
-  owner's decision on cost). SERP features beyond AI Overview, topic cluster coverage, AI citations per article.
-  Phase 01 rows 28 and 29 (`recommendations_flow` schedule or retire; bound deep analysis and batch internal-linking
-  calls). Extra markets beyond the configured one are the owner's call.
-- **Related PR numbers:** moks-cms #601
-- **Commit SHA:** 54c5a6eec7a4e9e60b7cf457f07344e547ea17ff
-- **Tests executed:** Locally: lint (0 errors), `tsc --noEmit` clean, targeted vitest (migration-0102,
-  seo-dataforseo, editorial-feedback, user-guide) 48 passed. The full local vitest run did not finish within the
-  session's time limit; CI ran it.
-- **CI status:** #601 final head: test shards 1 to 4, seo-agent, check, pr-changes, hygiene and website images
-  (amd64, arm64) all passed.
-- **Deployment status:** Release run 49695281895: website images published and rollout finished 2026-12-16 01:51 UTC.
-  Migration `0102_seo_markets_outcomes.sql` applied in production; its number stays (Phase 10's
-  `0102_schedule_skipped.sql` moves instead). Rollback: `src/db/rollback/0102_seo_markets_outcomes.down.sql`.
-- **Production verification:** Rollout only; no in-app check of the new Results columns yet.
+  owner's decision on cost). Human approval of strategy changes and referring domains per article (Phase 15 review).
+  Calendar action links still open the post editor, not the Calendar item. Extra markets are the owner's call.
+- **Related PR numbers:** moks-cms #601, #609, #614, #618, #622, #627, and this PR
+- **Commit SHA:** #601 54c5a6eec7a4e9e60b7cf457f07344e547ea17ff; #614 680e8de8; #618
+  bfd210970085414aa67c6ddf579e6994b0705ca0; #622 8a257c70d23912a91430ba039f7ec4063291794a; #627
+  35a10e1741e02b7727ca162243242699dab82419
+- **Tests executed:** Per PR, locally: `tsc --noEmit` clean, eslint clean, check-doc-ids OK, targeted vitest (#618 80
+  passed, #622 42 passed, #627 68 passed, D-364 125 passed); seo-agent pytest for #618. CI ran the full suite.
+- **CI status:** #614, #618, #622 and #627: test shards 1 to 4, seo-agent, check, hygiene and website images all
+  passed on the merged head. #622 first failed `tests/mobile-overflow.test.ts` (table cells without a minimum width),
+  fixed before merge.
+- **Deployment status:** #601 rolled out 2026-12-16 01:51 UTC (migration 0102 applied). #618 rolled out 02:52 UTC
+  (migration 0106). #622 rolled out 03:12 UTC. #627's release was queued when this entry was written. Rollbacks:
+  `src/db/rollback/0102_seo_markets_outcomes.down.sql`, `src/db/rollback/0106_serp_owned_features.down.sql`; the
+  others are revert-only.
+- **Production verification:** Rollouts only. The live market is 2840/en (read-only settings check), so D-364 keeps
+  the live reports' data.
 - **Remaining risks:** Mobile ranks off until ticked. Suggested actions need 28 days of data before most rules fire.
+  SERP owned features fill in from the next weekly rank check. A market change now shows no keyword figures until
+  the jobs buy them for the new market.
 - **Owner decisions required:** Whether to tick Mobile rank tracking (doubles rank-check cost); whether to pay for
   competitor keyword gap and backlink data; whether to track extra markets.
 

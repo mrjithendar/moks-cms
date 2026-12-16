@@ -73,7 +73,7 @@ describe("validation claims", () => {
 
   it("gives each topic its evidence: sources, signals without history, keyword metrics, the Search Console check and existing titles", async () => {
     const [id] = await seed(1);
-    await db.execute(sql`insert into seo_keyword_metrics (query, location_code, language_code, search_volume, keyword_difficulty) values ('kubernetes', 2356, 'en', 5400, 40)`);
+    await db.execute(sql`insert into seo_keyword_metrics (query, location_code, language_code, search_volume, keyword_difficulty) values ('kubernetes', 2840, 'en', 5400, 40)`);
     await db.execute(sql`insert into seo_editorial_calendar (title, status, kind, brief, evidence) values ('An entry on the calendar', 'approved', 'editorial_idea', '{}'::jsonb, '[]'::jsonb)`);
     const r = await claim("run-a");
     const t = r.topics[0]!;

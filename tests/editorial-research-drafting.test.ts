@@ -250,6 +250,9 @@ describe("research briefs: persistence", () => {
   it("answers search questions from stored data only and says what is missing", async () => {
     const { id } = await itemWithDraft();
     await db.execute(sql`insert into seo_keyword_metrics (query, location_code, language_code, search_volume, keyword_difficulty, cpc, main_intent, fetched_at) values ('cert-manager renew', 2840, 'en', 320, 41, 1.2, 'informational', now())`);
+    // D-364: another market's figures and ranks are never read in place of the configured market's.
+    await db.execute(sql`insert into seo_keyword_metrics (query, location_code, language_code, search_volume, fetched_at) values ('cert-manager renew', 2356, 'en', 9999, now() + interval '1 hour')`);
+    await db.execute(sql`insert into seo_serp_ranks (query, checked_on, location_code, language_code, device, position) values ('cert-manager renew', current_date, 2356, 'en', 'desktop', 3)`);
     const r = await briefs.researchSearchCallback({ calendarId: id, keyword: "cert-manager renew" });
     expect(r.keywordMetrics).toEqual([expect.objectContaining({ query: "cert-manager renew", searchVolume: 320, keywordDifficulty: 41, source: "DataForSEO (stored)" })]);
     expect(r.serp).toBeNull();
