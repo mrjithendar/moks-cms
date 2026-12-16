@@ -45,7 +45,7 @@ Several agents share master, so migration and decision numbers are reserved per 
 | 24  | [KAN-173](https://jithendardharmapuri.atlassian.net/browse/KAN-173) | P2       | 14 (KAN-156)                             | KAN-159.                                                                                  | Deployed | KAN-173-content-roi | [#687](https://github.com/mrjithendar/moks-cms/pull/687) | a63893b | Green | 2026-12-16 09:50 UTC | Blocked: Results needs admin sign-in; MCP get_overview gives site totals only |
 | 25  | [KAN-176](https://jithendardharmapuri.atlassian.net/browse/KAN-176) | P2 | 11 (KAN-153) | KAN-161, KAN-164, KAN-179 for passing. | Merged | KAN-176-quality-regression-dataset | [#693](https://github.com/mrjithendar/moks-cms/pull/693) | c9f5ba7 | Green | No runtime change (tests and docs) | Not needed: runs in CI on every change |
 | 26  | [KAN-178](https://jithendardharmapuri.atlassian.net/browse/KAN-178) | P2       | 15 (KAN-157)                             | P0 tickets merged and deployed; KAN-162, KAN-165.                                         | To Do  |        |     |           |     |          |                     |
-| 27  | [KAN-181](https://jithendardharmapuri.atlassian.net/browse/KAN-181) | P2       | 15 (KAN-157)                             | All tickets.                                                                              | In Progress | claude/project-thread-pf59ng | Draft (report) |  | Running | Docs only | Not ready: see report |
+| 27  | [KAN-181](https://jithendardharmapuri.atlassian.net/browse/KAN-181) | P2       | 15 (KAN-157)                             | All tickets.                                                                              | In Progress | claude/project-thread-pf59ng | [#712](https://github.com/mrjithendar/moks-cms/pull/712) (v1) | e0a6a1b | Green on 6d07fe5 | Docs only | Not ready: see report |
 
 ## Files shared between tickets
 
@@ -178,6 +178,9 @@ Branch KAN-172-source-credibility. Decision D-379. No migration.
 
 Deployed (D-380, no migration). Merged as c05e5b9 (PR #703) at 12:11 UTC after KAN-172 (#700) and KAN-171 (#701),
 released by run 49793458845, rollout finished 12:21 UTC. Jira In Review. Production verification pending (owner, read only).
+
+Follow-up D11 (KAN-181 readiness refresh): a rewording with the same figures was judged contradicted (over-blocked).
+Fixed on branch KAN-175-paraphrase-numbers: such a conflict now needs review instead (contradiction-23 to 26).
 
 - Decision D-380, PR #703, branch KAN-175-conflicting-sources. No migration (conflicts live in `seo_editorial_research.conflicts`, JSON).
 - Final checks on 6ad739e: every CI check green (tests 1-4, seo-agent, e2e Calendar six widths, images, hygiene);
@@ -544,6 +547,11 @@ Decision D-396. No migration. Status: Implemented; delivery not verified in prod
   Alertmanager pod; confirm both emails. 5. Prometheus → Alerts lists the `moks-cms-*` groups. 6. Import
   `docs/engineering/master-ruleset.json` as a ruleset on master.
 - **Not run here.** Playwright (no browser in the sandbox); helm-based tests run in CI only.
+- **Reconciliation (independent review, section 4, read-only).** The generated rules are now 31: KAN-162 added
+  `EditorialEmergencyModeNotNormal`. `scripts/build-alerts.py --compare` against k8s-deployments master: 30 of 31
+  identical, that rule missing. Alertmanager config `amtool check-config` SUCCESS; routing 17 rules to the site, 14 to
+  `discard`. Required checks are not enforced on master (the only ruleset targets no branch). Remaining owner steps,
+  exact commands and the block to paste: `docs/engineering/monitoring-owner-actions.md`.
 
 ### KAN-167 (22) [Verify] Responsive browser testing and end-to-end editorial workflow testing on mobile and desktop
 
@@ -605,6 +613,11 @@ Decision D-397. No migration.
   the repository but unscheduled in review; 2 topics published twice (the only orphans); 6 groups of overlapping
   drafts; 7 items past their slot. Open question for engineering: the 35 Git items in review show pipeline state
   `calendar_created`.
+- Second pass, 2026-12-16 about 12:55 UTC, read only (independent review 2, section 3): root cause, owner action and
+  article ids for each finding in the report's "Second pass" section and Jira comment 10302. No code change needed
+  for F1, F2, F3 or F5. F4 showed the overdue flag compared dates only, so slots that passed earlier the same day were
+  not flagged: `pastPlannedSlot()` in `src/lib/seo-intel/calendar.ts` now compares the planned time too (an item
+  with no time is overdue from the next day, as before). Regression test in `tests/seo-intel-cms.test.ts`.
 
 ### KAN-173 (24) Measure content ROI, organic search performance, content decay, conversions and cost per organic click
 
@@ -641,10 +654,14 @@ Not started.
 
 ### KAN-181 (27) Measurable enterprise readiness acceptance criteria and final evidence-based readiness report
 
-In Progress. Report: [enterprise-readiness-report.md](enterprise-readiness-report.md) (D-402), version 1 checked on
-master `28850bf`. Verdict: not ready. Final acceptance criteria A1 to A9 (review section 7) and B1 to B14 (this
-ticket's targets) each carry a metric, evidence and state; `tests/enterprise-readiness-report.test.ts` refuses a Pass
-without linked evidence and a ready verdict while any of A1 to A9 is open. Pass today: A4 (browser tests at six
-widths), B10, B14. Fail: A1, A2 (review cases 1 to 3 still supported with high confidence, D1), B1, B5. The rest wait
-on open PRs, a production run or the owner (section 5 of the report has the exact steps). This ticket stays out of
-Done while any of A1 to A9 is not Pass. The report is refreshed as other tickets land.
+In Progress. Report: [enterprise-readiness-report.md](enterprise-readiness-report.md) (D-402). Version 1 merged as
+e0a6a1b (#712, every check green on 6d07fe5). Version 3 checked on master `f53450e` (2026-12-16 13:10 UTC), with a
+release verification table: every epic merge up to `f53450e` is deployed (KAN-164 and KAN-167 part 2 included).
+Verdict: not ready. Final acceptance criteria A1 to A9 (review section 7) and B1 to B14 (this ticket's targets) each
+carry a metric, evidence and state; `tests/enterprise-readiness-report.test.ts` refuses a Pass without linked evidence
+and a ready verdict while any of A1 to A9 is open. Pass: A4, B10, B14. Fail: A1, A2, B1, B5, because the second
+review's four factual cases (another entity, an old value, another role, another metric) are accepted as supported in
+both checkers (D12). Open or Blocked: production checks that wait on the paused automation, and
+the owner's steps (real-archive restore, alert delivery, ruleset, reconciliation decisions, 20-draft evaluation,
+72-hour observation), with exact steps in section 5 of the report. This ticket stays out of Done while any of A1 to
+A9 is not Pass.

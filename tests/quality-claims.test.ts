@@ -590,6 +590,32 @@ describe("quantities with units (KAN-164)", () => {
       ];
       for (const [claim, evidence] of cases) expect([claim, judged(claim, evidence).verdict]).toEqual([claim, "supported"]);
     });
+
+    it("KAN-175: a rewording that keeps the same numbers is not a contradiction; another number still is", () => {
+      const claim = "Rotating every 90 days, with renewal at 60 days, leaves 30 days to notice a failure.";
+      // "90-day" and "30-day" are read as quantities, so the same figures support
+      expect(quantities.quantitiesOf("a 90-day lifetime and a 512-MiB limit").map((q) => q.raw)).toEqual(["90-day", "512-MiB"]);
+      expect(judged(claim, "Renewing 60 days into a 90-day lifetime leaves a 30-day window to notice a failure.")).toMatchObject({ verdict: "supported", blocking: false });
+      // the same number in another form ("on day 60", "the 60th day") needs a person, never a contradiction
+      for (const evidence of ["Certificates rotate every 90 days, with renewal on day 60, which leaves 30 days to notice a failure.", "Certificates rotate every 90 days and renew at the 60th day, which leaves 30 days to notice a failure."]) {
+        const c = judged(claim, evidence);
+        expect([evidence, c.verdict, c.method, c.blocking]).toEqual([evidence, "needs_review", "quantity_context", true]);
+        expect(c.reason).toContain("figures in another arrangement or form");
+      }
+      expect(quantities.unreadFigure(quantities.quantitiesOf("renewal at 60 days")[0]!, "renewal on day 60")).toBe(true);
+      expect(quantities.unreadFigure(quantities.quantitiesOf("renewal at 60 days")[0]!, "renewal on day 45")).toBe(false);
+      // a figure attached to another part of the sentence ("a 90-day certificate ... renewal at 60 days") is no contradiction
+      expect(judged(claim, "Rotating a 90-day certificate with renewal at 60 days leaves a 30-day window to notice a failure.").verdict).not.toBe("contradicted");
+      // real contradictions keep their verdict
+      for (const [evidence, other] of [
+        ["Renewing 60 days into a 90-day lifetime leaves a 20-day window to notice a failure.", "20-day"],
+        ["Certificates rotate every 90 days, with renewal at 45 days, which leaves 45 days to notice a failure.", "45 days"],
+      ]) {
+        const c = judged(claim, evidence!);
+        expect([evidence, c.verdict, c.method, c.blocking]).toEqual([evidence, "contradicted", "quantity_compare", true]);
+        expect(c.reason).toContain(`states ${other}`);
+      }
+    });
   });
 
   it("judges an article with mixed quantities claim by claim, and counts claims by kind", () => {
