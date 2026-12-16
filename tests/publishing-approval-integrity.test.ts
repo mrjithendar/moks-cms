@@ -158,6 +158,22 @@ describe("one approval function for every path (KAN-184)", () => {
 // --- Critical blockers on every publish path -------------------------------------------------------------------------
 
 describe("a critical blocker is refused on every path (KAN-184)", () => {
+  it("a claim the evidence contradicts (KAN-161) is a critical blocker, in a person's article too, and refuses approval", async () => {
+    const claims = await import("@/lib/editorial/quality/claims");
+    const checks = await import("@/lib/editorial/quality/checks");
+    const evidence = [{ kind: "excerpt" as const, ref: "evidence:1", text: "The database increases memory consumption by 30%.", url: "https://example.org/a", version: null, stale: false, versionMismatch: false, retrievedAt: null }];
+    const [claim] = claims.evaluateClaims("The database reduces memory consumption by 30%.", { aiDrafted: false, evidence, unverified: [], reviews: {} });
+    expect(claim).toMatchObject({ verdict: "contradicted", confidence: "high", blocking: true });
+    // What the claim_evidence check stores when a claim blocks (checks.evidenceChecks): failed, and critical (D-355).
+    const stored = [{ checkId: "claim_evidence", status: "failed" as const, explanation: `1 claim of 1 without evidence or a person's acceptance`, evidence: { aiDrafted: false, material: 1, verdicts: { contradicted: 1 } } }];
+    const found = checks.criticalBlockers(stored);
+    expect(found.map((f) => [f.checkId, f.status])).toEqual([["claim_evidence", "failed"]]);
+    const { id } = await readyItem();
+    eligibility.gates.critical = async () => found;
+    await expect(publication.approvePublication(id, ADMIN)).rejects.toMatchObject({ status: 409, code: "quality" });
+    expect((await approvalOf(id)).approved_at).toBeNull();
+  });
+
   it("Calendar Approve and the quality review's Approve", async () => {
     const { id } = await readyItem();
     blockEverything();

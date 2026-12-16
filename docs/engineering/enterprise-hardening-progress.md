@@ -149,8 +149,9 @@ Not started.
 - **Tests.** `tests/publishing-approval-integrity.test.ts`: 20, of which 13 fail on master. A critical blocker is
   refused on Calendar Approve, quality Approve, admin save (publish and schedule), API key save, the publish tick and
   a Git push with and without publish rights. Full suite 3514 passed locally; typecheck, lint, docs check and build pass.
-- **Not done here.** The contradicted-claim blocker waits for KAN-161 (no change needed here once it lands in
-  `approvalBlockers`). G-DUP-3 stays open. Rollback to a published version skips the blocker check by design
+- **Contradicted claims.** KAN-161 merged: a contradicted claim fails `claim_evidence`, a critical blocker, so every
+  path above refuses it; a test shows the chain.
+- **Not done here.** G-DUP-3 stays open. Rollback to a published version skips the blocker check by design
   (`blockersChecked: false`).
 - **Rollback.** Revert, then run `src/db/rollback/0110_publication_audit_strict.down.sql`.
 

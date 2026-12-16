@@ -11,4 +11,5 @@
   `src/lib/audit.ts`: severities for `editorial.pause`, `editorial.resume`, `editorial.settings.update`.
 - `src/lib/metrics.ts`: `moks_editorial_publication_refused_total{path, reason}`.
 - Tests: `tests/publishing-approval-integrity.test.ts` (20; 13 fail on master).
-- Not done here: the contradicted-claim blocker waits for KAN-161; G-DUP-3 stays open.
+- A claim the evidence contradicts (KAN-161, merged) fails `claim_evidence`, a critical blocker, so every path refuses it; a test shows the chain.
+- Not done here: G-DUP-3 stays open.

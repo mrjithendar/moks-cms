@@ -37,9 +37,10 @@
 - **Deliberate exemption.** A rollback (`rollbackToVersion`) restores, exactly, a version that was published before;
   it does not read the critical blockers again, so a rollback stays possible while a check fails on the current
   text. Its record says `blockersChecked: false`.
-- **Not done here.** The contradicted-claim blocker depends on KAN-161 (semantic contradiction detection); once it
-  merges, a contradicted claim is a critical blocker through `approvalBlockers`, and every path above refuses it with
-  no change here. The two publication systems (G-DUP-3, backlog row 25: optimization drafts check only their
+- **Contradicted claims.** KAN-161 (D-376, merged) marks a claim the evidence contradicts as blocking, so the
+  `claim_evidence` check fails, which is a critical blocker through `approvalBlockers`; every path above refuses it
+  with no further change (tested in `tests/publishing-approval-integrity.test.ts`).
+- **Not done here.** The two publication systems (G-DUP-3, backlog row 25: optimization drafts check only their
   changes' error flags) stay as they are. `notePublicationAudit` stays best effort for records written after the act
   it describes (cancel, reject, verification), where refusing would undo nothing.
 - **Rollback.** Revert the code and run `src/db/rollback/0110_publication_audit_strict.down.sql` (restores the 0107
