@@ -139,6 +139,13 @@ export type EvidenceItem = {
   credibility?: number | null;
 };
 
+/**
+ * KAN-175 (D-380): a point two sources the research read state differently (the opposite meaning, another value or
+ * another version), as the research run's evidence check recorded it: the research claim, what differs and each side's
+ * excerpt with its source.
+ */
+export type SourceConflict = { claim: string; kind: string; sides: { text: string; url: string | null }[]; note: string };
+
 export type EvaluatedClaim = {
   key: string;
   position: number;

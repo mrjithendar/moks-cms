@@ -94,5 +94,7 @@ def test_a_contradiction_outranks_a_supporting_source() -> None:
     r.add(other, "The database reduces memory consumption by 30%.", via="docs")
     claims = [ClaimInput(1, "The database reduces memory consumption by 30%.", [(other, ""), (DOCS, "")])]
     ev = assess(claims, r, official_hosts={"docs.example.com"})
-    assert ev["claims"][0]["support"] == CONTRADICTED  # a person decides which source is right
+    # KAN-175 (D-380): two sources that disagree make the claim conflicting_sources, never verified; a person decides.
+    assert ev["claims"][0]["support"] == "conflicting_sources" and ev["claims"][0]["supportingUrls"] == []
+    assert ev["conflicts"][0]["kind"] == "direction"
     assert sorted(rec["status"] for rec in ev["records"]) == [CONTRADICTED, "supported"]

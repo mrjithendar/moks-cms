@@ -90,7 +90,21 @@ export type ResearchDetails = {
   assessedAt?: string | null;
 };
 export type ResearchFinding = { statement: string; sourceIds: string[]; confidence: number | null };
-export type ResearchConflict = { topic: string; positions: { claim: string; sourceIds: string[] }[]; note: string };
+/**
+ * A point the sources disagree on. KAN-175 (D-380): origin "deterministic" when the research run's evidence check found
+ * two retrieved sources stating it differently (kind: the polarity kind, "quantity" or "version"; claimId and
+ * evidenceIds point at the brief's claim and evidence records); "model_reported" when only the researcher model said so,
+ * which never resolves anything. Older briefs carry no origin.
+ */
+export type ResearchConflict = {
+  topic: string;
+  positions: { claim: string; sourceIds: string[] }[];
+  note: string;
+  origin?: "deterministic" | "model_reported";
+  kind?: string;
+  claimId?: string;
+  evidenceIds?: string[];
+};
 export type ResearchLink = { path: string; title: string; anchor: string; reason: string };
 
 export type ResearchBrief = {
@@ -182,7 +196,21 @@ export const saveResearchSchema = z.object({
     )
     .max(60)
     .default([]),
-  conflicts: z.array(z.object({ topic: text(300), positions: z.array(z.object({ claim: text(600), sourceIds: ids })).max(6).default([]), note: text(500).default("") })).max(20).default([]),
+  conflicts: z
+    .array(
+      z.object({
+        topic: text(300),
+        positions: z.array(z.object({ claim: text(600), sourceIds: ids })).max(6).default([]),
+        note: text(500).default(""),
+        // KAN-175 (D-380): absent from older callers.
+        origin: z.enum(["deterministic", "model_reported"]).optional(),
+        kind: z.string().max(40).optional(),
+        claimId: z.string().max(40).optional(),
+        evidenceIds: z.array(z.string().max(40)).max(6).optional(),
+      }),
+    )
+    .max(20)
+    .default([]),
   gaps: z.array(text(500)).max(30).default([]),
   outline: z.array(text(200)).max(30).default([]),
   internalLinks: z.array(z.object({ path: z.string().max(300), title: text(300).default(""), anchor: text(120).default(""), reason: text(300).default("") })).max(20).default([]),

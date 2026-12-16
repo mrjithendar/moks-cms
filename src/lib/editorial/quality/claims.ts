@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { scopeConflict } from "../author-scope";
 import { normalizePolarity, polarityContradiction, polarityReason, type PolarityConflict } from "./polarity";
 import { matchQuantities, quantitiesOf, quantityClaim, stripQuantities, type Quantity } from "./quantities";
-import type { ClaimConfidence, ClaimDecision, ClaimKind, ClaimVerdict, EvaluatedClaim, EvidenceItem } from "./types";
+import type { ClaimConfidence, ClaimDecision, ClaimKind, ClaimVerdict, EvaluatedClaim, EvidenceItem, SourceConflict } from "./types";
 
 /**
  * Claim-to-evidence (Phase 11, D-355): every material factual claim of an article, matched against the evidence on
@@ -29,6 +29,10 @@ import type { ClaimConfidence, ClaimDecision, ClaimKind, ClaimVerdict, Evaluated
  *    points" and "30 MB" never by "30 seconds". Evidence that states the same thing with another value in the same
  *    dimension ("16 GB" for "8 GB", "30 days" for "7 days", "port 8443" for "port 443") contradicts it; GB against GiB
  *    is left to a person.
+ *
+ * 5. Before any of that, a claim that states a point the research's sources disagree on (KAN-175, D-380: the research run
+ *    found two retrieved sources stating it differently) needs review: whichever side the article takes, a person
+ *    decides which source is right. In a crew draft it blocks approval until a person accepts it.
  *
  * Verdicts: supported, contradicted (the evidence states the same thing with other figures, or with the opposite
  * meaning), unsupported (nothing on
@@ -211,6 +215,8 @@ export type ClaimContext = {
   evidence: EvidenceItem[];
   /** Research claims marked not verified: a sentence that states one of them is unsupported. */
   unverified: string[];
+  /** KAN-175: points two sources the research read state differently; a sentence stating either side needs review. */
+  sourceConflicts?: SourceConflict[];
   /** A person's decision on a claim (by claim key), kept across runs. */
   reviews: Record<string, { decision: ClaimDecision; by: string; at: string; note: string | null }>;
   /**
@@ -307,8 +313,49 @@ const STRENGTH: Record<EvidenceItem["kind"], number> = { lab: 4, excerpt: 3, res
 
 type Verdict = { verdict: ClaimVerdict; confidence: ClaimConfidence; method: string; evidence: Match | null; reason: string; applicableVersion: string | null; excerpt?: string };
 
+/** Share of the words of `a` that `b` states. */
+function share(a: string, b: string): number {
+  const aw = topicWords(a);
+  if (!aw.size) return 0;
+  const bw = topicWords(b);
+  let n = 0;
+  for (const w of aw) if (bw.has(w)) n++;
+  return n / aw.size;
+}
+
+const CONFLICT_MATCH = 0.6;
+
+/**
+ * KAN-175: the conflict a claim takes a side in: it states the research claim the sources disagree on, or one side's
+ * excerpt (most of the words either way).
+ */
+function sourceConflictOf(claim: string, conflicts: SourceConflict[]): SourceConflict | null {
+  for (const sc of conflicts) {
+    const texts = [sc.claim, ...sc.sides.map((s) => s.text)].filter(Boolean);
+    if (texts.some((t) => share(claim, t) >= CONFLICT_MATCH || share(t, claim) >= CONFLICT_MATCH)) return sc;
+  }
+  return null;
+}
+
+const sideWords = (s: SourceConflict["sides"][number]) => `${s.url ?? "a source"} says “${s.text.length > 200 ? `${s.text.slice(0, 199)}…` : s.text}”`;
+
 function judge(c: ExtractedClaim, ctx: ClaimContext): Verdict {
   if (c.opinion) return { verdict: "opinion", confidence: "high", method: "opinion_marker", evidence: null, reason: "Framed as the writer's opinion.", applicableVersion: null };
+  // KAN-175: the sources the research read disagree on this point; neither side is evidence until a person decides.
+  const disputed = sourceConflictOf(c.text, ctx.sourceConflicts ?? []);
+  if (disputed) {
+    const [a, b] = disputed.sides;
+    const item: EvidenceItem = { kind: "excerpt", ref: `conflict:${claimKeyOf(disputed.claim || a!.text)}`, text: a!.text, url: a!.url, version: null, stale: false, versionMismatch: false, retrievedAt: null };
+    return {
+      verdict: "needs_review",
+      confidence: "medium",
+      method: "conflicting_sources",
+      evidence: match(c.text, item),
+      reason: `The research sources disagree on this: ${sideWords(a!)}; ${sideWords(b!)}. A person decides which is right.`,
+      applicableVersion: null,
+      excerpt: `${a!.text} | ${b!.text}`,
+    };
+  }
   const hasNumbers = numbersOf(c.text).size > 0;
   const firstHand = c.kinds.includes("first_hand");
   const pool = firstHand && ctx.aiDrafted ? ctx.evidence.filter((e) => e.kind === "lab" || e.kind === "author_notes") : ctx.evidence;

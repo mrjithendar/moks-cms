@@ -257,6 +257,53 @@ describe("verdicts (deterministic: evidence text, never a model's word)", () => 
   });
 });
 
+describe("conflicting research sources (KAN-175, D-380)", () => {
+  const K8S = "https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/";
+  const BLOG = "https://blog.example.org/pod-shutdown";
+  const research = (origin: string) => ({
+    claims: [{ id: "c1", claim: "The default termination grace period is 30 seconds.", sourceIds: ["s1"], support: "conflicting_sources", verified: false }],
+    sources: [{ id: "s1", url: K8S }, { id: "s2", url: BLOG }],
+    conflicts: [{ topic: "The default termination grace period is 30 seconds.", origin, kind: "quantity", positions: [{ claim: "The default termination grace period is 30 seconds.", sourceIds: ["s1"] }, { claim: "Kubernetes gives every pod a default termination grace period of 60 seconds.", sourceIds: ["s2"] }], note: "The sources disagree (30 s against 60 s)." }],
+    details: { evidence: [] },
+  });
+  const conflictsOf = (origin: string) => evidenceOf({ research: research(origin), document: null, brief: null }).sourceConflicts;
+
+  it("reads only the conflicts the evidence check found, with each side's source", () => {
+    expect(conflictsOf("deterministic")).toEqual([{ claim: "The default termination grace period is 30 seconds.", kind: "quantity", sides: [{ text: "The default termination grace period is 30 seconds.", url: K8S }, { text: "Kubernetes gives every pod a default termination grace period of 60 seconds.", url: BLOG }], note: "The sources disagree (30 s against 60 s)." }]);
+    expect(conflictsOf("model_reported")).toEqual([]); // a model's report is never evidence either way
+    expect(conflictsOf(undefined as never)).toEqual([]); // briefs saved before KAN-175
+  });
+
+  it("holds an AI draft that states either side until a person decides, and names both sources", () => {
+    for (const body of ["The default termination grace period is 30 seconds.", "Kubernetes gives every pod a default termination grace period of 60 seconds."]) {
+      const v = one(body, ctx({ sourceConflicts: conflictsOf("deterministic"), evidence: [ev({ text: "The default termination grace period is 30 seconds.", url: K8S })] }));
+      expect(v).toMatchObject({ verdict: "needs_review", method: "conflicting_sources", blocking: true });
+      expect(v.reason).toContain(K8S);
+      expect(v.reason).toContain(BLOG);
+    }
+  });
+
+  it("does not block a person's own article, and a person's acceptance unblocks an AI draft", () => {
+    const body = "The default termination grace period is 30 seconds.";
+    const c = { sourceConflicts: conflictsOf("deterministic") };
+    expect(one(body, ctx({ ...c, aiDrafted: false })).blocking).toBe(false);
+    const key = claims.claimKeyOf(body);
+    expect(one(body, ctx({ ...c, reviews: { [key]: { decision: "accepted", by: "a@example.com", at: "2027-06-15T00:00:00Z", note: "Docs win" } } })).blocking).toBe(false);
+  });
+
+  it("leaves an unrelated claim to the usual checks, and a model-reported conflict resolves nothing", () => {
+    const other = one("Kubernetes 1.30 deprecates the flowcontrol v1beta3 API.", ctx({ sourceConflicts: conflictsOf("deterministic") }));
+    expect(other.method).not.toBe("conflicting_sources");
+    const reported = one("The default termination grace period is 30 seconds.", ctx({ sourceConflicts: conflictsOf("model_reported"), evidence: [ev({ text: "The default termination grace period is 30 seconds.", url: K8S })] }));
+    expect(reported.method).not.toBe("conflicting_sources");
+  });
+
+  it("reads a version mismatch the research stored as a note (not a boolean) as a mismatch", () => {
+    const got = evidenceOf({ research: { claims: [], sources: [], details: { evidence: [{ id: "e1", status: "partial", excerpt: "Terraform stores state in terraform.tfstate.", url: "https://developer.hashicorp.com/terraform/language/v1.5.x/state", versionMismatch: "the claim names 1.9, the page documents 1.5" }] } }, document: null, brief: null });
+    expect(got.evidence.map((e) => e.versionMismatch)).toEqual([true]);
+  });
+});
+
 // --- checks -----------------------------------------------------------------------------------------------------------
 
 /** Minimal facts for the evidence checks: each test sets what it needs. */

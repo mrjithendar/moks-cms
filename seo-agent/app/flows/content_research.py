@@ -46,6 +46,7 @@ from ..lab_research import call_lab_research, lab_research_on, research_cost
 from ..logs import RUN_ONLY
 from ..narrate import count
 from ..research_evidence import (
+    CONFLICTING,
     RETRIEVAL_SINK,
     SUPPORTED,
     TIER_RANK,
@@ -372,6 +373,7 @@ def brief_body(
     conflicts: list[dict[str, Any]] = []
     ev = evidence or {}
     assessed = {int(c["index"]): c for c in ev.get("claims") or []}
+    disagree = {int(d["claimIndex"]): str(d.get("detail") or "") for d in reversed(ev.get("conflicts") or []) if d.get("claimIndex")}
     records = {str(r["id"]): r for r in ev.get("records") or []}
     if out is not None:
         for src in out.sources:
@@ -408,15 +410,37 @@ def brief_body(
                     "support": support,
                     "evidenceIds": evidence_ids[:10],
                     "confidence": f.confidence,
-                    "note": _support_note(support, [records[e] for e in evidence_ids if e in records]),
+                    "note": _support_note(support, [records[e] for e in evidence_ids if e in records], disagree.get(i, "")),
                 }
             )
         for g in out.findings:
             if g.statement.strip():
                 findings.append({"statement": _str(g.statement, 1000), "sourceIds": [x for x in (source_id(u) for u in g.source_urls) if x], "confidence": g.confidence})
+        # KAN-175: the conflicts the evidence check found between sources first (the writer must resolve them), then the
+        # researcher's own, marked model_reported: a model's word is never a resolution.
+        for d in ev.get("conflicts") or []:
+            sides = [x for x in d.get("sides") or [] if isinstance(x, dict)]
+            conflicts.append(
+                {
+                    "topic": _str(out.facts[int(d["claimIndex"]) - 1].claim if 0 < int(d.get("claimIndex") or 0) <= len(out.facts) else d.get("detail"), 300),
+                    "positions": [{"claim": _str(x.get("excerpt"), 600), "sourceIds": [y for y in [source_id(str(x.get("url") or ""))] if y]} for x in sides][:6],
+                    "note": _str(d.get("reason"), 500),
+                    "origin": "deterministic",
+                    "kind": _str(d.get("kind"), 40),
+                    "claimId": f"c{d.get('claimIndex')}",
+                    "evidenceIds": [str(x.get("evidenceId")) for x in sides if x.get("evidenceId")][:6],
+                }
+            )
         for c in out.conflicts:
             if c.topic.strip() or c.positions:
-                conflicts.append({"topic": _str(c.topic, 300), "positions": [{"claim": _str(p.claim, 600), "sourceIds": [x for x in [source_id(p.source_url)] if x]} for p in c.positions][:6], "note": _str(c.note, 500)})
+                conflicts.append(
+                    {
+                        "topic": _str(c.topic, 300),
+                        "positions": [{"claim": _str(p.claim, 600), "sourceIds": [x for x in [source_id(p.source_url)] if x]} for p in c.positions][:6],
+                        "note": _str(c.note, 500),
+                        "origin": "model_reported",
+                    }
+                )
     verified = sum(1 for c in claims if c["verified"])
     sources = enrich_sources(list(by_url.values()), ev)
     if error:
@@ -475,6 +499,7 @@ def brief_body(
 SUPPORT_NOTES = {
     "supported": "",
     "contradicted": "A source this run read states the opposite: not verified.",
+    "conflicting_sources": "Two sources this run read state this differently: not verified until a person decides which is right.",
     "partial": "The source's text shares part of this claim but not all of it (or not its numbers): not verified.",
     "unsupported": "The text of the cited source does not say this: not verified.",
     "not_retrieved": "The cited source was never read in this run (a URL alone is not evidence): not verified.",
@@ -483,10 +508,14 @@ SUPPORT_NOTES = {
 EVIDENCE_RECORDS_MAX = 200
 
 
-def _support_note(support: str, records: list[dict[str, Any]]) -> str:
-    """The claim's note: why it is not verified, with the source's words when a source contradicts it (KAN-161)."""
+def _support_note(support: str, records: list[dict[str, Any]], disagreement: str = "") -> str:
+    """The claim's note: why it is not verified, with the source's words when a source contradicts it (KAN-161) or what
+    differs between two sources (KAN-175)."""
     note = SUPPORT_NOTES.get(support, "")
-    reason = next((str(r["conflict"].get("reason") or "") for r in records if r.get("status") == "contradicted" and isinstance(r.get("conflict"), dict)), "")
+    if support == CONFLICTING:
+        reason = f"They differ: {disagreement}." if disagreement else ""
+    else:
+        reason = next((str(r["conflict"].get("reason") or "") for r in records if r.get("status") == "contradicted" and isinstance(r.get("conflict"), dict)), "")
     return f"{note} {reason}".strip()[:500] if reason else note
 
 
@@ -747,7 +776,8 @@ class ContentResearchFlow(SeoFlow[ContentResearchState]):
                             "staleSources",
                             "versionMismatches",
                         )
-                    },
+                    }
+                    | {"sourceConflicts": es.get("sourceConflicts", 0)},
                     "credibility": es.get("credibility") or {},
                 }
             )
@@ -755,6 +785,7 @@ class ContentResearchFlow(SeoFlow[ContentResearchState]):
                 logging.INFO if es["supported"] else logging.WARNING,
                 f"Evidence check: {es['supported']} of {count(es['claims'], 'fact')} supported by the text of a source this run read"
                 + (f", {es['contradicted']} contradicted by a source" if es["contradicted"] else "")
+                + (f", {es.get('conflicting_sources', 0)} where the sources disagree" if es.get("conflicting_sources") else "")
                 + (f", {es['partial']} partly" if es["partial"] else "")
                 + (f", {es['unsupported']} not said by the source cited" if es["unsupported"] else "")
                 + (f", {es['not_retrieved']} cited to a source never read" if es["not_retrieved"] else "")
@@ -764,7 +795,7 @@ class ContentResearchFlow(SeoFlow[ContentResearchState]):
                 + credibility_line(es.get("credibility") or {}),
                 extra={
                     "event": "research_evidence",
-                    **{k: es[k] for k in ("supported", "contradicted", "partial", "unsupported", "not_retrieved", "no_source")},
+                    **{k: es.get(k, 0) for k in ("supported", "contradicted", "conflicting_sources", "partial", "unsupported", "not_retrieved", "no_source", "sourceConflicts")},
                     "credibility": es.get("credibility") or {},
                 },
             )

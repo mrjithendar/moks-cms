@@ -12,7 +12,9 @@ converted them), this site's articles, registry answers and the knowledge-base p
   bound, order or truth ("does not support", "increases" for "reduces"; KAN-161, polarity_contradiction);
 - partial: the text shares part of the claim but not enough (or misses a number or version the claim states);
 - unsupported: the source was retrieved and does not say it;
-- not_retrieved: the run never read that source's text (a URL it was only given, or a search result).
+- not_retrieved: the run never read that source's text (a URL it was only given, or a search result);
+- conflicting_sources: two sources the run read state the claim differently (KAN-175, `source_conflicts`): one with
+  the opposite meaning, another value of the same quantity, or another version. A person decides which is right.
 
 Only a supported claim is verified. Everything here is deterministic: no model call decides what counts as evidence.
 
@@ -33,7 +35,7 @@ from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlsplit
 
-from .quantities import match_quantities, quantities_of, strip_quantities
+from .quantities import compare_quantities, match_quantities, quantities_of, strip_quantities
 
 # --- retrieval ledger ---------------------------------------------------------------------------------------------------
 
@@ -406,7 +408,8 @@ def _densest(claim: str, passage: str) -> str:
 
 
 SUPPORTED, CONTRADICTED, PARTIAL, UNSUPPORTED, NOT_RETRIEVED, NO_SOURCE = "supported", "contradicted", "partial", "unsupported", "not_retrieved", "no_source"
-SUPPORT_STATUSES = (SUPPORTED, CONTRADICTED, PARTIAL, UNSUPPORTED, NOT_RETRIEVED, NO_SOURCE)
+CONFLICTING = "conflicting_sources"  # KAN-175: two retrieved sources disagree about the claim
+SUPPORT_STATUSES = (SUPPORTED, CONTRADICTED, CONFLICTING, PARTIAL, UNSUPPORTED, NOT_RETRIEVED, NO_SOURCE)
 QUOTE_OVERLAP = 0.25  # a found quote must share this much of the claim's words to back it (else it is about something else)
 MATCH_SUPPORTED = 0.75  # a passage found by the claim's own words (all of them for a claim of four words or fewer)
 MATCH_PARTIAL = 0.5
@@ -542,11 +545,24 @@ def _major_minor(v: str) -> str:
     return ".".join(v.split(".")[:2])
 
 
+_MAJOR = re.compile(r"\bv(\d+)\b(?!\.\d)|\bversion\s+(\d+)\b(?!\.\d)", re.I)
+
+
+def major_versions(text: str) -> set[str]:
+    """The bare major versions a text names ("v2", "version 3"; KAN-175): a dotted version is read by `numbers`."""
+    return {m.group(1) or m.group(2) for m in _MAJOR.finditer(text or "")}
+
+
 def version_mismatch(claim: str, version: str) -> str:
     """A claim that names a version other than the one its source documents, e.g. a claim about Python 3.12 cited to the
-    3.9 documentation. Only versions with a dot are compared (a bare number is too often something else)."""
+    3.9 documentation, or (KAN-175) about the v2 API cited to the v1 reference. Versions with a dot are compared by
+    major.minor; a bare number only when written as a version ("v2", "version 2"), since a bare number is too often
+    something else."""
     if not version:
         return ""
+    majors = major_versions(claim)
+    if majors and version.split(".", 1)[0] not in majors:
+        return f"the claim names version {', '.join(sorted(majors)[:3])}; the source documents {version}"
     stated = {n for n in numbers(strip_quantities(claim)) if "." in n}  # "1.5 GiB" is a size, not a version (KAN-164)
     if not stated:
         return ""
@@ -693,6 +709,155 @@ def credibility_summary(scores: list[int], minimum: int) -> dict[str, Any]:
     }
 
 
+# --- conflicting sources (KAN-175, D-380) ------------------------------------------------------------------------------
+# Whether two sources disagree is decided here, not by the researcher model: for each claim, the excerpts the run
+# retrieved from different sources are compared pairwise for the opposite meaning (KAN-161's polarity rules), another
+# value of the same quantity (KAN-164's quantities) and another version. The model's own "conflicts" are kept in the
+# brief, marked model_reported, and never count as a resolution.
+
+MAX_CONFLICT_EXCERPTS = 5  # excerpts compared per claim (at most 10 pairs)
+CONFLICT_OVERLAP = 0.5  # share of the claim's topic words a passage must carry to be about the claim
+
+
+@dataclass
+class ConflictSide:
+    id: str  # the evidence record (e1, e2, …)
+    url: str
+    excerpt: str  # the sentence of the record's excerpt that is about the claim
+    version: str = ""
+
+
+@dataclass
+class SourceConflict:
+    kind: str  # negation | direction | state | bound | order | truth | quantity | version
+    a: ConflictSide
+    b: ConflictSide
+    detail: str  # what differs, in words ("30 seconds" vs "60 seconds")
+
+    def reason(self) -> str:
+        return f"The sources disagree ({self.detail}): {self.a.url} says “{self.a.excerpt[:200]}”; {self.b.url} says “{self.b.excerpt[:200]}”."
+
+    def as_json(self) -> dict[str, Any]:
+        side = lambda s: {"evidenceId": s.id, "url": s.url, "excerpt": s.excerpt[:600], "version": s.version}  # noqa: E731
+        return {"kind": self.kind, "detail": self.detail[:300], "sides": [side(self.a), side(self.b)], "reason": self.reason()[:1000]}
+
+
+def _about(claim: str, text: str) -> str:
+    """The sentence of an excerpt that is about the claim (most of its topic words), or "" when none is."""
+    want = topic_words(claim)
+    if not want:
+        return ""
+    best, share = "", 0.0
+    for s in _sentences(text):
+        got = len(want & topic_words(s)) / len(want)
+        if got > share:
+            best, share = s.strip(), got
+    return best if share >= CONFLICT_OVERLAP else ""
+
+
+def _quantity_difference(a: str, b: str) -> str:
+    """Another value of the same quantity in two passages ("30 seconds" against "60 seconds"), when neither states the
+    other's value; "" when they agree or state no comparable quantity. GB against GiB is left alone (ambiguous)."""
+    qa, qb = quantities_of(a), quantities_of(b)
+    for x in qa:
+        same = [y for y in qb if compare_quantities(x, y) != "incomparable"]
+        if not same:
+            continue
+        results = {compare_quantities(x, y) for y in same}
+        if "equal" in results or "ambiguous" in results:
+            continue
+        if any(compare_quantities(y, z) == "equal" for y in same for z in qa):
+            continue  # b states a's other value too: a list, not a disagreement
+        return f"{x.raw} against {same[0].raw}"
+    return ""
+
+
+def _dotted(text: str) -> set[str]:
+    return {n for n in numbers(strip_quantities(text)) if "." in n}
+
+
+def _version_difference(a: str, b: str) -> str:
+    """Two passages about the same thing naming other versions ("added in 3.11" against "added in 3.12")."""
+    da, db = _dotted(a), _dotted(b)
+    if da and db and not (da & db) and not ({_major_minor(x) for x in da} & {_major_minor(x) for x in db}):
+        return f"{', '.join(sorted(da)[:2])} against {', '.join(sorted(db)[:2])}"
+    return ""
+
+
+SAME_STATEMENT = 0.6  # topic words two passages share (of the smaller set) to be one statement with other numbers
+
+
+def _number_difference(a: str, b: str) -> str:
+    """One statement with other plain numbers ("at most 100 items" against "at most 500 items"): the two passages carry
+    the same words, and the numbers neither shares (two digits or more, as `numbers` reads them) differ."""
+    wa, wb = topic_words(a), topic_words(b)
+    if not wa or not wb or len(wa & wb) / min(len(wa), len(wb)) < SAME_STATEMENT:
+        return ""
+    na = {n for n in numbers(strip_quantities(a)) if "." not in n}
+    nb = {n for n in numbers(strip_quantities(b)) if "." not in n}
+    if na and nb and not (na & nb):
+        return f"{', '.join(sorted(na)[:2])} against {', '.join(sorted(nb)[:2])}"
+    return ""
+
+
+def source_conflict(claim: str, a: ConflictSide, b: ConflictSide, *, status_a: str = "", status_b: str = "") -> SourceConflict | None:
+    """Whether two excerpts about one claim, from two sources, state it differently. Two paraphrases of the same thing
+    are no conflict; the sources documenting different major versions makes a disagreement a version conflict."""
+    pa, pb = _about(claim, a.excerpt), _about(claim, b.excerpt)
+    if not pa or not pb:
+        return None
+    sa, sb = ConflictSide(a.id, a.url, pa, a.version), ConflictSide(b.id, b.url, pb, b.version)
+    kind, detail = "", ""
+    pol = polarity_contradiction(pa, pb) or polarity_contradiction(pb, pa)
+    if pol:
+        kind, detail = pol.kind, f"“{pol.claim_word or pol.kind}” against “{pol.evidence_word or pol.kind}”"
+    elif q := _quantity_difference(pa, pb):
+        kind, detail = "quantity", q
+    elif v := _version_difference(pa, pb):
+        kind, detail = "version", v
+    elif n := _number_difference(pa, pb):
+        kind, detail = "quantity", n
+    elif {status_a, status_b} == {SUPPORTED, CONTRADICTED}:
+        kind, detail = "negation", "one source states it, the other states the opposite"
+    if not kind:
+        return None
+    ma, mb = a.version.split(".", 1)[0], b.version.split(".", 1)[0]
+    if ma and mb and ma != mb:
+        kind, detail = "version", f"{detail}; the pages document versions {a.version} and {b.version}"
+    return SourceConflict(kind, sa, sb, detail)
+
+
+def source_conflicts(claim: str, records: list[dict[str, Any]]) -> list[SourceConflict]:
+    """The pairs of a claim's evidence records (from different sources, with an excerpt) that disagree. Bounded: the
+    first MAX_CONFLICT_EXCERPTS distinct excerpts, so at most 10 comparisons per claim."""
+    picked: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for r in records:
+        text = str(r.get("excerpt") or "")
+        key = normalize(text)
+        if not text or key in seen or r.get("duplicateOf"):
+            continue
+        seen.add(key)
+        picked.append(r)
+        if len(picked) >= MAX_CONFLICT_EXCERPTS:
+            break
+    out: list[SourceConflict] = []
+    for i, x in enumerate(picked):
+        for y in picked[i + 1 :]:
+            if url_key(str(x["url"])) == url_key(str(y["url"])):
+                continue
+            got = source_conflict(
+                claim,
+                ConflictSide(str(x["id"]), str(x["url"]), str(x["excerpt"]), str(x.get("version") or "")),
+                ConflictSide(str(y["id"]), str(y["url"]), str(y["excerpt"]), str(y.get("version") or "")),
+                status_a=str(x.get("status") or ""),
+                status_b=str(y.get("status") or ""),
+            )
+            if got:
+                out.append(got)
+    return out
+
+
 # --- the assessment ---------------------------------------------------------------------------------------------------
 
 
@@ -747,6 +912,7 @@ def assess(
     out_claims: list[dict[str, Any]] = []
     records: list[dict[str, Any]] = []
     seen_excerpts: dict[str, int] = {}
+    conflicts: list[dict[str, Any]] = []
     duplicates = 0
     for c in claims:
         per: list[dict[str, Any]] = []
@@ -781,8 +947,13 @@ def assess(
             records.append(rec)
             per.append(rec)
         supported = [r for r in per if r["status"] == SUPPORTED and not r.get("versionMismatch")]
+        disagree = source_conflicts(c.claim, per)  # KAN-175
         if not per:
             status = NO_SOURCE
+        elif disagree:
+            # Two sources the run read state it differently: neither verifies it, a person decides which is right.
+            status, supported = CONFLICTING, []
+            conflicts += [{"claimIndex": c.index, **d.as_json()} for d in disagree]
         elif any(r["status"] == CONTRADICTED for r in per):
             # KAN-161: a source that states the opposite outweighs one that agrees: a person decides, never the run.
             status, supported = CONTRADICTED, []
@@ -830,10 +1001,11 @@ def assess(
         "retrievedSources": len(docs),
         "staleSources": sum(1 for s in sources.values() if s["stale"]),
         "versionMismatches": sum(1 for r in records if r.get("versionMismatch")),
+        "sourceConflicts": len(conflicts),
         "staleAfterMonths": limit,
         "credibility": credibility_summary([int(m["credibility"]["score"]) for m in sources.values()], least),
     }
-    return {"claims": out_claims, "records": records, "sources": list(sources.values()), "summary": summary, "assessedAt": now.isoformat()}
+    return {"claims": out_claims, "records": records, "sources": list(sources.values()), "conflicts": conflicts, "summary": summary, "assessedAt": now.isoformat()}
 
 
 def mixed_versions(sources: list[dict[str, Any]]) -> list[str]:
