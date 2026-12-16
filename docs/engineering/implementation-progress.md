@@ -22,7 +22,7 @@ Blocked.
 builds images, publishes and rolls out to the k3s cluster (jobs `publish` and `rollout`). Production checks: the
 read-only MCP tools (`list_flow_runs`, `get_flow_run`, `get_llm_usage`, `get_settings`).
 
-Last updated: 2026-12-16 03:25 UTC.
+Last updated: 2026-12-16 03:35 UTC.
 
 ## Summary
 
@@ -34,7 +34,7 @@ Last updated: 2026-12-16 03:25 UTC.
 | 04 | Intelligent topic discovery | In progress | #575, #579 |
 | 05 | Topic validation and ranking | Deployed | #582, #592, #603 |
 | 06 | Intelligent editorial scheduling | Not started | None |
-| 07 | Evidence-driven content research | In progress | #583, #597, #604; moks-rag #49 |
+| 07 | Evidence-driven content research | In progress | #583, #597, #604, #620, #628; moks-rag #49, #50 |
 | 08 | Engineering-grade content writing | In progress | #584 |
 | 09 | Content-aware visual generation | In progress | #586 |
 | 10 | Engineering Lab verification | Not started | None |
@@ -331,30 +331,51 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   sources kept through a revision, unpublished moks-rag passages never evidence (D-347). #604 (merged 2026-12-16 01:47
   UTC, 1c2bed61, D-352): Lab
   research cost and tokens in the run's cost and token cap, the research model URL must be on the LiteLLM host, and
-  image review, alt text and visual audit calls stop at the run's token cap (Phase 01 row 18).
-- **Outstanding requirements:** Release #604 (merged, not yet live; see Deployment status). Showing the evidence records in the admin. A real MOKS-RAG
-  evaluation run with the technical fixture against the live collection (no metric has been measured yet).
-- **Related PR numbers:** #583, #597 (tracker), #604; moks-rag #49
-- **Commit SHA:** moks-rag 9e8749f5; moks-cms 159b8e35 (#583), 1c2bed61 (#604)
+  image review, alt text and visual audit calls stop at the run's token cap (Phase 01 row 18). #620 (merged
+  2026-12-16 02:58 UTC, 99d46bbc, D-361): the Calendar row's Research part shows the brief's claims with their support
+  status, source tier, excerpt, version and retrieval time, filtered by support and paged by an admin-only API. #628
+  (merged 2026-12-16 03:18 UTC, 5cfd18a9): evidence phrases on 30 of the 95 retrieval evaluation questions, each
+  checked against the article it names, so citation support@K has questions to count. moks-rag #50 (merged
+  2026-12-16, e76318b9): the bundled `cms_content` set the weekly evaluation runs is now that same file.
+- **Outstanding requirements:** Release #604, #620 and #628 (merged, not yet live; see Deployment status). A real
+  MOKS-RAG evaluation run against the live collection: the weekly `rag-eval` job (Sunday 2026-12-20 05:17 UTC) is the
+  first run with evidence phrases; no metric has been measured yet and none is reported here.
+- **Related PR numbers:** #583, #597 (tracker), #604, #620, #628; moks-rag #49, #50
+- **Commit SHA:** moks-rag 9e8749f5 (#49), e76318b9 (#50); moks-cms 159b8e35 (#583), 1c2bed61 (#604), 99d46bbc
+  (#620), 5cfd18a9 (#628)
 - **Tests executed:** #583: seo-agent ruff, mypy (185 files), pytest 1884 passed and 25 skipped; web lint,
   typecheck, Vitest 3207 passed, build; migration 0100 apply and rollback test. #604: seo-agent ruff, mypy (185
   files), pytest 1937 passed and 28 skipped after rebasing on master; new tests fail without the fix. moks-rag #49: ruff check and format, pytest (rag-api CI job).
+  #620: 7 new tests, including a client bundle boundary test that fails if the client view imports server code; full
+  Vitest on master 99d46bbc: 3365 passed, 1 skipped; numbering check passed. #628: 4 new seo-agent tests (each phrase
+  is in the article its question names; a changed phrase fails). moks-rag #50: ruff check and format, pytest
+  `test_eval_evidence.py` and `test_eval_draft.py` (12 passed); the full suite's one failure,
+  `test_playground.py::test_the_config_says_what_is_on`, fails the same way on `main` in the sandbox.
 - **CI status:** moks-rag #49: Lint and Test rag-api and both image builds passed. #583: test (4 shards), seo-agent, check,
   hygiene, pr-changes and all six image builds passed on the final head 805852ed. Two tests that failed on master
   were fixed in #583 (a same-millisecond queue order in `tests/queue-flows.test.ts`; the X counts window now follows
   the caller's clock, as master's own fix also does). #604: check, hygiene, pr-changes, seo-agent, test (4 shards) and
-  the crews and lab image builds passed on 2af82b41.
+  the crews and lab image builds passed on 2af82b41. #620 was merged from outside this thread at 02:58 UTC before
+  hygiene and test (1/4) had run on its head; master was checked afterwards (numbering and full Vitest passed). #628:
+  check, hygiene, pr-changes, seo-agent, test (4 shards) and the crews image builds passed on 725e194c. moks-rag #50:
+  Lint and Test rag-api and both image builds passed on 96c8800b.
 - **Deployment status:** moks-rag #49: main release workflow (image and kustomize tag); evaluation code only, the
   query path is unchanged. #583: released on merge (website, crews and lab images published 01:18 UTC; `rollout` finished 01:24 UTC).
   Migration 0100 adds one column with a default, so older pods keep working. #604: its release run (49695777826)
   pushed the crews and lab images, but both `release website` jobs were cancelled while queued behind other merges'
   releases, so `publish` and `rollout` were skipped. Production runs build 8a95ac70 (#598) at 02:01 UTC, so #602, #603
   and #604 are not live yet; the next merged PR's release (built from the merge commit) or a manual release
-  (`workflow_dispatch`, images `changed`) carries them.
+  (`workflow_dispatch`, images `changed`) carries them. #620's release run was cancelled while queued; #628's release
+  (49708884188) and #632's were queued at 03:25 UTC. A release builds every image whose code changed since its
+  `:latest`, so the next one that finishes carries #604, #620 and #628. moks-rag #50 releases through moks-rag's main
+  workflow (image and kustomize tag); it changes only the bundled evaluation set.
 - **Production verification:** None yet: the rollout job passed, but no research run has been checked since. The
   next research runs should show support statuses in their stored briefs.
 - **Remaining risks:** Briefs that leaned on URL-only citations now fail the source minimum more often, so those
-  calendar items stop at Research failed; watch the research failure counts after release.
+  calendar items stop at Research failed; watch the research failure counts after release. Evidence phrases are
+  checked against the article text as written; when an article is edited, its phrase can stop matching and
+  citation support drops for that question until the set is updated (the moks-cms test catches it against the frozen
+  corpus, not against live edits).
 - **Owner decisions required:** None recorded
 
 ## Phase 08: Engineering-grade content writing
