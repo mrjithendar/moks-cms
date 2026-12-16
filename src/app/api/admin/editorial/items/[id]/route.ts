@@ -37,7 +37,7 @@ export const POST = seoRoute<{ id: string }>("editorial-item", { mutating: true,
   if (!item.featured) {
     const [{ createJob }, { defaultPrompt, simpleRequest }] = await Promise.all([import("@/lib/media-gen/jobs"), import("@/lib/media-gen/simple")]);
     try {
-      await createJob({ kind: "person", actor }, simpleRequest(defaultPrompt(item.ptitle ?? item.title, item.description ?? ""), null, { purpose: "featured", postId: item.post_id }));
+      await createJob({ kind: "person", actor }, simpleRequest(defaultPrompt(item.ptitle ?? item.title, item.description ?? ""), null, { purpose: "featured", postId: item.post_id }), { sitePrompt: true });
     } catch (err) {
       // Not requested (no image model, a budget, LiteLLM unset): say why and leave the item where it is.
       throw new SeoApiError(`The cover could not be requested: ${err instanceof Error ? err.message : String(err)}`.slice(0, 400), 422, "not_requested");

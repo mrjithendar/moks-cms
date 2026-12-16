@@ -117,7 +117,7 @@ export async function requestPipelineImages(db: Db, item: { id: string; post_id:
   }
   for (const target of chosen.article) {
     try {
-      const created = await createJob({ kind: "person", actor }, simpleRequest(inlinePrompt(post.title, sectionText(post.body, target)), null, { purpose: "illustration", postId: item.post_id }));
+      const created = await createJob({ kind: "person", actor }, simpleRequest(inlinePrompt(post.title, sectionText(post.body, target)), null, { purpose: "illustration", postId: item.post_id }), { sitePrompt: true });
       images.push({ kind: "article", target, jobId: created.job.id, status: "requested" });
     } catch (err) {
       images.push({ kind: "article", target, jobId: null, status: "failed", note: `not requested: ${err instanceof Error ? err.message : String(err)}`.slice(0, 300) });
