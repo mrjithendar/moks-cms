@@ -574,7 +574,7 @@ async function databaseGauges(): Promise<string> {
       gauge("jithendar_jobs", "Background jobs by status.", jobs.map((j) => ({ labels: { status: j.status }, value: Number(j.n) }))),
       gauge("jithendar_database_up", "1 when the database answered the last metrics query.", [{ value: 1 }]),
     ].join("\n");
-    const full = [text, await seoGauges(db, sql, rowsOf), await mediaGauges(db, sql, rowsOf), await editorialGauges(db, sql, rowsOf), await llmSpendGauges(db), await costDriftGauges(db), await agentHealthGauges(db), await backupHealthGauges(db), await dispatchHealthGauges(db)].filter(Boolean).join("\n");
+    const full = [text, await seoGauges(db, sql, rowsOf), await mediaGauges(db, sql, rowsOf), await editorialGauges(db, sql, rowsOf), await llmSpendGauges(db), await costDriftGauges(db), await inventoryGauges(db), await agentHealthGauges(db), await backupHealthGauges(db), await dispatchHealthGauges(db)].filter(Boolean).join("\n");
     dbCache = { at: Date.now(), text: full };
     return full;
   } catch {
@@ -633,6 +633,29 @@ async function llmSpendGauges(db: Awaited<ReturnType<typeof import("@/db").getDb
  * the database. Absent until two daily readings exist. comparable 0: a budget reset or scope change came between the
  * readings, so drift is not meaningful for that day. Label scope: the LiteLLM budget compared (team, or the keys).
  */
+/**
+ * KAN-170 (D-398): the editorial inventory's findings per category (editorial/inventory.ts), read in a READ ONLY
+ * transaction at most every 10 minutes (the scrape itself is cached 30 s), so a reconcile that stops working, or
+ * records the owner has to decide on, show up in Grafana. Never fails the scrape.
+ */
+let inventoryCache: { at: number; text: string } | null = null;
+async function inventoryGauges(db: Awaited<ReturnType<typeof import("@/db").getDb>>): Promise<string> {
+  if (inventoryCache && Date.now() - inventoryCache.at < 600_000) return inventoryCache.text;
+  try {
+    const { readInventory, CATEGORIES, CATEGORY_KEYS } = await import("./editorial/inventory");
+    const r = await readInventory(db);
+    const text = [
+      gauge("moks_editorial_inventory_findings", "Editorial records that disagree with each other, by category and by who resolves them (automatic = the reconcile tick, owner = a person, info = expected).", CATEGORY_KEYS.map((k) => ({ labels: { category: k, resolution: CATEGORIES[k].resolution }, value: r.counts[k] }))),
+      gauge("moks_editorial_inventory_truncated", "1 when a table had more rows than the inventory reads (its counts cover the first rows only).", [{ value: r.truncated.length ? 1 : 0 }]),
+      gauge("moks_editorial_inventory_timestamp_seconds", "Unix time of the last inventory read.", [{ value: Math.round(Date.parse(r.generatedAt) / 1000) }]),
+    ].join("\n");
+    inventoryCache = { at: Date.now(), text };
+    return text;
+  } catch {
+    return "";
+  }
+}
+
 async function costDriftGauges(db: Awaited<ReturnType<typeof import("@/db").getDb>>): Promise<string> {
   try {
     const { lastCostDrift } = await import("./editorial/costs");

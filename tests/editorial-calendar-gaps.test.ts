@@ -60,11 +60,12 @@ async function publishedItem(title: string) {
 }
 
 describe("content calendar gaps (KAN-104)", () => {
-  it("a deleted published item stays deleted when the calendar is read again", async () => {
+  it("a deleted published item stays deleted when the calendar is reconciled again", async () => {
     const { id } = await publishedItem("Serving models with vLLM");
-    await cal.listCalendar();
+    await cal.reconcileCalendar(); // the worker tick (KAN-170: reading the calendar no longer reconciles)
     expect((await item(id)).status).toBe("published");
     await cal.deleteItem(id, "admin@example.com");
+    await cal.reconcileCalendar();
     await cal.listCalendar();
     expect(await item(id)).toMatchObject({ status: "dropped", pipeline_state: "cancelled" });
   });
@@ -76,12 +77,12 @@ describe("content calendar gaps (KAN-104)", () => {
       db.execute(sql`insert into seo_drafts (article_id, collection, kind, status, base_version, base_snapshot, calendar_id, created_at) values (${postId}, 'blog', 'new_article', ${status}, 1, '{}'::jsonb, ${id}, ${at}::timestamptz) returning id`);
     const [stale] = rowsOf<{ id: string }>(await ins("ready_for_review", "2026-12-04T05:19:00Z"));
     await db.execute(sql`update post set status = 'published', published_at = '2026-12-04T06:45:00Z' where id = ${postId}`);
-    await cal.listCalendar();
+    await cal.reconcileCalendar(); // the worker tick (KAN-170)
     const st = async (d: string) => rowsOf<{ status: string; failure_reason: string | null }>(await db.execute(sql`select status, failure_reason from seo_drafts where id = ${d}`))[0]!;
     expect(await st(stale!.id)).toMatchObject({ status: "superseded", failure_reason: cal.PUBLISHED_ELSEWHERE });
     // A draft made after publication (Improve on the live article) is a real revision: it stays.
     const [later] = rowsOf<{ id: string }>(await ins("ready_for_review", "2026-12-05T00:00:00Z"));
-    await cal.listCalendar();
+    await cal.reconcileCalendar();
     expect((await st(later!.id)).status).toBe("ready_for_review");
   });
 

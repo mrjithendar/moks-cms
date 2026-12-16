@@ -89,6 +89,7 @@ site pod, Kong spreading calls over them) each limit counts per pod. The site sh
 | `reject_draft(draft_id, reason)` | seo:review:reject | closes a draft (reversible: regenerate) |
 | `add_review_note(draft_id, note)` | seo:review:reject | a note shown in the web diff view |
 | `list_calendar(date_from?, date_to?, status?, limit?)` | seo:read | the content calendar: items planned in a date range plus the unscheduled topics, or every item with one status; titles and notes untrusted |
+| `get_editorial_inventory(category?, limit?)` | seo:read | KAN-170: the read-only editorial inventory: per category its count, who resolves it (automatic, owner, info), the dry-run fix plan and up to `limit` findings; titles untrusted; changes nothing |
 | `add_calendar_topic(title, primary_keyword?, category?, notes?)` | seo:flows | adds a topic **without a date**, validated first like the Calendar page's Add an item (D-278): valid → on the calendar at the next free slot and drafted; invalid → Topics → Invalid. Answers with the topic and the validation run. Refused when a calendar item, a post or a topic has the same title |
 | `update_calendar_topic(item_id, title?, primary_keyword?, category?, notes?)` | seo:flows | edits the text of an item that is not published, or of a topic `add_calendar_topic` added that is not on the calendar yet (its topic id). No date, draft, post, owner or delete |
 

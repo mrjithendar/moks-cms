@@ -80,6 +80,7 @@ async def test_every_client_call_hits_a_server_route() -> None:
     await web.add_review_note(UUID, "n", "admin")
     # The content calendar for the admin MCP tools
     await web.calendar_list({"from": "2026-12-01", "to": None, "limit": 50})
+    await web.calendar_inventory({"category": None, "limit": 20})  # KAN-170
     await web.calendar_add({"title": "A topic", "actor": "mcp:t"})
     await web.calendar_update(UUID, {"notes": "n", "actor": "mcp:t"})
     # The admin MCP server's site areas (D-210): each names the grant

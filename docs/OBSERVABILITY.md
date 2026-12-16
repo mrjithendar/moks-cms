@@ -38,6 +38,9 @@ one page.
   `moks_editorial_x_requests_month`, `moks_editorial_topic_model_{active,version}`,
   `moks_editorial_topic_model_auc{scorer}`, `moks_editorial_outcome_{articles,measured}`,
   `moks_editorial_outcome_clicks_28d_avg{source}`. Dashboard *MOKS-CMS – Editorial AI Automation*.
+- Editorial inventory (KAN-170, D-398, docs/seo/EDITORIAL_AUTOMATION.md "Editorial inventory"), from the database in a
+  read-only transaction, cached 10 minutes: `moks_editorial_inventory_findings{category,resolution}`,
+  `moks_editorial_inventory_truncated`, `moks_editorial_inventory_timestamp_seconds`.
 - From the database at scrape time (cached 30 s): `jithendar_posts_published`, `jithendar_users`,
   `jithendar_comments_pending`, `jithendar_comments_reported`, `jithendar_jobs{status}`, `jithendar_database_up`.
 - Cache bus (`src/lib/cache-bus.ts`, see "Cache bus and shared Valkey" below): `cache_bus_published_total{kind}`,
