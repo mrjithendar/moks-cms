@@ -40,7 +40,7 @@ Several agents share master, so migration and decision numbers are reserved per 
 | 19  | [KAN-159](https://jithendardharmapuri.atlassian.net/browse/KAN-159) | P1       | 15 (KAN-157)                             | None.                                                                                     | Deployed | KAN-159-cost-attribution | [#673](https://github.com/mrjithendar/moks-cms/pull/673) | 94ad09c | Green | 2026-12-16 09:04 UTC | Blocked: per-article view needs admin sign-in; MCP gives totals only |
 | 20 | [KAN-162](https://jithendardharmapuri.atlassian.net/browse/KAN-162) | P1 | 02 (KAN-144); 12 (KAN-154) | KAN-184 (audit tx). | Deployed | KAN-162-emergency-controls | [#698](https://github.com/mrjithendar/moks-cms/pull/698) | 17424c4 | Green on 5b1638a | 2026-12-16 10:41 UTC (release d692b17) | Pending: owner OK to set Drain briefly |
 | 21 | [KAN-165](https://jithendardharmapuri.atlassian.net/browse/KAN-165) | P1 | 15 (KAN-157) | Owner steps. | Implemented | claude/project-thread-voetkr | moks-cms#671; k8s-deployments#136 |  |  |  |  |
-| 22  | [KAN-167](https://jithendardharmapuri.atlassian.net/browse/KAN-167) | P1       | 03 (KAN-145); 15 (KAN-157)               | None.                                                                                     | CI verified | KAN-167-responsive-e2e | [#666](https://github.com/mrjithendar/moks-cms/pull/666) |           | [run 49747981900](https://github.com/mrjithendar/moks-cms/actions/runs/49747981900): e2e 18 of 18 passed |          |                     |
+| 22  | [KAN-167](https://jithendardharmapuri.atlassian.net/browse/KAN-167) | P1       | 03 (KAN-145); 15 (KAN-157)               | None.                                                                                     | Part 1 deployed; part 2 implemented | KAN-167-responsive-e2e; KAN-167-editorial-workflow-e2e | [#666](https://github.com/mrjithendar/moks-cms/pull/666); [#714](https://github.com/mrjithendar/moks-cms/pull/714) | 0284f80 (#666) | #666: [run 49747981900](https://github.com/mrjithendar/moks-cms/actions/runs/49747981900), e2e 18 of 18 passed; #714: pending | 2026-12-16 08:53 UTC (#666) | Not run: both are CI-only by design; a full production run would create content and spend budget (needs owner OK) |
 | 23  | [KAN-170](https://jithendardharmapuri.atlassian.net/browse/KAN-170) | P1       | 03 (KAN-145); 02 (KAN-144)               | None.                                                                                     | Deployed | KAN-170-editorial-inventory | [#689](https://github.com/mrjithendar/moks-cms/pull/689) | 4468b0a | Green on 464180a | 2026-12-16 10:06 UTC | Pending: owner runs the inventory read only in production |
 | 24  | [KAN-173](https://jithendardharmapuri.atlassian.net/browse/KAN-173) | P2       | 14 (KAN-156)                             | KAN-159.                                                                                  | Deployed | KAN-173-content-roi | [#687](https://github.com/mrjithendar/moks-cms/pull/687) | a63893b | Green | 2026-12-16 09:50 UTC | Blocked: Results needs admin sign-in; MCP get_overview gives site totals only |
 | 25  | [KAN-176](https://jithendardharmapuri.atlassian.net/browse/KAN-176) | P2 | 11 (KAN-153) | KAN-161, KAN-164, KAN-179 for passing. | Merged | KAN-176-quality-regression-dataset | [#693](https://github.com/mrjithendar/moks-cms/pull/693) | c9f5ba7 | Green | No runtime change (tests and docs) | Not needed: runs in CI on every change |
@@ -473,6 +473,22 @@ Decision D-397. No migration.
   49746262662 (3 of 18) and 49747049145 (17 of 18) found the sign-in limit, a wrong menu check and the 768 px overflow.
 - **Owner step.** Make `e2e (Calendar, six widths)` a required check once it has been green on master.
 - **Rollback.** Delete the `e2e` job or revert.
+- **Merged and live.** #666 merged as 0284f80; release rolled out 2026-12-16 08:53 UTC. Making the job required is
+  still the owner's step.
+
+**Part 2: the whole editorial workflow, end to end, in isolation** (the independent review's section 4; PR #714).
+
+- **Change.** `tests/editorial-workflow-e2e.test.ts`: one topic from Discovery to Maintenance through the web app's
+  entry points (PGlite; agent, storage, Lab and live site stubbed); the eleven failure scenarios; the key assertion
+  (six critical checks × gate on and off × before and after scheduling = 24 cases, plus a queued Publish: no automatic
+  path publishes); controls that publish when nothing failed.
+- **Found and fixed.** With the quality gate on, a scheduled post never published by itself: the publication time was
+  in the quality content hash, scheduling set it, and the checks went stale with nothing to run them again. The time
+  is now left out; old runs stay current (`quality/facts.ts` `contentHashes`).
+- **Tests.** 42 pass locally; 15 of the 41 workflow tests fail on the code before the fix. CI: pending on #714.
+- **Not covered, not faked.** The agent's own flows and crews, real model output, the real Lab sandbox, real image
+  models, the real public site.
+- **Reported to KAN-164.** A paraphrase carrying the same three numbers was judged to contradict its claim.
 
 ### KAN-170 (23) Reconcile historical published articles, drafts, Git articles, scheduled content, failed runs, queued workflows and orphaned records (read-only inventory first)
 
