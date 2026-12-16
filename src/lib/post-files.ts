@@ -1,6 +1,7 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { collections, type Collection } from "@/config/taxonomy";
-import { getDb, schema } from "@/db";
+import { getDb, schema, type Db } from "@/db";
+import { rowsOf } from "@/db/rows";
 import { articleRow } from "./content/import";
 import { splitFrontmatter } from "./content/frontmatter";
 import { collectionSchema } from "./content/schema";
@@ -29,12 +30,20 @@ import { createPost, PostError, updatePost } from "./posts";
  * D-199 (KAN-45): a new article also enters the editorial calendar with source `git` (lib/editorial/git-import.ts): it
  * gets its images and its checks there, and its post is listed in Posts only once it is ready for review. `calendar`
  * in the answer says where it is. A Git article pushed again while it is still a draft keeps its cover when the file has
- * none, gets the images made for it back and is checked again.
+ * none, gets the images made for it back and is checked again. D-366: a draft with no calendar item at all (made by the
+ * content sync, or pushed before D-199), or whose Git item is still waiting with nothing prepared, enters the calendar
+ * on such a push like a new article. A draft that belongs to another calendar item (a crew draft) is only updated.
  */
 export type PushAction = "created" | "updated" | "unchanged" | "exists" | "skipped";
 export type PushOutcome = { action: PushAction; id: string; status: string; url: string; admin: string; reason?: string; warnings?: string[]; calendar?: { id: string; state: string; admin: string } };
 
 const calendarOf = (id: string, state: string) => ({ id, state, admin: `/admin/calendar?open=c:${id}` });
+
+/** Whether a post belongs to a calendar item that is not dropped (any source). */
+async function inCalendar(db: Db, postId: string): Promise<boolean> {
+  const [r] = rowsOf<{ n: number }>(await db.execute(sql`select count(*)::int as n from seo_editorial_calendar where post_id = ${postId} and status <> 'dropped'`));
+  return Number(r?.n ?? 0) > 0;
+}
 
 const EDITABLE = new Set(["draft", "review"]);
 
@@ -156,7 +165,7 @@ export async function pushPostFile(
   }
   // A post that was never published keeps no `updatedAt` (the schema refuses one without a publication date).
   let next: Partial<Fields> = current.publishedAt ? fields : { ...fields, updatedAt: null };
-  const { gitItemOf, afterGitUpdate } = await import("./editorial/git-import");
+  const { gitItemOf, afterGitUpdate, enterCalendar, isParkedGitItem } = await import("./editorial/git-import");
   const git = live ? null : await gitItemOf(current.id, db);
   // A file without a cover keeps the post's (D-199 for a Git draft's calendar cover, D-200 for any post): covers are
   // often set in the admin or made by the calendar, and a push must not clear them. Remove a cover in Admin → Posts.
@@ -169,9 +178,22 @@ export async function pushPostFile(
   // baseVersion: if an editor saved or published it since it was read above, the write is refused (409).
   const updated = await updatePost(actor, current.id, next, { baseVersion: current.version });
   const extra: Partial<PushOutcome> = updated.warnings?.length ? { warnings: updated.warnings } : {};
-  if (git) {
+  if (!live) {
+    // D-366: a draft from the repository that has no Git item yet (made by the content sync, or pushed before D-199),
+    // or whose item is waiting with nothing prepared, enters the calendar now like a new push: images, lab check and
+    // quality check. A draft that belongs to another calendar item (a crew draft) keeps it and is only updated.
     const { pushHasPublishRights } = await import("./editorial/governance");
-    extra.calendar = calendarOf(git.id, await afterGitUpdate(git, actor, db, { publishRights: pushHasPublishRights(auth) }));
+    const publishRights = pushHasPublishRights(auth);
+    if (git && !isParkedGitItem(git)) extra.calendar = calendarOf(git.id, await afterGitUpdate(git, actor, db, { publishRights }));
+    else if (git || !(await inCalendar(db, current.id))) {
+      try {
+        const entered = await enterCalendar(updated, actor, db, { publishRights });
+        extra.calendar = calendarOf(entered.calendarId, entered.state);
+      } catch (err) {
+        // The post is saved; without its calendar item it stays a plain draft, as before.
+        extra.warnings = [...(extra.warnings ?? []), `Not added to the editorial calendar (${err instanceof Error ? err.message : String(err)}): it is a plain draft in Admin → Posts.`];
+      }
+    }
   }
   return outcome("updated", updated, extra);
 }

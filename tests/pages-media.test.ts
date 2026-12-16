@@ -1,5 +1,7 @@
+import { sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { schema, setDbForTests, type Db } from "@/db";
+import { rowsOf } from "@/db/rows";
 import { getPage, invalidateContent } from "@/lib/content";
 import { mediaUsage, mediaUsedIn, updateMediaDetails } from "@/lib/media";
 import type { Actor } from "@/lib/posts";
@@ -76,6 +78,11 @@ describe("bundled posts added after setup", () => {
     expect(rows.length).toBe(first.length);
     expect(rows.every((r) => r.status === "draft" && r.publishedAt === null)).toBe(true);
     expect(rows.find((r) => r.id === hit!.id)!.title).toMatch(/^RoboShop AI microservices/);
+    // D-366: each one is in the calendar as a GitHub article, parked with nothing started.
+    const items = rowsOf<Record<string, unknown>>(await db.execute(sql`select post_id, pipeline_state, brief ->> 'source' as source, brief ->> 'git_parked' as parked from seo_editorial_calendar`));
+    expect(items).toHaveLength(first.length);
+    expect(items.every((i) => i.source === "git" && i.parked === "content_sync" && i.pipeline_state === "calendar_created")).toBe(true);
+    expect(new Set(items.map((i) => i.post_id))).toEqual(new Set(first.map((b) => b.id)));
 
     // A second start imports nothing, and a permanently deleted post stays deleted.
     expect(await syncBundledPosts()).toEqual([]);
