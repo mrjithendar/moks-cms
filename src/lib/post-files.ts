@@ -131,8 +131,8 @@ export async function pushPostFile(
     const warnings = [...(created.warnings ?? [])];
     let calendar: PushOutcome["calendar"];
     try {
-      const { enterCalendar } = await import("./editorial/git-import");
-      const entered = await enterCalendar(created, actor, db);
+      const [{ enterCalendar }, { pushHasPublishRights }] = await Promise.all([import("./editorial/git-import"), import("./editorial/governance")]);
+      const entered = await enterCalendar(created, actor, db, { publishRights: pushHasPublishRights(auth) });
       calendar = calendarOf(entered.calendarId, entered.state);
     } catch (err) {
       // The post is saved; without its calendar item it is a plain draft, as before D-199.
@@ -169,6 +169,9 @@ export async function pushPostFile(
   // baseVersion: if an editor saved or published it since it was read above, the write is refused (409).
   const updated = await updatePost(actor, current.id, next, { baseVersion: current.version });
   const extra: Partial<PushOutcome> = updated.warnings?.length ? { warnings: updated.warnings } : {};
-  if (git) extra.calendar = calendarOf(git.id, await afterGitUpdate(git, actor, db));
+  if (git) {
+    const { pushHasPublishRights } = await import("./editorial/governance");
+    extra.calendar = calendarOf(git.id, await afterGitUpdate(git, actor, db, { publishRights: pushHasPublishRights(auth) }));
+  }
   return outcome("updated", updated, extra);
 }

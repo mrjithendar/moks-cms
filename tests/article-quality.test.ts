@@ -350,12 +350,13 @@ async function report(runId: string, opts: { review?: Record<string, unknown>; a
 }
 
 describe("articles pushed from Git (D-223)", () => {
-  it("are scheduled in the next free slot once every check passes: no approval, whatever the policy", async () => {
+  it("are scheduled in the next free slot once every check passes: no approval, whatever the policy (a push with publish rights, D-354)", async () => {
     const settingsLib = await import("@/lib/editorial/settings");
     await settingsLib.saveEditorialSettings({ ...settingsLib.DEFAULT_EDITORIAL_SETTINGS, policy: "approval", times: ["09:00", "18:00"] }, { id: "admin", label: "admin@example.com" });
     const { id, postId } = await draftedItem();
-    // As git-import.ts enterCalendar leaves it: source git, topic validated by the push, no schedule of a person's.
-    await db.execute(sql`update seo_editorial_calendar set brief = jsonb_set(coalesce(brief, '{}'::jsonb), '{source}', '"git"'), target_date = null, target_time = null,
+    // As git-import.ts enterCalendar leaves it after an admin's posts:write push: source git, publish rights, topic
+    // validated by the push, no schedule of a person's.
+    await db.execute(sql`update seo_editorial_calendar set brief = coalesce(brief, '{}'::jsonb) || '{"source":"git","git_publish_rights":true}'::jsonb, target_date = null, target_time = null,
       schedule_origin = null, validation_override_by = 'git', validation_override_at = now(), validation_override_reason = 'source: git' where id = ${id}`);
     await pipeline.editorialTick(new Date("2027-06-15T04:30:00Z"));
     const run = (await store.latestRun(db, { calendarId: id }))!;
@@ -371,6 +372,21 @@ describe("articles pushed from Git (D-223)", () => {
     );
     expect(row).toMatchObject({ status: "scheduled", schedule_origin: "automation" });
     expect(row!.published_at).toBeTruthy();
+  });
+
+  it("pushed with a draft-only key (G-SEC-1, D-354): checked, then waits for a person's review like any draft", async () => {
+    const settingsLib = await import("@/lib/editorial/settings");
+    await settingsLib.saveEditorialSettings({ ...settingsLib.DEFAULT_EDITORIAL_SETTINGS, policy: "approval", times: ["09:00", "18:00"] }, { id: "admin", label: "admin@example.com" });
+    const { id, postId } = await draftedItem();
+    await db.execute(sql`update seo_editorial_calendar set brief = coalesce(brief, '{}'::jsonb) || '{"source":"git","git_publish_rights":false}'::jsonb, target_date = null, target_time = null,
+      schedule_origin = null, validation_override_by = 'git', validation_override_at = now(), validation_override_reason = 'source: git' where id = ${id}`);
+    await pipeline.editorialTick(new Date("2027-06-15T04:30:00Z"));
+    const run = (await store.latestRun(db, { calendarId: id }))!;
+    await report(run.id);
+    await pipeline.editorialTick(new Date("2027-06-15T04:31:00Z"));
+    expect((await state(id)).pipeline_state).toBe("ready_for_review");
+    const [row] = rowsOf<{ status: string }>(await db.execute(sql`select status from post where id = ${postId}`));
+    expect(row!.status).toBe("draft");
   });
 });
 

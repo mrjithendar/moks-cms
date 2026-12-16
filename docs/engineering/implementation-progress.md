@@ -39,7 +39,7 @@ Last updated: 2026-12-16 02:35 UTC.
 | 09 | Content-aware visual generation | In progress | #586 |
 | 10 | Engineering Lab verification | Not started | None |
 | 11 | Content quality and factual accuracy | In progress | #598 |
-| 12 | Enterprise publishing governance | Not started | None |
+| 12 | Enterprise publishing governance | In progress | #605 |
 | 13 | Self-maintaining technical content | Not started | None |
 | 14 | SEO intelligence and continuous improvement | Not started | None |
 | 15 | Enterprise production readiness | Not started | None |
@@ -502,20 +502,30 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 ## Phase 12: Enterprise publishing governance
 
 - **Phase name:** Enterprise publishing governance
-- **Status:** Not started
+- **Status:** In progress
 - **Original requirements:** Governed publishing: Git-source items need approval unless a person with publish rights
   pushed them (Phase 01 row 2, P0, G-SEC-1); publish requests approve a content hash; one publication system for
   calendar and optimization drafts (rows 24 and 25).
-- **Completed requirements:** None
-- **Outstanding requirements:** All.
-- **Related PR numbers:** None
-- **Commit SHA:** None
-- **Tests executed:** None
-- **CI status:** None
-- **Deployment status:** None
+- **Completed requirements:** G-SEC-1 (row 2): a Git push skips the approval only with an admin's `posts:write` key,
+  set again on every push. Row 24 (G-QC-4): a queued publish request is bound to the post's text hash, checked by the
+  tick and again inside the publishing transaction. Append-only publication audit (`seo_publication_audit`, migration
+  0104) with revision and content hash, written in the same transaction as approvals and publications. Governance
+  status (ten statuses) derived from the existing lifecycle and returned by the publication API. A personal-data
+  erasure may only replace who acted in those records. D-354.
+  Required citations and Lab evidence come through Phase 11's critical blockers (D-355) in `publicationEligibility`,
+  which every calendar publishing path uses.
+- **Outstanding requirements:** Row 25 (optimization drafts still publish through `seo-intel/publish.ts`); sitemap,
+  internal-link and promotion checks after publication; one governed rollback action (today: restore a revision in
+  the editor, approve, publish).
+- **Related PR numbers:** #605
+- **Commit SHA:** Pending
+- **Tests executed:** Full local run: 274 files, 3242 passed, 1 skipped (`tests/publishing-governance.test.ts` 18,
+  `tests/privacy.test.ts` erasure with publishing records); typecheck clean; lint 0 errors; `npm run build` passes.
+- **CI status:** Pending
+- **Deployment status:** Not deployed
 - **Production verification:** None
-- **Remaining risks:** G-SEC-1 is still open: an API key with only `posts:draft` can create an auto-scheduled
-  Git-source item.
+- **Remaining risks:** Existing Git items without a confirmable `posts:write` push now need one approval; scheduled
+  ones wait at their time instead of publishing.
 - **Owner decisions required:** None recorded
 
 ## Phase 13: Self-maintaining technical content

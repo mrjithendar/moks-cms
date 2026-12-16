@@ -33,6 +33,8 @@ export const POLICIES: Record<string, Policy> = {
   audit_log: { mode: "append" },
   // The record of personal-data exports and erasures (D-139): an older backup must not take back a newer erasure's record.
   privacy_request: { mode: "append" },
+  // D-354: the publishing governance audit is append-only (a trigger refuses UPDATE, DELETE and TRUNCATE).
+  seo_publication_audit: { mode: "append" },
   // Credentials.
   session: { mode: "exclude", reason: "sign-in sessions (credentials): everyone signs in again after a restore" },
   verification: { mode: "exclude", reason: "email verification and password reset tokens (credentials)" },

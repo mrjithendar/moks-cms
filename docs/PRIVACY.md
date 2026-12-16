@@ -90,6 +90,7 @@ her address may remain only in invoices and payments).
 | `media_alt_suggestion` | account | — | anonymised | AI alt-text suggestions stay; who requested or reviewed them is cleared |
 | `content_export` | account | — | anonymised | Content exports with media files stay in the history; who made them is cleared |
 | `seo_editorial_calendar` | account | — | anonymised | Calendar entries stay; owner, scheduler, publication approver (and its label) and a pending publish request's person (D-192; the request is then withdrawn) are cleared |
+| `seo_publication_audit` | account | — | anonymised | The append-only publishing record (D-354) stays; who acted, their account id and their address in the detail become "erased user" (its trigger allows only that change) |
 | `seo_drafts` | account | — | anonymised | Agent drafts stay; who decided becomes "erased user" |
 | `seo_draft_approvals` | account | — | anonymised | Approvals stay; who approved becomes "erased user" |
 | `seo_reports` | account | — | anonymised | Reports stay; who created them becomes "erased user" |

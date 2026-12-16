@@ -417,6 +417,8 @@ async function runErasure(input: EraseInput, now: Date): Promise<ErasureOutcome>
       await changed("commentsAnonymised", sql`update comment set user_id = null, client_key = null where user_id = ${u.id}`);
       await changed("resetLinksDeleted", sql`delete from verification where value = ${u.id}`);
       await changed("securityLogAnonymised", sql`update audit_log set actor_id = null, actor = ${ERASED_LABEL} where actor_id = ${u.id}`);
+      // D-354: the publishing record keeps what happened; who acted becomes "erased user" (its trigger allows only that).
+      await tx.execute(sql`update seo_publication_audit set actor_id = null, actor = ${ERASED_LABEL} where actor_id = ${u.id}`);
       for (const [key, table] of [["commentLikesDeleted", "comment_like"], ["commentReportsDeleted", "comment_report"], ["practiceSubmissionsDeleted", "practice_submission"], ["apiKeysDeleted", "api_key"]] as const) {
         counts[key] = Number((await rows<{ n: number }>(tx, sql`select count(*)::int as n from ${sql.identifier(table)} where user_id = ${u.id}`))[0]?.n ?? 0);
       }
@@ -435,6 +437,7 @@ async function runErasure(input: EraseInput, now: Date): Promise<ErasureOutcome>
     await tx.execute(sql`update audit_log set target = ${ERASED_LABEL} where lower(target) = ${email}${u ? sql` or target = ${u.id}` : sql``}`);
     const pattern = jsonEmailPattern(email);
     await tx.execute(sql`update audit_log set detail = regexp_replace(detail::text, ${pattern}, ${ERASED_LABEL}, 'gi')::jsonb where detail::text ~* ${pattern}`);
+    await tx.execute(sql`update seo_publication_audit set detail = regexp_replace(detail::text, ${pattern}, ${ERASED_LABEL}, 'gi')::jsonb where detail::text ~* ${pattern}`);
     // Who did what on the site's own records (created_by, decided_by, actor…): the address or account id is replaced.
     let attribution = 0;
     for (const t of await readCatalog(tx)) {
