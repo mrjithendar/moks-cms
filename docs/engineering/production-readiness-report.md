@@ -1,6 +1,6 @@
 # Production readiness report: the 15 editorial phases
 
-Phase 15 review, 2026-12-16. This report checks every merged phase against the owner's specification and the
+Phase 15 review, 2026-12-16 (last updated 06:20 UTC). This report checks every merged phase against the owner's specification and the
 acceptance targets, using evidence only: a PR, a commit, a CI run, a test run in this review, or a read-only
 production reading. A check that could not be run is listed as blocked, with the exact reason. Nothing in this
 review changed production resources, production data or repository settings.
@@ -14,15 +14,21 @@ for the claim the specification asks for, for four reasons, each detailed below:
    leak (Phase 10, #629 and #638), market mixing (Phase 14, #631, D-364) and the fake-screenshot guard (Phase 09,
    #632 and #641; word lists can still miss a phrasing). One is partly closed: the publishing record for corrections
    (Phase 12 and 13, #630) leaves a best-effort approval record and an audit trigger that lets one email in `detail`
-   be swapped. None of these fixes has been read in production yet. #630 also broke master's tests until #644
+   be swapped. All four went live with the release of #644 (rollout 04:11 UTC); none has been exercised by a
+   production run since. #630 also broke master's tests until #644
    (and #639 until #643), both merged by 04:00 UTC. The P0 from the audit (G-SEC-1, a
    `posts:draft` key scheduling a Git item without approval) is fixed on master by #605.
-2. The checks that need a real browser (Playwright, the 375 to 1920 px layout checks, screenshots) and the
-   recovery rehearsal have never run. Both are blocked here, not failed.
+2. The checks that need a real browser (Playwright, the 375 to 1920 px layout checks, screenshots) are blocked
+   here, not failed; a read-only look at the live home page (1440 px) and an article (500 px) found both rendering.
+   The recovery rehearsal ran in code (an empty database and bucket, row counts and media checksums checked), and
+   the 2026-12-16 production backup completed and verified, but the real archive has not been restored outside
+   production: its key is only in the cluster, so that is an owner step (section 8).
 3. Several phases have no production run yet after their code went live: Phase 04 (the topic finder is off by
    the owner's choice), Phase 06 (scheduling runs only after discovery), Phase 07 (no research run since #604).
-4. Alerts now email the owner for spend, stopped agents, failed or overdue backups and missed schedules, but the
-   Prometheus rules are still not applied in the cluster and there is no Alertmanager.
+4. Alerts now email the owner for spend, stopped agents, failed or overdue backups and missed schedules.
+   Alertmanager is merged in all three repositories (D-374) but is not live until the owner creates its token and
+   applies the Prometheus chart, and the 29 generated editorial rules are still not in the cluster. Master has no
+   required checks yet: the ruleset is written out for the owner to import (GitHub refused it from here).
 
 Reviewed head: moks-cms master `99d46bbc (after #620)`. Readings in production were taken through the site's read-only MCP
 tools on 2026-12-16 between 01:50 and 03:00 UTC.
@@ -157,8 +163,8 @@ All counts below are from runs I or a review agent made, or from CI logs; none i
 
 | Check | Status | Exact reason |
 |---|---|---|
-| Playwright end-to-end, screenshots, layout at 375, 390, 768, 1024, 1440 and 1920 px | Blocked | The Chromium download fails: the download host is forced to `http://127.0.0.1:1` (ECONNREFUSED) in this environment and no system Chromium exists. I did not work around it. CI runs no browser job. `playwright.config` covers only 1440 and 375 px |
-| Recovery rehearsal (restore into an isolated environment, media checksums) | Blocked | No isolated environment and no R2 or database credentials are available to this review. The specification allows rehearsals only in an authorised isolated environment |
+| Playwright end-to-end, screenshots, layout at 375, 390, 768, 1024, 1440 and 1920 px | Blocked | The Chromium download fails: the download host is forced to `http://127.0.0.1:1` (ECONNREFUSED) in this environment and no system Chromium exists. I did not work around it. A second attempt (05:30 UTC) built the site, loaded the e2e seeds and started it; every browser test then stopped for lack of a browser (16 failed, 14 skipped, 0 passed). CI runs no browser job. `playwright.config` covers only 1440 and 375 px. A read-only look at the live home page (1440 px) and an article (500 px) found both rendering |
+| Recovery rehearsal (restore into an isolated environment, media checksums) | Partly run | In code: passed (section 8). On the real archive: blocked here, because it is encrypted and signed with a key derived from `SETTINGS_ENCRYPTION_KEY`, which only the cluster holds; this review does not handle that key. Owner procedure: docs/BACKUPS.md, "Recovery rehearsal" |
 | Full workflow test, discovery to publication | Not run | It would create content and spend model budget in production; the specification forbids changing production data |
 | Real multi-connection concurrency for the web app | Not run | Web tests use PGlite (one connection); the CI PostgreSQL service is used only by seo-agent |
 | Lab flagship test locally | Blocked | PostgreSQL refuses to run as root in this container. It runs in CI (`LAB_FLAGSHIP_REQUIRED=1`) |
@@ -197,15 +203,16 @@ Open, by severity. Each has an owner phase; "rechecking" means a fix is in its p
 - Phase 12 corrections path: #630 puts drafts and corrections in the publishing record and requires a person; the approval record at scheduling is best effort and the 0107 trigger lets one email in `detail` be swapped.
 
 **Medium**
-- Prometheus rules are generated (29 rules) but not applied in the cluster, and there is no Alertmanager
-  (G-OBS-1). Email covers spend, agent down, backups, restores and schedules; it does not cover the other 24 rules.
+- Prometheus rules are generated (29 rules) but not applied in the cluster; Alertmanager is merged but not live
+  until the owner's token and Terraform apply (G-OBS-1, D-374). Email covers spend, agent down, backups, restores and schedules; it does not cover the other 24 rules.
 - Automatic retries are off by the owner's choice (G-RUN-1); recovery of a failed draft is a person's action.
 - Editorial audits now have severities and the calendar publication audits commit with their change (G-EV-4, partly
   fixed). Settings, pause and resume audits are still written just after their change commits.
 - The scheduler counts missing ranking data as 0 (`topic_ranking.py:330`).
 - Old calendar read reconciles and filters in memory (G-PERF-1); two admin API trees for calendar items (G-DUP-8).
 - Discovery starts a pod every hour even when nothing is due (G-PERF-2); news ingest runs twice (G-DUP-2, G-DUP-7).
-- Release pipeline: master has no branch protection, so PRs merged before their checks finished (#598, #602, #603,
+- Release pipeline: master has no branch protection (a ruleset is written out in `master-ruleset.json`; GitHub
+  refused it from this environment), so PRs merged before their checks finished (#598, #602, #603,
   #621, merged by another session 48 s before its last check passed, #633, merged 43 s before its last check
   finished, and #640, merged before its checks finished; on #640, test shard 4 then failed because #630 had broken
   master, fixed by #644);
@@ -231,19 +238,32 @@ Open, by severity. Each has an owner phase; "rechecking" means a fix is in its p
 
 ## 8. Recovery evidence
 
-**No recovery rehearsal was run.** It is blocked (section 5). What exists:
+**Rehearsal in code: passed.** `tests/backup-recovery-rehearsal.test.ts` (2026-12-16) makes a full backup of a small
+site through the job handler, then throws away everything but the archive: a new PostgreSQL (PGlite) database with
+migrations only, and a bucket holding only the archive and its sidecar. It restores through the same job the admin
+page uses and checks the result against the archive itself:
+- the archive verifies (structure, signature, every checksum) and the restore completes with no error;
+- every table the manifest counted (more than 20) has that many rows again; only the restore's own tables
+  (`audit_log`, `backup_run`, `job`) may grow;
+- every file under `uploads/` in `checksums/SHA256SUMS` is back in the bucket, its SHA-256 read back from the bucket
+  equals the recorded one, and its content type is kept.
+The test fails if files are not restored (checked by restoring the database only: it stops on the first missing
+file). `tests/backup-lifecycle.test.ts` (13 tests) still covers the damaged-site restore and the refusals.
 
-- Backups run daily at 20:30 UTC (02:00 IST) to R2, encrypted, 30 kept. The last successful backup is
-  2026-12-14 20:45 UTC, 280.5 MB.
-- The 2026-12-15 backup was interrupted by five releases between 20:30 and 21:07 UTC and stayed "running". Since
-  #615 went live it was marked failed at 2026-12-16 02:49 UTC with an actionable reason, and an email went out.
-- If no backup succeeds by 2026-12-16 08:45 UTC (36 h after the last one), the overdue email fires. The next
-  scheduled backup is 20:30 UTC. Starting one earlier is the owner's call; it is a production action.
-- Restore is documented in `docs/BACKUPS.md` and tested in unit tests; restored media are not compared by checksum
-  in any test this review found.
+**Production backups.**
+- 2026-12-16: a full backup started through the site's MCP by another task finished at 06:02 UTC:
+  `jithendar-com-backup-2026-12-16-054642-full.zip`, about 305 MB, encrypted, 957 files, verified, signature valid
+  (170 tables, about 130k rows, 774 uploads, as reported by that task).
+- The 2026-12-15 backup was interrupted by releases and was marked failed at 02:49 UTC with an actionable reason
+  (#615); #659 (D-375) now lets a release wait for a running backup.
+- Daily backups run at 20:30 UTC to R2, encrypted, 30 kept.
 
-To close this: run one restore into a disposable database and bucket, compare row counts and media checksums
-against the backup's manifest, and record the result here.
+**Real archive restored outside production: not yet (owner step).** The archive can be opened only with a key
+derived from `SETTINGS_ENCRYPTION_KEY`, which lives in the cluster's Secret; this review neither holds nor asks for
+it, and must not restore into production. docs/BACKUPS.md, "Recovery rehearsal", gives the steps: a disposable
+namespace with its own empty database and bucket, the archive copied read-only from the production bucket, a restore
+from Admin → Backups, then row counts against `database/schema.json` and `sha256sum` of each restored file against
+`checksums/SHA256SUMS`. Record the archive name, counts and result here.
 
 ## 9. Deployment and rollback
 
@@ -262,26 +282,35 @@ k3s cluster. There is no push trigger and no manual deploy step in this review.
   `scripts/build-alerts.py`). #621 and #633 have no migration (revert the PR); #626 is docs only.
 
 **Recommended before calling it enterprise ready** (owner's actions, I changed none):
-1. Add a ruleset on master: require check, test 1 to 4, seo-agent and hygiene, and the branch up to date.
+1. Import the ruleset in `master-ruleset.json` (required checks: hygiene, pr-changes, check, test 1 to 4,
+   seo-agent; pull requests only, no force pushes). The owner approved it on 2026-12-16; GitHub refused the change
+   from this environment.
 2. Add hygiene to the release gate (the `:latest` ordering is fixed by #624).
 3. Avoid releases between 20:30 and 21:00 UTC, while the backup runs.
-4. Apply the generated rules in the cluster (k8s-deployments) with a delivery route, or keep email as the only
-   route and say so.
+4. Turn Alertmanager on: one token in Secrets `monitoring/alertmanager-webhook` and
+   `jithendar/jithendar-com-alertmanager`, `terraform apply` of the Prometheus chart, restart the site
+   (k8s-deployments Prometheus README, "Alertmanager"). Then apply the 29 generated editorial rules.
+5. Run the real-archive restore rehearsal (section 8).
 
 ## 10. Owner decisions and next steps
 
-Owner decisions open (none is blocking the code):
-- Whether to start a backup now, before the overdue email at 08:45 UTC.
-- The ruleset and release-gate changes above.
-- Whether to apply the Prometheus rules in the cluster and add Alertmanager, or keep email only.
+Owner decisions taken on 2026-12-16 (UTC): Alertmanager rather than email only (04:25); a backup started through
+the site's MCP by another task (04:28; it completed at 06:02); "proceed with your recommendations" (05:17), which
+covers the master ruleset and the defaults recorded in the tracker's Phase 15 section.
+
+Owner steps still open (none blocks the code):
+- Import `master-ruleset.json`.
+- Create the Alertmanager token in both Secrets, apply the Prometheus chart, restart the site.
+- Run the real-archive restore rehearsal (section 8).
+- Hygiene in the release gate (asked, no answer).
 - Turning the topic finder back on (Phase 04 after-measurement and Phase 06 production run need it).
 - Automatic retries (off by choice).
-- The LiteLLM team budget: $84.82 of $100, no reset period.
+- The LiteLLM team budget: $84.82 of $100 at 03:00 UTC, no reset period.
 
 Next steps for engineering, in order:
-1. Merge the four High fixes, then recheck each against its finding (this review).
-2. Run the blocked checks in an environment that allows them: Playwright at the six widths, and one restore
-   rehearsal.
+1. Recheck each High fix against its finding on the first production run that exercises it.
+2. Run Playwright at the six widths where a browser can be downloaded (CI or a workstation); `playwright.config`
+   covers only 1440 and 375 px today.
 3. Close the Phase 15 code items left: settings, pause and resume audits in their transaction (G-EV-4), bounded
    calendar sync and metrics scrape (G-PERF-5).
 4. Read one production run of each phase once the finder is on.
