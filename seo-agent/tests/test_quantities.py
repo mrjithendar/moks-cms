@@ -124,3 +124,26 @@ def test_writing_issues_do_not_accept_a_figure_of_something_else() -> None:
     flagged = [i.claim for i in writing_issues(body, support="The database requires 8 GB of storage. The client timeout is 30 seconds.") if i.code == "number"]
     assert flagged == ["The database requires 8 GB of memory.", "The server timeout is 30 seconds."]
     assert [i for i in writing_issues(body, support="The database requires 8 GB of memory. The server timeout is 0.5 minutes.") if i.code == "number"] == []
+
+
+def test_a_rewording_with_the_same_numbers_is_not_a_contradiction_kan_175() -> None:
+    from app.quantities import unread_figure
+
+    assert [q.raw for q in quantities_of("a 90-day lifetime and a 512-MiB limit")] == ["90-day", "512-MiB"]
+    claim = "Rotating every 90 days, with renewal at 60 days, leaves 30 days to notice a failure."
+    same = "Renewing 60 days into a 90-day lifetime leaves a 30-day window to notice a failure."
+    assert check_support(claim, "", same).status != CONTRADICTED and quantity_conflict(claim, same) is None
+    # the same number in another form ("on day 60", "the 60th day"): a person checks it, it is never a contradiction
+    for other in ("Certificates rotate every 90 days, with renewal on day 60, which leaves 30 days to notice a failure.",
+                  "Certificates rotate every 90 days and renew at the 60th day, which leaves 30 days to notice a failure."):
+        s = check_support(claim, "", other)
+        assert (other, s.status) == (other, PARTIAL) and "60 days" in s.missing_numbers
+    # a figure attached to another part of the sentence ("a 90-day certificate ... renewal at 60 days")
+    assert check_support(claim, "", "Rotating a 90-day certificate with renewal at 60 days leaves a 30-day window to notice a failure.").status == PARTIAL
+    sixty = quantities_of("renewal at 60 days")[0]
+    assert unread_figure(sixty, "renewal on day 60") and not unread_figure(sixty, "renewal on day 45")
+    # another number is still a contradiction
+    for other, figures in (("Renewing 60 days into a 90-day lifetime leaves a 20-day window to notice a failure.", ("30 days", "20-day")),
+                           ("Certificates rotate every 90 days, with renewal at 45 days, which leaves 45 days to notice a failure.", ("60 days", "45 days"))):
+        s = check_support(claim, "", other)
+        assert (other, s.status, s.quantity) == (other, CONTRADICTED, figures)

@@ -35,7 +35,7 @@ from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlsplit
 
-from .quantities import compare_quantities, match_quantities, quantities_of, strip_quantities
+from .quantities import Quantity, compare_quantities, match_quantities, quantities_of, restated, strip_quantities
 
 # --- retrieval ledger ---------------------------------------------------------------------------------------------------
 
@@ -427,12 +427,26 @@ class Support:
     quantity: tuple[str, str] | None = None  # (claim figure, evidence figure) of the same thing that differ (KAN-164)
 
 
+def quantity_conflicts(claim: str, passage: str) -> tuple[list[tuple[Quantity, Quantity]], list[tuple[Quantity, Quantity]]]:
+    """The claim's figures the passage states of the same thing with another value (KAN-164), split in two: those the
+    passage contradicts, and those it restates in another arrangement or form (it states the claim's figure too, and the
+    claim states its other value, or it writes "on day 60" for "60 days"), which only a person can settle (KAN-175
+    follow-up, D11: a rewording with the same numbers is no contradiction)."""
+    cq, pq = quantities_of(claim), quantities_of(passage)
+    read: list[tuple[Quantity, Quantity]] = []
+    unread: list[tuple[Quantity, Quantity]] = []
+    for c, e in match_quantities(cq, pq).conflicts:
+        (unread if restated((c, e), cq, passage, pq) else read).append((c, e))
+    return read, unread
+
+
 def quantity_conflict(claim: str, passage: str) -> tuple[str, str] | None:
     """A figure the passage states of the same thing as the claim with another value (KAN-164): "16 GB of memory" for
     "8 GB of memory", "the server timeout is 60 seconds" for "the server timeout is 30 seconds". A figure of something
-    else (8 GB of storage, the client timeout) neither supports nor contradicts it."""
-    m = match_quantities(quantities_of(claim), quantities_of(passage))
-    return (m.conflicts[0][0].raw, m.conflicts[0][1].raw) if m.conflicts else None
+    else (8 GB of storage, the client timeout) neither supports nor contradicts it, and neither does one whose number the
+    passage also writes in another form (see quantity_conflicts)."""
+    read, _ = quantity_conflicts(claim, passage)
+    return (read[0][0].raw, read[0][1].raw) if read else None
 
 
 def check_support(claim: str, quote: str, text: str) -> Support:
@@ -460,9 +474,12 @@ def check_support(claim: str, quote: str, text: str) -> Support:
         conflict = polarity_contradiction(claim, passage)
         if conflict:
             return Support(CONTRADICTED, passage, round(share, 3), "match", missing_figures(claim, passage), conflict=conflict)
-        qc = quantity_conflict(claim, passage)
-        if qc:
+        read, unread = quantity_conflicts(claim, passage)
+        if read:
+            qc = (read[0][0].raw, read[0][1].raw)
             return Support(CONTRADICTED, passage, round(share, 3), "match", missing_figures(claim, passage), quantity=qc)
+        if unread:  # another value of the figure, and its number in a form not read: a person checks, it is not support
+            return Support(PARTIAL, passage, round(share, 3), "match", [c.raw for c, _ in unread])
     need = 1.0 if len(topic_words(claim)) <= SHORT_CLAIM_WORDS else MATCH_SUPPORTED
     if passage and share >= need and has_nums and not polarity_conflict(claim, _densest(claim, passage)):
         return Support(SUPPORTED, passage, round(share, 3), "match")
@@ -773,6 +790,8 @@ def _quantity_difference(a: str, b: str) -> str:
     through `match_quantities`, so what makes two figures one quantity for a claim (KAN-164) makes them one here too."""
     qa, qb = quantities_of(a), quantities_of(b)
     for x, y in match_quantities(qa, qb).conflicts:
+        if restated((x, y), qa, b, qb):
+            continue  # the same figures in another arrangement or form ("day 60", "a 90-day certificate"): a rewording
         same = [z for z in qb if compare_quantities(x, z) != "incomparable"]
         if any(compare_quantities(z, w) == "equal" for z in same for w in qa):
             continue  # b states a's other value too: a list, not a disagreement

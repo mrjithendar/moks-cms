@@ -56,3 +56,7 @@
   `conflicting_sources`; both images roll out from the same merge, so the window is the rollout itself.
 - **Rollback.** Revert the pull request. Briefs saved meanwhile keep claims with support `conflicting_sources`; the old
   web app's schema refuses that value only on a new save, and the stored rows read as unverified claims.
+- **Follow-up (D11, KAN-175).** The same figures in another arrangement or form ("a 90-day certificate renewed at 60
+  days", "renewal on day 60") are not a contradiction or a source conflict: the quality check asks a person
+  (`quantity_context`), the research check reads `partial`. Another value still contradicts. See
+  docs/progress/2026-12-16-99-same-figures-reworded.md.

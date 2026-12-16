@@ -144,7 +144,7 @@ const PATTERNS = {
   compound: new RegExp(String.raw`(?<![\w.])(\d+)\s?(hours|hour|hrs|hr|h)\s?(?:and\s)?(\d+)\s?(minutes|minute|mins|min|m)(?!\w)`, "gi"),
   money: new RegExp(String.raw`([$€£₹])\s?(${NUM})(?:\s?(thousand|million|billion|bn|k|m)(?!\w))?(?:\s?(usd|eur|gbp|inr)(?!\w))?`, "gi"),
   port: new RegExp(String.raw`(?<![\w.])(?:ports?|tcp|udp)\s+(\d{1,5})(?!\w|[.,]\d)`, "gi"),
-  generic: new RegExp(String.raw`(?<![\w.,])(${NUM})(\s?)(${UNIT_ALT})(?!\w)`, "gi"),
+  generic: new RegExp(String.raw`(?<![\w.,])(${NUM})(\s?|-)(${UNIT_ALT})(?!\w)`, "gi"),
 };
 const MEMORY_CTX = /\b(memory|ram|heap|mem|cache|caches|buffer|buffers|swap)\b/i;
 const RETENTION_CTX = /\b(retain|retains|retained|retaining|retention|keep|keeps|kept|ttl|expire|expires|expired|expiry|expiration|purge|purges|purged|deleted after|held for)\b/i;
@@ -438,6 +438,35 @@ export function stripQuantities(text: string, qs: Quantity[] = quantitiesOf(text
   let out = text || "";
   for (const q of [...qs].sort((a, b) => b.start - a.start)) out = `${out.slice(0, q.start)} ${out.slice(q.end)}`;
   return out;
+}
+
+const PLAIN_NUM = new RegExp(String.raw`(?<![\w.,])(${NUM})`, "g");
+
+/**
+ * Whether `text` writes `q`'s number outside every quantity read in it ("renewal on day 60", "the 60th day" for
+ * "60 days"): the figure may be there in a form not read as a quantity, so another value of its family in the text is
+ * no proof that the text contradicts it, only reason for a person to look (KAN-175 follow-up). Mirrors unread_figure
+ * in quantities.py.
+ */
+export function unreadFigure(q: Quantity, text: string, qs: Quantity[] = quantitiesOf(text)): boolean {
+  const m = q.raw.match(new RegExp(NUM));
+  if (!m) return false;
+  const want = show(fromDecimal(m[0]));
+  for (const n of stripQuantities(text, qs).matchAll(PLAIN_NUM)) if (show(fromDecimal(n[1]!)) === want) return true;
+  return false;
+}
+
+/**
+ * Whether a conflict that `matchQuantities` found (the claim's figure, the text's other value) is the same figures in
+ * another arrangement rather than another value: the text also states the claim's figure, as a quantity or in a form
+ * not read as one ("day 60"), and the claim itself states the text's other value ("rotating every 90 days, with renewal
+ * at 60 days" against "a 90-day certificate is renewed at 60 days"). Which figure belongs to what is then for a person to
+ * check; it is no proof of a contradiction (KAN-175 follow-up, D11). Mirrors restated in quantities.py.
+ */
+export function restated(conflict: { claim: Quantity; evidence: Quantity }, claimQs: Quantity[], text: string, qs: Quantity[] = quantitiesOf(text)): boolean {
+  const { claim: c, evidence: e } = conflict;
+  if (unreadFigure(c, text, qs)) return true;
+  return qs.some((z) => compareQuantities(c, z) === "equal") && claimQs.some((w) => w !== c && compareQuantities(w, e) === "equal");
 }
 
 export type QuantityMatch = {

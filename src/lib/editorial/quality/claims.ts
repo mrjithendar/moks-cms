@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { scopeConflict } from "../author-scope";
 import { normalizePolarity, polarityContradiction, polarityReason, type PolarityConflict } from "./polarity";
-import { contextWords, matchQuantities, quantitiesOf, quantityClaim, stripQuantities, type Quantity, type QuantityFacet } from "./quantities";
+import { contextWords, matchQuantities, quantitiesOf, quantityClaim, restated, stripQuantities, type Quantity, type QuantityFacet } from "./quantities";
 import type { ClaimConfidence, ClaimDecision, ClaimKind, ClaimVerdict, EvaluatedClaim, EvidenceItem, SourceConflict } from "./types";
 
 /**
@@ -267,7 +267,7 @@ const QUANTITY_OVERLAP = 0.6;
 
 type QuantityConflict = { item: EvidenceItem; claim: Quantity; evidence: Quantity; sentence: string; overlap: number };
 type QuantityContextFinding = { item: EvidenceItem; claim: Quantity; evidence: Quantity[]; facet: QuantityFacet | "subject"; sentence: string; overlap: number };
-type QuantityFindings = { conflicts: QuantityConflict[]; ambiguous: QuantityConflict[]; unclear: QuantityContextFinding[]; misplaced: QuantityContextFinding[] };
+type QuantityFindings = { conflicts: QuantityConflict[]; ambiguous: QuantityConflict[]; unread: QuantityConflict[]; unclear: QuantityContextFinding[]; misplaced: QuantityContextFinding[] };
 
 /**
  * The evidence sentences about the same thing as the claim (most of its words) that state one of its quantities with
@@ -277,7 +277,7 @@ type QuantityFindings = { conflicts: QuantityConflict[]; ambiguous: QuantityConf
  * something else (8 GB of storage for 8 GB of memory).
  */
 function quantityConflicts(claim: string, evidence: EvidenceItem[]): QuantityFindings {
-  const out: QuantityFindings = { conflicts: [], ambiguous: [], unclear: [], misplaced: [] };
+  const out: QuantityFindings = { conflicts: [], ambiguous: [], unread: [], unclear: [], misplaced: [] };
   const cq = quantitiesCached(claim);
   const cw = topicWords(claim);
   if (!cq.length || !cw.size) return out;
@@ -292,12 +292,16 @@ function quantityConflicts(claim: string, evidence: EvidenceItem[]): QuantityFin
       const overlap = shared / cw.size;
       if (overlap < QUANTITY_OVERLAP) continue;
       const m = matchQuantities(cq, sq);
-      const c = m.conflicts[0];
+      // KAN-175 follow-up (D11): the same figures in another arrangement or form ("a 90-day certificate is renewed at 60
+      // days", "renewal on day 60") are no contradiction: a person checks which figure is which.
+      const c = m.conflicts.find((x) => !restated(x, cq, sentence, sq));
+      const r = c ? undefined : m.conflicts[0];
       const a = m.ambiguous[0];
       const u = m.unclear[0];
       const p = m.misplaced[0];
       if (c) out.conflicts.push({ item, claim: c.claim, evidence: c.evidence, sentence, overlap });
       else if (a) out.ambiguous.push({ item, claim: a.claim, evidence: a.evidence, sentence, overlap });
+      else if (r) out.unread.push({ item, claim: r.claim, evidence: r.evidence, sentence, overlap });
       else if (u) out.unclear.push({ item, claim: u.claim, evidence: u.evidence, facet: u.facet, sentence, overlap });
       else if (p) out.misplaced.push({ item, claim: p.claim, evidence: [p.evidence], facet: p.facet, sentence, overlap });
       if (c || a) break;
@@ -306,6 +310,7 @@ function quantityConflicts(claim: string, evidence: EvidenceItem[]): QuantityFin
   const order = (x: { item: EvidenceItem; overlap: number }, y: { item: EvidenceItem; overlap: number }) => STRENGTH[y.item.kind] - STRENGTH[x.item.kind] || y.overlap - x.overlap;
   out.conflicts.sort(order);
   out.ambiguous.sort(order);
+  out.unread.sort(order);
   out.unclear.sort(order);
   out.misplaced.sort(order);
   return out;
@@ -466,6 +471,21 @@ function judge(c: ExtractedClaim, ctx: ClaimContext): Verdict {
       reason: `${cap(KIND_WORDS[qa.item.kind])} states ${qa.evidence.raw}; the article says ${qa.claim.raw}. Decimal and binary units differ (1 GB is 1000 MB, 1 GiB is 1024 MiB): a person checks which is meant.`,
       applicableVersion,
       excerpt: qa.sentence,
+    };
+  }
+  // KAN-175 follow-up: the evidence gives another value of the figure but also writes its number in a form not read as
+  // a quantity ("renewal on day 60"): likely the same statement in other words, so not contradicted, but not shown to
+  // be support either. A person checks.
+  const qr = quantity.unread[0];
+  if (qr) {
+    return {
+      verdict: "needs_review",
+      confidence: "low",
+      method: "quantity_context",
+      evidence: match(c.text, qr.item),
+      reason: `${cap(KIND_WORDS[qr.item.kind])} states the article's figures in another arrangement or form: ${qr.evidence.raw} where the article says ${qr.claim.raw}, and ${qr.claim.raw} elsewhere. A person checks which figure is which.`,
+      applicableVersion,
+      excerpt: qr.sentence,
     };
   }
   // KAN-164: the evidence gives the figure for two things the claim does not tell apart (the client and the server
