@@ -41,13 +41,25 @@ export async function sendDraftDigest(now = new Date(), deps: Deps = {}): Promis
   return { sent: ok > 0, drafts: ready };
 }
 
+/** What sendSeoAlertResult did: sent to at least one recipient, nobody to send to, no mail provider, or every send failed. */
+export type SeoAlertResult = "sent" | "no_recipients" | "mail_not_configured" | "failed";
+
 /** Immediate alert (failed post-publish verification, tracked-keyword moves): same recipients, same opt-in. */
 export async function sendSeoAlert(subject: string, text: string, deps: Deps = {}): Promise<boolean> {
+  return (await sendSeoAlertResult(subject, text, deps)) === "sent";
+}
+
+/**
+ * sendSeoAlert, saying why nothing went out. The Alertmanager webhook (lib/alerts/alertmanager.ts) needs it: a failed
+ * send is answered 503 so Alertmanager retries, while "nobody to send to" is answered 200 (retrying cannot help).
+ */
+export async function sendSeoAlertResult(subject: string, text: string, deps: Deps = {}): Promise<SeoAlertResult> {
   const s = await getSeoSettings();
   const recipients = [...new Set([...s.drafts.digest.recipients, ...s.reports.recipients])];
-  if (!recipients.length || !(await (deps.mailReady ?? mail.mailConfigured)())) return false;
+  if (!recipients.length) return "no_recipients";
+  if (!(await (deps.mailReady ?? mail.mailConfigured)())) return "mail_not_configured";
   const send = deps.send ?? mail.sendMail;
   let ok = false;
   for (const to of recipients) ok = (await send(to, subject, text)) || ok;
-  return ok;
+  return ok ? "sent" : "failed";
 }

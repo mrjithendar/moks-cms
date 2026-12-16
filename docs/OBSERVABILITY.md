@@ -137,10 +137,40 @@ Pipeline: `ObservabilityTargetDown` (Loki, Alloy, collector or Jaeger not scrape
 up on log lines), `TraceSpansLost` (collector or Jaeger refusing/failing spans), `JaegerMemoryNearLimit` (> 90 %).
 Cache bus: `CacheBusDisconnected` (warning): no site pod has a connected subscriber for 15 minutes, while the bus is
 configured (`docs/cache-bus/prometheus-alerts.yml`; the site still works, edits converge only after the cache TTL).
-They show in Prometheus → Alerts; no Alertmanager delivers them. Each has a `runbook_url` pointing at a section below.
+They show in Prometheus → Alerts. Each has a `runbook_url` pointing at a section below. Until Alertmanager is applied in
+the cluster (below), nothing delivers them.
 
-Delivered alerts (Phase 15, D-357): because no Alertmanager delivers any rule, the alerts that must reach someone are
-sent by the web worker itself, through the site's email to the editorial alert recipients (`sendSeoAlert`), one
+Alertmanager webhook (D-374): Alertmanager, added in the cluster repository (k8s-deployments, the prometheus chart),
+delivers its notifications to the web app at `POST /api/alerts/alertmanager` (`src/app/api/alerts/alertmanager/route.ts`,
+`src/lib/alerts/alertmanager.ts`), and each notification goes out as **one email** through the same path as the
+worker's own alerts (`sendSeoAlert`: the editorial alert recipients, Settings → Email & notifications → Sender &
+notifications, through the email provider set up in the admin).
+
+- **Off until configured.** `ALERTMANAGER_WEBHOOK_TOKEN` (server-side env var, a long random value) turns it on; unset
+  or empty, the route answers 404. Alertmanager sends `Authorization: Bearer <token>` (webhook `http_config.authorization`,
+  the token from the same secret); a missing or wrong token is 401. The token is compared in constant time and never
+  logged. Requires manual configuration: the same value in the site's secret and in Alertmanager's.
+- **Body.** Webhook payload version 4, validated (zod); at most 256 KiB (413 above) and 1000 alerts; anything else is
+  400. The email lists up to 20 alerts (name, severity, status, summary, description, a few labels, start, end when
+  resolved, `runbook_url`, the Prometheus link) and says how many more there were, plus Alertmanager's `externalURL`.
+  Subject: `[FIRING:N] AlertName (severity)` or `[RESOLVED] AlertName (severity)`. Plain text.
+- **Duplicates.** Alertmanager retries on any non-2xx answer, and with two web replicas or an HA Alertmanager pair the
+  same notification can arrive twice. The key is a hash of the group key, the status and each alert's fingerprint with
+  its start and end; it is claimed on a `setting` row (`alertmanager_notification:<hash>`, `claimRound`: one
+  conditional insert, safe across replicas). A copy within 10 minutes answers 200 without an email; `repeat_interval`
+  reminders (hours later) are sent again. A failed send gives the claim back so the retry can send. Rows older than a
+  day are deleted. No migration.
+- **Answers.** 200 when sent or a duplicate; 200 with a warning log when there is no recipient or no mail provider
+  (retrying cannot help); 503 when every send failed, so Alertmanager retries (its retries are bounded).
+- **Signals.** One log line per notification (`event` `alertmanager_notification`, `operation` `alertmanager_webhook`,
+  `outcome`, `status`, the alert name and counts; never the token or a recipient address) and the counter
+  `moks_alertmanager_notifications_total{outcome}` (`sent`, `duplicate`, `no_recipients`, `failed`, `unauthorized`,
+  `invalid`).
+- **Rollback.** Unset `ALERTMANAGER_WEBHOOK_TOKEN` (the route answers 404 again), or revert the pull request. The
+  worker's own email alerts below do not depend on it and stay on.
+
+Delivered alerts (Phase 15, D-357): because no Alertmanager delivered any rule when they were written, the alerts that
+must reach someone are also sent by the web worker itself (they stay, with or without Alertmanager), through the site's email to the editorial alert recipients (`sendSeoAlert`), one
 replica per round and once per event: LiteLLM spend at 80/90/95/100 % (D-345), the SEO agent unreachable (Phase 02),
 a calendar item entering a failed step (G-OBS-3), a failed or overdue backup and a backup run lost mid-way
 (`docs/BACKUPS.md#alerts`), and flow schedules that miss their start time or fail to start
