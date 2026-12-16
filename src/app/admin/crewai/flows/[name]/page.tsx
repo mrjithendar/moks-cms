@@ -93,7 +93,7 @@ async function ContentFlowBody({ item }: { item: CatalogItem }) {
     <>
       <section aria-labelledby="content-h" className="space-y-4">
         <h2 id="content-h" className="text-base font-semibold text-fg">Content settings</h2>
-        <p className="max-w-3xl text-sm text-fg-muted">This flow finds stories or ideas in its content sources, ranks them and drafts them for your review, on its own schedule. Its sources, topics, schedule, models and quality gates are on its settings page.</p>
+        <p className="max-w-3xl text-sm text-fg-muted">This flow finds stories or ideas in its content sources, ranks them and drafts them for your review, on its own schedule. Its sources, topics, schedule and models are on its settings page.</p>
         <div className="flex flex-wrap gap-2">
           {item.contentJobId && !item.deletedAt && <Link href={`/admin/crewai/flows/content/${item.contentJobId}`} className={buttonClass("primary")}>Open content settings</Link>}
           {item.contentJobId && !item.deletedAt && item.enabled && <ApiButton url={`/api/admin/news/jobs/${item.contentJobId}/actions`} body={{ action: "run" }} label="Run now" confirm="Run this content flow now? It drafts up to its per-run cap and spends from its budget." />}

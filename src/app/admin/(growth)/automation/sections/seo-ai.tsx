@@ -5,7 +5,7 @@ import { loadAgentSettings } from "@/lib/seo-agent/settings-client";
 import { SeoArea } from "./seo-area";
 
 /**
- * AI & SEO settings → AI and drafts: the "ai" area of the SEO settings document, then the models and quality gates
+ * AI & SEO settings → AI and drafts: the "ai" area of the SEO settings document, then the models
  * every crew job starts from (setting row `news`, lib/news/settings-fields.ts; a job can name its own models), then
  * the SEO agent's own group "crew-prompts": the optional prompt review before every crew (D-116).
  */
@@ -17,7 +17,6 @@ export default async function SeoAiSection() {
     <>
       {await SeoArea({ area: "ai" })}
       <JobSettingsCard group="models" initial={jobs} hints={env ? { image_provider: `NEWS_IMAGE_PROVIDER=${env} in the deployment overrides this.` } : {}} />
-      <JobSettingsCard group="quality" initial={jobs} />
       <AgentSettingsGroup load={agent} groupId="crew-prompts" title="Crew prompt review" />
     </>
   );

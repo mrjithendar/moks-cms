@@ -68,8 +68,8 @@ export const jobConfigSchema = z
       .max(2)
       .refine((v) => new Set(v).size === v.length, "list sources and ideas at most once each")
       .default(["sources"]),
-    // The job's own quality-gate values, by field; a field left out uses the shared value (Editorial → Settings → AI &
-    // drafts → Quality gates). Checked against the gates' own ranges when parsed (qualitySchema, below).
+    // Retired (D-367): the job's own quality-gate values. Nothing reads them since the News Desk crew was removed (D-365)
+    // and they are no longer edited; stored rows keep them and still parse, checked against the gates' ranges as before.
     quality: z
       .record(z.string(), z.number())
       .superRefine((q, ctx) => {
@@ -145,6 +145,7 @@ export const imageProfileInput = z
   })
   .strict();
 
+/** Retired (D-367): the news quality gates. Kept so the `news` row and job configs saved with them still parse. */
 export const qualitySchema = z
   .object({
     ngram: z.number().int().min(5).max(15).default(8),
@@ -186,7 +187,7 @@ export const newsSettingsSchema = z
     item_retention_days: z.number().int().min(14).max(730).default(180),
     draft_concurrency: z.number().int().min(1).max(4).default(2),
     max_items_per_source: z.number().int().min(5).max(200).default(50),
-    quality: qualitySchema.default(qualitySchema.parse({})),
+    quality: qualitySchema.default(qualitySchema.parse({})), // retired (D-367): stored, not edited, not read
     image_prices: z.partialRecord(z.enum(IMAGE_PROVIDERS), z.number().min(0).max(5)).default({ template: 0, gemini: 0.04, openai: 0.04, litellm: 0.04 }),
     paywalled_hosts: z.array(z.string().max(200)).max(200).default([]),
     primary_source_hosts: z.array(z.string().max(200)).max(200).default([]),

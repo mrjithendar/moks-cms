@@ -1,8 +1,4 @@
 import "server-only";
-import { sql } from "drizzle-orm";
-import { getDb } from "@/db";
-import { rowsOf } from "@/db/rows";
-import { createJob } from "../media-gen/jobs";
 import { AgentError, kickoff, type AgentDeps, type NewsFlowName } from "../seo-agent/client";
 import { newsDeskState, newsDeskStateText } from "./schema";
 import { getNewsSettings, NewsError } from "./service";
@@ -30,31 +26,6 @@ export const retryRun = (jobId: string, runId: string, actor: string, deps?: Age
 export const testSources = (sourceIds: string[], actor: string, deps?: AgentDeps) => start("news_ingest_flow", { source_ids: sourceIds, force: true, actor }, actor, deps);
 /** Editorial → Editorial Settings → Content Types → Topic categories → Retrain now / Bootstrap labels with Claude: retrains the topic classifier (bootstrap labels first). */
 export const train = (bootstrap: boolean, actor: string, deps?: AgentDeps) => start("news_train_flow", { bootstrap, actor }, actor, deps);
-
-/** Featured image regeneration now uses the unified `image_generation_flow`. */
-export async function regenerateImage(articleId: string, actor: string, opts: { prompt?: string; provider?: "template" | "litellm" | null } = {}) {
-  const db = await getDb();
-  const [a] = rowsOf<{ post_id: string | null }>(await db.execute(sql`select post_id from news_articles where id = ${articleId} limit 1`));
-  const postId = a?.post_id;
-  if (!postId) throw new NewsError("No linked post found for this article.", 404);
-  const [u] = rowsOf<{ id: string }>(await db.execute(sql`select id from "user" where role = 'admin' order by created_at limit 1`));
-  if (!u) throw new NewsError("No admin user exists to start image generation.", 409);
-  const { job } = await createJob(
-    { kind: "person", actor: { id: u.id, role: "admin", label: actor } },
-    {
-      kind: "image",
-      purpose: "featured",
-      source: opts.prompt?.trim() ? "prompt" : "summary",
-      prompt: opts.prompt?.trim() ?? "",
-      postId,
-      count: 1,
-      mode: "crew",
-      review: true,
-      enhance: true,
-    },
-  );
-  return { run_id: job.runId ?? job.id, job_id: job.id, status: job.status };
-}
 
 const REMOVED_MSG = "This legacy news flow was removed. News topics now run through the Editorial Calendar, where they are researched and written.";
 

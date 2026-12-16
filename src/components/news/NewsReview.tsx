@@ -19,7 +19,7 @@ const REJECT = [["off_topic", "Off-topic"], ["low_value", "Low value"], ["duplic
 /**
  * Review of a news desk draft. Everything shown comes from the run: the score breakdown (why it was picked), the
  * sources with the fact-sheet claims each supports, the similarity report and fact-check flags, the quality gates, the
- * cover (variants, regenerate, template, alt text). Edits are saved to the draft (tracked); approval publishes through
+ * cover (pick a stored variant, alt text; D-367 removed regenerate and the template switch). Edits are saved to the draft (tracked); approval publishes through
  * the existing approve → publish_flow path. Nothing publishes without the confirmation dialog.
  */
 export function NewsReview({ draft, doc, html, news, categories, editorUrl, livePath }: { draft: { id: string; status: string; flags: Flag[]; failureReason: string | null; ageHours: number }; doc: Doc; html: string; news: NewsArticleView; categories: { slug: string; label: string }[]; editorUrl: string; livePath: string | null }) {
@@ -30,7 +30,6 @@ export function NewsReview({ draft, doc, html, news, categories, editorUrl, live
   const [reject, setReject] = useState<{ category: string; reason: string }>({ category: "low_value", reason: "" });
   const [slots, setSlots] = useState<string[]>([]);
   const [slot, setSlot] = useState("");
-  const [prompt, setPrompt] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -131,15 +130,6 @@ export function NewsReview({ draft, doc, html, news, categories, editorUrl, live
             )}
             {n.image && <p className="text-xs text-fg-subtle">{n.image.provider}{n.image.aiGenerated ? " · AI-generated" : " · template (not AI)"}{n.image.decorative ? " · decorative per the vision check" : ""}</p>}
             {n.image?.src && <Field label={`Alt text (${edit.alt.length}, aim 80–125)`} hint="Written by a vision model looking at this image. Edit, then “Save edits”."><Textarea rows={2} value={edit.alt} disabled={!open} onChange={(e) => setEdit({ ...edit, alt: e.target.value })} /></Field>}
-            {open && (
-              <>
-                <Field label="Prompt tweak (optional)"><Input value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="e.g. cooler colours, more space" /></Field>
-                <div className="flex flex-wrap gap-2">
-                  <Button size="sm" variant="secondary" disabled={busy} onClick={() => act(() => api(`/api/admin/news/drafts/${draft.id}/image`, "POST", { action: "regenerate", prompt }), "Regenerating; refresh in a minute.")}>Regenerate</Button>
-                  <Button size="sm" variant="ghost" disabled={busy} onClick={() => act(() => api(`/api/admin/news/drafts/${draft.id}/image`, "POST", { action: "template" }), "Switching to the template cover…")}>Use template cover</Button>
-                </div>
-              </>
-            )}
             {news.images.filter((i) => i.src).length > 1 && (
               <ul className="grid grid-cols-3 gap-2">
                 {news.images.filter((i) => i.src).map((i) => (

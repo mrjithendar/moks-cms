@@ -9,7 +9,7 @@ import { groupValues, JOB_SETTING_GROUPS, type JobSettingGroupId, type SettingFi
 import { api } from "./api";
 import { Field } from "./Fld";
 
-type Values = Record<string, unknown> & { quality?: Record<string, unknown> };
+type Values = Record<string, unknown>;
 
 /**
  * One group of the crew jobs' shared settings (lib/news/settings-fields.ts), on the page that owns its subject. Saves
@@ -26,8 +26,8 @@ export function JobSettingsCard({ group: id, initial, hints = {} }: { group: Job
   const dirty = JSON.stringify(v) !== JSON.stringify(saved);
   useUnsavedChanges(dirty);
 
-  const get = (f: SettingField) => (f.kind === "number" && f.quality ? v.quality?.[f.key] : v[f.key]);
-  const put = (f: SettingField, value: unknown) => setV((x) => (f.kind === "number" && f.quality ? { ...x, quality: { ...x.quality, [f.key]: value } } : { ...x, [f.key]: value }));
+  const get = (f: SettingField) => v[f.key];
+  const put = (f: SettingField, value: unknown) => setV((x) => ({ ...x, [f.key]: value }));
 
   const control = (f: SettingField) => {
     const value = get(f);

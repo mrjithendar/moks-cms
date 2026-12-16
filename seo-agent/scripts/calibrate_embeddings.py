@@ -9,7 +9,7 @@ the two decisions on those pairs: how often both models call a pair the same way
 The pairs are the kind the desk compares. Items: title + summary from the news desk's default feeds, embedded as at
 ingest (desk._item_text); every pair of them (the cluster cutoffs, 0.66 / 0.80). Copies: each item lightly reworded as a
 syndicated copy would be (sentence order changed, every 8th word dropped, another title prefix), paired with its
-original (the high tail: dedupe 0.95, the paragraph gate 0.93).
+original (the high tail: dedupe 0.95; the paragraph gate 0.93 went with the news quality gates, D-367).
 
   kubectl -n embeddings port-forward svc/bge-m3 11434:11434 &
   uv run python scripts/calibrate_embeddings.py --model-dir /models/bge-small-en-v1.5 \
@@ -50,7 +50,6 @@ FEEDS = [
 CUTOFFS = {
     "cluster_entity_cosine": BGE_SMALL.cluster_entity_cosine,
     "cluster_join_cosine": BGE_SMALL.cluster_join_cosine,
-    "paragraph_cosine": BGE_SMALL.paragraph_cosine,
     "dedupe_semantic_cosine": BGE_SMALL.dedupe_semantic_cosine,
 }
 
