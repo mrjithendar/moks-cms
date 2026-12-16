@@ -55,7 +55,7 @@ export function LabLiveView({ live }: { live: LabLive }) {
               <Table head={<tr><th className={th}>Node</th><th className={th}>State</th><th className={th}>Dedicated</th><th className={th}>Capacity</th></tr>}>
                 {target!.nodes.map((n) => (
                   <tr key={n.name}>
-                    <td className={`${td} [overflow-wrap:anywhere]`}>
+                    <td className={`${td} min-w-40 [overflow-wrap:anywhere]`}>
                       <span className="text-fg">{n.name}</span>
                       <span className="block text-xs text-fg-subtle">{[n.kubelet, n.gui ? "desktop runs" : ""].filter(Boolean).join(" · ") || "—"}</span>
                     </td>
@@ -92,7 +92,7 @@ export function LabLiveView({ live }: { live: LabLive }) {
               <Table head={<tr><th className={th}>Lab Job</th><th className={th}>State</th><th className={th}>Created</th></tr>}>
                 {status.queue.jobs.map((j) => (
                   <tr key={j.name}>
-                    <td className={`${td} [overflow-wrap:anywhere]`}><span className="text-fg">{j.name}</span></td>
+                    <td className={`${td} min-w-40 [overflow-wrap:anywhere]`}><span className="text-fg">{j.name}</span></td>
                     <td className={td}>
                       <StatusPill status={JOB_PILL[j.state] ?? "info"} label={j.state} />
                       {j.waiting_reason && <span className="block text-xs text-fg-subtle">{j.waiting_reason}</span>}
