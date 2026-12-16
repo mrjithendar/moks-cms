@@ -96,3 +96,13 @@ Numbers D-125, D-129, D-133, D-135–D-137, D-186 and D-187 have no entry (taken
 - `src/lib/editorial/research-vocabulary.ts`, `research-evidence.ts`, `ResearchEvidence.tsx`, user guide.
 - Tests: `tests/quality-claims.test.ts`, `seo-agent/tests/test_claim_polarity.py`, fixture
   `seo-agent/tests/fixtures/claim_polarity.json`.
+
+## Calendar browser tests run at six widths in CI (D-397, 2026-12-16)
+
+- `e2e/viewports.ts` (new), `playwright.config.ts`: one project per width, 375 to 1920 px.
+- `e2e/calendar-responsive.spec.ts` (new), `scripts/e2e-seed.ts`, `scripts/e2e-ci.sh` (new), CI job `e2e` in
+  `.github/workflows/ci-moks-cms.yml` (non-blocking), `package.json` scripts `e2e` and `e2e:ci`.
+- `src/app/admin/(growth)/calendar/page.tsx`: below 1024 px Priority moves under the title and the date may wrap (the
+  list was 34 px wider than its box at 768 px).
+- Docs: `docs/seo/OPERATIONS.md`, enterprise hardening tracker, production readiness report.
+- Tests: `tests/e2e-browser-coverage.test.ts`; browser results from the CI job.
