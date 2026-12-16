@@ -236,6 +236,14 @@ Numbers D-125, D-129, D-133, D-135–D-137, D-186 and D-187 have no entry (taken
   acceptance criterion is open, every ticket of the epic listed once.
 - `docs/engineering/enterprise-hardening-progress.md`: KAN-181 row and section.
 
+## Lab work runs as approved recipes, with isolated Playwright and Claude Code and capability probes (D-407, 2026-12-16)
+
+- Phase 21 (KAN-194) and Phase 17.1 (KAN-202): recipes in `seo-agent/app/data/lab_recipes/` with typed inputs and a
+  closed list of steps; plans that refuse instead of downgrading; fresh workspace, HOME and browser profile per run;
+  Claude Code in the Job through the in-cluster LiteLLM only; the retired runner's probes in both Lab images.
+- `lab_probes.py`, `lab_recipes.py`, `lab_recipe_runner.py`, `seo-agent/lab/gui/` (GUI image, pinned), workflow
+  `lab-gui-image.yml` (build and smoke only); `lab-runner/RETIRED.md` records each component's disposition.
+
 ## The Lab runs as Kubernetes Jobs on linux-lab, a dedicated tainted K3s worker (D-405, 2026-12-16)
 
 - Supersedes D-404 and the runner parts of D-403 after the owner's new plan in Jira (KAN-188). The standalone runner,

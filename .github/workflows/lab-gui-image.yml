@@ -1,0 +1,92 @@
+name: Lab GUI image
+
+# The Lab's GUI image (KAN-194, D-407): seo-agent/lab/gui (Microsoft's Playwright image pinned by digest, Playwright
+# from its lock, Claude Code sha256-checked, the recipe runner and capability probes). Each CPU type builds on its own
+# runner and runs as a Lab Pod would (non-root, no capabilities, read-only root, only /tmp writable): every probe must
+# be working, the committed browser recipes must pass headless and headed in Chromium and Firefox with fresh profiles,
+# and recipes the image cannot serve must be refused. Build and test only: nothing is pushed or deployed yet; the Lab
+# Manager starts using the image when Phase 20 (KAN-193) routes GUI work to linux-lab.
+
+on:
+  pull_request:
+    paths:
+      - seo-agent/lab/gui/**
+      - seo-agent/app/execution/lab_probes.py
+      - seo-agent/app/execution/lab_recipes.py
+      - seo-agent/app/execution/lab_recipe_runner.py
+      - seo-agent/app/execution/lab_tools.py
+      - seo-agent/app/data/lab_recipes/**
+      - seo-agent/app/data/lab_tools.toml
+      - .github/workflows/lab-gui-image.yml
+  push:
+    branches: [master]
+    paths:
+      - seo-agent/lab/gui/**
+      - seo-agent/app/execution/lab_probes.py
+      - seo-agent/app/execution/lab_recipes.py
+      - seo-agent/app/execution/lab_recipe_runner.py
+      - seo-agent/app/data/lab_recipes/**
+      - .github/workflows/lab-gui-image.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lab-gui-image-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: build (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    env:
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        run: docker build --platform "linux/$ARCH" --build-arg "GIT_SHA=$GITHUB_SHA" -f seo-agent/lab/gui/Dockerfile -t lab-gui:ci seo-agent
+      - name: Probes (every one working, as a Lab Pod runs)
+        run: |
+          set -euo pipefail
+          docker run --rm --user 1001:1001 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:exec,mode=1777 \
+            --shm-size 1g lab-gui:ci python3 -m app.execution.lab_probes --set gui --set claude \
+            --require gui.display --require browser.chromium --require browser.firefox --require tool.playwright --require tool.claude | tee probes.json
+          jq -e '.healthy and .isolated and .summary.working == (.probes | length)' probes.json
+      - name: Browser recipes (headless and headed, Chromium and Firefox, fresh profiles)
+        run: |
+          set -euo pipefail
+          run() {  # recipe, inputs
+            docker run --rm --user 1001:1001 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:exec,mode=1777 \
+              --shm-size 1g lab-gui:ci python3 -m app.execution.lab_recipe_runner --recipe "$1" --inputs "$2" | tail -1 > ev.json || true
+            jq -c '{outcome, session, steps: [.steps[] | {id, status, detail}], artifacts: [.artifacts[] | {name, bytes}]}' ev.json
+          }
+          for b in chromium firefox; do
+            run browser-screenshot "{\"url\": \"https://example.com/\", \"browser\": \"$b\"}"
+            jq -e '.outcome == "passed" and .session == "clean" and (.artifacts[] | select(.name == "page.png") | .present)' ev.json
+            run browser-headed-check "{\"url\": \"https://example.com/\", \"browser\": \"$b\"}"
+            jq -e '.outcome == "passed" and .session == "clean" and ([.artifacts[] | select(.kind == "recording")] | length) == 1' ev.json
+          done
+      - name: Refusals (no downgrade, no internal addresses, no Claude without the gateway)
+        run: |
+          set -euo pipefail
+          lab() { docker run --rm --user 1001:1001 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:exec,mode=1777 lab-gui:ci "$@"; }
+          lab python3 -m app.execution.lab_recipe_runner --recipe browser-screenshot --inputs '{"url": "https://10.0.0.1/"}' | tail -1 | jq -e '.outcome == "refused"'
+          lab python3 -m app.execution.lab_recipe_runner --recipe cli-tool-version | tail -1 | jq -e '.outcome == "refused"'
+          lab python3 -m app.execution.lab_recipe_runner --recipe claude-code-sample | tail -1 \
+            | jq -e '.outcome == "error" and (.steps[0].detail | test("LAB_LLM_KEY")) and .steps[1].status == "not_run"'
+          # A headed recipe in a Pod that cannot start a display (no writable /tmp/.X11-unix) is refused, not run headless.
+          docker run --rm --user 1001:1001 --cap-drop ALL --read-only --tmpfs /tmp:exec,mode=1777 -e PATH=/usr/local/bin:/usr/bin:/bin \
+            --entrypoint sh lab-gui:ci -c 'ln -s /nonexistent /tmp/.X11-unix && python3 -m app.execution.lab_recipe_runner --recipe browser-headed-check --inputs "{\"url\": \"https://example.com/\"}" | tail -1' \
+            | jq -e '.outcome == "refused" and (.plan.reasons | join(" ") | test("not run headless"))'

@@ -111,6 +111,10 @@ ENV PATH=$PATH:/opt/lab-build/bin
 # lab.py builds the emulator sidecars from this list (D-231); the runner only reads LAB_EMULATORS.
 COPY app/execution/lab_emulators.py /srv/app/execution/lab_emulators.py
 COPY app/data/lab_emulators.toml /srv/app/data/lab_emulators.toml
+# Capability probes, approved recipes and their runner (KAN-194, KAN-202, D-407); stdlib only. One-shot: a Job runs
+# `python3 -m app.execution.lab_probes` or `python3 -m app.execution.lab_recipe_runner --recipe <id>` and exits.
+COPY app/execution/lab_probes.py app/execution/lab_recipes.py app/execution/lab_recipe_runner.py /srv/app/execution/
+COPY app/data/lab_recipes/ /srv/app/data/lab_recipes/
 COPY app/execution/jobs.py /srv/app/execution/jobs.py
 COPY app/execution/kube.py /srv/app/execution/kube.py
 COPY app/tools/__init__.py /srv/app/tools/__init__.py

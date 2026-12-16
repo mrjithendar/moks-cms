@@ -1,0 +1,47 @@
+# Isolated Claude Code writes a small sample and its test inside the Job (KAN-194, D-407); the recipe's own `run` step
+# then runs the test, so the result rests on what the runner observed, not on Claude's report. Claude gets a scoped
+# workspace and HOME, the in-cluster LiteLLM gateway with the Lab's key, a budget, file tools and one Bash prefix: no
+# web, no MCP servers, no settings or plugins, no display, no clipboard, no personal files or credentials.
+schema = "moks.lab.recipe/1"
+id = "claude-code-sample"
+version = 1
+title = "Isolated Claude Code writes a sample function and its test; the Lab runs the test"
+permissions = ["claude_code"]
+
+[requires]
+execution = "cli"
+display = "none"
+network = "none"
+tools = ["python3"]
+claude_code = true
+
+[limits]
+timeout_s = 600
+step_timeout_s = 300
+max_budget_usd = 0.5
+
+[inputs.function]
+type = "enum"
+values = ["slugify", "word_count", "is_palindrome"]
+default = "slugify"
+
+[[steps]]
+id = "generate"
+kind = "claude_code"
+tools = ["Read", "Write", "Edit", "Bash(python3 -m unittest:*)"]
+max_budget_usd = 0.5
+prompt = """In the current folder, write sample.py with a Python function {function} (standard library only, with a
+docstring) and test_sample.py with unittest tests for it, including edge cases. Use only files in this folder. Run
+`python3 -m unittest -q` to check them. Reply with one sentence."""
+
+[[steps]]
+id = "test"
+kind = "run"
+argv = ["python3", "-m", "unittest", "-v"]
+expect_exit = 0
+expect_files = ["sample.py", "test_sample.py"]
+save_output = "unittest.txt"
+
+[evidence]
+artifacts = ["unittest.txt"]
+record_outputs = true
