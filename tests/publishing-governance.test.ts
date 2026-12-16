@@ -150,12 +150,21 @@ describe("the immutable publication audit", () => {
 
   it("allows only a personal-data erasure to replace who acted; what happened stays", async () => {
     const { id } = await readyItem();
-    await publication.approvePublication(id, ADMIN);
+    await publication.approvePublication(id, ADMIN, { note: "Checked with eve@example.com first." });
     const [before] = await auditOf(id);
+    const refusal = async (q: Promise<unknown>) => {
+      const err = await q.then(() => null, (e: unknown) => e as { message?: string; cause?: { message?: string } });
+      return `${err?.cause?.message ?? ""} ${err?.message ?? ""}`;
+    };
+    // Not an erasure: dropping the account id but keeping the name, or rewriting the detail around the words.
+    expect(await refusal(db.execute(sql`update seo_publication_audit set actor_id = null where calendar_id = ${id}`))).toMatch(/append-only: UPDATE/);
+    expect(await refusal(db.execute(sql`update seo_publication_audit set detail = '{"note": "erased user approved nothing"}'::jsonb where calendar_id = ${id}`))).toMatch(/append-only: UPDATE/);
+    expect(await refusal(db.execute(sql`update seo_publication_audit set actor = 'erased user', detail = '{}'::jsonb where calendar_id = ${id}`))).toMatch(/append-only: UPDATE/);
+    // The erasure itself (lib/privacy/service.ts): who acted, and their address in the detail.
     await db.execute(sql`update seo_publication_audit set actor_id = null, actor = 'erased user' where calendar_id = ${id}`);
-    await db.execute(sql`update seo_publication_audit set detail = jsonb_set(detail, '{note}', '"erased user"') where calendar_id = ${id}`);
+    await db.execute(sql`update seo_publication_audit set detail = regexp_replace(detail::text, 'eve@example\.com', 'erased user', 'gi')::jsonb where calendar_id = ${id}`);
     const [after] = await auditOf(id);
-    expect(after).toMatchObject({ event: before!.event, actor: "erased user", actor_id: null, content_hash: before!.content_hash, post_version: before!.post_version });
+    expect(after).toMatchObject({ event: before!.event, actor: "erased user", actor_id: null, content_hash: before!.content_hash, post_version: before!.post_version, detail: { note: "Checked with erased user first." } });
   });
 
   it("two simultaneous publishes of one post leave one publication and one published record", async () => {
@@ -374,5 +383,61 @@ describe("migration 0104", () => {
     expect(await h()).toBe(first);
     await mdb.execute(sql`update post set body = ${"Intro.\n\n## A\n\nDifferent text."} where id = ${post!.id}`);
     expect(await h()).not.toBe(first);
+  });
+});
+
+// --- Migration 0107 ---------------------------------------------------------------------------------------------------
+
+describe("migration 0107 (records of drafts and corrections)", () => {
+  const statements = (file: string) =>
+    fs
+      .readFileSync(file, "utf8")
+      .split("--> statement-breakpoint")
+      .map((x) => x.trim())
+      .filter(Boolean);
+  const UP = path.resolve(migrationsDir(), "0107_publication_audit_drafts.sql");
+  const DOWN = path.resolve(migrationsDir(), "..", "rollback", "0107_publication_audit_drafts.down.sql");
+  let pg: PGlite;
+  let mdb: Db;
+  const run = async (file: string) => {
+    for (const stmt of statements(file)) await mdb.execute(sql.raw(stmt));
+  };
+  const count = async (where = sql`true`) => rowsOf<{ n: number }>(await mdb.execute(sql`select count(*)::int as n from seo_publication_audit where ${where}`))[0]!.n;
+  const refused = (q: Promise<unknown>) => q.then(() => false, () => true);
+
+  beforeEach(async () => {
+    pg = new PGlite();
+    mdb = drizzle(pg, { schema }) as unknown as Db;
+    await migrateDb(mdb);
+  }, 60_000);
+  afterEach(async () => pg.close());
+
+  it("applies again, keeps calendar records through a rollback and archives draft records, and the trigger stays erasure-only either way", async () => {
+    await run(UP);
+    await mdb.execute(sql`insert into seo_publication_audit (calendar_id, event, actor, actor_id) values (gen_random_uuid(), 'approved', 'a@example.com', 'a')`);
+    await mdb.execute(sql`insert into seo_publication_audit (post_id, draft_id, event, actor) values (gen_random_uuid(), gen_random_uuid(), 'rolled_back', 'a@example.com')`);
+    // Every record names a calendar item, or a draft and its post.
+    expect(await refused(mdb.execute(sql`insert into seo_publication_audit (draft_id, event, actor) values (gen_random_uuid(), 'published', 'x')`))).toBe(true);
+    expect(await refused(mdb.execute(sql`update seo_publication_audit set actor_id = null where actor_id = 'a'`))).toBe(true);
+
+    await run(DOWN);
+    await run(DOWN); // running it twice adds no duplicates to the archive
+    expect(await count()).toBe(1);
+    const archived = rowsOf<{ event: string; draft_id: string | null }>(
+      await mdb.execute(sql`select event, draft_id from seo_publication_audit_0107_archive`),
+    );
+    expect(archived).toHaveLength(1);
+    expect(archived[0]).toMatchObject({ event: "rolled_back" });
+    expect(archived[0]!.draft_id).not.toBeNull();
+    expect(await count(sql`event = 'approved'`)).toBe(1);
+    expect(await refused(mdb.execute(sql`insert into seo_publication_audit (post_id, event, actor) values (gen_random_uuid(), 'published', 'x')`))).toBe(true);
+    expect(await refused(mdb.execute(sql`update seo_publication_audit set actor_id = null where actor_id = 'a'`))).toBe(true);
+    expect(await refused(mdb.execute(sql`delete from seo_publication_audit`))).toBe(true);
+    await mdb.execute(sql`update seo_publication_audit set actor_id = null, actor = 'erased user' where actor_id = 'a'`);
+    expect(rowsOf(await mdb.execute(sql`select 1 from schema_migrations where name like '0107_%'`))).toHaveLength(0);
+
+    await run(UP);
+    await mdb.execute(sql`insert into seo_publication_audit (post_id, draft_id, event, actor) values (gen_random_uuid(), gen_random_uuid(), 'published', 'a@example.com')`);
+    expect(await count()).toBe(2);
   });
 });

@@ -356,6 +356,9 @@ describe("Hybrid RAG reindex flow (D-107)", () => {
     ]);
     const members = plan.posts[0]!;
     expect(members).toMatchObject({ membersOnly: true, title: `${draft.title}: members-guide` });
+    // D-363: reindex_flow's article_ids name posts by their id.
+    expect(plan.posts.every((p) => /^[0-9a-f-]{36}$/.test(p.postId))).toBe(true);
+    expect(new Set(plan.posts.map((p) => p.postId)).size).toBe(plan.posts.length);
     expect(members.characters).toBeGreaterThan(0);
     expect(plan.posts.at(-1)!.characters).toBe(0);
     vi.stubEnv("RAG_BEARER_TOKEN", "");

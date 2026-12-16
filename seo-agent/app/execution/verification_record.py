@@ -26,8 +26,11 @@ A record is `passed` only when the collector reported an exit code that its mark
 the block passed. A record built with anything less is never a pass (`classify` enforces it; a test covers it).
 
 **Sanitizing.** Output and commands are redacted again here (secrets, e-mail addresses, JWTs, bearer tokens, private
-IPs), and cluster-internal names are replaced: Kubernetes service host names, lab Job and pod names, node names,
-scratch paths and the lab's run token. The record keeps the image digest (a content hash, not a location) and drops
+IPs), and cluster-internal names are replaced: Kubernetes service host names, lab Job names, Deployment pod names,
+AWS-style node names (`ip-10-0-1-2`), internal host names (`*.internal`, `*.local`, `*.lan`, `*.corp`), IP addresses
+(public too), `password=`-style values, scratch paths and the lab's run token. Arbitrary node and pod names have no
+fixed shape, so the reader's page (moks-cms verification-summary.ts) shows no output at all for a `k3s-ro` block, which
+reads the site's own cluster. The record keeps the image digest (a content hash, not a location) and drops
 the registry path.
 
 Standard library plus the lab's own redaction; the demo script imports it too.
@@ -90,14 +93,31 @@ _SCRATCH_RE = re.compile(r"(?<![\w/])/(?:scratch|srv/lab-scratch|lab-scratch|var
 _TMP_RUN_RE = re.compile(r"(?<![\w/])/tmp/(?:lab|pytest|moks-lab)[^\s'\"]*")
 _TOKEN_ENV_RE = re.compile(r"\b(LAB_CALLBACK_TOKEN|LAB_CALLBACK_URL|KUBECONFIG|LAB_RUN_ID)=\S+")
 _DIGEST_RE = re.compile(r"sha256:[0-9a-f]{64}")
+_SECRET_KV_RE = re.compile(r"\b((?:[a-z][a-z0-9_]*)?(?:token|secret|password|passwd|pwd|api_key|apikey))\s*([=:])\s*\S+", re.I)
+_INTERNAL_HOST_RE = re.compile(r"\b(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:internal|local|localdomain|lan|corp|intranet|home\.arpa)\b", re.I)
+_AWS_NODE_RE = re.compile(r"\bip-\d{1,3}-\d{1,3}-\d{1,3}-\d{1,3}\b", re.I)
+_IPV4_RE = re.compile(r"(?<![\w.])(?!127\.|0\.0\.0\.0)(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}(?::\d{1,5})?(?![\w.])")
+# Full (three colons or more) or compressed (`::`) IPv6; a clock time like 12:34:56 has two colons and is kept.
+_IPV6_RE = re.compile(r"(?<![\w:])(?:(?:[0-9a-f]{1,4}:){3,7}[0-9a-f]{1,4}|(?:[0-9a-f]{1,4}:){1,6}(?::[0-9a-f]{1,4}){1,6})(?![\w:])", re.I)
+_POD_RE = re.compile(r"\b[a-z0-9](?:[a-z0-9-]*[a-z0-9])?-[a-z0-9]{9,10}-[a-z0-9]{5}\b")
 
 
-def sanitize(text: str, *, limit: int = OUTPUT_MAX) -> str:
+def sanitize(text: str, *, limit: int = OUTPUT_MAX, infra: bool = True) -> str:
     """`text` safe to keep in a record and to show a reader: the lab's redaction (secrets, e-mail, JWT, bearer tokens,
-    private IPs), then cluster-internal names and paths, capped at `limit` characters (cut text ends in "…")."""
+    private IPs), then cluster-internal names and paths, capped at `limit` characters (cut text ends in "…").
+
+    `infra=False` for an article's own command: it is public already, and it must stay as the article shows it so the
+    page can match it, so addresses and host names in it are kept (secrets and lab paths are still removed)."""
     s = redact_terminal_output(str(text or ""))
     s = _TOKEN_ENV_RE.sub(lambda m: f"{m.group(1)}=[redacted]", s)
+    s = _SECRET_KV_RE.sub(lambda m: f"{m.group(1)}{m.group(2)}[redacted]", s)
     s = _SVC_HOST_RE.sub("<cluster-service>", s)
+    if infra:
+        s = _INTERNAL_HOST_RE.sub("<internal-host>", s)
+        s = _AWS_NODE_RE.sub("<node>", s)
+        s = _IPV4_RE.sub("<address>", s)
+        s = _IPV6_RE.sub("<address>", s)
+        s = _POD_RE.sub("<pod>", s)
     s = _LAB_JOB_RE.sub("<lab-run>", s)
     s = _SCRATCH_RE.sub("<lab-workdir>", s)
     s = _TMP_RUN_RE.sub("<lab-workdir>", s)
@@ -136,7 +156,8 @@ def classify(*, transcript_outcome: str | None, lab_class: str | None, exit_stat
     or None). `exit_ok`: the block's markers accept `exit_status`. A pass needs all of: a trusted collector, an exit
     status, `exit_ok`, the transcript's `passed` and no other class."""
     t = (transcript_outcome or "").strip()
-    cls = lab_class if lab_class in OUTCOMES else None
+    # Only the transcript's own `passed` can make a pass: a class of `passed` says nothing more, so it is dropped.
+    cls = lab_class if lab_class in OUTCOMES and lab_class != "passed" else None
     if t == "passed" and cls is None:
         if collector not in TRUSTED_COLLECTORS:
             return "needs_human_verification", f"the result came from {collector or 'an unknown source'}, not a trusted collector"
@@ -221,7 +242,7 @@ def build_record(
         "block_id": block_id(block, command),
         "category": category_of(lang, command),
         "mode": mode,
-        "command": sanitize(command, limit=COMMAND_MAX),
+        "command": sanitize(command, limit=COMMAND_MAX, infra=False),
         "environment": {
             "name": environment_name or _environment_name(mode, res),
             "image_digest": digest_only(str(env.get("image_digest") or "")),

@@ -307,7 +307,9 @@ Off unless both the URL and the token are set; every feature below then says so 
   web app's plan (`GET /rag/posts`) and has the web app sync one post at a time (`POST /rag/posts/sync`, its own token
   and documents), logging each post before and after (chunks, unchanged or embedded, seconds), each removal (address
   and title in the run's log only) and a summary. rag-api down or slow: it stops and hands the rest to the web app's
-  background sync (`POST /rag/posts/queue`). See moks-cms docs/RAG.md "Backfill".
+  background sync (`POST /rag/posts/queue`). `reindex_flow` (the weekly index pipeline, the Reindex button) runs the
+  same full rebuild (D-363; `article_ids` limits it); every other change reaches `cms_content` through the web app's
+  change queue, publishing included. See moks-cms docs/RAG.md "Backfill".
 - **Website backup** (**`backup_flow`**, `app/flows/backup.py`, D-108): a CrewAI schedule (jithendar.com:
   `website-full-backup`, daily 02:00 Asia/Kolkata) or Run starts it. No crew and no model: the web app's backup service
   makes, verifies and stores the archive (`POST /backups/start`, the same job as Admin → Backups → Back up now); the flow

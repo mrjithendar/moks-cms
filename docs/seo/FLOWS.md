@@ -97,8 +97,8 @@ flowchart LR
 | `content_research_agent_flow` (D-179) | every calendar draft, including each entry `schedule_topic_flow` just scheduled; Improve and the review queue's Regenerate, with `feedback` (D-197); MCP `kickoff_flow`; Run | load → gather (moks-rag, stored search data) → research (**Editorial Researcher**, cms-primary, max_tokens = Research checks → Researcher output limit, D-189) → store | research brief: `research_complete`, or `research_insufficient` / failed (item stopped, nothing written) |
 | `draft_topic_flow` (D-179) | event trigger after `content_research_agent_flow` with `research_complete`; Run | load (brief + latest research; with feedback, the current draft too) → write (**Content Writer**, cms-primary) → check (structured output) → verify (lab) → web validation → router: ok → save · problems once → write · again → failed | **draft in the item's post** (`draft_ready`); never approved or published |
 | `add_images_to_draft_flow` (D-179) | event trigger after `draft_topic_flow` with `draft_ready`; Run | plan (web: rows + image jobs) → follow (settle every 15 s) → finish | `images_ready` / `images_partial` / `images_failed` / `images_held`; never publishes or schedules |
-| `publish_flow` | **only a human approval** (`POST /review/{id}/decision`), or (calendar mode, D-181) the web app's publication tick (`POST /editorial/publications/{id}/start`, trigger `publication`) | review: apply_changes → cms_publish → verify_live → router: passed → submit_search → reindex → schedule_measure · failed → offer_rollback. Calendar: claim → publish → verify_live (each a web callback that checks eligibility again) | done |
-| `reindex_flow` | CronJob Sun 03:17; after each publish (inside publish_flow) | chunk_and_embed (incremental by content hash) | done |
+| `publish_flow` | **only a human approval** (`POST /review/{id}/decision`), or (calendar mode, D-181) the web app's publication tick (`POST /editorial/publications/{id}/start`, trigger `publication`) | review: apply_changes → cms_publish → verify_live → router: passed → submit_search → schedule_measure · failed → offer_rollback. Calendar: claim → publish → verify_live (each a web callback that checks eligibility again) | done |
+| `reindex_flow` (D-363) | the site's weekly index pipeline (Sun 03:17); the Reindex button; Run | the same plan → index → remove → finish as `rag_reindex_flow` (one full rebuild, `app/flows/rag_reindex.py`); `article_ids` limits it to those posts | done |
 | `rag_reindex_flow` (D-107) | Settings → Editorial calendar → Hybrid RAG → "Reindex all posts"; Run; an admin's schedule (no built-in one) | plan (web: every post, what happens to it and why) → index (web syncs each published post, one at a time) → remove (every other post) → finish (totals; fails if a post was refused) | moks-rag `cms_content` holds what readers see ([RAG.md](../RAG.md#backfill)) |
 | `x_topic_spikes_flow` (D-140) | Settings → Editorial calendar → Search Console & GA4 → X topic spikes → "Run now"; daily `hourUtc` tick; Run; an admin's schedule (no built-in one) | plan (web: `GET /x-topics/plan`, settings, token source, budget) → check (web: `POST /x-topics/check` per topic, logging counts, baseline, ratio and daily breakdown) → finish (web: `POST /x-topics/finish`, calendar ideas + `seo_sync_jobs` row) | daily counts stored and spiking topics added as unscheduled calendar ideas ([X_TOPICS.md](X_TOPICS.md)); no model is called |
 | `find_content_topics_flow` (D-178) | built-in schedule `find-content-topics` (`0 * * * *`, hourly since D-185); Editorial → Topics → Run discovery (`force`); Run | plan (each source due or not) → x → dataforseo → news → seo → merge → store (idempotent per source item; repeats of published or scheduled content dropped) → finish (each source's outcome, back-off) | new topics `status new`, `validation_status new`; a failing source never stops the others ([EDITORIAL_AUTOMATION.md](EDITORIAL_AUTOMATION.md#topic-flows-d-178)) |
@@ -144,7 +144,7 @@ removed** then: every one had a live starter. The full reasoning is in
 | `gsc_sync_flow`, `ga4_sync_flow`, `tech_audit_flow` | schedules (0037); the web app's SEO scheduler (`lib/seo-intel/job-flows.ts`); Sync now / Scan; MCP | used |
 | the eleven D-170 job flows (`recommendations_flow` … `ai_visibility_flow`) | the web app's SEO scheduler; Run now buttons | used |
 | the seven D-171 queue flows (`search_submission_flow` … `seo_backfill_flow`) | the web worker when a queued job is due (`lib/queue-flows.ts`) | used |
-| `reindex_flow` | schedule `reindex` (0037); Reindex button | used |
+| `reindex_flow` | schedule `reindex` (0037), now the weekly index pipeline; Reindex button. The same full rebuild as `rag_reindex_flow` (D-363) | used |
 | `ask_gaps_flow` | schedule `ask-gaps` (0037) | used |
 | `seo_ml_flow` | schedule `seo-ml` (0037); ML models → Run now | used |
 | `seo_intel_sync_flow` | console only (README: schedule it after `seo_ml_flow`; no built-in schedule) | kept; see D-190 |
@@ -227,7 +227,7 @@ flowchart TD
   CP -->|"response lost after the commit: replayed (Idempotency-Key)\nor draft already published by this approval"| VL
   CP --> VL["verify_live\n(3 attempts: 40 s, 30 s, 60 s)"]
   VL -->|failed| RB(["offer_rollback: alert + one-click rollback\n(verify_failed, nothing submitted)"])
-  VL -->|passed| SU["submit_search\n(IndexNow, sitemap, URL Inspection later)"] --> RI[reindex] --> SM[schedule_measure] --> P([published])
+  VL -->|passed| SU["submit_search\n(IndexNow, sitemap, URL Inspection later)"] --> SM[schedule_measure] --> P([published])
 ```
 
 **Calendar mode (D-181).** A calendar post due for publication is not a reviewed draft: the web app's publish tick
@@ -320,7 +320,7 @@ refused, bounded sizes, UUID patterns).
 | `OptimizeState` | draft_id, article_id, recommendation_ids, extra, trigger, feedback (reviewer), validator_feedback (automatic retry), context, related, plan, change_set, crew, changes, validation_report, attempts |
 | `LinkingState` | article_ids, candidates, results |
 | `NewArticleState` | draft_id, calendar_id, article_id, feedback (reviewer), validator_feedback (automatic retry), brief, document, crew, changes, validation_report, attempts |
-| `PublishState` | draft_id, article_id, approval_id, accepted_change_ids, edits, actor, publish_result, verification, submission_results, reindex, measurement |
+| `PublishState` | draft_id, article_id, approval_id, accepted_change_ids, edits, actor, publish_result, verification, submission_results, reindex (always empty since D-363; kept for old runs), measurement |
 | `ReindexState` | article_ids, full, result |
 | `AskGapsState` | result |
 | `ReportState` | period, report_id, numbers, narrative, check, crew, pdf, notified |

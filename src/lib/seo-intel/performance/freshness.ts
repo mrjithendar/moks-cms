@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import { inMarketSql } from "../keyword-metrics-sql";
 import type { Db } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { dfsCredentials } from "../dataforseo";
@@ -45,6 +46,7 @@ const SYNC_JOB: Partial<Record<SourceKey, string>> = { gsc: "gsc_sync", ga4: "ga
 const day = (v: unknown): string | null => (v === null || v === undefined ? null : String(v).slice(0, 10));
 
 export async function dataFreshness(db: Db, s: SeoSettings, opts: { now?: Date; window?: [string, string] | null; env?: Record<string, string | undefined> } = {}): Promise<Freshness[]> {
+  const market = { locationCode: s.dataforseo.locationCode, languageCode: s.dataforseo.languageCode }; // D-364: the configured market's freshness
   const now = opts.now ?? new Date();
   const today = now.toISOString().slice(0, 10);
   const window = opts.window ?? null;
@@ -61,8 +63,8 @@ export async function dataFreshness(db: Db, s: SeoSettings, opts: { now?: Date; 
     await db.execute(sql`
       select (select max(date)::text from seo_gsc_daily_totals where search_type = 'web') as gsc,
         (select max(date)::text from seo_ga4_page_daily) as ga4,
-        (select max(fetched_at)::text from seo_keyword_metrics) as kw,
-        (select max(checked_on)::text from seo_serp_ranks) as serp,
+        (select max(fetched_at)::text from seo_keyword_metrics m where ${inMarketSql("m", market)}) as kw,
+        (select max(checked_on)::text from seo_serp_ranks r where ${inMarketSql("r", market)}) as serp,
         (select count(*)::int from post where status = 'published' and deleted_at is null) as posts`),
   );
   const covered = async (source: "gsc" | "ga4"): Promise<number> => {
