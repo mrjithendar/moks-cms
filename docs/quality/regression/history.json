@@ -1,0 +1,31 @@
+{
+  "runs": [
+    {
+      "commit": "10afadf7dda5392bd6bef83ba11675ddfc0272e2",
+      "dirty": false,
+      "ranAt": "2026-12-16T09:44:59.879Z",
+      "total": 115,
+      "pass": 112,
+      "expectedFail": 3,
+      "fail": 0,
+      "unexpectedPass": 0,
+      "notPassing": [
+        {
+          "id": "contradiction-08",
+          "result": "expected_fail",
+          "ticket": "KAN-175"
+        },
+        {
+          "id": "duplicate-topic-09",
+          "result": "expected_fail",
+          "ticket": "KAN-160"
+        },
+        {
+          "id": "writing-quality-10",
+          "result": "expected_fail",
+          "ticket": "KAN-171"
+        }
+      ]
+    }
+  ]
+}
