@@ -17,6 +17,7 @@ export const CLAIM_FILTERS: readonly ClaimFilter[] = [...CLAIM_SUPPORT, "unasses
 export const SUPPORT_LABELS: Record<ClaimSupport | "unassessed", string> = {
   supported: "Supported by retrieved text",
   contradicted: "Contradicted by the retrieved text",
+  conflicting_sources: "Sources disagree",
   partial: "Partly supported",
   unsupported: "Not supported by the retrieved text",
   not_retrieved: "Source cited but not retrieved",

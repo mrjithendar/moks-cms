@@ -367,7 +367,8 @@ def test_corroboration_rewards_agreeing_hosts_and_a_disagreeing_vendor_blog_scor
         product=K8S_PRODUCT,
     )
     assert cred(agree, K8S)["corroboratingHosts"] == ["lwn.net"] and cred(agree, K8S)["factors"]["corroboration"] == 5
-    # The vendor blog says the claim; the official docs say otherwise: the claim is contradicted and the blog loses points.
+    # The vendor blog says the claim; the official docs say otherwise: the sources disagree (KAN-175: a person decides,
+    # nothing verifies it) and the blog loses points.
     pages[blog] = "The default termination grace period is 30 seconds."
     pages[K8S] = "The default termination grace period is not 30 seconds."
     clash = assess(
@@ -376,7 +377,7 @@ def test_corroboration_rewards_agreeing_hosts_and_a_disagreeing_vendor_blog_scor
         official_hosts=OFFICIAL,
         product=K8S_PRODUCT,
     )
-    assert clash["claims"][0]["support"] == "contradicted"
+    assert clash["claims"][0]["support"] == "conflicting_sources" and clash["claims"][0]["supportingUrls"] == []
     assert cred(clash, blog)["contradictingHosts"] == ["kubernetes.io"] and cred(clash, blog)["factors"]["corroboration"] == 0
     assert cred(clash, blog)["score"] < cred(clash, K8S)["score"]
 

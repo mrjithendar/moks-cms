@@ -193,6 +193,30 @@ describe("research evidence in the admin (D-361)", () => {
     expect(html).toContain("credibility 85");
   });
 
+  it("KAN-175: a conflict the evidence check found shows in the Calendar research section with both sources", async () => {
+    const id = await item();
+    const b = assessed(id, "run-conflict");
+    b.claims[0] = { id: "c1", claim: "Pods get a 30 second grace period by default", sourceIds: ["s1"], citedSourceIds: ["s1"], verified: false, support: "conflicting_sources", evidenceIds: ["e1"] };
+    b.conflicts = [
+      { topic: "Pods get a 30 second grace period by default", positions: [{ claim: "By default, all deletes are graceful within 30 seconds.", sourceIds: ["s1"] }, { claim: "Pods get 60 seconds to shut down by default.", sourceIds: ["s2"] }], note: "The sources disagree (30 s against 60 s)", origin: "deterministic", kind: "quantity", claimId: "c1", evidenceIds: ["e1", "e3"] } as never,
+      { topic: "Drain timeout", positions: [{ claim: "5 minutes", sourceIds: ["s2"] }, { claim: "15 minutes", sourceIds: [] }], note: "", origin: "model_reported" } as never,
+    ];
+    await briefs.saveResearch(b);
+    const latest = (await briefs.getLatestResearch(id))!;
+    expect(latest.conflicts.map((c) => [c.origin, c.kind ?? null, c.claimId ?? null])).toEqual([
+      ["deterministic", "quantity", "c1"],
+      ["model_reported", null, null],
+    ]);
+    const o = view.researchOverview(latest);
+    expect(o.counts).toMatchObject({ conflicting_sources: 1, supported: 0 });
+    expect(view.claimPage(latest, { filter: "conflicting_sources" }).claims.map((c) => [c.id, c.verified])).toEqual([["c1", false]]);
+    const html = renderToStaticMarkup(<ResearchEvidence calendarId={id} overview={o} first={view.claimPage(latest)} tz="Asia/Singapore" />);
+    expect(html).toContain("Sources disagree (found by the evidence check, a person decides)");
+    expect(html).toContain("Pods get 60 seconds to shut down by default.");
+    expect(html).toContain("Reported by the researcher");
+    expect(html).toContain(">Sources disagree<");
+  });
+
   it("serves the claims a page at a time to an admin, and to nobody else", async () => {
     const id = await item();
     expect((await get(id)).status).toBe(404); // no brief yet

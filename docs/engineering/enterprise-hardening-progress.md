@@ -23,7 +23,7 @@ Several agents share master, so migration and decision numbers are reserved per 
 | 02  | [KAN-164](https://jithendardharmapuri.atlassian.net/browse/KAN-164) | P0       | 11 (KAN-153); 08 (KAN-150)               | KAN-161 (shares judge())                                                                  | Deployed | KAN-164-quantity-claims | [#679](https://github.com/mrjithendar/moks-cms/pull/679) | edd4e6d | Green | 2026-12-16 09:17 UTC | Yes: quality baseline over the site repository, 737 quantity claims (was 0) |
 | 03  | [KAN-169](https://jithendardharmapuri.atlassian.net/browse/KAN-169) | P0       | 04 (KAN-146)                             | None. Finder stays paused; verification uses the manual refresh only with owner approval. | Deployed | KAN-169-discovery-decision-accounting | [#674](https://github.com/mrjithendar/moks-cms/pull/674) | ed2d846 | Green | Yes (2026-12-16 08:35 UTC) | Blocked: finder paused by owner |
 | 04  | [KAN-172](https://jithendardharmapuri.atlassian.net/browse/KAN-172) | P0       | 07 (KAN-149)                             | KAN-161 (contradicted verdicts feed corroboration).                                       | In review | KAN-172-source-credibility | | | | | |
-| 05  | [KAN-175](https://jithendardharmapuri.atlassian.net/browse/KAN-175) | P0       | 07 (KAN-149); 11 (KAN-153)               | KAN-161 and KAN-164.                                                                      | To Do  |        |     |           |     |          |                     |
+| 05  | [KAN-175](https://jithendardharmapuri.atlassian.net/browse/KAN-175) | P0       | 07 (KAN-149); 11 (KAN-153)               | KAN-161 and KAN-164.                                                                      | Implemented | KAN-175-conflicting-sources | [#703](https://github.com/mrjithendar/moks-cms/pull/703) |           |     |          |                     |
 | 06  | [KAN-179](https://jithendardharmapuri.atlassian.net/browse/KAN-179) | P0       | 09 (KAN-151)                             | None.                                                                                     | Deployed | KAN-179-fake-evidence-images | [#672](https://github.com/mrjithendar/moks-cms/pull/672) | 2c0b941 | Green | 2026-12-16, release of master d054a6b | Pending: read media jobs after the next draft |
 | 07  | [KAN-182](https://jithendardharmapuri.atlassian.net/browse/KAN-182) | P0       | 10 (KAN-152)                             | None. KAN-132 runtime work stays separate (Phase 16).                                     | Deployed | claude/project-thread-ofxv3s | [#676](https://github.com/mrjithendar/moks-cms/pull/676) | 1400791 | Green | 2026-12-16 08:53 UTC | Pending: needs a post's next lab run (Re-verify) |
 | 08  | [KAN-184](https://jithendardharmapuri.atlassian.net/browse/KAN-184) | P0       | 12 (KAN-154); 02 (KAN-144)               | KAN-161 for contradicted blockers.                                                        | Deployed | claude/project-thread-fduyr2 | [#675](https://github.com/mrjithendar/moks-cms/pull/675) | 88fa371 | Green | 2026-12-16 09:51 UTC (release a63893b) | Pending: the next Calendar approval shows its audit entry and approval record (no test content created) |
@@ -164,7 +164,28 @@ Branch KAN-172-source-credibility. Decision D-379. No migration.
 
 ### KAN-175 (05) Detect conflicting research sources, unsupported claims, negations and incompatible statements
 
-Not started.
+- Decision D-380, draft PR #703, branch KAN-175-conflicting-sources. No migration (conflicts live in `seo_editorial_research.conflicts`, JSON).
+- `research_evidence.source_conflicts` compares up to 5 retrieved excerpts per claim (10 pairs): opposite polarity
+  (KAN-161), another quantity (KAN-164) or plain number, another version, or a supporting against a contradicting
+  excerpt gives support `conflicting_sources` and a conflict with both excerpts, pages, `evidenceIds` and
+  `origin: "deterministic"`; paraphrases are not conflicts. Model-reported conflicts are kept as `model_reported` and
+  never resolve anything. A bare major version ("v2") against a page for another major version is not support. The
+  writer gets a *Must resolve* note; the quality judge gives a crew-draft claim on either side `needs_review`
+  (method `conflicting_sources`, blocking until fixed or accepted) with both sources in the reason. The run summary
+  counts `sourceConflicts`. Calendar research section shows *Sources disagree* and each conflict's origin.
+  A plain statement (no figure or marker) is now a claim when the evidence states its opposite or the sources
+  disagree on it, so KAN-176 case contradiction-08 passes (expected-fail marker off). Seven new regression cases
+  (contradiction-16 to 22) cover plain contradicted statements and conflict sides, positive and negative. With KAN-172,
+  a disputed claim corroborates no source.
+- Regression tests written first: docs 30 s against blog 60 s, v1 against v2 docs, paraphrases (no conflict),
+  another product, model-reported only; KAN-161's supported-plus-contradicted case now reads `conflicting_sources`.
+- Local results (2026-12-16): pytest 2098 passed, 28 skipped; ruff and mypy clean; lint (no new warnings) and
+  typecheck clean; vitest quality-claims, research-evidence-view and user-guide pass. Browser e2e not run locally (no
+  browser in the sandbox); the Calendar research section is covered by the server-rendered component test.
+- Production check (needs the owner's OK, nothing run): inspect the next research run via MCP for `sourceConflicts`
+  and its conflicts.
+- Risk: lexical and English only; a new seo-agent talking to an old web pod during the rollout would have a research
+  save refused for the unknown status (both images roll out from the same merge).
 
 ### KAN-179 (06) Prevent fabricated screenshots, terminal output, charts, dashboards, CI badges and verification results in images
 
