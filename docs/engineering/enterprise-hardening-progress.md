@@ -245,6 +245,8 @@ Decision D-396. No migration. Status: Implemented; delivery not verified in prod
 - **Cluster (k8s-deployments#136).** The 29 editorial rules appended to `alerts.yml` (78 rules, promtool SUCCESS),
   Alertmanager routes `delivered_by="web-worker"` to `discard`, promtool rule tests for five rules, promtool in CI,
   README "Test delivery end to end".
+  KAN-169 (#674) added a 30th rule, `SeoDiscoveryAccountingError`, after #136 merged; the cluster copy needs it
+  added in a follow-up k8s-deployments pull request (the owner merges cluster changes).
 - **Owner steps (not done here).** 1. The same long random token in Secrets `monitoring/alertmanager-webhook` and
   `jithendar/jithendar-com-alertmanager`. 2. `terraform apply` of minikube-infrastructure (applies Alertmanager, the
   29 rules and the discard route). 3. Restart the site. 4. Send test alert in the admin, and the amtool test from the

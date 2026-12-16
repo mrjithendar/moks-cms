@@ -21,6 +21,8 @@
   - The seven worker-delivered rules carry the label `delivered_by: web-worker`, and Alertmanager routes that label
     to its `discard` receiver. They still evaluate and show in Prometheus → Alerts; only the second email goes.
   - The generated rules are appended to the cluster's `alerts.yml` (k8s-deployments), with promtool rule tests.
+    The cluster copy is a snapshot: a rule added here later (the first was `SeoDiscoveryAccountingError`, D-378) is
+    copied there by its own k8s-deployments pull request (`python3 scripts/build-alerts.py`, then paste).
   - `tests/master-ruleset.test.ts` checks that every required check in `docs/engineering/master-ruleset.json` is a
     job some pull-request workflow actually reports, so the ruleset cannot be imported with a name that never comes
     and blocks every merge.
