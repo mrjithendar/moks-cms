@@ -37,7 +37,7 @@ Last updated: 2026-12-16 03:21 UTC.
 | 07 | Evidence-driven content research | In progress | #583, #597, #604; moks-rag #49 |
 | 08 | Engineering-grade content writing | In progress | #584 |
 | 09 | Content-aware visual generation | In progress | #586 |
-| 10 | Engineering Lab verification | Deployed | #595, #602, #607, #629, #PRNUM |
+| 10 | Engineering Lab verification | Deployed | #595, #602, #607, #629, #638 |
 | 11 | Content quality and factual accuracy | In progress | #598 |
 | 12 | Enterprise publishing governance | In progress | #605 |
 | 13 | Self-maintaining technical content | Not started | None |
@@ -452,10 +452,10 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   Phase 15 review fixes (#629, D-349 addendum): the reader section removes node, pod and host names and IP
   addresses, shows no output for `k3s-ro` examples and says when examples read a live cluster; a stored pass counts
   only from a trusted collector with a matching checksum; the whole command must still be in the article.
-  Follow-up (#PRNUM): a pass needs the lab manager's signature (HMAC keyed from SEO_AGENT_TOKEN, which flow pods do not
+  Follow-up (#638): a pass needs the lab manager's signature (HMAC keyed from SEO_AGENT_TOKEN, which flow pods do not
   hold) over the command and its exit code; older records show "Needs a person to check" until their next lab run.
 - **Outstanding requirements:** None in code. Owner decisions below.
-- **Related PR numbers:** #595, #602 (G-PERF-3), #607 (migration renumbered 0102 to 0103), #629 (Phase 15 review fixes), #PRNUM (lab-signed passes)
+- **Related PR numbers:** #595, #602 (G-PERF-3), #607 (migration renumbered 0102 to 0103), #629 (Phase 15 review fixes), #638 (lab-signed passes)
 - **Commit SHA:** 08dc8030bdf8a3905968c80cbe0709ab1ea48496 (#595), 100129f6b6a3ebb44998d3ca351f0b5132e4e948 (#602),
   25e71b3f536eedeb61d00a3374c4ce73c4ad6d00 (#607)
 - **Tests executed:** #595: seo-agent ruff, mypy, full pytest 1906 passed 28 skipped, `tests/test_lab_flagship.py` 6
