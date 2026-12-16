@@ -38,7 +38,7 @@ Several agents share master, so migration and decision numbers are reserved per 
 | 17  | [KAN-180](https://jithendardharmapuri.atlassian.net/browse/KAN-180) | P1       | 03 (KAN-145)                             | KAN-159.                                                                                  | To Do  |        |     |           |     |          |                     |
 | 18  | [KAN-183](https://jithendardharmapuri.atlassian.net/browse/KAN-183) | P1       | 08 (KAN-150)                             | None.                                                                                     | Deployed | claude/project-thread-m5z0e5 | [#669](https://github.com/mrjithendar/moks-cms/pull/669) | 42642d7 | Green | 2026-12-16 08:53 UTC (release 0284f80) | Blocked: the admin MCP server has no skills tool; check on Your skills |
 | 19  | [KAN-159](https://jithendardharmapuri.atlassian.net/browse/KAN-159) | P1       | 15 (KAN-157)                             | None.                                                                                     | Deployed | KAN-159-cost-attribution | [#673](https://github.com/mrjithendar/moks-cms/pull/673) | 94ad09c | Green | 2026-12-16 09:04 UTC | Blocked: per-article view needs admin sign-in; MCP gives totals only |
-| 20  | [KAN-162](https://jithendardharmapuri.atlassian.net/browse/KAN-162) | P1       | 02 (KAN-144); 12 (KAN-154)               | KAN-184 (audit tx).                                                                       | To Do  |        |     |           |     |          |                     |
+| 20 | [KAN-162](https://jithendardharmapuri.atlassian.net/browse/KAN-162) | P1 | 02 (KAN-144); 12 (KAN-154) | KAN-184 (audit tx). | Implemented | KAN-162-emergency-controls |  |  |  |  |  |
 | 21 | [KAN-165](https://jithendardharmapuri.atlassian.net/browse/KAN-165) | P1 | 15 (KAN-157) | Owner steps. | Implemented | claude/project-thread-voetkr | moks-cms#671; k8s-deployments#136 |  |  |  |  |
 | 22  | [KAN-167](https://jithendardharmapuri.atlassian.net/browse/KAN-167) | P1       | 03 (KAN-145); 15 (KAN-157)               | None.                                                                                     | CI verified | KAN-167-responsive-e2e | [#666](https://github.com/mrjithendar/moks-cms/pull/666) |           | [run 49747981900](https://github.com/mrjithendar/moks-cms/actions/runs/49747981900): e2e 18 of 18 passed |          |                     |
 | 23  | [KAN-170](https://jithendardharmapuri.atlassian.net/browse/KAN-170) | P1       | 03 (KAN-145); 02 (KAN-144)               | None.                                                                                     | Implemented | KAN-170-editorial-inventory | [#689](https://github.com/mrjithendar/moks-cms/pull/689) |           | Pending |          | Pending: owner runs the inventory read only in production |
@@ -355,7 +355,22 @@ the website and crews images and rolled out at 09:04 UTC. Not production verifie
 
 ### KAN-162 (20) Centralized editorial emergency controls: pause, resume, queue management, graceful draining and human-approval-only mode
 
-Not started.
+Implemented on branch `KAN-162-emergency-controls`; not yet merged or deployed.
+
+- Decision D-395. No migration: the mode is additive JSON fields with defaults in the editorial settings document
+  (migration 0118 was reserved and is not used).
+- Modes Normal, Drain, Stop and Human approval only, set in Editorial → Calendar → Emergency control (admins only,
+  confirmation, optional reason). Compare-and-set on `modeVersion` under the KAN-184 settings lock; `editorial.mode`
+  audit entry in the same transaction. The stored settings are never rewritten by the mode.
+- SEO agent: kickoff refuses new runs under Drain and Stop (409), the execution manager holds queued root runs, and
+  Stop cancels running runs at the next stage boundary. Queue panel lists queued and running runs with Cancel.
+- Metrics `seo_editorial_mode{mode}` and `seo_editorial_mode_changed_timestamp_seconds`; alert
+  `EditorialEmergencyModeNotNormal` (24 h) in docs/seo/prometheus-alerts.yml. Copying it to the cluster's rules is
+  an owner step (this ticket opens no k8s-deployments PR).
+- Tests: `tests/editorial-emergency-mode.test.ts` (15) and `seo-agent/tests/test_emergency_mode.py` (11), both
+  failing on master. Browser test of the panel: not added; the sandbox cannot download Playwright's browser.
+- Production verification (needs the owner's OK): set Drain briefly, check that a manual kickoff is refused and a
+  running run finishes, then set Normal.
 
 ### KAN-165 (21) [Verify] Production monitoring: Prometheus rules, Alertmanager, notification delivery test and GitHub required checks
 
