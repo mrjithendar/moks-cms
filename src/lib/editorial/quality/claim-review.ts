@@ -11,7 +11,7 @@ import { CLAIM_PAGE_MAX, claimKeys, getRun, latestRun, refreshReadiness, runClai
 import type { ClaimDecision, ClaimVerdict, EvaluatedClaim, QualityRun } from "./types";
 
 /**
- * Claim-to-evidence review (Phase 11, D-350): the claims of an item's latest check run, and a person's decision on
+ * Claim-to-evidence review (Phase 11, D-355): the claims of an item's latest check run, and a person's decision on
  * them. A decision is kept by the claim's key (its normalised sentence) for the post, so it carries over to later runs
  * while the sentence stays the same; editing the sentence asks again.
  *

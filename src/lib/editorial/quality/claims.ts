@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { ClaimConfidence, ClaimDecision, ClaimKind, ClaimVerdict, EvaluatedClaim, EvidenceItem } from "./types";
 
 /**
- * Claim-to-evidence (Phase 11, D-350): every material factual claim of an article, matched against the evidence on
+ * Claim-to-evidence (Phase 11, D-355): every material factual claim of an article, matched against the evidence on
  * record for it. Pure and deterministic: no model is asked anything here, and a model's opinion is never evidence.
  *
  * 1. extractClaims finds the sentences that state something a reader could check: a figure (a percentage, a speed-up,
@@ -275,7 +275,7 @@ export const PROBLEM_VERDICTS: ReadonlySet<ClaimVerdict> = new Set(["unsupported
 /**
  * Whether a claim blocks approval. A person's rejection always does (the claim is wrong: fix it). Otherwise a material
  * claim with a problem verdict blocks in an article the crew wrote, until a person accepts it. In an article a person
- * wrote, the author is its source: problem claims are listed for the reviewer, not blocking (D-350).
+ * wrote, the author is its source: problem claims are listed for the reviewer, not blocking (D-355).
  */
 export function claimBlocks(c: Pick<EvaluatedClaim, "material" | "verdict" | "review">, aiDrafted: boolean): boolean {
   if (c.review?.decision === "rejected") return true;

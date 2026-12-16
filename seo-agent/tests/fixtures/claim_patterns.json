@@ -1,5 +1,5 @@
 {
-  "_comment": "Shared by seo-agent/app/flows/writing.py (FIRST_PERSON, PRODUCTION, NUMBER_CLAIMS) and moks-cms src/lib/editorial/quality/claims.ts (Phase 11, D-350). Both test suites read this file: change a pattern in one place and this file tells you where the other differs.",
+  "_comment": "Shared by seo-agent/app/flows/writing.py (FIRST_PERSON, PRODUCTION, NUMBER_CLAIMS) and moks-cms src/lib/editorial/quality/claims.ts (Phase 11, D-355). Both test suites read this file: change a pattern in one place and this file tells you where the other differs.",
   "cases": [
     { "text": "In my experience the controller restarts cleanly after an upgrade.", "first_person": true, "production": false, "number": false },
     { "text": "We migrated three clusters to Gateway API last spring.", "first_person": true, "production": false, "number": false },

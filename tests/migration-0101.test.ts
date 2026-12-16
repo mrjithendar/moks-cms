@@ -9,7 +9,7 @@ import { rowsOf } from "@/db/rows";
 import { migrateDb, migrationsDir } from "@/db/migrate";
 
 /**
- * Migration 0101 (Phase 11, D-350): two new tables for claim-to-evidence (the claims of a check run, a person's
+ * Migration 0101 (Phase 11, D-355): two new tables for claim-to-evidence (the claims of a check run, a person's
  * decision on a claim). Additive only: it applies twice without error and its rollback removes exactly what it added.
  */
 const statements = (file: string) =>

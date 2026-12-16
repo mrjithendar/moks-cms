@@ -22,14 +22,14 @@ Blocked.
 builds images, publishes and rolls out to the k3s cluster (jobs `publish` and `rollout`). Production checks: the
 read-only MCP tools (`list_flow_runs`, `get_flow_run`, `get_llm_usage`, `get_settings`).
 
-Last updated: 2026-12-16 02:15 UTC.
+Last updated: 2026-12-16 02:22 UTC.
 
 ## Summary
 
 | Phase | Name | Status | PRs |
 | --- | --- | --- | --- |
 | 01 | Editorial architecture audit | CI verified | #570 |
-| 02 | Editorial workflow reliability | In progress | #574, #577, #578, #581, #585, #588, #589, #591, #593, #596 |
+| 02 | Editorial workflow reliability | In progress | #574, #577, #578, #581, #585, #588, #589, #591, #593, #596, #612 |
 | 03 | Unified editorial calendar | Deployed | #580 |
 | 04 | Intelligent topic discovery | In progress | #575, #579 |
 | 05 | Topic validation and ranking | In progress | #582 |
@@ -38,7 +38,7 @@ Last updated: 2026-12-16 02:15 UTC.
 | 08 | Engineering-grade content writing | In progress | #584 |
 | 09 | Content-aware visual generation | In progress | #586 |
 | 10 | Engineering Lab verification | Not started | None |
-| 11 | Content quality and factual accuracy | Not started | None |
+| 11 | Content quality and factual accuracy | In progress | #598 |
 | 12 | Enterprise publishing governance | Not started | None |
 | 13 | Self-maintaining technical content | Not started | None |
 | 14 | SEO intelligence and continuous improvement | Not started | None |
@@ -100,12 +100,15 @@ Last updated: 2026-12-16 02:15 UTC.
   - Backlog row 10 (G-RUN-11): the 2026-12-14 database connection run-out investigated (8 runs failed with
     `PoolTimeout`, 3 pods exited before recording a result); a run that fails this way now records which setting
     holds runs back, and the agent logs once when the pod limit is 0 (#596).
+  - G-OBS-3: one email as soon as items enter a failed step, on by default, can be turned off under Stuck items
+    (#612).
 - **Outstanding requirements:**
-  - Backlog row 5 (G-RUN-1, G-OBS-3): verified still present on 2026-12-15: only discovery and scheduling are
-    retryable and `FLOW_RETRY_ATTEMPTS` defaults to 0; no notice on a final failure.
+  - Backlog row 5, G-RUN-1 (automatic retries): kept off on the owner's call on 2026-12-16, since retries spend model
+    budget. Only discovery and scheduling are retryable and `FLOW_RETRY_ATTEMPTS` defaults to 0.
+  - "Flow pods at once" left unchanged on the owner's call (2026-12-16); 2 or 3 is the estimated range that fits.
   - G-RUN-3: stuck items are notified, never recovered automatically. The 2026-12-18 item at `research_failed`
-    needs a new research run, which spends model budget, so it waits with row 5.
-- **Related PR numbers:** #574, #577, #578, #581, #585, #588, #589, #591, #593, #596
+    needs a new research run, which spends model budget; not rerun, on the owner's call (2026-12-16).
+- **Related PR numbers:** #574, #577, #578, #581, #585, #588, #589, #591, #593, #596, #612
 - **Commit SHA:** 043be1b7 (#574), 320d92bc (#577), a0d3d47a (#578), 3c691039 (#581), 4ffec5ef (#585), 03a0ff2d (#588), 3d047271 (#589), cb3c0d67 (#591), 0f2e3455 (#593), 5b8f0a00 (#596)
 - **Tests executed:** #574: vitest full suite (3120 passed; 2 failures in `tests/admin-nav.test.tsx` that failed on
   master too and passed after rebase), `tsc`, eslint, `docs:check`, `next build`; seo-agent ruff, mypy, pytest (1809
@@ -421,14 +424,14 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   evidence expiry and second sanitization (D-349); Job cleanup and image digest in lab results; reader "How we tested
   this" section without an article-wide claim unless every runnable example passed; PostgreSQL backup and recovery
   flagship fixture, local demo and CI regression tests (#595). Re-verify starts no pod when nothing is due: peek on
-  `/editorial/reverify/next`, slot recorded `skipped`, migration 0102 (G-PERF-3, D-349 addendum, #602).
+  `/editorial/reverify/next`, slot recorded `skipped`, migration 0103 (G-PERF-3, D-349 addendum, #602, renumbered from 0102).
 - **Outstanding requirements:** Owner decisions below.
 - **Related PR numbers:** #595 (merged), #602 (G-PERF-3)
 - **Commit SHA:** 08dc8030bdf8a3905968c80cbe0709ab1ea48496 (#595)
 - **Tests executed:** #595: seo-agent ruff, mypy, full pytest 1906 passed 28 skipped, `tests/test_lab_flagship.py` 6
   passed as a non-root user with PostgreSQL 16.15, web typecheck, lint, vitest 3215 passed, build. G-PERF-3: seo-agent
   ruff, mypy, `tests/test_console.py` and `tests/test_tools_api.py` passed, schedule test against PostgreSQL 16 with
-  migration 0102 passed; `tests/editorial-reverify.test.ts` 14 passed.
+  migration 0103 passed; `tests/editorial-reverify.test.ts` 14 passed.
 - **CI status:** #595 and #602 green on every check (seo-agent with `LAB_FLAGSHIP_REQUIRED=1`, tests 1-4/4, images,
   hygiene).
 - **Deployment status:** #595 released and rolled out (workflow run 49693146835: website, crews and lab images
@@ -443,19 +446,39 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 ## Phase 11: Content quality and factual accuracy
 
 - **Phase name:** Content quality and factual accuracy
-- **Status:** Not started
+- **Status:** In progress
 - **Original requirements:** Claim-to-evidence checks, blocking issues, a 30-revision evaluation dataset; quality
   checks on by default for automation; one approval path with the same checks (Phase 01 rows 19 and 23).
-- **Completed requirements:** None
-- **Outstanding requirements:** All.
-- **Related PR numbers:** None
-- **Commit SHA:** None
-- **Tests executed:** None
-- **CI status:** None
-- **Deployment status:** None
-- **Production verification:** None
-- **Remaining risks:** None recorded
-- **Owner decisions required:** None recorded
+- **Completed requirements:** #598 (merged 2026-12-16 01:45 UTC, 8a95ac70; D-355): every material factual claim of a
+  draft is recorded with its evidence, source, version, verdict (supported, contradicted, unsupported, outdated,
+  opinion, needs review) and a person's decision (migration 0101); verdicts come only from stored evidence (Lab
+  results, research excerpts, author notes), never from a model's opinion. Seven new rule checks: claim evidence,
+  citation validity, execution evidence, software versions, broken references, accessibility, freshness. Critical
+  blockers (unsupported or contradicted claims in an AI draft, invented citations or execution output, failed required
+  Lab checks, missing required evidence) hold approval, publishing and automation even with Quality review off; the
+  score is shown beside them and never overrides them. Both approval paths (`approvePublication`,
+  `approvalFromQualityReview`) refuse while a critical blocker stands. Calendar record: Claims and evidence card with a
+  filter, server paging, Accept, Reject (with a note), Clear and Rewrite section; post editor: one quality box.
+  Baseline over 136 real jithendar.com revisions with the rule checks only (`docs/quality/baseline/`).
+- **Outstanding requirements:** Model-based checks in the baseline (not run: LiteLLM budget at about $84.51 of $100,
+  left untouched on the owner's word). Screenshots at 375 to 1920 px (no browser in the workspace). Production
+  verification on a live draft. Turning the full quality gate on for automation (only the rule-based critical blockers
+  hold with the switch off; forcing model checks for every automated item broke 8 tests and adds spend).
+- **Related PR numbers:** #598; #607 (moved the decision record from D-350 to D-355 after a numbering clash)
+- **Commit SHA:** 8a95ac70
+- **Tests executed:** #598: web lint (0 errors), typecheck, Vitest 3253 passed and 1 skipped (19 new claim tests,
+  migration 0101 apply and rollback test), production build; seo-agent ruff, mypy and pytest on the shared claim
+  pattern fixture.
+- **CI status:** On head 0e5405d7: test (4 shards), check, seo-agent, pr-changes and both website image builds passed.
+  `hygiene` failed: D-350 was also taken by Phase 06 (#594), merged about a minute earlier. The PR was merged at 01:45:12
+  UTC, before that check finished. #607 fixed the numbering on master (D-355); the numbering check passes on 25e71b3.
+- **Deployment status:** Released on merge (run 49695499592: release website and crews, `publish` and `rollout`
+  passed; rollout finished 01:59 UTC). Migration 0101 only adds two tables, so older pods keep working.
+- **Production verification:** None yet: the rollout passed, but no quality run has been checked in production since.
+- **Remaining risks:** Drafts by the crew with claims the evidence does not cover now stop at critical blockers; the
+  baseline found 881 such claims in 122 of 136 published revisions, so expect more items to wait for review until the
+  writer attaches evidence or a person accepts the claims.
+- **Owner decisions required:** Whether to spend LiteLLM budget on the model-based baseline.
 
 ## Phase 12: Enterprise publishing governance
 

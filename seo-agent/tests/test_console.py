@@ -535,9 +535,9 @@ async def test_pg_schedule_store_claims_each_slot_once() -> None:
         gsc = next(str(r["id"]) for r in rows if r["name"] == "gsc-sync")
         assert not await store.claim(gsc, "19990101T0000Z")  # never an older slot than the last one
         await store.record(gsc, "other-slot", "failed", None, "x")  # a record for another slot changes nothing
-        # G-PERF-3: migration 0102 lets a slot end `skipped`.
+        # G-PERF-3: migration 0103 lets a slot end `skipped`.
         async with pool.connection() as c:
-            for stmt in www("src/db/migrations/0102_schedule_skipped.sql").read_text().split("--> statement-breakpoint"):
+            for stmt in www("src/db/migrations/0103_schedule_skipped.sql").read_text().split("--> statement-breakpoint"):
                 if stmt.strip():
                     await c.execute(stmt)
             await c.execute("update seo_flow_schedules set last_slot = '20991231T0000Z' where name = 'gsc-sync'")

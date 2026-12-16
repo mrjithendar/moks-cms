@@ -150,3 +150,75 @@ export async function stuckAlertTick(now = new Date(), deps: { db?: Db; send?: (
   log.info("stuck item alert sent", { operation: "editorial_stuck", count: fresh.length });
   return { sent: fresh.length };
 }
+
+const FAILED_SENT_KEY = "editorial_failed_alerts_sent";
+/**
+ * How far back each round looks, past the last round's time: a move into a failed step commits a little after its
+ * `pipeline_at`, so a short overlap (deduplicated by key) keeps a slow commit from being missed.
+ */
+const FAILED_LOOKBACK_MS = 10 * 60_000;
+
+type FailedAlertState = { since?: string; keys?: unknown };
+
+/**
+ * Final-failure notice (Phase 02, G-OBS-3): one email, as soon as items enter a failed step, listing each with its
+ * reason and a link, to the editorial alert recipients. On unless the owner turns `failedEmail` off; independent of the
+ * stuck threshold. One replica per round (claimRound on its own row). The first round after deployment only records
+ * the time, so failures from before it are not emailed. A failed email is tried again next round. Read only apart from
+ * its own `setting` row; it retries nothing (automatic retries are held, backlog row 5).
+ */
+export async function failedAlertTick(now = new Date(), deps: { db?: Db; send?: (subject: string, text: string) => Promise<boolean> } = {}): Promise<{ sent: number }> {
+  const db = deps.db ?? (await getDb());
+  const settings = await getStuckSettings(db);
+  if (!settings.failedEmail) return { sent: 0 };
+  const claimed = await claimRound(db, FAILED_SENT_KEY, STUCK_ROUND_SECONDS);
+  if (claimed === null) return { sent: 0 };
+  const state = claimed as FailedAlertState;
+  const save = (value: { since: string; keys: string[] }) =>
+    db.insert(schema.setting).values({ key: FAILED_SENT_KEY, value, updatedBy: null }).onConflictDoUpdate({ target: schema.setting.key, set: { value, updatedAt: new Date() } });
+  if (!state.since) {
+    await save({ since: now.toISOString(), keys: [] });
+    return { sent: 0 };
+  }
+  const from = new Date(Date.parse(state.since) - FAILED_LOOKBACK_MS).toISOString();
+  const rows = rowsOf<{ id: string; title: string; state: PipelineState; note: string | null; at: string }>(
+    await db.execute(sql`
+      select c.id, coalesce(p.title, c.title) as title, c.pipeline_state as state, coalesce(c.pipeline_note, c.last_publish_error) as note,
+        c.pipeline_at as at
+      from seo_editorial_calendar c left join post p on p.id = c.post_id and p.deleted_at is null
+      where c.status not in ('dropped', 'published') and c.pipeline_state = any(${`{${[...FAILED_STATES].join(",")}}`}::text[])
+        and c.pipeline_at > ${from}::timestamptz
+      order by c.pipeline_at asc limit 200`),
+  );
+  const key = (r: { id: string; state: string; at: string }) => `${r.id}:${r.state}:${new Date(r.at).toISOString()}`;
+  const stored = Array.isArray(state.keys) ? (state.keys as string[]) : [];
+  const sent = new Set(stored);
+  const fresh = rows.filter((r) => !sent.has(key(r)));
+  // Keys stay only while they are inside the window, so the row does not grow.
+  const windowKeys = rows.map(key).filter((k) => sent.has(k));
+  if (!fresh.length) {
+    await save({ since: now.toISOString(), keys: windowKeys });
+    return { sent: 0 };
+  }
+  const { siteUrl } = await import("@/config/site");
+  const base = siteUrl();
+  const text = [
+    `${fresh.length} editorial calendar item${fresh.length === 1 ? " has" : "s have"} failed and wait${fresh.length === 1 ? "s" : ""} for a person:`,
+    "",
+    ...fresh.slice(0, 30).map((r) => `• ${r.title}\n  ${STATE_LABELS[r.state] ?? r.state}${r.note ? `: ${r.note.slice(0, 300)}` : ""}\n  ${base}/admin/calendar?open=c:${r.id}`),
+    ...(fresh.length > 30 ? [`…and ${fresh.length - 30} more.`] : []),
+    "",
+    `Calendar: ${base}/admin/calendar?status=failed`,
+    "Turn these emails off in Editorial → Editorial Settings → Publishing → Editorial Notifications → Stuck items.",
+  ].join("\n");
+  const send = deps.send ?? (async (subject: string, body: string) => (await import("../seo-intel/notify")).sendSeoAlert(subject, body));
+  const ok = await send(`Editorial calendar: ${fresh.length} failed item${fresh.length === 1 ? "" : "s"}`, text).catch((err) => {
+    log.warn("failed item notice not sent", { operation: "editorial_failed", err });
+    return false;
+  });
+  // A failed email keeps the old time, so the next round sends the same items again.
+  if (!ok) return { sent: 0 };
+  await save({ since: now.toISOString(), keys: [...windowKeys, ...fresh.map(key)] });
+  log.info("failed item notice sent", { operation: "editorial_failed", count: fresh.length });
+  return { sent: fresh.length };
+}
