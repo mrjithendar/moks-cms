@@ -60,3 +60,7 @@
   days", "renewal on day 60") are not a contradiction or a source conflict: the quality check asks a person
   (`quantity_context`), the research check reads `partial`. Another value still contradicts. See
   docs/progress/2026-12-16-99-same-figures-reworded.md.
+- **Follow-up (Case 2, KAN-175).** An old value is never support: with KAN-164's change facet, "was 30 seconds before
+  the update; now 60 seconds" contradicts a claim of 30 seconds, also when the event carries a version ("since the 2.0
+  release"). Before and after in two clauses with figures are two states, not an order contradiction. See
+  docs/progress/2026-12-16-99-old-and-current-values.md.

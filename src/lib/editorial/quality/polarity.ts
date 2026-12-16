@@ -184,6 +184,27 @@ function otherFigures(claim: string, evidence: string): boolean {
 }
 
 /**
+ * Whether a passage gives a figure for both sides of a change, so "before" in one clause and "after" in another are two
+ * states, not the claim read the other way round (KAN-175, Case 2): "query latency dropped from 120 ms to 45 ms after the
+ * migration" against "before the migration it was 120 ms; after the migration it is 45 ms". The claim clause and the
+ * clause compared with it state figures of one family, and another clause of the passage, with the claim's order word,
+ * states a figure of that family too; the figures then decide (matchQuantities, with the change facet). Mirrors
+ * _both_states in research_evidence.py.
+ */
+function bothStates(clause: string, cm: Markers, best: string, ev: { clause: string; m: Markers }[]): boolean {
+  const side = single(cm.axes.get("order"));
+  if (!side) return false;
+  const bq = quantitiesOf(best);
+  const families = new Set(quantitiesOf(clause).map((q) => q.family).filter((f) => bq.some((q) => q.family === f)));
+  if (!families.size) return false;
+  return ev.some((e) => {
+    if (e.clause === best) return false;
+    const o = single(e.m.axes.get("order"));
+    return !!o && o[0] === side[0] && quantitiesOf(e.clause).some((q) => families.has(q.family));
+  });
+}
+
+/**
  * The first contradiction between a claim and a piece of evidence, or null: for each claim clause, the evidence clause
  * that carries most of its content words is compared when it carries at least POLARITY_OVERLAP of them.
  */
@@ -204,6 +225,7 @@ export function polarityContradiction(claim: string, evidence: string): Polarity
     if (!best || bestShare < POLARITY_OVERLAP) continue;
     if (otherFigures(clause, best.clause)) continue;
     const got = compareMarkers(cm, best.m);
+    if (got && got.kind === "order" && bothStates(clause, cm, best.clause, ev)) continue;
     if (got) return { ...got, overlap: Math.round(bestShare * 100) / 100, claimClause: clause, evidenceClause: best.clause };
   }
   return null;

@@ -284,8 +284,8 @@ const FACET_WORDS: [QuantityFacet, string, string][] = [
   ["period", "week", "per week|a week|weekly|/week|/wk"],
   ["period", "month", "per month|a month|monthly|/month|/mo"],
   ["period", "year", "per year|a year|yearly|annually|annual|/year|/yr"],
-  ["change", "previous", `previously|formerly|used to|no longer|originally|initially|(?:before|prior to) (?:the |a |an |this |that |our |its )?${EVENTS}`],
-  ["change", "current", `now|currently|today|(?:after|since) (?:the |a |an |this |that |our |its )?${EVENTS}`],
+  ["change", "previous", `previously|formerly|used to|no longer|originally|initially|(?:before|prior to) (?:the |a |an |this |that |our |its )?(?:v?\\d+(?:\\.\\d+)*)?\\s*${EVENTS}`],
+  ["change", "current", `now|currently|today|(?:after|since) (?:the |a |an |this |that |our |its )?(?:v?\\d+(?:\\.\\d+)*)?\\s*${EVENTS}`],
   ["component", "api", "api|apis|api gateway|api gateways"],
   ["component", "worker", "worker|workers|background worker|background workers|background job|background jobs"],
   // a word that names some component without saying which: against a named one it is unclear, never a mismatch

@@ -186,3 +186,21 @@ def test_a_rewording_with_the_same_numbers_is_not_a_contradiction_kan_175() -> N
                            ("Certificates rotate every 90 days, with renewal at 45 days, which leaves 45 days to notice a failure.", ("60 days", "45 days"))):
         s = check_support(claim, "", other)
         assert (other, s.status, s.quantity) == (other, CONTRADICTED, figures)
+
+
+def test_an_old_value_is_never_support_and_before_and_after_are_two_states_kan_175() -> None:
+    was = "The server timeout was 30 seconds before the update. The server timeout is now 60 seconds."
+    for other in (
+        was,
+        "The server timeout was previously 30 seconds and is currently 60 seconds.",
+        "The server timeout used to be 30 seconds, but it is 60 seconds since the 2.0 release.",
+        "Before the update, the server timeout was 30 seconds. After the update, the server timeout is 60 seconds.",
+    ):
+        s = check_support("The server timeout is 30 seconds.", "", other)
+        assert (other, s.status, s.quantity) == (other, CONTRADICTED, ("30 seconds", "60 seconds"))
+    assert check_support("The server timeout is 30 seconds.", "", "The server timeout was 30 seconds before the update.").status != SUPPORTED
+    assert check_support("The server timeout is 60 seconds.", "", was).status == SUPPORTED
+    latency = "Before the migration, query latency was 120 ms; after the migration it is 45 ms."
+    assert check_support("Query latency dropped from 120 ms to 45 ms after the migration.", "", latency).status == SUPPORTED
+    order = check_support("Run the schema check after the migration.", "", "Run the schema check before the migration. After the migration, restart the pods.")
+    assert order.status == CONTRADICTED and order.conflict is not None and order.conflict.kind == "order"
