@@ -1298,6 +1298,9 @@ class LabManager:
         )
         start = PodStart("unknown")
         attempt_ns = time.time_ns()
+        # D-349 (Phase 10): whether the delete of this run's Job was accepted, filled in by `finally` below; every result
+        # of this attempt carries the same dict, so the verification record can say the run was cleaned up.
+        cleanup: dict[str, Any] = {"job_deleted": None}
         try:
             await self.kube.create_job(self.namespace, job)
             _ev(logging.INFO, "lab_job_created", f"created lab Job {name} (waits up to {self.start_timeout_s} s for its pod to start)", job=name, image=_job_image(job), avoid_nodes=list(avoid_nodes), avoid_arch=avoid_arch, emulate=emulate)
@@ -1310,7 +1313,7 @@ class LabManager:
                     "pull_failed": f"the node{' ' + start.node if start.node else ''} could not pull the lab image ({start.detail})",
                 }.get(start.state, f"ephemeral lab pod did not start within {self.start_timeout_s}s (pulling the lab image{' or the emulator images' if chosen else ''}?)")
                 _ev(logging.WARNING, "lab_pod_not_started", f"lab pod {name} did not start: {why}", job=name, state=start.state, node=start.node, why=why)
-                return {"exit_code": 124, "stdout": "", "media_mime": None, "media_b64": None, "timed_out": True, "not_started": True, "stderr": why}, start
+                return {"exit_code": 124, "stdout": "", "media_mime": None, "media_b64": None, "timed_out": True, "not_started": True, "stderr": why, "cleanup": cleanup}, start
             result = await asyncio.wait_for(fut, timeout=waited)
             try:  # the pod's steps as child spans of this attempt; never fails the run
                 record_steps(result.pop("steps", None), attempt_ns)
@@ -1329,16 +1332,23 @@ class LabManager:
                     self._node_arch[node] = arch
                 if start.image_id and "@sha256:" in start.image_id:
                     self._good_image = start.image_id
+            # D-349 (Phase 10): where it ran, from the pod's own status (never from the pod's report): the lab image's
+            # digest, the CPU type, whether it ran under emulation. The verification record keeps the digest only.
+            digest = start.image_id.split("@", 1)[1] if "@sha256:" in (start.image_id or "") else ""
+            result["environment"] = {"image_digest": digest, "arch": arch or None, "emulated": bool(emulate)}
+            result["cleanup"] = cleanup
             return result, start
         except TimeoutError:
             # timed_out: no answer from the lab pod (it may still have been pulling the image). Not about the command.
             _ev(logging.WARNING, "lab_no_answer", f"lab pod {name} sent no result within {waited} s", job=name, waited_s=waited)
-            return {"exit_code": 124, "stdout": "", "stderr": f"ephemeral lab job timed out after {waited}s" + (f" ({install_s}s for installs, {runner_s}s for the command)" if install_s else ""), "media_mime": None, "media_b64": None, "timed_out": True}, start
+            return {"exit_code": 124, "stdout": "", "stderr": f"ephemeral lab job timed out after {waited}s" + (f" ({install_s}s for installs, {runner_s}s for the command)" if install_s else ""), "media_mime": None, "media_b64": None, "timed_out": True, "cleanup": cleanup}, start
         finally:
             self._pending.pop(job_id, None)
             try:
                 await self.kube.delete_job(self.namespace, name)
+                cleanup["job_deleted"] = True
             except Exception as e:  # best effort; ttlSecondsAfterFinished also cleans up
+                cleanup["job_deleted"] = False
                 log.warning(f"could not delete ephemeral lab job {name}: {e}", extra={"event": "lab_job_delete_failed", "job": name})
 
     @staticmethod

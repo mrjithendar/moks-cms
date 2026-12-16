@@ -324,7 +324,19 @@ jobs:
         run: uv run --frozen ruff check app tests
       - name: Types (mypy)
         run: uv run --frozen mypy app
+      - name: PostgreSQL programs for the Lab flagship test (D-349; installed only if the runner image lacks them, no cluster created)
+        run: |
+          set -euo pipefail
+          if ! ls /usr/lib/postgresql/*/bin/initdb >/dev/null 2>&1; then
+            sudo mkdir -p /etc/postgresql-common/createcluster.d
+            echo 'create_main_cluster = false' | sudo tee /etc/postgresql-common/createcluster.d/moks-ci-no-main.conf >/dev/null
+            sudo apt-get update -q
+            sudo apt-get install -y -q --no-install-recommends postgresql
+          fi
+          ls /usr/lib/postgresql/*/bin/initdb
       - name: Tests (pytest, incl. Postgres + pgvector and the contract tests against this repository)
+        env:
+          LAB_FLAGSHIP_REQUIRED: "1"
         run: uv run --frozen pytest -q -rs
       - name: RAG eval smoke (hashed embeddings; only that it runs; the real run is seo-agent-rag-eval.yml)
         run: uv run --frozen python scripts/rag_eval.py --embeddings hash --configs baseline-v4,token-hybrid --dsn "$SEO_AGENT_TEST_DATABASE_URL" --out "$RUNNER_TEMP/rag-eval"

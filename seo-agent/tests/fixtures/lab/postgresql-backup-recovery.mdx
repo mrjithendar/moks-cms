@@ -1,0 +1,116 @@
+---
+title: "PostgreSQL backup and recovery, tested end to end"
+description: "Back up a PostgreSQL database with pg_dump, check the backup, lose data on purpose and restore it into a separate server."
+fixture: "Phase 10 flagship (D-349). Test data only: every command below runs against throwaway PostgreSQL servers it creates itself."
+---
+
+This tutorial makes its own throwaway PostgreSQL server, fills it with known data, backs it up, deletes part of the
+data, restores the backup into a second, independent server and proves the restore is complete by comparing row counts
+and content checksums. Nothing here touches an existing database: both servers live in the working folder, listen on a
+Unix socket only (no TCP port) and are removed at the end.
+
+## 1. Create an isolated database
+
+```bash verify="sandbox"
+# lab:session=pgbackup
+for d in "$(pg_config --bindir 2>/dev/null)" /usr/lib/postgresql/*/bin; do [ -x "$d/initdb" ] && PGBIN="$d"; done
+test -n "$PGBIN" || { echo "PostgreSQL server binaries (initdb, pg_ctl) are not installed" >&2; exit 3; }
+unset PGDATABASE PGPASSWORD PGSERVICE DATABASE_URL
+export PATH="$PGBIN:$PATH" WORK="$PWD" PGUSER=postgres PGPORT=5432 PGHOST="$PWD/sock-src"
+mkdir -p "$PGHOST"
+initdb -D "$WORK/src" -U postgres --auth=trust --no-sync >/dev/null
+pg_ctl -D "$WORK/src" -o "-c listen_addresses='' -k $PGHOST -c fsync=off" -l "$WORK/src.log" -w start >/dev/null
+createdb shop
+postgres --version
+echo "source server ready"
+```
+
+## 2. Seed deterministic test data
+
+```bash verify="sandbox"
+# lab:session=pgbackup
+# lab:export=SRC_ROWS=orders_rows=(\d+)
+# lab:export=SRC_SUM=orders_md5=([0-9a-f]{32})
+psql -v ON_ERROR_STOP=1 -q -d shop <<'SQL'
+create table customers (id int primary key, name text not null);
+create table orders (id int primary key, customer_id int not null references customers, amount numeric(10,2) not null, placed_on date not null);
+insert into customers select g, 'customer-' || g from generate_series(1, 100) g;
+insert into orders select g, 1 + (g % 100), round(g * 7.25, 2), date '2026-01-01' + (g % 365) from generate_series(1, 1000) g;
+SQL
+psql -Atq -d shop -c "select 'orders_rows=' || count(*) from orders"
+psql -Atq -d shop -c "select 'orders_md5=' || md5(string_agg(o::text, '|' order by id)) from orders o"
+```
+
+## 3. Create a backup
+
+```bash verify="sandbox"
+# lab:session=pgbackup
+pg_dump --format=custom --file="$WORK/shop.dump" shop
+test -s "$WORK/shop.dump" && echo "backup written"
+```
+
+## 4. Verify the backup
+
+A backup you have not read back is a hope, not a backup. `pg_restore --list` reads the archive's table of contents
+without restoring anything:
+
+```bash verify="sandbox"
+# lab:session=pgbackup
+pg_restore --list "$WORK/shop.dump" | grep -c "TABLE DATA"
+```
+
+```output expect="exact"
+2
+```
+
+## 5. Remove disposable test records
+
+Simulate the incident the backup protects against: delete a tenth of the orders.
+
+```bash verify="sandbox"
+# lab:session=pgbackup
+psql -Atq -d shop -c "delete from orders where id > 900"
+psql -Atq -d shop -c "select count(*) from orders"
+```
+
+```output expect="exact"
+900
+```
+
+## 6. Restore into an independent environment
+
+Restore into a second server with its own data folder and socket, never over the damaged one:
+
+```bash verify="sandbox"
+# lab:session=pgbackup
+export DSTHOST="$WORK/sock-dst"
+mkdir -p "$DSTHOST"
+initdb -D "$WORK/dst" -U postgres --auth=trust --no-sync >/dev/null
+pg_ctl -D "$WORK/dst" -o "-c listen_addresses='' -k $DSTHOST -c fsync=off" -l "$WORK/dst.log" -w start >/dev/null
+createdb -h "$DSTHOST" shop
+pg_restore --exit-on-error -h "$DSTHOST" --dbname=shop "$WORK/shop.dump"
+echo "restored into the second server"
+```
+
+## 7. Compare record counts and content checksums
+
+```bash verify="sandbox"
+# lab:session=pgbackup
+rows=$(psql -h "$DSTHOST" -Atq -d shop -c "select count(*) from orders")
+sum=$(psql -h "$DSTHOST" -Atq -d shop -c "select md5(string_agg(o::text, '|' order by id)) from orders o")
+echo "rows: source $SRC_ROWS, restored $rows"
+[ "$rows" = "$SRC_ROWS" ] || { echo "row counts differ" >&2; exit 1; }
+echo "row counts match"
+[ "$sum" = "$SRC_SUM" ] || { echo "content checksums differ" >&2; exit 1; }
+echo "content checksums match"
+```
+
+## 8. Clean up
+
+```bash verify="sandbox"
+# lab:session=pgbackup
+pg_ctl -D "$WORK/dst" -m fast -w stop >/dev/null
+pg_ctl -D "$WORK/src" -m fast -w stop >/dev/null
+rm -rf "$WORK/src" "$WORK/dst" "$WORK/sock-src" "$WORK/sock-dst" "$WORK/shop.dump"
+echo "temporary servers stopped and removed"
+```

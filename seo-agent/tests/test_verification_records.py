@@ -1,0 +1,192 @@
+"""D-349 (Phase 10): one verification record per marked block, with the fixed outcome set; never a pass by default."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import pytest
+
+from app.execution.verification_record import (
+    CATEGORIES,
+    NOT_PASSED,
+    OUTCOMES,
+    block_id,
+    build_record,
+    category_of,
+    checksum,
+    classify,
+    digest_only,
+    expire,
+    sanitize,
+    summary,
+    verify_checksum,
+)
+from tests.conftest import FakeWebApp
+from tests.test_drafting_and_lab import TWO_COMMANDS, _lab_flow
+
+DIGEST = "sha256:" + "a" * 64
+THREE = TWO_COMMANDS + '\n\n```bash verify="sandbox"\ndocker run --rm alpine true\n```'
+
+
+def test_seven_outcomes_and_only_one_is_a_pass() -> None:
+    assert OUTCOMES == ("passed", "failed", "skipped", "unsupported", "environment_unavailable", "evidence_expired", "needs_human_verification")
+    assert NOT_PASSED == set(OUTCOMES) - {"passed"}
+
+
+@pytest.mark.parametrize(
+    ("transcript", "cls", "exit_status", "exit_ok", "collector", "want"),
+    [
+        ("passed", None, 0, True, "lab-manager", "passed"),
+        ("passed", None, 0, True, "local-demo", "passed"),
+        # A pass needs a trusted collector, an exit status and the markers' consent.
+        ("passed", None, 0, True, "the-article", "needs_human_verification"),
+        ("passed", None, None, True, "lab-manager", "needs_human_verification"),
+        ("passed", None, 1, False, "lab-manager", "needs_human_verification"),
+        # Anything the flow classed as not passed is never a pass, whatever the transcript says.
+        ("passed", "environment_unavailable", 0, True, "lab-manager", "environment_unavailable"),
+        ("failed", None, 2, False, "lab-manager", "failed"),
+        ("output_mismatch", None, 0, True, "lab-manager", "failed"),
+        ("syntax_checked", None, 0, False, "lab-manager", "needs_human_verification"),
+        ("skipped", None, None, False, "lab-manager", "skipped"),
+        ("skipped", "unsupported", None, False, "lab-manager", "unsupported"),
+        ("not_run", "skipped", None, False, "lab-manager", "skipped"),
+        ("not_run", None, None, False, "lab-manager", "environment_unavailable"),
+        ("not_verified", "environment_unavailable", 127, False, "lab-manager", "environment_unavailable"),
+        ("", None, None, False, "lab-manager", "environment_unavailable"),
+    ],
+)
+def test_classify(transcript: str, cls: str | None, exit_status: int | None, exit_ok: bool, collector: str, want: str) -> None:
+    assert classify(transcript_outcome=transcript, lab_class=cls, exit_status=exit_status, exit_ok=exit_ok, collector=collector)[0] == want
+
+
+@pytest.mark.parametrize(
+    ("lang", "command", "want"),
+    [
+        ("bash", "kubectl get pods -A", "kubernetes"),
+        ("bash", "helm template ./chart | kubectl apply -f -", "helm"),
+        ("hcl", 'resource "x" "y" {}', "terraform"),
+        ("bash", "terraform validate", "terraform"),
+        ("bash", "docker build -t app .", "docker"),
+        ("bash", 'pg_dump --format=custom -f shop.dump shop', "postgresql"),
+        ("sql", "select 1", "postgresql"),
+        ("python", "print(1)", "python"),
+        ("bash", "python3 -c 'print(1)'", "python"),
+        ("bash", "curl -s https://api.example.com/v1/items", "api"),
+        ("bash", "python3 shot.py  # uses LAB_BROWSER_WS", "browser"),
+        ("yaml", "a: 1", "configuration"),
+        ("bash", "yq '.spec' deploy.yaml", "configuration"),
+        ("bash", "ls -la", "shell"),
+    ],
+)
+def test_category(lang: str, command: str, want: str) -> None:
+    assert category_of(lang, command) == want
+    assert want in CATEGORIES
+
+
+def test_sanitize_hides_secrets_and_cluster_internals() -> None:
+    raw = (
+        "token=sk-abcdefghijklmnopqrstuvwxyz123456\nAuthorization: Bearer abcdefghijklmnopqrstuv\n"
+        "connected to 10.42.0.17 and seo-agent.jithendar.svc.cluster.local:8080\n"
+        "pod seo-lab-draft-1a2b3c4d done in /scratch/run-77/work\nLAB_CALLBACK_TOKEN=xyz KUBECONFIG=/x/y\nmail me@jithendar.com\n"
+    )
+    s = sanitize(raw)
+    for leak in ("sk-abcdef", "abcdefghijklmnopqrstuv", "10.42.0.17", "svc.cluster.local", "seo-lab-draft", "/scratch/run-77", "=xyz", "/x/y", "me@jithendar.com"):
+        assert leak not in s, leak
+    assert "<cluster-service>" in s and "<lab-run>" in s and "<lab-workdir>" in s and "<private-ip>" in s
+    assert len(sanitize("x" * 10_000, limit=100)) == 100
+
+
+def test_digest_and_block_id() -> None:
+    assert digest_only(f"ghcr.io/mrjithendar/moks-cms-lab@{DIGEST}") == DIGEST
+    assert digest_only("ghcr.io/x:latest") is None
+    assert block_id(3, "echo hi") == block_id(3, "echo hi\n") and block_id(3, "echo hi") != block_id(4, "echo hi")
+
+
+def _passed(**over: Any) -> dict[str, Any]:
+    kw: dict[str, Any] = {
+        "article_id": "post-1", "revision_id": "draft-1", "block": 1, "lang": "bash", "mode": "sandbox", "command": "sshd -t",
+        "transcript": {"outcome": "passed", "exit_code": 0, "stdout": "ok\n", "stderr": "", "seconds": 0.4},
+        "lab_class": None, "exit_ok": True, "expected": "exit 0",
+        "result": {"exit_code": 0, "environment": {"image_digest": DIGEST, "arch": "arm64", "emulated": False}, "cleanup": {"job_deleted": True}},
+        "tool_versions": {"sshd": "9.6"},
+    }
+    kw.update(over)
+    return build_record(**kw)
+
+
+def test_record_has_every_field_and_a_valid_checksum() -> None:
+    r = _passed()
+    for key in (
+        "article_id", "revision_id", "block_id", "category", "command", "environment", "tool_versions", "exit_status", "output",
+        "expected_result", "actual_result", "duration_s", "verified_at", "checksum", "outcome", "collector", "cleanup",
+    ):
+        assert key in r, key
+    assert r["outcome"] == "passed" and r["exit_status"] == 0 and r["actual_result"] == "exit 0"
+    assert r["environment"]["image_digest"] == DIGEST and r["environment"]["arch"] == "arm64"
+    assert r["cleanup"] == {"job_deleted": True, "verified": None}
+    assert r["duration_s"] == 0.4 and r["tool_versions"] == {"sshd": "9.6"}
+    assert verify_checksum(r)
+    tampered = {**r, "outcome": "failed"}
+    assert not verify_checksum(tampered)
+    assert checksum(tampered) != r["checksum"]
+
+
+def test_a_block_the_lab_never_ran_is_not_a_pass() -> None:
+    r = _passed(transcript={"outcome": "not_run", "exit_code": None}, result=None, exit_ok=False)
+    assert r["outcome"] == "environment_unavailable" and r["exit_status"] is None and r["actual_result"].startswith("not run")
+
+
+def test_expired_evidence() -> None:
+    now = datetime(2026, 12, 16, tzinfo=UTC)
+    fresh = _passed(verified_at=(now - timedelta(days=3)).isoformat())
+    old = _passed(verified_at=(now - timedelta(days=40)).isoformat())
+    undated = {**_passed(), "verified_at": "yesterday"}
+    failed = _passed(transcript={"outcome": "failed", "exit_code": 2}, exit_ok=False, verified_at=(now - timedelta(days=90)).isoformat())
+    got = expire([fresh, old, undated, failed], now)
+    assert [g["outcome"] for g in got] == ["passed", "evidence_expired", "evidence_expired", "failed"]
+    assert all(verify_checksum(g) for g in got[:2])
+
+
+def test_summary_never_claims_all_passed_for_a_partial_or_empty_set() -> None:
+    assert summary([])["all_passed"] is False
+    assert summary([_passed()])["all_passed"] is True
+    s = summary([_passed(), _passed(block=2, transcript={"outcome": "skipped"}, exit_ok=False)])
+    assert s["all_passed"] is False and s["counts"]["passed"] == 1 and s["counts"]["skipped"] == 1
+
+
+async def test_draft_lab_writes_one_record_per_marked_block(web: FakeWebApp) -> None:
+    async def lab(blk: Any) -> dict[str, Any]:
+        if blk.command == "sshd -t":
+            return {"exit_code": 0, "stdout": "ok from 10.1.2.3\n", "stderr": "", "timing": {"command_s": 0.4}, "environment": {"image_digest": DIGEST, "arch": "amd64", "emulated": False}, "cleanup": {"job_deleted": True}}
+        return {"exit_code": 2, "stdout": "", "stderr": "key.pub: No such file"}
+
+    flow = _lab_flow(web, THREE, lab_run=lab)
+    await flow.verify()
+    recs = flow.state.document["verification_records"]
+    assert [(r["block"], r["outcome"]) for r in recs] == [(1, "passed"), (2, "failed"), (3, "unsupported")]
+    assert recs[0]["environment"]["image_digest"] == DIGEST and "10.1.2.3" not in recs[0]["output"]
+    assert recs[0]["revision_id"] == str(flow.state.draft_id) and recs[0]["collector"] == "lab-manager"
+    assert all(verify_checksum(r) for r in recs)
+
+
+async def test_lab_down_gives_environment_unavailable_records(web: FakeWebApp) -> None:
+    from app.execution.lab import LabUnavailable
+
+    async def down(blk: Any) -> dict[str, Any]:
+        raise LabUnavailable("HTTP 503")
+
+    flow = _lab_flow(web, TWO_COMMANDS, lab_run=down)
+    await flow.verify()
+    assert {r["outcome"] for r in flow.state.document["verification_records"]} == {"environment_unavailable"}
+
+
+async def test_skip_marker_and_missing_tool(web: FakeWebApp) -> None:
+    body = '```bash verify="sandbox" lab="skip"\necho hi\n```\n\n```bash verify="sandbox"\nterraform version\n```\n'
+
+    async def lab(blk: Any) -> dict[str, Any]:
+        return {"exit_code": 127, "stdout": "", "stderr": "bash: terraform: command not found"}
+
+    flow = _lab_flow(web, body, lab_run=lab)
+    await flow.verify()
+    assert [r["outcome"] for r in flow.state.document["verification_records"]] == ["skipped", "environment_unavailable"]

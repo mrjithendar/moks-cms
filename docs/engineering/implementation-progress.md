@@ -364,19 +364,29 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 ## Phase 10: Engineering Lab verification
 
 - **Phase name:** Engineering Lab verification
-- **Status:** Not started
+- **Status:** In review
 - **Original requirements:** Lab-verified articles with a PostgreSQL backup and restore flagship demo and a "How we
   tested this" section; decide on the two unused pool emulators; reverify only when a post is due (Phase 01 row 22).
-- **Completed requirements:** None
-- **Outstanding requirements:** All.
-- **Related PR numbers:** None
-- **Commit SHA:** None
-- **Tests executed:** None
-- **CI status:** None
-- **Deployment status:** None
+- **Completed requirements:** Verification records per tested block with seven collector-decided outcomes, checksum,
+  evidence expiry and second sanitization (D-349); Job cleanup and image digest in lab results; reader "How we tested
+  this" section without an article-wide claim unless every runnable example passed; PostgreSQL backup and recovery
+  flagship fixture, local demo and CI regression tests.
+- **Outstanding requirements:** Reverify only when a post is due (G-PERF-3, next PR of this phase). Owner decisions
+  below.
+- **Related PR numbers:** #595
+- **Commit SHA:** Pending
+- **Tests executed:** seo-agent: ruff, mypy, `tests/test_verification_records.py` 39 passed,
+  `tests/test_lab_flagship.py` 6 passed as a non-root user with PostgreSQL 16.15 (3 skip as root), lab suites 608
+  passed. Web: typecheck pass, eslint on changed files clean, `tests/verification-summary.test.tsx` 15 passed,
+  `tests/article-route.test.tsx` passed.
+- **CI status:** Running on #595
+- **Deployment status:** Not deployed
 - **Production verification:** None
-- **Remaining risks:** None recorded
-- **Owner decisions required:** None recorded
+- **Remaining risks:** The production lab image has no PostgreSQL programs, so the flagship runs in CI, not in the
+  production lab. `k3s-ro` blocks run read-only against the site's own cluster, not a disposable one (existing D-202
+  behaviour). Records start with the next lab run of each draft; posts verified earlier show no section until then.
+- **Owner decisions required:** Add PostgreSQL client and server to the lab image so the flagship can run in the
+  production lab, or keep it in CI; keep or remove the two unused pool emulators (Phase 01 row 22).
 
 ## Phase 11: Content quality and factual accuracy
 
