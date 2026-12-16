@@ -18,7 +18,7 @@ from app.index import MemoryRetriever
 from app.llm import FakeLlm
 from app.main import create_app, memory_container
 from app.runs import RunError
-from app.schedules import MemoryScheduleStore, SchedulesUnavailable, dispatch
+from app.schedules import MemoryScheduleStore, SchedulesUnavailable, dispatch, reverify_precheck
 from tests.conftest import FakeWebApp, sample_report, settings
 
 AUTH = {"Authorization": "Bearer " + "t" * 40}
@@ -97,6 +97,63 @@ async def test_a_new_or_edited_schedule_never_fires_a_time_that_has_passed() -> 
     assert (await dispatch(store, runner, schedulable=CRON_FLOWS, now=NOW))["fired"] == []
     store.rows["a"]["armed_at"] = NOW - timedelta(minutes=5)
     assert len((await dispatch(store, runner, schedulable=CRON_FLOWS, now=NOW))["fired"]) == 1
+
+
+class PeekWeb:
+    """The web app's /editorial/reverify/next as the precheck sees it."""
+
+    def __init__(self, answer: Any) -> None:
+        self.answer = answer
+        self.bodies: list[dict[str, Any]] = []
+
+    async def reverify_next(self, body: dict[str, Any]) -> dict[str, Any]:
+        self.bodies.append(body)
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer
+
+
+async def test_reverify_starts_no_pod_when_nothing_is_due() -> None:
+    """G-PERF-3 (Phase 10): the hourly reverify slot starts a run only when a post is due or a person asked."""
+    store, runner = MemoryScheduleStore(), Runner()
+    store.add(id="r", name="reverify-published-posts", flow_name="reverify_published_flow", cron="10 * * * *")
+    web = PeekWeb({"post": None, "due": False, "reason": "each of the 3 published posts was checked in the last 7 days", "posts": 3})
+    out = await dispatch(store, runner, schedulable=CRON_FLOWS, now=NOW, prechecks={"reverify_published_flow": reverify_precheck(web)})
+    assert runner.calls == []
+    assert web.bodies == [{"runId": "schedule-precheck", "peek": True}]
+    assert out["fired"][0]["status"] == "skipped"
+    row = store.rows["r"]
+    assert row["last_status"] == "skipped" and row["last_run_id"] is None
+    assert row["last_error"].startswith("nothing due: each of the 3 published posts")
+    # The same slot is not asked again.
+    assert (await dispatch(store, runner, schedulable=CRON_FLOWS, now=NOW + timedelta(seconds=20), prechecks={"reverify_published_flow": reverify_precheck(web)}))["fired"] == []
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        {"post": None, "due": True, "reason": "it was never re-verified", "posts": 1},
+        {"post": None, "reason": "an older web app answers without due"},  # no peek support: start as before
+        RuntimeError("web app down"),  # a precheck never stops the run
+    ],
+)
+async def test_reverify_starts_when_due_or_the_precheck_cannot_answer(answer: Any) -> None:
+    store, runner = MemoryScheduleStore(), Runner()
+    store.add(id="r", name="reverify-published-posts", flow_name="reverify_published_flow", cron="10 * * * *")
+    out = await dispatch(store, runner, schedulable=CRON_FLOWS, now=NOW, prechecks={"reverify_published_flow": reverify_precheck(PeekWeb(answer))})
+    assert [c[0] for c in runner.calls] == ["reverify_published_flow"]
+    assert out["fired"][0]["status"] == "started"
+
+
+async def test_prechecks_only_apply_to_their_own_flow() -> None:
+    store, runner = MemoryScheduleStore(), Runner()
+    store.add(id="a", name="gsc-sync", flow_name="gsc_sync_flow", cron="10 6 * * *")
+
+    async def never(_: dict[str, Any]) -> str | None:
+        raise AssertionError("not this flow's precheck")
+
+    out = await dispatch(store, runner, schedulable=CRON_FLOWS, now=NOW, prechecks={"reverify_published_flow": never})
+    assert out["fired"][0]["status"] == "started"
 
 
 async def test_disabled_broken_and_unschedulable_schedules() -> None:
@@ -478,6 +535,16 @@ async def test_pg_schedule_store_claims_each_slot_once() -> None:
         gsc = next(str(r["id"]) for r in rows if r["name"] == "gsc-sync")
         assert not await store.claim(gsc, "19990101T0000Z")  # never an older slot than the last one
         await store.record(gsc, "other-slot", "failed", None, "x")  # a record for another slot changes nothing
+        # G-PERF-3: migration 0102 lets a slot end `skipped`.
+        async with pool.connection() as c:
+            for stmt in www("src/db/migrations/0102_schedule_skipped.sql").read_text().split("--> statement-breakpoint"):
+                if stmt.strip():
+                    await c.execute(stmt)
+            await c.execute("update seo_flow_schedules set last_slot = '20991231T0000Z' where name = 'gsc-sync'")
+        await store.record(gsc, "20991231T0000Z", "skipped", None, "nothing due")
+        async with pool.connection() as c:
+            assert (await (await c.execute("select last_status from seo_flow_schedules where name = 'gsc-sync'")).fetchone())["last_status"] == "skipped"
+            await c.execute("update seo_flow_schedules set last_status = 'started', last_slot = %(s)s where name = 'gsc-sync'", {"s": now.strftime("%Y%m%dT%H%MZ")})
         async with pool.connection() as c:
             assert (await (await c.execute("select last_status from seo_flow_schedules where name = 'gsc-sync'")).fetchone())["last_status"] == "started"
     finally:

@@ -19,7 +19,8 @@ import { LAB_COMMAND_MAX } from "./lab-transcript";
  *   Since D-301 (KAN-138) a recording says which block it was, its session and markers: the passing blocks and the
  *   earlier blocks of their sessions are handed out, and the flow runs a session's blocks together again, as the draft
  *   lab did; older recordings (exit 0, once per mode and command) run one at a time.
- * - **When.** The schedule `reverify-published-posts` starts the flow every hour; the flow asks `/editorial/reverify/next`.
+ * - **When.** The schedule `reverify-published-posts` starts the flow every hour, unless a peek at `/editorial/reverify/next`
+ *   says nothing is due (G-PERF-3: then no pod starts and the schedule shows "skipped"); the flow asks the same call.
  *   A post is due a week after its last check (never checked: due now). One due post is handed out per slot, and the slots
  *   are a week split over the posts with commands, so 84 such posts get one every 2 hours. A person's Re-verify request
  *   is handed out first, at any time. The flow takes posts one by one, and only one run of it goes at a time.
@@ -235,17 +236,22 @@ async function fail(message: string, status: number, code: string): Promise<neve
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const nextSchema = z.object({ runId: z.string().min(1).max(80) });
+const nextSchema = z.object({ runId: z.string().min(1).max(80), peek: z.boolean().optional() });
 
 /**
  * POST /editorial/reverify/next — the post this run checks now, claimed for it, with its commands; or `{post: null,
  * reason}`. A claim whose run ended without a report is let go first (that post is due again at once).
+ *
+ * G-PERF-3 (Phase 10): with `peek: true` nothing is claimed or changed; the answer only says whether a run started now
+ * would get a post (`due`), so the schedule dispatcher starts no pod for an hour with nothing due. A claim held by a run
+ * that is no longer active counts as free, as the real call would let it go.
  */
 export async function reverifyNextCallback(body: unknown, now = new Date()) {
   const p = nextSchema.safeParse(body ?? {});
   if (!p.success) return fail("Invalid request: runId is required.", 400, "invalid");
   const runId = p.data.runId;
   const db = await getDb();
+  if (p.data.peek) return reverifyPeek(db, now);
   await db.execute(sql`
     update seo_post_reverify r set run_id = null, updated_at = now(),
       note = 'The run ' || r.run_id || ' ended without reporting, so this post was not checked then; it is due again.'
@@ -280,6 +286,26 @@ export async function reverifyNextCallback(body: unknown, now = new Date()) {
     reason: pick.reason,
     posts: withCommands.length,
   };
+}
+
+/** G-PERF-3: whether a run started now would get a post, without claiming one or letting a stale claim go. */
+async function reverifyPeek(db: Db, now: Date): Promise<{ post: null; due: boolean; reason: string; posts: number; commands?: undefined; requested?: undefined }> {
+  const rows = await publishedWithEvidence(db);
+  const withCommands = rows.map((r) => ({ r, commands: commandsOf(r) })).filter((x) => x.commands.length > 0);
+  const claimed = withCommands.map((x) => x.r.run_id).filter((id): id is string => !!id);
+  const active = new Set(
+    claimed.length
+      ? rowsOf<{ run_id: string }>(
+          await db.execute(sql`select run_id::text as run_id from seo_flow_runs where run_id::text in (${sql.join(claimed.map((id) => sql`${id}`), sql`, `)}) and status in ('queued', 'running', 'retrying')`),
+        ).map((r) => r.run_id)
+      : [],
+  );
+  const [last] = rowsOf<{ at: string | Date | null }>(await db.execute(sql`select max(due_claimed_at) as at from seo_post_reverify`));
+  const cands: Candidate[] = withCommands
+    .filter(({ r }) => !r.run_id || !active.has(r.run_id))
+    .map(({ r }) => ({ postId: r.id, title: r.title, publishedAt: iso(r.published_at), checkedAt: iso(r.checked_at), requestedAt: iso(r.requested_at) }));
+  const pick = pickNext(cands, withCommands.length, now, last?.at ? new Date(last.at) : null);
+  return { post: null, due: !!pick.post, reason: pick.reason, posts: withCommands.length };
 }
 
 const reportSchema = z.object({

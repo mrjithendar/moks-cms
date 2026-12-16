@@ -321,6 +321,13 @@ class _MediaFlow(SeoFlow[MediaState]):
             outputs = r.get("outputs") or []
         raise TimeoutError(f"The video was not ready after {timeout_s // 60} minutes.")
 
+    def _over_cap(self) -> bool:
+        """G-AI-4: the reviewer's and librarian's vision calls are single model calls outside the Visual crew, so they
+        count against the same per-run limit as a crew (CREW_MAX_TOKENS_PER_RUN). The run's total tokens are compared,
+        cache reads included, which is stricter than a crew's own cap. Past it, no more vision calls are made."""
+        cap = int(getattr(self.deps.settings, "crew_max_tokens_per_run", 0) or 0)
+        return cap > 0 and self.state.tokens >= cap
+
     async def _copy(self, oid: str) -> tuple[str, bytes]:
         if oid not in self._copies:
             self._copies[oid] = decode(await self._web(self.deps.web.media_output, oid, self.state.job_id, self.state.id))
@@ -330,6 +337,10 @@ class _MediaFlow(SeoFlow[MediaState]):
         accepted: list[str] = []
         worst: dict[str, Any] | None = None
         for oid in ids:
+            if self._over_cap():  # G-AI-4: no vision call past the run's token cap; the person checks the image
+                candidates[oid]["review"] = {"checked": False, "issues": ["not checked: this run reached its token cap"]}
+                accepted.append(oid)
+                continue
             media_type, data = await self._copy(oid)
             verdict, cost, tokens = await crew.review(job, cfg, brief, prompt, media_type, data)
             self.state.add_cost(cost, tokens)
@@ -351,6 +362,9 @@ class _MediaFlow(SeoFlow[MediaState]):
         if self.KIND == "video":
             # Nobody has looked at the frames: no alt text is invented, the author writes it.
             return {**fallback, "description": subject[:600]}
+        if self._over_cap():
+            log.warning("The image was not described (this run reached its token cap): write its alt text in the media library", extra={"event": "media_metadata_missing"})
+            return fallback
         media_type, data = await self._copy(oid)
         meta, cost, tokens = await crew.describe(job, cfg, media_type, data)
         self.state.add_cost(cost, tokens)

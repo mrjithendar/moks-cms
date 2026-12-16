@@ -64,12 +64,15 @@ class NewsWeb(FakeWebApp):
     idea_calls: list[dict[str, Any]] = field(default_factory=list)
     scheduled: list[dict[str, Any]] = field(default_factory=list)
     schedule_error: str | None = None
+    schedule_answer: dict[str, Any] | None = None  # D-353: the web app's answer when it stores the story as a topic
 
     async def news_schedule_calendar(self, body: dict[str, Any]) -> dict[str, Any]:
         self.calls.append(("news_schedule_calendar", body.get("title", "")))
         if self.schedule_error:
             raise RuntimeError(self.schedule_error)
         self.scheduled.append(body)
+        if self.schedule_answer is not None:
+            return dict(self.schedule_answer)
         n = len(self.scheduled)
         return {
             "calendarId": f"00000000-0000-4000-7000-{n:012d}",

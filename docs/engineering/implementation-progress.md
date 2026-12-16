@@ -34,7 +34,7 @@ Last updated: 2026-12-16 01:45 UTC.
 | 04 | Intelligent topic discovery | In progress | #575, #579 |
 | 05 | Topic validation and ranking | In progress | #582 |
 | 06 | Intelligent editorial scheduling | Not started | None |
-| 07 | Evidence-driven content research | Deployed | #583; moks-rag #49 |
+| 07 | Evidence-driven content research | In progress | #583, #597, #604; moks-rag #49 |
 | 08 | Engineering-grade content writing | In progress | #584 |
 | 09 | Content-aware visual generation | In progress | #586 |
 | 10 | Engineering Lab verification | Not started | None |
@@ -287,7 +287,7 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 ## Phase 07: Evidence-driven content research
 
 - **Phase name:** Evidence-driven content research
-- **Status:** Deployed
+- **Status:** In progress
 - **Original requirements:** Research grounded in retrieved, inspectable evidence: source priority (official docs,
   release notes, original research, publications, internal knowledge, site articles, other); a structured brief (topic,
   research questions, intent, audience, claims, source URL and title, retrieved excerpt, version, publication date,
@@ -302,11 +302,12 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   beside recall@K, MRR and latency; draft technical fixture. #583 (merged 2026-12-16 01:12 UTC, 159b8e35): deterministic claim support check against
   the text the researcher retrieved (a URL alone stays unverified), source tiers, versions, staleness and version
   mismatches, structured brief details with evidence records (migration 0100), supported-only gap facts, draft
-  sources kept through a revision, unpublished moks-rag passages never evidence (D-347).
-- **Outstanding requirements:** Phase 01 row 18 (G-AI-2, G-AI-3, G-AI-4: Lab research cost
-  and routing, calls outside the token cap). Showing the evidence records in the admin. A real MOKS-RAG evaluation run
-  with the technical fixture against the live collection (no metric has been measured yet).
-- **Related PR numbers:** #583; moks-rag #49
+  sources kept through a revision, unpublished moks-rag passages never evidence (D-347). #604 (open, D-352): Lab
+  research cost and tokens in the run's cost and token cap, the research model URL must be on the LiteLLM host, and
+  image review, alt text and visual audit calls stop at the run's token cap (Phase 01 row 18).
+- **Outstanding requirements:** Merge and release #604. Showing the evidence records in the admin. A real MOKS-RAG
+  evaluation run with the technical fixture against the live collection (no metric has been measured yet).
+- **Related PR numbers:** #583, #597 (tracker), #604; moks-rag #49
 - **Commit SHA:** moks-rag 9e8749f5; moks-cms 159b8e35
 - **Tests executed:** #583: seo-agent ruff, mypy (185 files), pytest 1884 passed and 25 skipped; web lint,
   typecheck, Vitest 3207 passed, build; migration 0100 apply and rollback test. moks-rag #49: ruff check and format, pytest (rag-api CI job).
@@ -406,27 +407,29 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 ## Phase 10: Engineering Lab verification
 
 - **Phase name:** Engineering Lab verification
-- **Status:** In review
+- **Status:** In review (#602, G-PERF-3); verification records merged and rolled out (#595)
 - **Original requirements:** Lab-verified articles with a PostgreSQL backup and restore flagship demo and a "How we
   tested this" section; decide on the two unused pool emulators; reverify only when a post is due (Phase 01 row 22).
 - **Completed requirements:** Verification records per tested block with seven collector-decided outcomes, checksum,
   evidence expiry and second sanitization (D-349); Job cleanup and image digest in lab results; reader "How we tested
   this" section without an article-wide claim unless every runnable example passed; PostgreSQL backup and recovery
-  flagship fixture, local demo and CI regression tests.
-- **Outstanding requirements:** Reverify only when a post is due (G-PERF-3, next PR of this phase). Owner decisions
-  below.
-- **Related PR numbers:** #595
-- **Commit SHA:** Pending
-- **Tests executed:** seo-agent: ruff, mypy, `tests/test_verification_records.py` 39 passed,
-  `tests/test_lab_flagship.py` 6 passed as a non-root user with PostgreSQL 16.15 (3 skip as root), lab suites 608
-  passed. Web: typecheck pass, eslint on changed files clean, `tests/verification-summary.test.tsx` 15 passed,
-  `tests/article-route.test.tsx` passed.
-- **CI status:** Running on #595
-- **Deployment status:** Not deployed
-- **Production verification:** None
+  flagship fixture, local demo and CI regression tests (#595). Re-verify starts no pod when nothing is due: peek on
+  `/editorial/reverify/next`, slot recorded `skipped`, migration 0102 (G-PERF-3, D-349 addendum, #602).
+- **Outstanding requirements:** Owner decisions below.
+- **Related PR numbers:** #595 (merged), #602 (G-PERF-3)
+- **Commit SHA:** 08dc8030bdf8a3905968c80cbe0709ab1ea48496 (#595)
+- **Tests executed:** #595: seo-agent ruff, mypy, full pytest 1906 passed 28 skipped, `tests/test_lab_flagship.py` 6
+  passed as a non-root user with PostgreSQL 16.15, web typecheck, lint, vitest 3215 passed, build. G-PERF-3: seo-agent
+  ruff, mypy, `tests/test_console.py` and `tests/test_tools_api.py` passed, schedule test against PostgreSQL 16 with
+  migration 0102 passed; `tests/editorial-reverify.test.ts` 14 passed.
+- **CI status:** #595 and #602 green on every check (seo-agent with `LAB_FLAGSHIP_REQUIRED=1`, tests 1-4/4, images,
+  hygiene).
+- **Deployment status:** #595 released and rolled out (workflow run 49693146835: website, crews and lab images
+  published, rollout succeeded 2026-12-16 01:40 UTC). #602 rolls out after its merge.
+- **Production verification:** None yet. Records start with the next lab run of each draft.
 - **Remaining risks:** The production lab image has no PostgreSQL programs, so the flagship runs in CI, not in the
   production lab. `k3s-ro` blocks run read-only against the site's own cluster, not a disposable one (existing D-202
-  behaviour). Records start with the next lab run of each draft; posts verified earlier show no section until then.
+  behaviour). Posts verified before #595 show no "How we tested this" section until their next lab run.
 - **Owner decisions required:** Add PostgreSQL client and server to the lab image so the flagship can run in the
   production lab, or keep it in CI; keep or remove the two unused pool emulators (Phase 01 row 22).
 

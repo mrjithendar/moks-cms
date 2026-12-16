@@ -42,7 +42,7 @@ from ..agents import AgentBudgetExceeded, AgentDeps, run_agent
 from ..agents import schemas as a
 from ..agents.catalogue import AgentSpec, get_agent
 from ..crews.skills import editorial_tags
-from ..lab_research import call_lab_research, lab_research_on
+from ..lab_research import call_lab_research, lab_research_on, research_cost
 from ..logs import RUN_ONLY
 from ..narrate import count
 from ..research_evidence import RETRIEVAL_SINK, SUPPORTED, TIER_RANK, TIERS, ClaimInput, Retrievals, assess, mixed_versions, url_key
@@ -586,8 +586,21 @@ class ContentResearchFlow(SeoFlow[ContentResearchState]):
             rec.detail["max_tokens"] = spec.max_tokens
             rec.detail["lab_research"] = lab_on
 
+            lab_spend: list[tuple[float, int]] = []  # G-AI-3: each lab research run's cost and tokens, for the run's total
+
             async def ask_lab(question: str) -> dict[str, Any]:
-                return await (d.extra.get("lab_research") or call_lab_research)(d.settings, question, str(s.id), str(s.id)[:12])
+                r = await (d.extra.get("lab_research") or call_lab_research)(d.settings, question, str(s.id), str(s.id)[:12])
+                usd, used = research_cost(r)
+                lab_spend.append((usd, sum(used.values())))
+                return r
+
+            def add_lab_spend() -> None:
+                usd, tokens = sum(c for c, _ in lab_spend), sum(t for _, t in lab_spend)
+                s.add_cost(usd, tokens)
+                if lab_spend:
+                    rec.detail["lab_research_runs"] = len(lab_spend)
+                    rec.detail["lab_research_cost_usd"] = round(usd, 6)
+                    rec.detail["lab_research_tokens"] = tokens
 
             reset = LAB_RESEARCH.set(ask_lab if lab_on else None)
             retrievals = seed_retrievals(inp.given_sources)
@@ -603,6 +616,7 @@ class ContentResearchFlow(SeoFlow[ContentResearchState]):
             finally:
                 LAB_RESEARCH.reset(reset)
                 RETRIEVAL_SINK.reset(reset_sink)
+                add_lab_spend()
             m = r.metadata
             s.add_cost(m.cost_usd, m.total_tokens)
             s.agent = {"agent": m.agent_ref, "model_alias": m.model_alias, "models": m.models, "prompt_version": m.prompt_version, "execution_id": m.execution_id, "attempts": m.attempts, "tokens": m.total_tokens, "cost_usd": m.cost_usd, "tool_calls": len(m.tool_calls), "skills": list(getattr(m, "skills", []) or []), "docs_read": int(getattr(m, "docs_read", 0) or 0), "docs_failed": list(getattr(m, "docs_failed", []) or [])}

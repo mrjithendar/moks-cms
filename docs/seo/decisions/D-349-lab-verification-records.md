@@ -49,3 +49,12 @@
   lab image has no PostgreSQL client or server (an owner decision: add them to the image, or keep the flagship in CI).
 - **Rollback.** Revert the commit: older drafts never had `verification_records`, the page shows the section only when
   records exist, and the new `records` field of `git_lab_report` defaults to empty.
+
+## Addendum: re-verify only when a post is due (G-PERF-3)
+
+- **Decision.** The schedule dispatcher asks `/editorial/reverify/next` with `peek: true` before starting
+  `reverify_published_flow`. With no post due and no Re-verify pressed, the slot is recorded `skipped` (migration
+  `0102_schedule_skipped.sql`) and no run pod starts. The peek claims nothing and releases nothing. Any doubt (the peek
+  fails, or an older web app answers without `due`) starts the flow as before, so a due post is never missed.
+- **Rollback.** `src/db/rollback/0102_schedule_skipped.down.sql` after deploying the earlier code; the earlier code
+  never sends `peek` and never writes `skipped`.

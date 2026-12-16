@@ -19,6 +19,7 @@ Source order when one fails: DataForSEO web search → moks-rag → the site's a
 from __future__ import annotations
 
 import json
+import math
 import re
 from collections.abc import Callable
 from contextvars import ContextVar
@@ -183,6 +184,28 @@ def _list(d: dict[str, Any], key: str) -> list[Any]:
     return v if isinstance(v, list) else []
 
 
+def cli_usage(v: Any) -> dict[str, int]:
+    """The Claude Code CLI's token usage for the whole research run (its JSON result's `usage`), as whole numbers. Empty
+    when the lab image is older than this field or the CLI reported none (Phase 07, G-AI-3)."""
+    if not isinstance(v, dict):
+        return {}
+    out: dict[str, int] = {}
+    for key, name in (("input_tokens", "input_tokens"), ("output_tokens", "output_tokens"), ("cache_read_input_tokens", "cache_read_tokens"), ("cache_creation_input_tokens", "cache_write_tokens")):
+        n = v.get(key)
+        if isinstance(n, int) and not isinstance(n, bool) and n > 0:
+            out[name] = n
+    return out
+
+
+def research_cost(result: dict[str, Any]) -> tuple[float, dict[str, int]]:
+    """What one research run cost: the USD the CLI reported (LiteLLM's prices) and its token usage. 0 and {} when
+    the answer carried neither, e.g. the pod never started."""
+    c = result.get("cost_usd")
+    usd = float(c) if isinstance(c, (int, float)) and not isinstance(c, bool) and math.isfinite(c) and c > 0 else 0.0
+    u = result.get("usage")
+    return usd, (u if isinstance(u, dict) else {})
+
+
 def shape_result(payload: dict[str, Any], job: ResearchJob) -> dict[str, Any]:
     """The lab pod's answer as the researcher gets it: the CLI's JSON (untrusted), every source marked read or not,
     and what the research tools did. `status`: answered, unparsed (the CLI answered but not in JSON), failed."""
@@ -193,6 +216,7 @@ def shape_result(payload: dict[str, Any], job: ResearchJob) -> dict[str, Any]:
         "exit_code": payload.get("exit_code"),
         "turns": cli.get("num_turns"),
         "cost_usd": cli.get("total_cost_usd"),
+        "usage": cli_usage(cli.get("usage")),
         "tool_calls": [{"tool": n, "input": i[:200]} for n, i in getattr(job.ctx, "calls", [])][:100],
         "pages_read": [{"url": u, "title": t} for u, t in job.read.items()][:100],
     }

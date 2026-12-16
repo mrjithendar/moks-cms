@@ -117,6 +117,33 @@ async def test_happy_path_discovers_story_and_schedules_on_editorial_calendar(ll
     assert not any(r["flow_name"] == "publish_flow" for r in c.store.rows.values())
 
 
+async def test_story_goes_to_topic_validation_when_the_web_app_stores_it_as_a_topic(llm: Any) -> None:
+    """D-353 ("Same path"): the web app answers with a topic being validated, not a calendar entry; the run says so,
+    counts it as handed on, and reports no draft ready."""
+    c, web, store = setup(llm)
+    web.schedule_answer = {
+        "candidateId": "00000000-0000-4000-7000-000000000001",
+        "existing": False,
+        "outcome": "validating",
+        "status": "new",
+        "validationStatus": "new",
+        "calendarId": None,
+        "validation": {"runId": "00000000-0000-4000-8000-000000000001"},
+        "targetDate": None,
+        "targetTime": None,
+        "postId": None,
+        "draftId": None,
+        "runId": None,
+    }
+    fr = await run(c, "news_job_flow", {"job_id": JOB})
+    assert fr["status"] == "succeeded", fr
+    child = fr["state_json"]["children"][0]
+    assert child["outcome"] == "validating" and child["run_id"] is None
+    step = next(s for s in store.step_rows if s["step"] == "schedule_calendar")
+    assert step["output_count"] == 1
+    assert not any(k == "news_notify" and "ready" in str(v) for k, v in web.calls)
+
+
 async def test_dry_run_schedules_nothing(llm: Any) -> None:
     c, web, store = setup(llm)
     fr = await run(c, "news_job_flow", {"job_id": JOB, "dry_run": True})

@@ -166,11 +166,11 @@ export async function newsSaveDraft(body: unknown) {
 }
 
 /**
- * POST /internal/seo-agent/news/schedule-calendar — unified news pipeline: `news_job_flow` discovers a news topic,
- * adds it to the Editorial Calendar with a proposed publication time (the earliest slot the admin's limits allow, in the
- * site's time zone) and immediately starts its research (`content_research_agent_flow`). What happens once the draft and its cover pass their
- * checks is the admin's publishing policy (lib/editorial/pipeline.ts, D-148): nothing publishes by itself unless the
- * admin chose "Fully automated publishing". `publishDelayMinutes` from older agents is accepted and ignored.
+ * POST /internal/seo-agent/news/schedule-calendar — `news_job_flow` hands over a news story it picked. D-353 (Phase 05,
+ * the owner's choice "Same path"): the story becomes a topic like any discovered one (lib/editorial/news-topics.ts):
+ * validated by validate_calendar_topic_flow, then ranked and capped by schedule_topic_flow with every other valid topic,
+ * which gives it a date and starts its draft. It no longer goes on the calendar or drafts by itself here. The route and
+ * the request stay as they were (older agents keep working); `publishDelayMinutes` is accepted and ignored (D-148).
  */
 export async function newsScheduleToCalendar(body: unknown, now = new Date()) {
   const b = parse(
@@ -196,73 +196,11 @@ export async function newsScheduleToCalendar(body: unknown, now = new Date()) {
     }),
     body,
   );
-  const db = await getDb();
-  const { createItemWithMeta, istDateOf, istTimeOf } = await import("../seo-intel/calendar");
+  const { addNewsTopic } = await import("../editorial/news-topics");
   const { fingerprint } = await import("../seo-intel/rules");
-  const [cat] = b.category ? rowsOf<{ slug: string }>(await db.execute(sql`select slug from category where slug = ${b.category}`)) : [];
-  const [fallback] = cat ? [cat] : rowsOf<{ slug: string }>(await db.execute(sql`select slug from category order by sort limit 1`));
-  const category = (cat ?? fallback)?.slug ?? "devops-sre";
-  const fp = fingerprint("news", b.jobId, ...[...b.clusterIds].sort());
-  const [{ getEditorialSettings }, pipeline] = await Promise.all([import("../editorial/settings"), import("../editorial/pipeline")]);
-  const slot = await pipeline.proposeSlot(await getEditorialSettings(), new Date(now.getTime() + pipeline.MIN_LEAD_MS), null, db);
-  const targetDate = slot ? istDateOf(slot.toISOString()) : undefined;
-  const targetTime = slot ? istTimeOf(slot.toISOString()) : undefined;
-  const collection = b.output === "article" ? "blog" : "news";
-  const sources = b.sources.map((s) => ({ title: s.title || s.url, url: s.url, publisher: s.publisher || hostOf(s.url) }));
-
-  const calendarId = await createItemWithMeta(
-    {
-      title: b.title,
-      category,
-      targetDate,
-      targetTime,
-      notes: `Discovered by news flow "${b.jobName}" (${b.mode}). ${targetDate ? `Proposed for ${targetDate} ${targetTime}.` : "No free slot within the publishing limits yet."}`,
-    },
-    {
-      fingerprint: fp,
-      source: "news",
-      actor: "news_job_flow",
-      kind: "editorial_idea",
-      cluster: b.jobName,
-      priorityScore: Math.min(1, Math.max(0, b.score)),
-      priorityBand: b.score >= 0.75 ? "high" : "medium",
-      brief: {
-        gap: b.summary || `Trending news story discovered by ${b.jobName}.`,
-        intent: "news",
-        collection,
-        tags: b.tags,
-        sources,
-        newsJobId: b.jobId,
-        newsRunId: b.runId,
-        newsClusterIds: b.clusterIds,
-        outline: ["What changed", "Why it matters", "Who is affected", "What to do next"],
-        readingTimeMinutes: 5,
-      },
-      evidence: [
-        { metric: "news_score", period: "current", value: Math.round(b.score * 100), source: "news" },
-        { metric: "news_sources", period: "current", value: sources.length, source: "news" },
-      ],
-    },
-  );
-  if (!calendarId) {
-    const [existing] = rowsOf<{ id: string }>(await db.execute(sql`select id from seo_editorial_calendar where fingerprint = ${fp} limit 1`));
-    return { calendarId: existing?.id ?? null, existing: true, targetDate, targetTime };
-  }
-  const actor = await deskActor(db, b.author ?? null);
-  // D-184: held back (no draft, no run) while paused with "also stop writing and images"; the agent then records the
-  // topic as scheduled, and the editorial tick writes it after Resume.
-  const { draftOrDefer } = await import("../seo-agent/orchestrate");
-  const drafted = await draftOrDefer(calendarId, actor);
-  log.info("news topic scheduled on editorial calendar", { operation: "news_schedule_calendar", calendarId, postId: drafted.postId, targetDate, targetTime });
-  return {
-    calendarId,
-    existing: false,
-    targetDate,
-    targetTime,
-    postId: drafted.postId,
-    draftId: "draftId" in drafted ? drafted.draftId : null,
-    runId: "runId" in drafted ? drafted.runId : null,
-  };
+  const r = await addNewsTopic({ ...b, sources: b.sources.map((s) => ({ title: s.title || s.url, url: s.url, publisher: s.publisher || hostOf(s.url) })) }, fingerprint("news", b.jobId, ...[...b.clusterIds].sort()), now);
+  // The agent's older fields stay: nothing is dated or drafted here, so no date, post, draft or research run.
+  return { ...r, targetDate: null, targetTime: null, postId: null, draftId: null, runId: null };
 }
 
 // --- content ideas intake (crew-jobs plan PR 3) ----------------------------------------------------------------------

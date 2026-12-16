@@ -131,8 +131,8 @@ def queue(llm: Any, *, attempts: int = 1, reviews: list[dict[str, Any]] | None =
     llm.queue("crew.visual.metadata", *[ImageMeta.model_validate(META) for _ in range(metadata)])
 
 
-async def run(web: MediaWeb, llm: Any, flow: str = "image_generation_flow", inputs: dict[str, Any] | None = None, trigger: str = "manual") -> dict[str, Any]:
-    c = memory_container(settings(), llm=llm, web=web)
+async def run(web: MediaWeb, llm: Any, flow: str = "image_generation_flow", inputs: dict[str, Any] | None = None, trigger: str = "manual", **settings_over: Any) -> dict[str, Any]:
+    c = memory_container(settings(**settings_over), llm=llm, web=web)
 
     async def no_sleep(_s: float) -> None:
         return None
@@ -503,6 +503,20 @@ async def test_a_model_that_cannot_see_leaves_the_check_to_the_person(llm: Any) 
     [done] = web.of("complete")
     assert done["outputs"][0]["keep"] and done["outputs"][0]["review"]["checked"] is False
     assert "alt" not in done["outputs"][0]["metadata"]  # nothing looked at it: no alt text is invented
+
+
+async def test_no_vision_call_once_the_run_reached_its_token_cap(llm: Any) -> None:
+    """Phase 07, G-AI-4: the reviewer's and librarian's vision calls count against the run's token cap. The Visual crew's
+    two calls (1,500 tokens each in the fake) fit under a 2,000-token cap; the run's 3,000 tokens then stop every vision
+    call, and the person checks the image and writes its alt text."""
+    web = MediaWeb(job_row=job(count=1, maxAttempts=1))
+    queue(llm, reviews=[GOOD], metadata=1)
+    r = await run(web, llm, crew_max_tokens_per_run=2_000)
+    assert r["status"] == "succeeded", r
+    assert [c.purpose for c in llm.calls] == ["crew", "crew"]
+    [done] = web.of("complete")
+    assert done["outputs"][0]["keep"] and done["outputs"][0]["review"] == {"checked": False, "issues": ["not checked: this run reached its token cap"]}
+    assert "alt" not in done["outputs"][0]["metadata"]
 
 
 # --- infographics (D-142): the crew drafts the words, the web app checks the figures and draws them ----------------

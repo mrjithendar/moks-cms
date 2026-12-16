@@ -73,6 +73,8 @@ per draft). v3's graph path had used ~$3–4.5 a month.
    `SEO_CREW_MAX_ITERS`), `CREW_MAX_RPM` (20). Hitting one gives a partial result marked incomplete. The token cap
    counts input, cache writes and output, not cache reads (D-160): an agent's tenth call re-reads its first nine from
    the cache, which costs about a tenth of fresh input. The run history and `seo_crew_tokens_total` still count every token.
+   A Lab research run the researcher starts (D-232) counts toward the same cap and the run's cost, and the image
+   reviewer's and librarian's vision calls stop once the run's tokens reach it (D-352).
 4. **Per flow run:** `SEO_FLOW_TIMEOUT_SECONDS` (2700); one active run per flow + target; weekly fan-out ≤ 2 at once.
 5. **MCP:** `kickoff_flow` ≤ 10 per hour per client; per-token and per-IP limits; Kong limits.
 6. **Alerts:** `SeoLlmBudget80` (≥ 80 %) and `SeoLlmBudgetReached` (100 %).
