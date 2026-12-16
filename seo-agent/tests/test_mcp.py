@@ -443,6 +443,23 @@ async def test_calendar_tools_list_add_and_edit_without_ever_sending_a_date(llm,
     assert {e["tool"] for e in audit.rows} >= {"list_calendar", "add_calendar_topic", "update_calendar_topic"}
 
 
+async def test_editorial_inventory_is_read_only_and_wraps_titles(llm, web) -> None:
+    """KAN-170 (D-398): the inventory needs only seo:read, sends nothing but a category and a limit, and its titles are data."""
+    _c, app, audit, _v = edge(llm, web)
+    async with as_admin(["seo:read"]), create_connected_server_and_client_session(app.state.admin) as s:
+        tools = {t.name: t for t in (await s.list_tools()).tools}
+        assert tools["get_editorial_inventory"].annotations.readOnlyHint is True
+        assert set(tools["get_editorial_inventory"].inputSchema["properties"]) == {"category", "limit"}
+        r = payload(await s.call_tool("get_editorial_inventory", {"limit": 5}))
+        assert r["read_only"] is True and r["dry_run"] is True
+        assert "untrusted_content" in json.dumps(r["categories"][0]["findings"][0]["title"])
+        one = payload(await s.call_tool("get_editorial_inventory", {"category": "post_without_item"}))
+        assert [c["category"] for c in one["categories"]] == ["post_without_item"]
+        assert (await s.call_tool("get_editorial_inventory", {"category": "not_a_category"})).isError
+    assert [p for k, p in web.calendar_calls if k == "inventory"] == [{"category": None, "limit": 5}, {"category": "post_without_item", "limit": 20}]
+    assert "get_editorial_inventory" in {e["tool"] for e in audit.rows}
+
+
 async def test_calendar_writes_need_the_flows_scope_and_reading_needs_only_read(llm, web) -> None:
     _c, app, _audit, _v = edge(llm, web)
     async with as_admin(["seo:read"]), create_connected_server_and_client_session(app.state.admin) as s:

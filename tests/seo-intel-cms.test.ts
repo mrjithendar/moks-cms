@@ -121,7 +121,11 @@ describe("optimisation proposals → editor working copy", () => {
 describe("editorial calendar", () => {
   const legacy = { env: { SEO_ORCHESTRATOR: "legacy" } };
   const written = "## Why Gateway API\n\nThe Ingress API stops at host and path routing. I moved mk4 to Gateway API in March.\n\n## Install\n\n```bash\nkubectl apply -f gateway.yaml\n```\n";
-  const item = async (id: string) => (await cal.listCalendar()).all.find((i) => i.id === id);
+  /** The item as the calendar shows it after the worker's reconcile tick (reads never reconcile since KAN-170). */
+  const item = async (id: string) => {
+    await cal.reconcileCalendar();
+    return (await cal.listCalendar()).all.find((i) => i.id === id);
+  };
   const post = async (id: string) => (await db.select().from(schema.post).where(eq(schema.post.id, id)))[0]!;
   /** The crew's handoff: the outline post receives the written article and a real description. */
   const writeDraft = (id: string) => db.update(schema.post).set({ body: written, description: "Moving a Kubernetes cluster from Ingress to Gateway API, with the routes, TLS and the mistakes on the way." }).where(eq(schema.post.id, id));

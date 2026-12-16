@@ -130,6 +130,7 @@ const ROUTES: [method: string, pattern: RegExp, handler: (m: RegExpExecArray, bo
   ["POST", /^\/drafts\/reconcile$/, async (_m, b) => (await import("../seo-intel/stuck-drafts")).reconcileDraftsCallback(b)],
   // The content calendar for the admin MCP server (callbacks-calendar.ts): list, add an unscheduled topic, edit text.
   ["GET", /^\/mcp-calendar$/, async (_m, _b, q) => (await import("./callbacks-calendar")).mcpCalendarList(q)],
+  ["GET", /^\/mcp-calendar\/inventory$/, async (_m, _b, q) => (await import("./callbacks-calendar")).mcpCalendarInventory(q)], // KAN-170: read only
   ["POST", /^\/mcp-calendar$/, async (_m, b) => (await import("./callbacks-calendar")).mcpCalendarAdd(b)],
   ["POST", /^\/mcp-calendar\/([^/]+)$/, async (m, b) => (await import("./callbacks-calendar")).mcpCalendarUpdate(m[1]!, b)],
   // The admin MCP server's content, CMS and user areas (callbacks-mcp.ts, D-210): each call names the OAuth grant

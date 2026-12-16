@@ -102,6 +102,7 @@ class WebApp(Protocol):
     async def add_review_note(self, draft_id: str, note: str, actor: str) -> dict[str, Any]: ...
     # The content calendar for the admin MCP tools (app/mcp/calendar_tools.py). A topic is added without a date.
     async def calendar_list(self, params: dict[str, Any]) -> dict[str, Any]: ...
+    async def calendar_inventory(self, params: dict[str, Any]) -> dict[str, Any]: ...
     async def calendar_add(self, body: dict[str, Any]) -> dict[str, Any]: ...
     async def calendar_update(self, item_id: str, body: dict[str, Any]) -> dict[str, Any]: ...
     # The admin MCP server's content, CMS and user areas (app/mcp/site_tools.py, D-210). `grant` is the OAuth grant of the
@@ -386,6 +387,10 @@ class HttpWebApp:
 
     async def calendar_list(self, params: dict[str, Any]) -> dict[str, Any]:
         return await self._req("GET", "/mcp-calendar", params={k: str(v) for k, v in params.items() if v is not None})
+
+    async def calendar_inventory(self, params: dict[str, Any]) -> dict[str, Any]:
+        """KAN-170: the web app's read-only editorial inventory (counts, dry-run plan, capped findings)."""
+        return await self._req("GET", "/mcp-calendar/inventory", params={k: str(v) for k, v in params.items() if v is not None})
 
     async def calendar_add(self, body: dict[str, Any]) -> dict[str, Any]:
         return await self._req("POST", "/mcp-calendar", json=body)

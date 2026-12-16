@@ -41,7 +41,7 @@ Several agents share master, so migration and decision numbers are reserved per 
 | 20  | [KAN-162](https://jithendardharmapuri.atlassian.net/browse/KAN-162) | P1       | 02 (KAN-144); 12 (KAN-154)               | KAN-184 (audit tx).                                                                       | To Do  |        |     |           |     |          |                     |
 | 21 | [KAN-165](https://jithendardharmapuri.atlassian.net/browse/KAN-165) | P1 | 15 (KAN-157) | Owner steps. | Implemented | claude/project-thread-voetkr | moks-cms#671; k8s-deployments#136 |  |  |  |  |
 | 22  | [KAN-167](https://jithendardharmapuri.atlassian.net/browse/KAN-167) | P1       | 03 (KAN-145); 15 (KAN-157)               | None.                                                                                     | CI verified | KAN-167-responsive-e2e | [#666](https://github.com/mrjithendar/moks-cms/pull/666) |           | [run 49747981900](https://github.com/mrjithendar/moks-cms/actions/runs/49747981900): e2e 18 of 18 passed |          |                     |
-| 23  | [KAN-170](https://jithendardharmapuri.atlassian.net/browse/KAN-170) | P1       | 03 (KAN-145); 02 (KAN-144)               | None.                                                                                     | To Do  |        |     |           |     |          |                     |
+| 23  | [KAN-170](https://jithendardharmapuri.atlassian.net/browse/KAN-170) | P1       | 03 (KAN-145); 02 (KAN-144)               | None.                                                                                     | Implemented | KAN-170-editorial-inventory | [#689](https://github.com/mrjithendar/moks-cms/pull/689) |           | Pending |          | Pending: owner runs the inventory read only in production |
 | 24  | [KAN-173](https://jithendardharmapuri.atlassian.net/browse/KAN-173) | P2       | 14 (KAN-156)                             | KAN-159.                                                                                  | Implemented | KAN-173-content-roi |     |           |     |          |                     |
 | 25  | [KAN-176](https://jithendardharmapuri.atlassian.net/browse/KAN-176) | P2 | 11 (KAN-153) | KAN-161, KAN-164, KAN-179 for passing. | Implemented | KAN-176-quality-regression-dataset | [#693](https://github.com/mrjithendar/moks-cms/pull/693) |  | Pending |  |  |
 | 26  | [KAN-178](https://jithendardharmapuri.atlassian.net/browse/KAN-178) | P2       | 15 (KAN-157)                             | P0 tickets merged and deployed; KAN-162, KAN-165.                                         | To Do  |        |     |           |     |          |                     |
@@ -388,7 +388,19 @@ Decision D-397. No migration.
 
 ### KAN-170 (23) Reconcile historical published articles, drafts, Git articles, scheduled content, failed runs, queued workflows and orphaned records (read-only inventory first)
 
-Not started.
+- Decision D-398 (docs/seo/decisions/D-398-read-only-editorial-inventory.md). No migration.
+- Calendar GET no longer writes: `listCalendar()` and `getItem()` stopped reconciling; the worker tick does
+  (`calendarReconcileTick`). Regression test (`tests/editorial-inventory.test.ts`, reads with the session read only)
+  fails on master with "cannot execute UPDATE in a read-only transaction" and passes on the branch.
+- Read-only inventory: `src/lib/editorial/inventory.ts` (19 kinds with ids, dry-run plan, keyset-paged SELECTs),
+  `scripts/editorial-inventory.ts` (`npm run inventory:editorial`), MCP `get_editorial_inventory` (seo:read),
+  gauges `moks_editorial_inventory_*`. Both known failure cases (post trashed but item published; Git article with a
+  renamed slug) are kinds of their own. No fix is applied by any code.
+- Local evidence: full vitest 3696 passed, 1 skipped; typecheck, lint (no new warnings), build; seo-agent ruff, mypy,
+  pytest 2069 passed, 28 skipped. Script run against a real PostgreSQL 16 through a SELECT-only role: report written,
+  kinds listed with ids. No browser tests (no UI change).
+- Pending: CI on the PR, merge, release; production verification is the owner's read-only run (runbook in
+  docs/seo/EDITORIAL_AUTOMATION.md "Editorial inventory").
 
 ### KAN-173 (24) Measure content ROI, organic search performance, content decay, conversions and cost per organic click
 
