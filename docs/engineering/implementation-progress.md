@@ -463,7 +463,7 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   0104) with revision and content hash, written in the same transaction as approvals and publications. Governance
   status (ten statuses) derived from the existing lifecycle and returned by the publication API. A personal-data
   erasure may only replace who acted in those records. D-354.
-  Required citations and Lab evidence come through Phase 11's critical blockers (D-350) in `publicationEligibility`,
+  Required citations and Lab evidence come through Phase 11's critical blockers (D-355) in `publicationEligibility`,
   which every calendar publishing path uses.
 - **Outstanding requirements:** Row 25 (optimization drafts still publish through `seo-intel/publish.ts`); sitemap,
   internal-link and promotion checks after publication; one governed rollback action (today: restore a revision in

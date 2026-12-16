@@ -44,7 +44,7 @@
   existing Git item gets false and now needs one approval. Scheduled ones wait at their time instead of publishing
   (nothing is published, scheduled or unscheduled by the migration). Pending requests get the text as it is now.
   Rollback: `src/db/rollback/0104_publishing_governance.down.sql` (export the audit table first if it is needed).
-- **Citations and Lab evidence.** Phase 11's critical blockers (D-350: a claim without evidence, an invented citation,
+- **Citations and Lab evidence.** Phase 11's critical blockers (D-355: a claim without evidence, an invented citation,
   failed Lab output) hold an item in `publicationEligibility`, so every path above refuses them; nothing new here.
 - **Not in this change (left open, recorded in the tracker).** Row 25 (optimization drafts still publish through
   `seo-intel/publish.ts`); sitemap inclusion, internal-link updates and promotion hand-off in the live check;
