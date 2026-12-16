@@ -52,6 +52,11 @@ const SEVERITY: [string, Severity][] = [
   ["seo.pause", "warning"],
   ["seo.resume", "notice"],
   ["seo.settings.update", "notice"],
+  // KAN-184 (D-383): the calendar's Pause / Resume and Editorial Settings log under "editorial." (their routes'
+  // auditPrefix), which had no severity: the emergency stop showed as info.
+  ["editorial.pause", "warning"],
+  ["editorial.resume", "notice"],
+  ["editorial.settings.update", "notice"],
   ["seo.calendar.unpublished", "warning"],
   ["seo.calendar.publish_refused", "warning"],
   ["seo.calendar.publication_verification_failed", "warning"],

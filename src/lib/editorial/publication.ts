@@ -3,9 +3,9 @@ import { getDb, schema, type Db } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { audit } from "../audit";
 import { log } from "../log";
-import { recordEditorialPublication } from "../metrics";
+import { recordEditorialPublication, recordPublicationRefused, type REFUSAL_PATHS } from "../metrics";
 import { afterPostChange, PostError, publishPost, publishScheduledPost, updatePost, type Actor, type PostRow, type QueuedPublish } from "../posts";
-import { canApprove, onlySelfClearing, publicationEligibility, queuedMessage, readinessChecklist, reasonsLine, type Checklist, type Eligibility, type EligibilityMode, type PendingContent } from "./eligibility";
+import { canApprove, gates, onlySelfClearing, publicationEligibility, queuedMessage, readinessChecklist, reasonsLine, type Checklist, type Eligibility, type EligibilityMode, type PendingContent, type Reason } from "./eligibility";
 import { APPROVAL_CURRENT_SQL, FIELD_LABELS, LIFECYCLE_LABELS, lifecycleNote, lifecycleOf, lifecycleSnapshot, listLifecycleEvents, LifecycleError, syncLifecycle, type LifecycleEvent, type LifecycleView } from "./lifecycle";
 import { AUTOMATION, automationActor, MIN_LEAD_MS, moveTo } from "./pipeline";
 import { calendarPublished, calendarPublishFailed, dueCalendarItems, type DueCalendarItem } from "./publishing";
@@ -156,8 +156,9 @@ export type ApprovalSource = "approve" | "schedule" | "review" | "editor" | "qua
  * D-354: the approval and its append-only governance record (seo_publication_audit) are one statement, so neither
  * exists without the other, whether or not the caller is inside a transaction.
  */
-async function recordApproval(db: Db, calendarId: string, actor: Actor, source: ApprovalSource, note: string | null): Promise<void> {
-  const detail = JSON.stringify({ source, ...(note ? { note: note.slice(0, 1000) } : {}) });
+async function recordApproval(db: Db, calendarId: string, actor: Actor, source: ApprovalSource, note: string | null, opts: { blockersChecked?: boolean } = {}): Promise<void> {
+  // KAN-184 (D-383): the record says whether the critical blockers were checked on this version before it was approved.
+  const detail = JSON.stringify({ source, ...(note ? { note: note.slice(0, 1000) } : {}), ...(opts.blockersChecked === undefined ? {} : { blockersChecked: opts.blockersChecked }) });
   await db.execute(sql`
     with approved as (
       update seo_editorial_calendar set approved_by = ${actor.id}, approved_by_label = ${actor.label.slice(0, 200)}, approved_at = now(), approval_source = ${source},
@@ -185,65 +186,87 @@ async function itemOrThrow(calendarId: string, db: Db) {
   return { ...snap, row: row! };
 }
 
-/**
- * A person approves the post as it is now for publication. The draft must be ready for review (written, images,
- * checks passed); a published or publishing item cannot be approved. Under the policy "Fully automated" the next tick
- * schedules it; under the others, Schedule publishes it. One approval for both reviews: an item waiting in the quality
- * review (D-180, pipeline state ready_for_review) is approved there too (approveQuality: every mandatory check passed
- * on this version, else refused with the failures), and an admin's Approve in the quality review is this approval
- * (approvalFromQualityReview).
- */
+type RefusalPath = (typeof REFUSAL_PATHS)[number];
+
+/** KAN-184 (D-383): count what refused a publication, once per reason; a wait (not due yet, images running) is no refusal. */
+function countRefused(path: RefusalPath, reasons: Pick<Reason, "code" | "kind">[]): void {
+  for (const code of new Set(reasons.filter((r) => r.kind !== "wait").map((r) => r.code))) recordPublicationRefused(path, code);
+}
+
 /**
  * Phase 11 (D-355): no approval while a critical quality check fails on the post as it is now (claims without
  * evidence, invented citations, failed Lab runs, wrong versions, fact-check errors, no research). No score and no
- * switch overrides this; both approval paths ask it.
+ * switch overrides this. KAN-184 (D-383): read through eligibility's gates.critical, the same reader every publish path
+ * asks (publicationEligibility requirement 3), so an approval and a publication can never disagree on a blocker.
  */
-async function refuseCriticalBlockers(db: Db, calendarId: string, postId: string): Promise<void> {
-  const { approvalBlockers } = await import("./quality/gate");
-  const blockers = await approvalBlockers({ calendarId, postId }, db);
-  if (blockers.length) throw new PublicationError("Not approved: critical quality checks failed on the post as it is now. Fix them (or accept the claims a person has checked) and approve again.", 409, "quality", blockers.map((f) => `${f.label}: ${f.explanation}`));
+async function refuseCriticalBlockers(db: Db, calendarId: string, postId: string, path: RefusalPath): Promise<void> {
+  const blockers = await gates.critical({ calendarId, postId }, db);
+  if (!blockers.length) return;
+  recordPublicationRefused(path, "critical_blocker");
+  throw new PublicationError("Not approved: critical quality checks failed on the post as it is now. Fix them (or accept the claims a person has checked) and approve again.", 409, "quality", blockers.map((f) => `${f.label}: ${f.explanation}`));
 }
 
-export async function approvePublication(calendarId: string, actor: Actor, opts: { note?: string | null; db?: Db } = {}): Promise<LifecycleView> {
+/**
+ * A person approves the post as it is now for publication. The one approval function (KAN-184, D-383): Calendar's
+ * Approve and the quality review's Approve (approvalFromQualityReview) both come here, so both refuse the same things.
+ * The draft must be ready for review (written, images, checks passed); a published or publishing item cannot be
+ * approved. Under the policy "Fully automated" the next tick schedules it; under the others, Schedule publishes it. An
+ * item waiting in the quality review (D-180, pipeline state ready_for_review) is approved there too (approveQuality:
+ * every mandatory check passed on this version, else refused with the failures). The approval, its append-only record
+ * and its security-log entry commit together or not at all.
+ */
+export async function approvePublication(calendarId: string, actor: Actor, opts: { note?: string | null; db?: Db; source?: Extract<ApprovalSource, "approve" | "quality"> } = {}): Promise<LifecycleView> {
+  const source = opts.source ?? "approve";
+  const path: RefusalPath = source === "quality" ? "quality" : "approve";
+  if (!canApprove(actor)) recordPublicationRefused(path, "forbidden");
   requireApprover(actor, "approve a publication");
   const db = opts.db ?? (await getDb());
   const { derived, row } = await itemOrThrow(calendarId, db);
-  if (!row.post_id) throw new PublicationError("There is no draft post to approve yet.", 409);
-  if (derived.publication === "published") throw new LifecycleError("This article is already published.");
-  if (derived.publication === "publishing") throw new LifecycleError("Publishing has started: there is nothing left to approve.");
+  const refuse = (e: Error): never => {
+    recordPublicationRefused(path, "state");
+    throw e;
+  };
+  if (!row.post_id) refuse(new PublicationError("There is no draft post to approve yet.", 409));
+  if (derived.publication === "published") refuse(new LifecycleError("This article is already published."));
+  if (derived.publication === "publishing") refuse(new LifecycleError("Publishing has started: there is nothing left to approve."));
   if (derived.draft !== "ready_for_review" && derived.draft !== "approved") {
-    throw new LifecycleError(`The draft is ${derived.draft.replace(/_/g, " ")}: it can be approved once it is written, has its images and passed the checks.`);
+    refuse(new LifecycleError(`The draft is ${derived.draft.replace(/_/g, " ")}: it can be approved once it is written, has its images and passed the checks.`));
   }
+  const postId = row.post_id!;
   if (row.pipeline_state === "ready_for_review") {
     const { approveQuality } = await import("./quality/approve");
     const { QualityError } = await import("./quality/service");
     try {
       await approveQuality(calendarId, actor, { note: opts.note ?? null });
     } catch (e) {
-      if (e instanceof QualityError) throw new PublicationError(`Not approved: ${e.message}`, e.status, "quality", e.issues);
+      if (e instanceof QualityError) {
+        recordPublicationRefused(path, "quality_check");
+        throw new PublicationError(`Not approved: ${e.message}`, e.status, "quality", e.issues);
+      }
       throw e;
     }
   }
-  await refuseCriticalBlockers(db, calendarId, row.post_id);
-  await recordApproval(db, calendarId, actor, "approve", opts.note ?? null);
-  await audit(actor, "seo.calendar.approve", calendarId, { postId: row.post_id, note: opts.note ?? null }, { db });
-  const changes = await syncLifecycle([calendarId], { actor: actor.label, reason: opts.note ? `Approved: ${opts.note}` : "Approved for publication.", db });
+  await refuseCriticalBlockers(db, calendarId, postId, path);
+  // KAN-184: no approval without its security-log entry (the approval and its publication record are one statement).
+  await db.transaction(async (tx) => {
+    await recordApproval(tx, calendarId, actor, source, opts.note ?? null, { blockersChecked: true });
+    await audit(actor, "seo.calendar.approve", calendarId, { postId, source, note: opts.note ?? null }, { db: tx });
+  });
+  const reason = source === "quality" ? (opts.note ? `Approved in the quality review: ${opts.note}` : "Approved in the quality review.") : opts.note ? `Approved: ${opts.note}` : "Approved for publication.";
+  const changes = await syncLifecycle([calendarId], { actor: actor.label, reason, detail: { source }, db });
   if (!changes.some((c) => c.field === "draft")) await lifecycleNote(calendarId, "draft", { actor: actor.label, reason: opts.note ? `Approved again: ${opts.note}` : "Approved again.", db });
   return (await lifecycleOf(calendarId, db))!;
 }
 
 /**
  * The quality review's Approve (D-180, POST /api/admin/editorial/quality/{id}) by an admin signed in as themselves is
- * also their approval for publication of the post as it is now, so nobody approves twice. Anyone else's (an API key)
- * approves the checks only. Returns whether it counted.
+ * also their approval for publication of the post as it is now, so nobody approves twice. KAN-184 (D-383): it is
+ * approvePublication, with the same state checks and critical blockers. Anyone else's (an API key) approves the
+ * checks only. Returns whether it counted.
  */
 export async function approvalFromQualityReview(calendarId: string, actor: Actor, note: string | null = null): Promise<boolean> {
   if (!canApprove(actor)) return false;
-  const db = await getDb();
-  const [item] = rowsOf<{ post_id: string | null }>(await db.execute(sql`select post_id from seo_editorial_calendar where id = ${calendarId}`));
-  if (item?.post_id) await refuseCriticalBlockers(db, calendarId, String(item.post_id));
-  await recordApproval(db, calendarId, actor, "quality", note);
-  await sync(calendarId, actor.label, note ? `Approved in the quality review: ${note}` : "Approved in the quality review.", { source: "quality" }, db);
+  await approvePublication(calendarId, actor, { note, source: "quality" });
   return true;
 }
 
@@ -474,7 +497,10 @@ export async function rollbackToVersion(
     inTransaction: async (tx) => {
       const [h] = rowsOf<{ hash: string }>(await tx.execute(sql`select editorial_content_hash(${postId}::uuid) as hash`));
       if (h?.hash !== target.contentHash) throw new PublicationError(`Version ${input.version} could not be restored exactly as it was published; nothing was changed.`, 409, "rollback_mismatch");
-      await recordApproval(tx, calendarId, actor, "approve", `Rollback to version ${input.version}: ${reason}`);
+      // KAN-184 (D-383): a rollback restores, exactly (checked above), a version that already passed its checks and was
+      // published; its critical blockers are not read again, so a rollback stays possible while a check is failing on
+      // the current text. The record says so (blockersChecked false).
+      await recordApproval(tx, calendarId, actor, "approve", `Rollback to version ${input.version}: ${reason}`, { blockersChecked: false });
       await appendPublicationAudit(tx, { calendarId, event: "rolled_back", actor, detail });
     },
   });
@@ -543,6 +569,7 @@ export async function calendarPublishGate(actor: Actor, postId: string, next: { 
   }
   if (!elig.eligible) {
     recordEditorialPublication(elig.verdict === "refuse" ? (elig.reasons.some((r) => r.code === "already_published") ? "duplicate" : "ineligible") : "held");
+    countRefused("save", elig.reasons);
     await lifecycleNote(item.id, "publication", { actor: actor.label, reason: `Not ${mode === "publish_now" ? "published" : "scheduled"}: ${reasonsLine(elig.reasons, 900)}`, detail: { mode, reasons: elig.reasons.map((r) => r.code) }, db }).catch(() => undefined);
     throw new PostError(mode === "publish_now" ? "This calendar post cannot be published yet." : "This calendar post cannot be scheduled yet.", 409, elig.reasons.map((r) => r.message));
   }
@@ -557,13 +584,16 @@ export async function calendarPublishGate(actor: Actor, postId: string, next: { 
       );
       if (opts.requestTextHash && state?.text_now !== opts.requestTextHash) {
         // D-354 (G-QC-4): a queued request publishes only the text its requester asked for, checked with the row locked.
+        recordPublicationRefused("request", "request_text_changed");
         throw new PostError("The post's text changed after the publish request: ask again to publish this version.", 409, ["request_text_changed"]);
       }
       if (approver) {
         // The admin's save is the approval of exactly what this save stores (not of what is stored after it commits,
         // which a concurrent save could have changed).
-        await recordApproval(tx, item.id, approver, source, null);
+        // KAN-184: publicationEligibility read the critical blockers of this text (requirement 3) just before.
+        await recordApproval(tx, item.id, approver, source, null, { blockersChecked: true });
       } else if (settings.requireApproval && !item.git_self_approved && !state?.current) {
+        recordPublicationRefused("save", "approval_stale");
         // D-223: an article pushed from Git with publish rights needs no approval (its author's push is the approval).
         throw new PostError("This save changes the post after it was approved, or its approver can no longer approve: save it as a draft and ask an admin to approve it again.", 409, ["approval_stale"]);
       }
@@ -701,6 +731,7 @@ export async function publishRequestsTick(now = new Date(), opts: { db?: Db } = 
           if (note !== r.note) await db.execute(sql`update seo_editorial_calendar set publish_request_note = ${note} where id = ${r.id}`);
           out.waiting++;
         } else {
+          countRefused("request", elig.reasons);
           await withdrawRequest(db, r.id, r.post_id, by, reasonsLine(elig.reasons, 900), AUTOMATION);
           out.withdrawn++;
         }
@@ -783,7 +814,10 @@ export async function publishDue(item: DueCalendarItem, before: PostRow, now = n
   const db = await getDb();
   const settings = await getEditorialSettings();
   const elig = await publicationEligibility(item.id, { mode: "publish", now, db, settings });
-  if (!elig.eligible) return notEligible(db, item, elig);
+  if (!elig.eligible) {
+    countRefused("tick", elig.reasons);
+    return notEligible(db, item, elig);
+  }
   const trigger: PublicationTrigger = item.attempts > 0 ? "retry" : "schedule";
   let pub: Publication | null = null;
   try {
@@ -916,6 +950,7 @@ export async function claimPublication(id: string, opts: { runId?: string | null
   const actor = opts.runId ? "publish_flow" : "scheduler";
   const elig = await publicationEligibility(pub.calendarId, { mode: "publish", now, db, publicationId: id });
   if (!elig.eligible || elig.postId !== pub.postId) {
+    countRefused("tick", elig.reasons);
     await cancelIneligible(db, id, pub.calendarId, elig, actor);
     return { claimed: false, status: "cancelled", publication: (await getPublication(id, db))!, reasons: elig.reasons.map((r) => r.message) };
   }
@@ -959,6 +994,7 @@ export async function publishClaimed(id: string, opts: { now?: Date; db?: Db; be
   const actor = pub.executor === "flow" ? "publish_flow" : "scheduler";
   const elig = await publicationEligibility(pub.calendarId, { mode: "publish", now, db, settings, publicationId: id });
   if (!elig.eligible || elig.postId !== pub.postId) {
+    countRefused("tick", elig.reasons);
     await cancelIneligible(db, id, pub.calendarId, elig, actor);
     throw new PublicationError(`Not published: ${reasonsLine(elig.reasons)}`, 409, "ineligible", elig.reasons.map((r) => r.message));
   }

@@ -1,6 +1,7 @@
 import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, schema } from "@/db";
+import { audit } from "../audit";
 import { DEFAULT_EDITORIAL_SETTINGS, editorialSettingsSchema, type EditorialSettings } from "./policy";
 
 /**
@@ -57,12 +58,20 @@ export class EditorialSettingsError extends Error {
   }
 }
 
+type SettingsActor = { id: string | null; label: string };
+type SettingsAudit = (before: EditorialSettings, after: EditorialSettings) => { action: string; detail: Record<string, unknown> }[];
+
+/** KAN-184 (D-383, G-EV-4): a pause or resume is logged when the state changes, with its reason. */
+const pauseEntries: SettingsAudit = (before, after) => (before.paused === after.paused ? [] : [{ action: after.paused ? "editorial.pause" : "editorial.resume", detail: { reason: after.pauseReason || null } }]);
+
 /**
  * Read, change and write the document under one lock (G-CFG-8): two saves at the same moment (a settings save and
  * the calendar's Pause button) used to read the same document and the later write dropped the other's change. The
- * advisory lock serialises them even while the row does not exist yet.
+ * advisory lock serialises them even while the row does not exist yet. KAN-184 (D-383, G-EV-4): the security-log
+ * entries are written in the same transaction, so a change is never saved without its audit entry (and an audit
+ * entry never describes a change that did not happen).
  */
-async function update(change: (before: EditorialSettings) => EditorialSettings, actorId: string | null) {
+async function update(change: (before: EditorialSettings) => EditorialSettings, actor: SettingsActor, entries: SettingsAudit) {
   const db = await getDb();
   return db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`setting:${EDITORIAL_SETTINGS_KEY}`}, 0))`);
@@ -71,32 +80,37 @@ async function update(change: (before: EditorialSettings) => EditorialSettings, 
     const after = change(before);
     await tx
       .insert(schema.setting)
-      .values({ key: EDITORIAL_SETTINGS_KEY, value: after, updatedBy: actorId })
-      .onConflictDoUpdate({ target: schema.setting.key, set: { value: after, updatedBy: actorId, updatedAt: new Date() } });
+      .values({ key: EDITORIAL_SETTINGS_KEY, value: after, updatedBy: actor.id })
+      .onConflictDoUpdate({ target: schema.setting.key, set: { value: after, updatedBy: actor.id, updatedAt: new Date() } });
+    for (const e of entries(before, after)) await audit(actor, e.action, EDITORIAL_SETTINGS_KEY, e.detail, { db: tx });
     return { before, after };
   });
 }
 
-/** Validate and save the whole document; returns before/after for the audit entry. */
-export async function saveEditorialSettings(raw: unknown, actor: { id: string | null; label: string }, now = new Date()) {
+/** Validate and save the whole document, with its audit entries (before/after, and a pause or resume). */
+export async function saveEditorialSettings(raw: unknown, actor: SettingsActor, now = new Date()) {
   const parsed = editorialSettingsInput.safeParse(raw ?? {});
   if (!parsed.success) throw new EditorialSettingsError("The settings are not valid.", parsed.error.issues.map((i) => `${i.path.join(".") || "body"}: ${i.message}`));
   const input = parsed.data;
-  return update((before) => {
-    const pauseChanged = input.paused !== before.paused;
-    return {
-      ...input,
-      requireApproval: input.requireApproval ?? before.requireApproval,
-      times: [...new Set(input.times)].sort(),
-      pausedAt: input.paused ? (pauseChanged ? now.toISOString() : before.pausedAt) : null,
-      pausedBy: input.paused ? (pauseChanged ? actor.label : before.pausedBy) : null,
-      pauseReason: input.paused ? input.pauseReason : "",
-    };
-  }, actor.id);
+  return update(
+    (before) => {
+      const pauseChanged = input.paused !== before.paused;
+      return {
+        ...input,
+        requireApproval: input.requireApproval ?? before.requireApproval,
+        times: [...new Set(input.times)].sort(),
+        pausedAt: input.paused ? (pauseChanged ? now.toISOString() : before.pausedAt) : null,
+        pausedBy: input.paused ? (pauseChanged ? actor.label : before.pausedBy) : null,
+        pauseReason: input.paused ? input.pauseReason : "",
+      };
+    },
+    actor,
+    (before, after) => [{ action: "editorial.settings.update", detail: { before, after } }, ...pauseEntries(before, after)],
+  );
 }
 
-/** The emergency pause on its own (the calendar's Pause / Resume button). */
-export async function setPaused(paused: boolean, reason: string, actor: { id: string | null; label: string }, now = new Date()) {
+/** The emergency pause on its own (the calendar's Pause / Resume button), with its audit entry. */
+export async function setPaused(paused: boolean, reason: string, actor: SettingsActor, now = new Date()) {
   return update(
     (before) => ({
       ...before,
@@ -105,6 +119,7 @@ export async function setPaused(paused: boolean, reason: string, actor: { id: st
       pausedAt: paused ? (before.paused ? before.pausedAt : now.toISOString()) : null,
       pausedBy: paused ? (before.paused ? before.pausedBy : actor.label) : null,
     }),
-    actor.id,
+    actor,
+    pauseEntries,
   );
 }
