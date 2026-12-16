@@ -13,7 +13,7 @@
   `observability`, `llm-spend-alert`, `backup-health`, `agent-down-alert` and `dispatcher-alert`: 7 files, 71 passed;
   the whole suite (`npx vitest run`): 293 files passed, 1 skipped, 3,450 tests passed, 1 skipped. `npm run -s lint`
   0 errors (10 warnings, all in files this change does not touch); `npm run -s typecheck` clean; `npm run -s
-  docs:check` "Numbering OK: 354 decisions, 403 progress entries, 102 migration numbers". `npm run build` not run.
+  docs:check` "Numbering OK: 356 decisions, 405 progress entries, 103 migration numbers" (after merging master). `npm run build` not run.
 - **Open.** Alertmanager itself is added in the cluster repository (k8s-deployments, prometheus chart) by another
   change and must be applied by the owner; until then the route receives nothing.
 - **Manual steps.** Requires manual configuration: set `ALERTMANAGER_WEBHOOK_TOKEN` (a long random value) in the
