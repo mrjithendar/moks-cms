@@ -22,14 +22,14 @@ Blocked.
 builds images, publishes and rolls out to the k3s cluster (jobs `publish` and `rollout`). Production checks: the
 read-only MCP tools (`list_flow_runs`, `get_flow_run`, `get_llm_usage`, `get_settings`).
 
-Last updated: 2026-12-16 02:50 UTC.
+Last updated: 2026-12-16 03:25 UTC.
 
 ## Summary
 
 | Phase | Name | Status | PRs |
 | --- | --- | --- | --- |
 | 01 | Editorial architecture audit | CI verified | #570 |
-| 02 | Editorial workflow reliability | Deployed | #574, #577, #578, #581, #585, #588, #589, #591, #593, #596, #612 |
+| 02 | Editorial workflow reliability | Deployed | #574, #577, #578, #581, #585, #588, #589, #591, #593, #596, #612, #624 |
 | 03 | Unified editorial calendar | Deployed | #580 |
 | 04 | Intelligent topic discovery | In progress | #575, #579 |
 | 05 | Topic validation and ranking | Deployed | #582, #592, #603 |
@@ -42,7 +42,7 @@ Last updated: 2026-12-16 02:50 UTC.
 | 12 | Enterprise publishing governance | In progress | #605, follow-up pending |
 | 13 | Self-maintaining technical content | Not started | None |
 | 14 | SEO intelligence and continuous improvement | Not started | None |
-| 15 | Enterprise production readiness | Not started | None |
+| 15 | Enterprise production readiness | In progress | #615, #621 |
 
 ## Phase 01: Editorial architecture audit
 
@@ -102,13 +102,15 @@ Last updated: 2026-12-16 02:50 UTC.
     holds runs back, and the agent logs once when the pod limit is 0 (#596).
   - G-OBS-3: one email as soon as items enter a failed step, on by default, can be turned off under Stuck items
     (#612).
+  - Release workflow (from the Phase 15 review): only the newest `master` commit is released, one release at a time,
+    and `:latest` never moves to an older commit (#624, D-362).
 - **Outstanding requirements:**
   - Backlog row 5, G-RUN-1 (automatic retries): kept off on the owner's call on 2026-12-16, since retries spend model
     budget. Only discovery and scheduling are retryable and `FLOW_RETRY_ATTEMPTS` defaults to 0.
   - "Flow pods at once" left unchanged on the owner's call (2026-12-16); 2 or 3 is the estimated range that fits.
   - G-RUN-3: stuck items are notified, never recovered automatically. The 2026-12-18 item at `research_failed`
     needs a new research run, which spends model budget; not rerun, on the owner's call (2026-12-16).
-- **Related PR numbers:** #574, #577, #578, #581, #585, #588, #589, #591, #593, #596, #612
+- **Related PR numbers:** #574, #577, #578, #581, #585, #588, #589, #591, #593, #596, #612, #624
 - **Commit SHA:** 043be1b7 (#574), 320d92bc (#577), a0d3d47a (#578), 3c691039 (#581), 4ffec5ef (#585), 03a0ff2d (#588), 3d047271 (#589), cb3c0d67 (#591), 0f2e3455 (#593), 5b8f0a00 (#596), 001fae32 (#612)
 - **Tests executed:** #574: vitest full suite (3120 passed; 2 failures in `tests/admin-nav.test.tsx` that failed on
   master too and passed after rebase), `tsc`, eslint, `docs:check`, `next build`; seo-agent ruff, mypy, pytest (1809
@@ -120,7 +122,8 @@ Last updated: 2026-12-16 02:50 UTC.
   Postgres-backed tests run only in CI (no pgvector locally).
 - **CI status:** #574 passed (run 49580757308). #577 passed (run 49632900316). #578 passed (runs 49632975858 and
   49632975987 on the PR). #581 passed. #585 passed (runs 49639936989, 49639936979 on the PR). #588 passed on the PR. #589 passed on the PR (test 1-4, seo-agent, check, website images). #591 passed on the PR
-  (run 49688065241). #593 passed on the PR. #596 passed on the PR. #612 passed on the PR (run 49699683925).
+  (run 49688065241). #593 passed on the PR. #596 passed on the PR. #612 passed on the PR (run 49699683925). #624: open
+  (`scripts/tests` 27 passed locally, actionlint clean).
 - **Deployment status:** #574 deployed (run 49580757308: `publish` and `rollout` succeeded). #577 changed only a
   test: nothing to deploy. #578 deployed (run 49634604797: `publish` and `rollout` succeeded, rollout finished
   20:14 UTC). #585 deployed (run 49640966612: `publish` and `rollout` succeeded, rollout finished 20:42 UTC). #588 deployed (run 49645583181, rollout
@@ -541,7 +544,7 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 ## Phase 13: Self-maintaining technical content
 
 - **Phase name:** Self-maintaining technical content
-- **Status:** In review
+- **Status:** Deployed
 - **Original requirements:** Content that keeps itself current; consolidate the five RAG indexing paths; remove the
   dead news crew, its admin skills and dead inputs (Phase 01 rows 26 and 27).
 - **Completed requirements:** Dependency inventory per published article (technologies, versions, docs, commands,
@@ -555,13 +558,16 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 - **Outstanding requirements:** Consolidate the five RAG indexing paths (Phase 01 row 26); remove the dead news crew,
   its admin skills and dead inputs (row 27). Refresh of search-decline and best-practice findings is recommended only;
   no model writes it.
-- **Related PR numbers:** Pending
-- **Commit SHA:** Pending
+- **Related PR numbers:** #613 (merged 2026-12-16 02:49 UTC)
+- **Commit SHA:** 2dac5b05 (squash of head cfdfb704)
 - **Tests executed:** tests/editorial-maintenance.test.ts (pass, break after a simulated dependency change, correction,
   pass again), tests/migration-0105.test.ts, the full vitest suite, typecheck, lint, build.
-- **CI status:** Pending
-- **Deployment status:** Not deployed
-- **Production verification:** None
+- **CI status:** Green on cfdfb704: check, test 1 to 4, seo-agent, hygiene, pr-changes, images (the first run's
+  seo-agent failure was a job-flow count in `seo-agent/tests/test_flows.py`, updated to 15).
+- **Deployment status:** Release run 49704770381: website and crews images released and published, rollout
+  succeeded 2026-12-16 02:57 UTC (lab image unchanged, not released).
+- **Production verification:** Rollout job only; no production data read. The first daily `content_maintenance` run
+  is due after 05:00 UTC.
 - **Remaining risks:** Registry lookups depend on the release registries' availability (failures are skipped and
   retried after 20 hours). Only mechanical fixes (pinned versions, removed Kubernetes APIs, docker-compose) are
   proposed automatically.
@@ -606,17 +612,29 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 ## Phase 15: Enterprise production readiness
 
 - **Phase name:** Enterprise production readiness
-- **Status:** Not started
+- **Status:** In progress
 - **Original requirements:** Production readiness: apply the editorial alert rules with a delivery route and add
   dispatcher, backup and spend alerts; metrics and audit fixes; aligned timeouts and bounds; site specifics out of
-  moks-cms; crewconfig and settings drift (Phase 01 rows 30 to 34).
-- **Completed requirements:** None
-- **Outstanding requirements:** All.
-- **Related PR numbers:** None
-- **Commit SHA:** None
-- **Tests executed:** None
-- **CI status:** None
-- **Deployment status:** None
-- **Production verification:** None
-- **Remaining risks:** No alert reaches anyone today (G-OBS-1), including LLM spend.
-- **Owner decisions required:** None recorded
+  moks-cms; crewconfig and settings drift (Phase 01 rows 30 to 34). End-to-end review of every phase against its
+  specification and the acceptance targets, with a final readiness report.
+- **Completed requirements:** Backup, restore and schedule alerts by email and as metrics; two rules that pointed at
+  nothing removed; 29 rules regenerated and checked with promtool (#615, D-357). Validation counter exported, topics
+  gauge complete, every crew agent labelled, hyphenated MCP settings groups accepted (#621). End-to-end review and
+  the final report: [production-readiness-report.md](production-readiness-report.md).
+- **Outstanding requirements:** Prometheus rules applied in the cluster and Alertmanager (G-OBS-1, owner's call);
+  audit severities and transactions (G-EV-4); configuration drift (rows 32 to 34, report only); Playwright and the
+  recovery rehearsal (blocked, see the report); recheck of the four High findings once fixed.
+- **Related PR numbers:** #615, #621
+- **Commit SHA:** 3232ebd3 (#615), 817b115b (#621)
+- **Tests executed:** CI on #621: web 3,317 passed, 1 skipped; seo-agent 1,985 passed, 4 skipped; ruff, mypy,
+  pip-audit, lint, typecheck, images built. New tests: backup health 9, dispatcher alert 7, editorial metrics 2,
+  metric labels and MCP 41. promtool 3.5.0: 29 rules SUCCESS.
+- **CI status:** Passed on both PRs.
+- **Deployment status:** #615 deployed with the #618 release (rollout 2026-12-16 about 02:50 UTC; #615's own
+  release was cancelled while waiting behind another). #621 release running at the time of writing.
+- **Production verification:** #615: the backup stuck "running" since 2026-12-15 20:49 UTC was marked failed at
+  2026-12-16 02:49:09 UTC with "Interrupted… start a backup again" (`get_backup_status`).
+- **Remaining risks:** See the report: four High findings from the review; no browser checks; no recovery rehearsal;
+  Prometheus rules not applied; no branch protection on master.
+- **Owner decisions required:** Start a backup before the overdue email (36 h, 2026-12-16 08:45 UTC); a ruleset on
+  master and hygiene in the release gate; Prometheus rules and Alertmanager or email only.

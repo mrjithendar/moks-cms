@@ -9,6 +9,7 @@ import { CallbackError } from "../seo-agent/callbacks";
 import { addDays } from "../seo-intel/sqlutil";
 import { TOPIC_FACTORS, TOPIC_WEIGHTS, type TopicFactor } from "./ranking-policy";
 import { suggestOutcomeAction, type OutcomeAction, type Overlap } from "./outcome-actions";
+import { aiCitationsByArticle, type ArticleCitations } from "@/lib/seo-intel/ai-citations";
 import { calendarSourceSql } from "./source-sql";
 
 /**
@@ -443,6 +444,8 @@ export type ResultsView = {
   flags: Record<string, "over" | "under">;
   /** The suggested editorial action per calendar item (D-351); items with too little data have none. */
   actions: Record<string, OutcomeAction>;
+  /** AI assistants' citations of each calendar item's article (D-360), from the stored AI visibility answers; absent when never cited. */
+  aiCitations: Record<string, ArticleCitations>;
   options: { sources: string[]; categories: string[]; collections: string[] };
   syncedThrough: FeedbackSummary["syncedThrough"];
   models: TopicModelRow[];
@@ -489,6 +492,12 @@ export async function resultsView(q: ResultsQuery, now = new Date(), db?: Db): P
     const a = suggestOutcomeAction(r, r.postId ? overlaps.get(r.postId) : null);
     if (a) actions[r.calendarId] = a;
   }
+  const citations = await aiCitationsByArticle(filtered.map((r) => r.postId).filter((id): id is string => !!id), today, db);
+  const aiCitations: Record<string, ArticleCitations> = {};
+  for (const r of filtered) {
+    const c = r.postId ? citations.get(r.postId) : undefined;
+    if (c) aiCitations[r.calendarId] = c;
+  }
   return {
     query: q,
     today,
@@ -499,6 +508,7 @@ export async function resultsView(q: ResultsQuery, now = new Date(), db?: Db): P
     byCategory: group(filtered, (r) => [categoryOf(r)]),
     flags: performanceFlags(filtered),
     actions,
+    aiCitations,
     options: { sources: uniq(s.rows.flatMap(sourcesOf)), categories: uniq(s.rows.map(categoryOf)), collections: uniq(s.rows.map((r) => r.collection).filter((c): c is string => !!c)) },
     syncedThrough: s.syncedThrough,
     models: s.models,

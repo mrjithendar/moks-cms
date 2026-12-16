@@ -60,7 +60,8 @@ Version = Annotated[int, Field(ge=1, description="The post's version from get_po
 PostStatus = Literal["draft", "review", "scheduled", "published", "archived"]
 PostType = Literal["blog", "news", "projects"]
 Path = Annotated[str, Field(min_length=1, max_length=512, pattern=r"^/[A-Za-z0-9\-._~%!$&'()*+,;=:@/]*$")]
-Group = Annotated[str, Field(pattern=r"^(agent\.)?[a-z_]{1,40}$", description="A group id from list_settings_groups.")]
+# The agent's own group ids are hyphenated (agent.agent-limits, agent.knowledge-base); the site's are snake_case (G-DEP-5).
+Group = Annotated[str, Field(pattern=r"^(agent\.)?[a-z][a-z0-9_-]{0,39}$", description="A group id from list_settings_groups.")]
 AGENT = "agent."
 
 
