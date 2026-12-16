@@ -27,7 +27,7 @@ Statuses: Fixed · Partly fixed · Verified open · Open · Owner decision.
 
 | Finding | Status | Evidence | Owner phase |
 | --- | --- | --- | --- |
-| G-RUN-1 Almost no automatic retry, no notice | Verified open | `catalogue.py`: only `find_content_topics_flow` and `schedule_topic_flow` are retryable; `FLOW_RETRY_ATTEMPTS` defaults to 0 | 02 |
+| G-RUN-1 Almost no automatic retry, no notice | Notice fixed with G-OBS-3; retries still open: kept off on the owner's call (2026-12-16), they spend model budget | `catalogue.py`: only `find_content_topics_flow` and `schedule_topic_flow` are retryable; `FLOW_RETRY_ATTEMPTS` defaults to 0 | 02 |
 | G-RUN-2 Isolated runs stuck in `queued` never swept | Fixed | #578: `recover` fails a pod run still queued after `FLOW_QUEUE_MAX_WAIT_SECONDS` (default 3 h) and frees its target; a run a pod claimed meanwhile is never touched | 02 |
 | G-RUN-3 Stuck items notified, never recovered | Re-assessed: the three live items match the D-188 status table; failed checks re-run after an edit; a failed research run needs a new run (model spend), held with row 5 | progress 2026-12-16-01 | 02 |
 | G-RUN-4 State changes not transactional | Fixed | #588: `moveTo` and the lifecycle `writeChanges` write the move and its history row in one statement; `scheduleAutomatically` writes the planned time only while the item is open and puts the post back to a draft when the item closed meanwhile. The publication path itself is transactional since #574 | 02 |
@@ -56,11 +56,11 @@ Statuses: Fixed · Partly fixed · Verified open · Open · Owner decision.
 | Finding | Status | Evidence | Owner phase |
 | --- | --- | --- | --- |
 | G-SEC-2 Least privilege declared for few flows | Open | — | 15 |
-| G-QC-2 Quality review off | Open | — | 11 |
+| G-QC-2 Quality review off | Partly fixed | #598 (D-355): with Quality review off, the rule-based critical blockers still hold approval, publishing and automation; model checks still follow the switch | 11 |
 | G-QC-3 Media keeps the best "safe" image when all are rejected | Partly fixed | #578: an `images_failed` run now ends `failed`. Keeping the best image when the reviewer rejects all is unchanged | 09 |
 | G-QC-4 Edits after a publish request skip approval | Partly fixed | #574: approval is checked inside the publishing transaction, and an admin's own publish approves exactly what it saves. Approving a content hash (backlog row 24) is not done | 12 |
-| G-QC-5 `approvalFromQualityReview` skips `approvePublication`'s checks | Open | — | 11 |
-| G-QC-6 No claim-to-evidence record | Partly fixed | #583 (D-347): each research claim keeps its support status and evidence records (source, retrieved excerpt, version, time); the draft's own claims are not linked yet (Phase 11) | 07, 11 |
+| G-QC-5 `approvalFromQualityReview` skips `approvePublication`'s checks | Fixed | #598 (D-355): both approval paths refuse while a critical quality blocker stands | 11 |
+| G-QC-6 No claim-to-evidence record | Fixed | #583 (D-347): each research claim keeps its support status and evidence records (source, retrieved excerpt, version, time); the draft's own claims are recorded with evidence, verdict and a person's decision in #598 (D-355) | 07, 11 |
 
 ## Events, metrics and observability
 
@@ -71,7 +71,7 @@ Statuses: Fixed · Partly fixed · Verified open · Open · Owner decision.
 | G-EV-4 Audit severities all info; audits outside the transaction | Open | — | 15 |
 | G-EV-5 Agent metric names collapsed; crew_test gaps | Open | — | 15 |
 | G-OBS-2 Two rules point at things that do not exist | Open | `seo_llm_budget_used_ratio` is still emitted by nothing (re-read 2026-12-15). LiteLLM's own budgets now have emitted gauges and rules (#585, `moks_llm_budget_used_ratio`) | 15 |
-| G-OBS-3 No notice after a final failure | Open | #578 makes soft failures visible as `failed` runs but sends no notice | 02 |
+| G-OBS-3 No notice after a final failure | Fixed: one email as soon as items enter a failed step (on by default, can be turned off under Stuck items) | #612 | 02 |
 
 ## Duplication
 
