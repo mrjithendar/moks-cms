@@ -260,6 +260,20 @@ async def test_register_activation_review_and_fallback() -> None:
     assert metrics.ML_TRAIN_RUNS.labels(model="decay", status="fallback_to_rule")._value.get() == before + 1
 
 
+async def test_clusters_and_intent_wait_for_a_sign_off_even_when_they_beat_the_rule() -> None:
+    # D-368: every learned model needs a person's review before the site uses it; a review carries over only to a
+    # retrain of the same method that still wins.
+    s = MemoryMlStore()
+    for kind, key in [("query_clusters", {"method": "hdbscan", "embedding": "e1"}), ("intent", {"prompt": "p1", "embedding": "e1"})]:
+        r1 = await tr.register(s, kind, n=500, model_metrics={}, rule_metrics={}, beats=True, needs_review=True, review_key=key)
+        assert not r1["active"] and r1["status"] == "needs_review" and await s.active_model(kind) is None
+        s.models[-1]["reviewed_by"] = "owner"  # the Models page sign-off
+        assert (await tr.register(s, kind, n=500, model_metrics={}, rule_metrics={}, beats=True, needs_review=True, review_key=key))["active"]
+        other = {**key, "embedding": "e2"}  # another embedding model is another method: a new review
+        r3 = await tr.register(s, kind, n=500, model_metrics={}, rule_metrics={}, beats=True, needs_review=True, review_key=other)
+        assert not r3["active"] and r3["status"] == "needs_review" and await s.active_model(kind) is None
+
+
 def _store_with_data() -> MemoryMlStore:
     s = MemoryMlStore(gsc_end=END)
     for page, kind, seed in [("https://jithendar.com/blog/a", "drop", 7), ("https://jithendar.com/blog/b", "stable", 8)]:
@@ -294,6 +308,9 @@ async def test_seo_ml_flow_runs_every_model_on_the_memory_store(llm, web) -> Non
     assert next(m for m in store.models if m["kind"] == "priority")["status"] == "collecting_data"
     assert next(m for m in store.models if m["kind"] == "related")["status"] == "experiment_running"
     assert store.rag_evals  # the live eval ran against the retriever
+    # D-368: nothing was reviewed, so no learned clustering or intent model is in use, whatever its scores
+    assert not any(m.get("active") for m in store.models if m["kind"] in ("query_clusters", "intent"))
+    assert next(m for m in store.models if m["kind"] == "query_clusters")["metrics"].get("review_key", {}).get("method") == "hdbscan" or next(m for m in store.models if m["kind"] == "query_clusters")["status"] == "collecting_data"
     assert len(await store.labels("intent_check")) <= it.SPOT_CHECKS
 
 

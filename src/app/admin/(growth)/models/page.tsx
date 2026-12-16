@@ -21,6 +21,16 @@ const PURPOSE: Record<MlKind, string> = {
   related: "Picks the related articles shown under each post.",
 };
 
+/** What a person checks before signing off a learned model (D-368: no learned change takes effect without one). */
+const REVIEW_HINT: Partial<Record<MlKind, string>> = {
+  decay: "It beat the rule on held-out series. Review the real back-test under Technical details, then:",
+  query_clusters: "It grouped your labelled queries better than the rule. Compare both scores under Technical details, then:",
+  intent: "It beat the rule and your spot-checks are done. Compare both scores under Technical details, then:",
+};
+
+/** A learned model that beat its rule and waits for a person's sign-off before the site uses it. */
+const awaitingReview = (m: ModelRow) => Boolean(m.latest && m.latest.status === "needs_review" && m.latest.beatsRule && REVIEW_HINT[m.kind]);
+
 /**
  * One sentence on where the model stands, built only from what was recorded: whether it is in use, when it was last
  * trained and on how much data, and whether it beat its rule. No figure is made up: an untrained model says so.
@@ -102,6 +112,26 @@ export default async function ModelsPage() {
         actions={<ApiButton url="/api/admin/seo/models/run" label="Run now" confirm="Start seo_ml_flow now? It trains every model (a few minutes, no Claude calls unless you asked for label suggestions)." />}
       />
       {!migrated && <Card className="mb-6"><p className="text-sm text-fg-muted">Migration 0019 is not applied yet: every feature uses its rule.</p></Card>}
+      <Section title="Waiting for your approval" description="What the models learned changes nothing on the site until you approve it here (D-368). Models learn only from enough data: each one says how much it needs.">
+        <Card>
+          {models.some(awaitingReview) || proposals[0]?.status === "proposed" ? (
+            <ul className="space-y-1 text-sm">
+              {models.filter(awaitingReview).map((m) => (
+                <li key={m.kind}>
+                  <a className="underline" href={`#model-${m.kind}`}>{m.title}</a> {m.latest!.version}: beat its rule, waits for your review.
+                </li>
+              ))}
+              {proposals[0]?.status === "proposed" && (
+                <li>
+                  New recommendation weights from {proposals[0].nOutcomes} measured outcomes: <Link className="underline" href="/admin/settings/ai-seo/seo-rules?section=scoring">review the proposal</Link>.
+                </li>
+              )}
+            </ul>
+          ) : (
+            <p className="text-sm text-fg-muted">Nothing is waiting. The site keeps its rules and your weights.</p>
+          )}
+        </Card>
+      </Section>
       <Section title="Labelling tasks for you" description="Your labels are the ground truth the clustering and intent models are judged against.">
         <Card>
           <ul className="space-y-1 text-sm">
@@ -117,7 +147,7 @@ export default async function ModelsPage() {
       </Section>
       <div className="space-y-6">
         {models.map((m) => (
-          <Card key={m.kind}>
+          <Card key={m.kind} id={`model-${m.kind}`} className="scroll-mt-24">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <h2 className="flex flex-wrap items-center gap-2 font-semibold text-fg">
@@ -158,10 +188,10 @@ export default async function ModelsPage() {
                     )}
                   </div>
                 </details>
-                {m.kind === "decay" && m.latest.status === "needs_review" && (
+                {awaitingReview(m) && (
                   <div className="mt-3 flex flex-wrap items-center gap-3 text-sm">
-                    <span className="text-fg-muted">It beat the rule on held-out series. Review the real back-test under Technical details, then:</span>
-                    <ApiButton url="/api/admin/seo/models/decay" method="PUT" body={{ approveReview: true }} label="Reviewed: use the model" variant="primary" />
+                    <span className="text-fg-muted">{REVIEW_HINT[m.kind]}</span>
+                    <ApiButton url={`/api/admin/seo/models/${m.kind}`} method="PUT" body={{ approveReview: true, version: m.latest.version }} label="Reviewed: use the model" variant="primary" />
                   </div>
                 )}
                 {m.kind === "priority" && proposals[0]?.status === "proposed" && <p className="mt-3 text-sm">A weights proposal is waiting: <Link className="underline" href="/admin/settings/ai-seo/seo-rules?section=scoring">AI settings → SEO rules → Scoring &amp; rules</Link>.</p>}

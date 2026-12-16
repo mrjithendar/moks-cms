@@ -78,7 +78,9 @@ export async function modelsView(now = new Date()): Promise<{ models: ModelRow[]
   return { models, ragEval: rag ? { at: new Date(rag.at).toISOString(), metrics: j(rag.metrics) } : null, migrated };
 }
 
-export const overrideSchema = z.object({ override: z.enum(["auto", "rule", "model"]).optional(), approveReview: z.literal(true).optional() }).refine((v) => v.override || v.approveReview, "nothing to change");
+export const overrideSchema = z
+  .object({ override: z.enum(["auto", "rule", "model"]).optional(), approveReview: z.literal(true).optional(), version: z.string().trim().min(1).max(40).optional() })
+  .refine((v) => v.override || v.approveReview, "nothing to change");
 export const kindSchema = z.enum(ML_KINDS);
 
 export async function setOverride(kind: MlKind, mode: MlOverride, actor: string) {
@@ -88,12 +90,14 @@ export async function setOverride(kind: MlKind, mode: MlOverride, actor: string)
   return { before: before?.mode ?? "auto", after: mode };
 }
 
-/** The owner's sign-off where the activation rule needs one (decay: the real back-test; intent: the spot-checks are
- * counted by the agent). Activates the latest version only if it beats the rule. */
-export async function approveReview(kind: MlKind, actor: string) {
+/** The owner's sign-off, which every learned model needs before it is used (D-368: decay's real back-test, query
+ * clusters' labelled comparison, intent's spot-checks). Activates the latest version only if it beats the rule. With
+ * `version` (what the person looked at), a newer retrain in between is not signed off by mistake: nothing changes. */
+export async function approveReview(kind: MlKind, actor: string, version?: string) {
   const db = await getDb();
   const [m] = rowsOf<{ id: number; version: string; beats_rule: boolean }>(await db.execute(sql`select id, version, beats_rule from seo_ml_models where kind = ${kind} order by trained_at desc, id desc limit 1`));
   if (!m) return { reviewed: false, activated: false, reason: "no model version yet" };
+  if (version && m.version !== version) return { reviewed: false, activated: false, version: m.version, reason: `${version} is no longer the latest version (${m.version}); review that one` };
   await db.transaction(async (tx) => {
     await tx.execute(sql`update seo_ml_models set reviewed_by = ${actor}, reviewed_at = now() where id = ${m.id}`);
     if (m.beats_rule) {
