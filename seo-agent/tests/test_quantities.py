@@ -8,8 +8,8 @@ import json
 import pathlib
 
 from app.flows.writing import writing_issues
-from app.quantities import compare_quantities, quantities_of, quantity_claim, strip_quantities
-from app.research_evidence import CONTRADICTED, PARTIAL, SUPPORTED, check_support, missing_figures, version_mismatch
+from app.quantities import compare_quantities, match_quantities, quantities_of, quantity_claim, strip_quantities
+from app.research_evidence import CONTRADICTED, PARTIAL, SUPPORTED, check_support, missing_figures, quantity_conflict, version_mismatch
 
 FIXTURE = json.loads((pathlib.Path(__file__).parent / "fixtures" / "quantities.json").read_text())
 
@@ -54,9 +54,10 @@ def test_strip_quantities_leaves_versions_and_plain_numbers() -> None:
 def test_research_support_compares_quantities_by_value() -> None:
     claim = "The database requires 8 GB of memory for the index."
     assert check_support(claim, "", "The database requires 8192 MB of memory for the index.").status == SUPPORTED
-    # Before KAN-164 a single digit was not a number to check, so "16 GB" supported "8 GB".
+    # Before KAN-164 a single digit was not a number to check, so "16 GB" supported "8 GB". Since the association
+    # follow-up, another value of the same thing (the database's memory) contradicts it instead of leaving it partial.
     got = check_support(claim, "", "The database requires 16 GB of memory for the index.")
-    assert got.status == PARTIAL and got.missing_numbers == ["8 GB"]
+    assert got.status == CONTRADICTED and got.quantity == ("8 GB", "16 GB") and got.missing_numbers == ["8 GB"]
     assert check_support("The server timeout is 30 seconds by default.", "", "The server timeout is 0.5 minutes by default.").status == SUPPORTED
     assert check_support("Error rates fell by 5% last quarter.", "", "Error rates fell by 5 percentage points last quarter.").status != SUPPORTED
     assert missing_figures("Kubernetes 1.30 needs 8 GB of memory.", "Kubernetes 1.30 needs 8000 MB of memory.") == []
@@ -74,3 +75,52 @@ def test_writing_issues_flags_unsupported_quantities_and_accepts_converted_ones(
     # seconds are not megabytes, percent is not percentage points
     flagged = [i.claim for i in writing_issues("The server timeout is 30 seconds. Errors fell by 5%.", support="The cache is 30 MB. Errors fell by 5 percentage points.") if i.code == "number"]
     assert flagged == ["The server timeout is 30 seconds.", "Errors fell by 5%."]
+
+
+# --- KAN-164 follow-up: a figure supports a claim only when it is a figure of the same thing ---------------------------
+
+
+def test_the_shared_fixture_associates_each_figure_with_what_it_is_of() -> None:
+    cases = FIXTURE["associate"]
+    assert len(cases) >= 30
+    for case in cases:
+        m = match_quantities(quantities_of(case["claim"]), quantities_of(case["evidence"]))
+        got = {
+            "ok": m.ok,
+            "conflicts": [[c.raw, e.raw] for c, e in m.conflicts],
+            "ambiguous": [[c.raw, e.raw] for c, e in m.ambiguous],
+            "unclear": [[c.raw, *[e.raw for e in es], f] for c, es, f in m.unclear],
+            "misplaced": [[c.raw, e.raw, f] for c, e, f in m.misplaced],
+        }
+        want = {k: case.get(k, []) for k in ("conflicts", "ambiguous", "unclear", "misplaced")} | {"ok": case["ok"]}
+        assert got == want, (case["claim"], case["evidence"])
+
+
+def test_the_three_reported_cases_never_support_by_matching_numbers_alone() -> None:
+    # Case 1: the same figure for storage is no support for a figure for memory.
+    one = check_support("The database requires 8 GB of memory.", "", "The database requires 8 GB of storage.")
+    assert one.status != SUPPORTED and one.missing_numbers == ["8 GB"]
+    # Case 2: another value for memory contradicts, whatever the same digits say about storage.
+    two = check_support("The database requires 8 GB of memory.", "", "The database requires 16 GB of memory and 8 GB of storage.")
+    assert two.status == CONTRADICTED and two.quantity == ("8 GB", "16 GB")
+    # Case 3: the client's timeout is not the server's.
+    three = check_support("The server timeout is 30 seconds.", "", "The server timeout is 60 seconds and the client timeout is 30 seconds.")
+    assert three.status == CONTRADICTED and three.quantity == ("30 seconds", "60 seconds")
+    # A figure the source gives for two things the claim does not tell apart is not verified.
+    assert check_support("The timeout is 30 seconds.", "", "The server timeout is 60 seconds and the client timeout is 30 seconds.").status == PARTIAL
+    # The right thing's figure still supports, in any unit of its dimension.
+    assert check_support("The client timeout is 30 seconds.", "", "The server timeout is 60 seconds and the client timeout is 0.5 minutes.").status == SUPPORTED
+
+
+def test_research_records_name_the_conflicting_figures() -> None:
+    sup = check_support("The memory limit is 512Mi.", "", "The pod requests 512Mi of memory and is limited to 1Gi of memory.")
+    assert sup.status == CONTRADICTED and sup.quantity == ("512Mi", "1Gi")
+    assert quantity_conflict("Write throughput is 250 MB/s.", "Read throughput is 250 MB/s and write throughput is 100 MB/s.") == ("250 MB/s", "100 MB/s")
+    assert quantity_conflict("Read throughput is 250 MB/s.", "Read throughput is 250 MB/s and write throughput is 100 MB/s.") is None
+
+
+def test_writing_issues_do_not_accept_a_figure_of_something_else() -> None:
+    body = "## Sizing\n\nThe database requires 8 GB of memory. The server timeout is 30 seconds.\n"
+    flagged = [i.claim for i in writing_issues(body, support="The database requires 8 GB of storage. The client timeout is 30 seconds.") if i.code == "number"]
+    assert flagged == ["The database requires 8 GB of memory.", "The server timeout is 30 seconds."]
+    assert [i for i in writing_issues(body, support="The database requires 8 GB of memory. The server timeout is 0.5 minutes.") if i.code == "number"] == []

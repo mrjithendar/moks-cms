@@ -424,6 +424,15 @@ class Support:
     method: str = ""  # quote | match
     missing_numbers: list[str] = field(default_factory=list)
     conflict: PolarityConflict | None = None  # why it is contradicted (KAN-161)
+    quantity: tuple[str, str] | None = None  # (claim figure, evidence figure) of the same thing that differ (KAN-164)
+
+
+def quantity_conflict(claim: str, passage: str) -> tuple[str, str] | None:
+    """A figure the passage states of the same thing as the claim with another value (KAN-164): "16 GB of memory" for
+    "8 GB of memory", "the server timeout is 60 seconds" for "the server timeout is 30 seconds". A figure of something
+    else (8 GB of storage, the client timeout) neither supports nor contradicts it."""
+    m = match_quantities(quantities_of(claim), quantities_of(passage))
+    return (m.conflicts[0][0].raw, m.conflicts[0][1].raw) if m.conflicts else None
 
 
 def check_support(claim: str, quote: str, text: str) -> Support:
@@ -451,6 +460,9 @@ def check_support(claim: str, quote: str, text: str) -> Support:
         conflict = polarity_contradiction(claim, passage)
         if conflict:
             return Support(CONTRADICTED, passage, round(share, 3), "match", missing_figures(claim, passage), conflict=conflict)
+        qc = quantity_conflict(claim, passage)
+        if qc:
+            return Support(CONTRADICTED, passage, round(share, 3), "match", missing_figures(claim, passage), quantity=qc)
     need = 1.0 if len(topic_words(claim)) <= SHORT_CLAIM_WORDS else MATCH_SUPPORTED
     if passage and share >= need and has_nums and not polarity_conflict(claim, _densest(claim, passage)):
         return Support(SUPPORTED, passage, round(share, 3), "match")
@@ -931,6 +943,7 @@ def assess(
                 "version": meta["version"],
                 **({"missingNumbers": sup.missing_numbers} if sup.missing_numbers else {}),
                 **({"conflict": {"kind": sup.conflict.kind, "claimWord": sup.conflict.claim_word, "evidenceWord": sup.conflict.evidence_word, "reason": sup.conflict.reason()}} if sup.conflict else {}),
+                **({"quantityConflict": {"claim": sup.quantity[0], "evidence": sup.quantity[1]}} if sup.quantity else {}),
                 **({"versionMismatch": mismatch} if mismatch else {}),
             }
             if sup.excerpt:

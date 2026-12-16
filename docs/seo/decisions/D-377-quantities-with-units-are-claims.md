@@ -41,7 +41,27 @@
   codes written as plurals ("returned 520s and 502s", "gets 429s") read as seconds. A whole number that is an HTTP
   status code with "s" written straight after it is no longer a duration, unless it follows "=" or ":"
   ("--timeout=300s"); 300 is left out of the codes because "300s" is more often a timeout.
-- **Known limits.** English only. "Ports 80 and 443" reads the first port only; Mb/Gb (bits) are not read as sizes;
+- **Follow-up: a figure must be of the same thing (2026-12-16, after an independent review).** Matching numbers alone
+  supported claims: "The database requires 8 GB of memory" was *Supported* at high confidence by "8 GB of storage", by
+  "16 GB of memory and 8 GB of storage", and "The server timeout is 30 seconds" by "the server timeout is 60 seconds
+  and the client timeout is 30 seconds". Each quantity now carries what it is a figure of, read from its own part of
+  the sentence (cut at commas, semicolons, "and", "but", "while", then "or", "than", "to", brackets): the resource
+  (memory, storage, CPU, network), client or server, source or destination, ingress or egress, request or limit, read,
+  write, upload or download, environment (production, staging, development), minimum or maximum, average, median, peak
+  or percentile, the period (per second to per year), the software version, old against new value ("previously",
+  "from 30 to 60 seconds"), and the subject's own words (the database, the web tier, the API pod). A figure supports a
+  claim only when none of these differ. The same value of something else gives *Unsupported* (crew draft, medium) or
+  *Requires human review* (person-written, low), method `quantity_context`; another value of the same thing gives
+  *Contradicted* (`quantity_compare`); a source that gives the figure for two things the claim does not tell apart
+  (client and server, production and staging) gives *Requires human review* (`quantity_context`). The old low-
+  confidence "states this with other figures" reading is not used for claims whose figures all carry units, so a
+  memory figure no longer contradicts a CPU claim. On the research side, `check_support` now returns *contradicted*
+  with the two figures (`quantityConflict` in the research record) instead of *partial*. The same reading is in both
+  languages and checked by the `associate` cases of `seo-agent/tests/fixtures/quantities.json` (30 cases); the quality
+  regression dataset has 22 more numerical cases (numerical-16 to numerical-37), including the three reported cases
+  word for word. Not read: who the subject is when only a pronoun names it, figures stated in words, two different
+  subjects written with the same words.
+- **Known limits.** English only. The association reads words, not grammar: a sentence that names several things for one figure may need review. "Ports 80 and 443" reads the first port only; Mb/Gb (bits) are not read as sizes;
   days are not compared with months; an instruction sentence that sets a value is not checked; a quantity stated with
   words ("eight gigabytes") is not read.
 - **Rollback.** Revert the pull request. Stored claims keep the kind `quantity`, which older code shows as an unknown

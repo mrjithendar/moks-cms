@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { scopeConflict } from "../author-scope";
 import { normalizePolarity, polarityContradiction, polarityReason, type PolarityConflict } from "./polarity";
-import { matchQuantities, quantitiesOf, quantityClaim, stripQuantities, type Quantity } from "./quantities";
+import { contextWords, matchQuantities, quantitiesOf, quantityClaim, stripQuantities, type Quantity, type QuantityFacet } from "./quantities";
 import type { ClaimConfidence, ClaimDecision, ClaimKind, ClaimVerdict, EvaluatedClaim, EvidenceItem, SourceConflict } from "./types";
 
 /**
@@ -266,14 +266,18 @@ const topicWords = (text: string) => new Set([...wordsOf(stripQuantities(text, q
 const QUANTITY_OVERLAP = 0.6;
 
 type QuantityConflict = { item: EvidenceItem; claim: Quantity; evidence: Quantity; sentence: string; overlap: number };
+type QuantityContextFinding = { item: EvidenceItem; claim: Quantity; evidence: Quantity[]; facet: QuantityFacet | "subject"; sentence: string; overlap: number };
+type QuantityFindings = { conflicts: QuantityConflict[]; ambiguous: QuantityConflict[]; unclear: QuantityContextFinding[]; misplaced: QuantityContextFinding[] };
 
 /**
  * The evidence sentences about the same thing as the claim (most of its words) that state one of its quantities with
- * another value in the same dimension, from items that state no equal value anywhere (KAN-164). `ambiguous` holds the
- * same for a size stated only in the other byte scale (GB against GiB).
+ * another value of the same thing, from items that do not state it as written (KAN-164). `ambiguous` holds the same for
+ * a size stated only in the other byte scale (GB against GiB); `unclear` for a figure the sentence gives for two things
+ * the claim does not tell apart (the client and the server timeout); `misplaced` for the equal figure stated only of
+ * something else (8 GB of storage for 8 GB of memory).
  */
-function quantityConflicts(claim: string, evidence: EvidenceItem[]): { conflicts: QuantityConflict[]; ambiguous: QuantityConflict[] } {
-  const out = { conflicts: [] as QuantityConflict[], ambiguous: [] as QuantityConflict[] };
+function quantityConflicts(claim: string, evidence: EvidenceItem[]): QuantityFindings {
+  const out: QuantityFindings = { conflicts: [], ambiguous: [], unclear: [], misplaced: [] };
   const cq = quantitiesCached(claim);
   const cw = topicWords(claim);
   if (!cq.length || !cw.size) return out;
@@ -290,16 +294,28 @@ function quantityConflicts(claim: string, evidence: EvidenceItem[]): { conflicts
       const m = matchQuantities(cq, sq);
       const c = m.conflicts[0];
       const a = m.ambiguous[0];
+      const u = m.unclear[0];
+      const p = m.misplaced[0];
       if (c) out.conflicts.push({ item, claim: c.claim, evidence: c.evidence, sentence, overlap });
       else if (a) out.ambiguous.push({ item, claim: a.claim, evidence: a.evidence, sentence, overlap });
+      else if (u) out.unclear.push({ item, claim: u.claim, evidence: u.evidence, facet: u.facet, sentence, overlap });
+      else if (p) out.misplaced.push({ item, claim: p.claim, evidence: [p.evidence], facet: p.facet, sentence, overlap });
       if (c || a) break;
     }
   }
-  const order = (x: QuantityConflict, y: QuantityConflict) => STRENGTH[y.item.kind] - STRENGTH[x.item.kind] || y.overlap - x.overlap;
+  const order = (x: { item: EvidenceItem; overlap: number }, y: { item: EvidenceItem; overlap: number }) => STRENGTH[y.item.kind] - STRENGTH[x.item.kind] || y.overlap - x.overlap;
   out.conflicts.sort(order);
   out.ambiguous.sort(order);
+  out.unclear.sort(order);
+  out.misplaced.sort(order);
   return out;
 }
+
+/** "the memory", "the client", "the database": what a figure is a figure of, for a reason a reviewer reads. */
+const ofWhat = (q: Quantity, facet: QuantityFacet | "subject") => {
+  const words = contextWords(q, facet);
+  return facet === "subject" || facet === "side" || facet === "flow" || facet === "traffic" || facet === "allocation" ? `the ${words}` : words;
+};
 
 const cmpVersion = (a: string, b: string) => {
   const pa = a.split(".").map(Number);
@@ -452,8 +468,37 @@ function judge(c: ExtractedClaim, ctx: ClaimContext): Verdict {
       excerpt: qa.sentence,
     };
   }
-  // The same statement with other figures: contradicted (a heuristic, so low confidence: a person confirms).
-  const close = hasNumbers ? matches.find((m) => m.overlap >= 0.6 && !m.numbersOk && m.sharedNumbers === 0 && numbersOf(m.item.text).size > 0) : null;
+  // KAN-164: the evidence gives the figure for two things the claim does not tell apart (the client and the server
+  // timeout for "the timeout"): a person decides which the article means.
+  const qu = quantity.unclear[0];
+  if (qu) {
+    const [e, other] = qu.evidence;
+    const says = other
+      ? `states ${e!.raw} for ${ofWhat(e!, qu.facet)} and ${other.raw} for ${ofWhat(other, qu.facet)}; the article says ${qu.claim.raw} without saying which`
+      : `states ${e!.raw} for ${ofWhat(e!, qu.facet)}; the article says ${qu.claim.raw} for ${ofWhat(qu.claim, qu.facet)}`;
+    return { verdict: "needs_review", confidence: "low", method: "quantity_context", evidence: match(c.text, qu.item), reason: `${cap(KIND_WORDS[qu.item.kind])} ${says}. A person checks which it is.`, applicableVersion, excerpt: qu.sentence };
+  }
+  // KAN-164: the equal figure, but of something else (8 GB of storage for 8 GB of memory): a matching number alone is
+  // not support. Nothing on record states the claim.
+  const qm = quantity.misplaced[0];
+  if (qm) {
+    const e = qm.evidence[0]!;
+    return {
+      verdict: ctx.aiDrafted ? "unsupported" : "needs_review",
+      confidence: ctx.aiDrafted ? "medium" : "low",
+      method: "quantity_context",
+      evidence: match(c.text, qm.item),
+      reason: `${cap(KIND_WORDS[qm.item.kind])} states ${e.raw} for ${ofWhat(e, qm.facet)}, not for ${ofWhat(qm.claim, qm.facet)}: nothing on record states ${qm.claim.raw} for ${ofWhat(qm.claim, qm.facet)}.`,
+      applicableVersion,
+      excerpt: qm.sentence,
+    };
+  }
+  // The same statement with other figures: contradicted (a heuristic, so low confidence: a person confirms). A claim
+  // whose figures all carry units was compared figure by figure above, with what each is a figure of (KAN-164): other
+  // digits of another kind of thing (512Mi of memory for 500m of CPU, a yearly price for a monthly one) do not contradict it.
+  const cq = quantitiesCached(c.text);
+  const onlyQuantities = cq.length > 0 && numbersOf(stripQuantities(c.text, cq)).size === 0;
+  const close = hasNumbers && !onlyQuantities ? matches.find((m) => m.overlap >= 0.6 && !m.numbersOk && m.sharedNumbers === 0 && numbersOf(m.item.text).size > 0) : null;
   if (close) return { verdict: "contradicted", confidence: "low", method: close.item.kind, evidence: close, reason: `${cap(KIND_WORDS[close.item.kind])} states this with other figures.`, applicableVersion };
   const flagged = ctx.unverified.find((u) => match(c.text, { kind: "research", ref: "", text: u, url: null, version: null, stale: false, versionMismatch: false, retrievedAt: null }).overlap >= 0.5);
   if (flagged) return { verdict: "unsupported", confidence: "high", method: "research_unverified", evidence: null, reason: "Research marked this claim as not verified by a source.", applicableVersion };
