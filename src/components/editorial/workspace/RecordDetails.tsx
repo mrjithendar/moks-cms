@@ -32,6 +32,8 @@ import { maintenanceForPost, type MaintenanceView } from "@/lib/editorial/mainte
 import { outcomeForItem, windowStatus, WINDOWS, type ItemOutcome } from "@/lib/editorial/feedback";
 import { itemCost, type ItemCost } from "@/lib/editorial/costs";
 import { ItemCostDetails, money } from "./CostParts";
+import { timelineOf, type TimelinePage } from "@/lib/editorial/timeline";
+import { TimelineSection } from "./TimelineSection";
 import { actionHref, actionPlace } from "@/lib/editorial/outcome-actions";
 import { rowDetailRecords, summarizeStages, type StageSummary, type WorkspaceRow } from "@/lib/editorial/workspace";
 
@@ -40,7 +42,8 @@ import { rowDetailRecords, summarizeStages, type StageSummary, type WorkspaceRow
  * parts follow the owner's order and names, each shown only when it has something to show: Discovery evidence,
  * validation and ranking (the topic), Research, Brief and SEO, Drafts and images (the pipeline), Content maintenance (D-356), Lab verification,
  * Quality checks and approval, Publishing and performance, and Execution history (the recorded flow runs and pipeline
- * states). Every action is the one the item already had (CalendarActions, the topic's own buttons), so approval,
+ * states), then AI cost (D-394) and Timeline (KAN-180, D-392: every run with its cost, lifecycle change, pipeline state and
+ * admin action in time order, paged). Every action is the one the item already had (CalendarActions, the topic's own buttons), so approval,
  * quality and concurrency checks stay where they were.
  */
 
@@ -439,7 +442,8 @@ export function ItemResults({ outcome, today }: { outcome: ItemOutcome; today: s
 }
 
 /** `cost`: the item's AI cost over its whole lineage (KAN-159, D-394); null for a topic with no Calendar item, or when it could not be read. */
-export type RecordDetailsData = { calendar: CalendarData | null; topic: TopicRow | null; categories: Option[]; stages: StageSummary[]; cost?: ItemCost | null };
+/** `timeline` (KAN-180, D-392): the newest page of the row's execution timeline, `key` the row's key for paging it. */
+export type RecordDetailsData = { calendar: CalendarData | null; topic: TopicRow | null; categories: Option[]; stages: StageSummary[]; cost?: ItemCost | null; timeline?: TimelinePage | null; key?: string };
 
 /** What one open row's details need: two queries for its runs and events, then its item or topic (only for that row). */
 export async function loadRecordDetails(row: WorkspaceRow): Promise<RecordDetailsData> {
@@ -485,11 +489,13 @@ export async function loadRecordDetails(row: WorkspaceRow): Promise<RecordDetail
   }
   // KAN-159 (D-394): what the item's AI work cost, failed runs and retried attempts included. Read-only.
   const cost = item ? await itemCost(item.id, db).catch(() => null) : null;
-  return { calendar, topic, categories, stages: summarizeStages(records.runs, records.events), cost };
+  // KAN-180 (D-392): the newest page of the execution timeline (runs with cost, lifecycle, pipeline, admin actions).
+  const timeline = await timelineOf({ calendarId: row.calendarId, topicId: row.topicId }, { page: null }, db).catch(() => null);
+  return { calendar, topic, categories, stages: summarizeStages(records.runs, records.events), cost, timeline, key: row.key };
 }
 
 export function RecordDetails({ data, tz, today }: { data: RecordDetailsData; tz: string; today: string }) {
-  const { calendar, topic, categories, stages, cost } = data;
+  const { calendar, topic, categories, stages, cost, timeline, key } = data;
   // The topic: its discovery evidence, the validation verdict and reason, and its ranking score.
   const topicPart = topic && (
     <Part title={calendar ? "Discovery evidence, validation and ranking" : "Discovery evidence, validation, ranking and actions"} open={!calendar}>
@@ -506,6 +512,11 @@ export function RecordDetails({ data, tz, today }: { data: RecordDetailsData; tz
       {cost && (
         <Part title={cost.runs || cost.directUsd ? `AI cost: ${money(cost.totalUsd)}` : "AI cost"}>
           <ItemCostDetails cost={cost} tz={tz} />
+        </Part>
+      )}
+      {timeline && key && (
+        <Part title={`Timeline (${timeline.total})`}>
+          <TimelineSection rowKey={key} first={timeline} tz={tz} />
         </Part>
       )}
     </div>

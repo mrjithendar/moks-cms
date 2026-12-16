@@ -37,13 +37,15 @@ export function runCostSql(r = "r"): SQL {
  * The run ids in a Calendar item's lineage: runs linked to the item, to any of its topic candidates, to its article,
  * or to one of its drafts, and every run started from one of those (parent_run_id, any depth). A run with several
  * items counts fully in each, so per-article figures may add up to more than the period's total.
- * `cal` and `post` are SQL expressions (a bound value or an outer column).
+ * `cal` and `post` are SQL expressions (a bound value or an outer column). `topic` (KAN-180) adds the runs of one more
+ * topic candidate: a topic not (yet) linked to the item, or a topic with no Calendar item (pass a null `cal`).
  */
-export function lineageRunIdsSql(cal: SQL, post: SQL): SQL {
+export function lineageRunIdsSql(cal: SQL, post: SQL, topic: SQL = sql`null`): SQL {
   return sql`(with recursive lineage(run_id) as (
       select r0.run_id from seo_flow_runs r0
       where r0.calendar_ids @> array[(${cal})::text]
         or ((${post}) is not null and r0.article_ids @> array[(${post})::text])
+        or ((${topic}) is not null and r0.topic_ids @> array[(${topic})::text])
         or r0.topic_ids && coalesce((select array_agg(t.id::text) from seo_topic_candidates t where t.calendar_id = (${cal})::uuid), '{}'::text[])
         or r0.draft_id in (select d.id from seo_drafts d where d.calendar_id = (${cal})::uuid)
       union

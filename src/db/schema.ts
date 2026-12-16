@@ -770,7 +770,13 @@ export const auditLog = pgTable(
     severity: text("severity").notNull().default("info"),
     createdAt: ts("created_at").notNull().defaultNow(),
   },
-  (t) => [index("audit_created_idx").on(t.createdAt), index("audit_action_created_idx").on(t.action, t.createdAt), index("audit_ip_created_idx").on(t.ip, t.createdAt)],
+  (t) => [
+    index("audit_created_idx").on(t.createdAt),
+    index("audit_action_created_idx").on(t.action, t.createdAt),
+    index("audit_ip_created_idx").on(t.ip, t.createdAt),
+    // KAN-180 (D-392, migration 0116): a Calendar item's timeline reads the actions on the item, its topics and drafts.
+    index("audit_target_created_idx").on(t.target, t.createdAt).where(sql`${t.target} is not null`),
+  ],
 );
 
 /**
