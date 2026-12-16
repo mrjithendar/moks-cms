@@ -10,9 +10,10 @@ highest-risk defects found by the Phase 01 audit are fixed and tested (unapprove
 be published, a lost or repeated callback cannot publish twice, stuck runs now end and notify). It is not ready
 for the claim the specification asks for, for four reasons, each detailed below:
 
-1. Four High findings from this review are open: a reader page that can show cluster details (Phase 10), a
-   bypassable fake-screenshot guard (Phase 09), reports that can mix markets (Phase 14), and maintenance
-   corrections that may publish outside the new governance (Phase 12 and 13). The P0 from the audit (G-SEC-1, a
+1. Of the four High findings from this review, one fix has merged and three are in review (status at 03:30 UTC,
+   section 6a): the fake-screenshot guard (Phase 09, #632 merged, partly closed); a reader page that can show cluster
+   details (Phase 10, #629); reports that can mix markets (Phase 14, #631); maintenance corrections publishing
+   outside the new governance (Phase 12 and 13, #630). The P0 from the audit (G-SEC-1, a
    `posts:draft` key scheduling a Git item without approval) is fixed on master by #605.
 2. The checks that need a real browser (Playwright, the 375 to 1920 px layout checks, screenshots) and the
    recovery rehearsal have never run. Both are blocked here, not failed.
@@ -90,17 +91,28 @@ production run this review could not do.
 | 04 Topic discovery | Code met, not measured | Run ledger with every candidate placed or marked unaccounted; manual refresh respects provider limits; release feeds (#575, #579). 219 web and 90 agent tests pass | No after-measurement: the finder is off by the owner's choice. Supply sources for updated docs, declining articles and competitors are deferred. The hourly pod still starts when no source is due (G-PERF-2); news ingest runs twice (G-DUP-2, G-DUP-7) |
 | 05 Validation and ranking | Mostly met | Seven-factor score with editable weights; twelve checks; seven outcomes; emerging topics kept; duplicates merged; news uses the same path (#582, #592, #603). Tests pass (100 web, 188 agent across 05 to 07) | The valid, invalid or held verdict still comes from a model, with code rules on top. The scheduler counts a missing factor as 0 (`topic_ranking.py:330`), against the no-data rule. Weights not yet fitted to results (no 28-day data) |
 | 06 Scheduling | Met in code, not run in production | Mandatory 7-topic test; `FOR UPDATE SKIP LOCKED` plus an advisory lock; per-run cap enforced on both sides; no duplicate slots; strategies and category spread (#594, #610) | No scheduling run read in production. The web-side limit is read before the lock, so two commits from one run at the same moment could pass it (the agent sends them one at a time) |
-| 07 Evidence research | Mostly met | Retrieved text must support a claim (no model decides); source priority, versions and stale sources; generated content never trusted as evidence; Lab and vision calls under the run cap (#583, #597, #604, moks-rag #49) | Evidence records are not shown in the admin (#620 open). No production research run since #604. `attribute()` still accepts `verified` from a caller that sends no support field |
+| 07 Evidence research | Mostly met | Retrieved text must support a claim (no model decides); source priority, versions and stale sources; generated content never trusted as evidence; Lab and vision calls under the run cap (#583, #597, #604, moks-rag #49) | Evidence records now show in the Calendar row (#620, D-361); retrieval evaluation measures citation support (#628). No production research run since #604. `attribute()` still accepts `verified` from a caller that sends no support field |
 | 08 Content writing | Mostly met | Section rewrites, author notes, writing standards (#584). 57 tests pass for 08 and 09 | Human-reviewed scoring of AI drafts needs live drafts. The image planner ignores the writer's image requirements. A `#` comment inside a code fence counts as a heading, so that section fails twice and the draft ends generation_failed (no data loss) |
-| 09 Visual generation | Partly met | Content-aware visuals, provenance, duplicate checks (#586) | The fake-screenshot guard misses prompts such as "a terminal showing kubectl get pods", and the word "stylized" passes any prompt (`media-gen/evidence.ts:16-19`). Diagram duplicates compared by bytes only; SVG skipped |
+| 09 Visual generation | Partly met | Content-aware visuals, provenance, duplicate checks (#586) | #632 merged: plain requests and "stylized" are now refused. Still open: a person's prompt that starts like the site's cover template skips the guard (`jobs.ts:160`); other wordings ("a tablet showing kubectl get pods", non-English text) pass; "a laptop screen showing search results" is now refused too. Diagram duplicates compared by bytes only; SVG skipped |
 | 10 Lab verification | Partly met | Verification records, reverify, flagship test in CI (#595, #602, #607) | **High:** the reader page "How we tested this" can show node names, pod names, public IPs and internal hosts from k3s-ro blocks, and always says the test ran on disposable systems, even for blocks run read-only against the real cluster (`verification_record.py:95-106`, `verification-summary.ts:89,207`). The page trusts the stored outcome without checking collector or checksum |
 | 11 Quality and accuracy | Partly met | Claim checks, blockers on both approval paths and automation (#598) | With the quality gate off, missing mandatory evidence is not a critical blocker (`checks.ts:864`). Baseline is thin: 133 of 136 rows share one commit and all 881 claims are needs_review |
 | 12 Publishing governance | Mostly met | #605 merged: Git publish rights, text-bound publish requests, append-only publication record (D-354). G-SEC-1 test passes on master and failed on the code before it; 29 tests pass with #613's | Backlog row 25, governed rollback, and the sitemap, internal-link and promotion checks are not done. #613's corrections may publish through the draft approval path outside D-354 (rechecking). The audit trigger lets an update that mentions "erased user" rewrite detail |
 | 13 Self-maintaining content | Partly met | #613 merged (D-356): dependency inventory, statuses, pass, fail, correct, pass test (25 tests pass) | Backlog rows 26 and 27 not done. A correction under test can starve the live article's weekly verification |
-| 14 SEO intelligence | Mostly met | Markets storage, mobile ranks, decay, refresh, SERP features with actions (#601, #614, #618). 75 tests pass | **High:** readers can still mix markets: `keyword-metrics-sql.ts:22` falls back to another market, and `strategy.ts:152` and `research-briefs.ts:470` read ranks without location or language. Competitor gaps, competitor backlinks and per-article AI citations not built |
+| 14 SEO intelligence | Mostly met | Markets storage, mobile ranks, decay, refresh, SERP features with actions (#601, #614, #618). 75 tests pass | **High:** readers can still mix markets: `keyword-metrics-sql.ts:22` falls back to another market, and `strategy.ts:152` and `research-briefs.ts:470` read ranks without location or language. Topic cluster coverage (#622) and per-article AI citations (#627, D-360) merged. Market fix in review (#631). Competitor gaps and competitor backlinks not built |
 | 15 Production readiness | In progress | Backup, restore and schedule alerts by email, dead alert rules removed (#615, D-357); validation counter, every crew agent labelled, hyphenated MCP settings groups (#621) | See sections 5, 7 and 10 |
 
 The coordinator has sent each High finding to its phase's thread. This review rechecks each one when its fix merges.
+
+### 6a. High fixes: review status (03:30 UTC)
+
+Read-only review of each fix's diff against its finding, with the targeted tests run locally.
+
+| Finding | PR | State | Closes it? | Left open |
+| --- | --- | --- | --- | --- |
+| Phase 09 guard bypass | #632 | Merged 03:24 UTC | Partly | Cover-template prefix skips the guard (`jobs.ts:160`); other wordings and non-English pass; some harmless screen prompts now refused. 51 tests pass |
+| Phase 10 page leak | #629 | In review, checks green | Yes for the leak and the isolation claim | Record checksum is an unkeyed sha256 with a self-declared collector, so a poster of records can forge a pass; Git import stores records as sent. 41 web and 44 agent tests pass |
+| Phase 14 market mixing | #631 | In review | Yes | No test for another market's rank in strategy; an unset market setting defaults to 2840. 102 tests pass |
+| Phase 12 second publish path | #630 | In review | Mostly | Approval record at scheduling is best effort; the 0107 trigger lets an update swap one email in `detail` for another; its rollback deletes draft and rolled-back records (export first). 46 tests pass |
 
 ## 3. Acceptance targets
 
@@ -118,7 +130,7 @@ The coordinator has sent each High finding to its phase's thread. This review re
 | Exactly one Calendar menu item | Met | `admin-menu.ts:110`; test "one Calendar entry with nothing under it" (#580, D-342) |
 | No mobile horizontal overflow | Not verified | Only static checks (`mobile-overflow.test.ts`, passes). The browser check is blocked (section 5) |
 | No mock production metrics | Met for what was checked | Gauges are read from the database; the two Prometheus rules that pointed at a metric nobody emits were removed (#615). The Phase 11 baseline is real but thin (section 6) |
-| No unresolved critical release defects | Not met | Four High findings from this review are open (Phase 10 page leak, Phase 09 guard, Phase 14 market mixing, Phase 12 second publish path) |
+| No unresolved critical release defects | Not met | High findings still open: Phase 10 page leak (#629), Phase 14 market mixing (#631), Phase 12 second publish path (#630) in review; Phase 09 guard partly fixed (#632) |
 
 ## 4. Tests executed and results
 
@@ -177,10 +189,10 @@ The Calendar list is paged in SQL with one query a page (test), and the old cale
 Open, by severity. Each has an owner phase; "rechecking" means a fix is in its phase's thread.
 
 **High**
-- Phase 10 reader page can show cluster details and a false isolation claim (rechecking).
-- Phase 09 fake-screenshot guard can be bypassed (rechecking).
-- Phase 14 readers can mix markets (rechecking).
-- Phase 12 maintenance corrections from Phase 13 may publish outside the new governance (rechecking).
+- Phase 10 reader page can show cluster details and a false isolation claim (fix #629 in review).
+- Phase 09 fake-screenshot guard: partly fixed by #632; the cover-template prefix still skips it.
+- Phase 14 readers can mix markets (fix #631 in review).
+- Phase 12 maintenance corrections from Phase 13 may publish outside the new governance (fix #630 in review).
 
 **Medium**
 - Prometheus rules are generated (29 rules) but not applied in the cluster, and there is no Alertmanager
