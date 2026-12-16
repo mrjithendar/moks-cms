@@ -454,8 +454,9 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
           <WorkspaceBulkBar listId="calendar-list" categories={categories.map((c) => ({ value: c.slug, label: c.label }))} authors={options.authors.map((a) => ({ value: a.id, label: a.name }))} />
 
           {page.rows.length ? (
-            // Phase 03: the owner's columns. A narrower screen moves type, category, source and validation under the
-            // title; a phone draws each row as a card (data-stack) with every value under its column's name.
+            // Phase 03: the owner's columns. A narrower screen moves type, category, source, validation and priority
+            // under the title, and below 1024 px the date may wrap (KAN-167: at 768 px, beside the menu, the list was 34 px
+            // wider than its box); a phone draws each row as a card (data-stack) with every value under its column's name.
             <div className="overflow-x-auto">
               <table id="calendar-list" data-stack="" className="w-full border-collapse text-sm">
                 <thead className="border-b border-line bg-surface-muted text-left text-xs font-medium text-fg-muted">
@@ -469,8 +470,8 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
                     {sortable("source", "Source", "hidden w-32 py-2 pr-4 lg:table-cell")}
                     {sortable("validation", "Validation", "hidden w-28 py-2 pr-4 lg:table-cell")}
                     {sortable("stage", "Workflow stage", "hidden w-40 py-2 pr-4 sm:table-cell")}
-                    {sortable("priority", "Priority", "hidden w-20 py-2 pr-4 md:table-cell")}
-                    {sortable("scheduled", "Scheduled date", "hidden w-32 whitespace-nowrap py-2 pr-4 sm:table-cell")}
+                    {sortable("priority", "Priority", "hidden w-20 py-2 pr-4 lg:table-cell")}
+                    {sortable("scheduled", "Scheduled date", "hidden w-32 py-2 pr-4 sm:table-cell lg:whitespace-nowrap")}
                     <th scope="col" className="w-24 py-2 pr-3 text-right">
                       Actions
                     </th>
@@ -508,6 +509,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
                               {[CONTENT_TYPES[r.contentType], catLabel(r.category)].filter(Boolean).join(" · ")}
                               <span className="lg:hidden">
                                 {r.source ? ` · ${sourceLabel(r.source)}` : ""} · {validationLabel(r.validation)}
+                                {r.priority ? ` · ${PRIORITIES[r.priority]} priority` : ""}
                               </span>
                             </p>
                             {r.pipelineNote && (r.bucket === "failed" || r.bucket === "in_progress") && <p className="mt-1 line-clamp-2 text-xs text-fg-subtle [overflow-wrap:anywhere]">{r.pipelineNote}</p>}
@@ -522,14 +524,14 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
                             <Pill r={r} />
                             {r.workflowStage && <p className="mt-1 text-xs text-fg-subtle">{WORKFLOW_STAGE_LABEL[r.workflowStage]}</p>}
                           </td>
-                          <td className="hidden py-2.5 pr-4 md:table-cell" data-priority={r.priority ?? ""}>
+                          <td className="hidden py-2.5 pr-4 lg:table-cell" data-priority={r.priority ?? ""}>
                             {r.priority ? (
                               <span className={PRIORITY_TONE[r.priority]} title={r.score !== null ? `Topic score ${Math.round(r.score * 100)}%` : undefined}>
                                 {PRIORITIES[r.priority]}
                               </span>
                             ) : null}
                           </td>
-                          <td className="hidden whitespace-nowrap py-2.5 pr-4 text-fg-muted sm:table-cell">{fmtDay(r) || null}</td>
+                          <td className="hidden py-2.5 pr-4 text-fg-muted sm:table-cell lg:whitespace-nowrap">{fmtDay(r) || null}</td>
                           <td className="py-2 pr-3 text-right">
                             <div className="flex flex-wrap justify-end gap-1">
                               <Link prefetch={false} href={rowHref(r.key, isRowOpen)} scroll={false} className={buttonClass("ghost", "sm")} aria-label={`${isRowOpen ? "Close" : "Open"} the details of “${r.title}”`}>

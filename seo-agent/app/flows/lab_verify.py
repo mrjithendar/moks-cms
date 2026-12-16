@@ -383,6 +383,14 @@ def body_from_recordings(recordings: list[dict[str, Any]]) -> str:
     return "\n\n".join(parts) + "\n"
 
 
+def run_subject(state: Any) -> dict[str, str]:
+    """KAN-182: what a lab run is for, as the verification records name it (article and draft revision), so the lab
+    manager's attestation binds the run to them. Empty values are left out."""
+    article = str(getattr(state, "article_id", "") or getattr(state, "live_post_id", "") or "")[:80]
+    revision = str(getattr(state, "draft_id", "") or "")[:80]
+    return {k: v for k, v in (("article_id", article), ("revision_id", revision)) if v}
+
+
 def verification_records(
     blocks: list[Any], transcript: list[dict[str, Any]], ran: dict[int, tuple[dict[str, Any], float]], classes: dict[int, str],
     marks: dict[int, Markers], exit_ok: dict[int, bool], *, article_id: str | None, revision_id: str | None, catalogue: Any,
@@ -1034,7 +1042,11 @@ class LabVerification:
             async with httpx.AsyncClient(timeout=pool_wait + starts + install + st.lab_job_timeout_s + 20 + (start if cluster else 0)) as client:
                 r = await client.post(
                     f"{st.lab_manager_url}/internal/lab/run",
-                    json={"mode": blk.mode, "command": blk.command, "capture": blk.capture, "run_hint": str(self.state.id)[:12], "purpose": purpose, "emulators": list(getattr(blk, "emulators", ()) or ()), "size": "large" if cluster else run_size(blk.command, getattr(blk, "size", "")), "cluster": cluster, **({"attest": attest} if attest else {})},
+                    json={
+                        "mode": blk.mode, "command": blk.command, "capture": blk.capture, "run_hint": str(self.state.id)[:12], "purpose": purpose,
+                        "emulators": list(getattr(blk, "emulators", ()) or ()), "size": "large" if cluster else run_size(blk.command, getattr(blk, "size", "")),
+                        "cluster": cluster, **({"attest": attest} if attest else {}), **run_subject(self.state),
+                    },
                     headers=headers,
                 )
         except httpx.HTTPError as e:

@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import { Card } from "@/components/admin/ui";
 import { Button } from "@/components/ui/form";
 import type { Skill } from "@/lib/seo-agent/skills";
+import { SkillHistory } from "./SkillHistory";
 
 type Agent = { key: string; crew: string; label: string };
 type Crew = { id: string; label: string };
@@ -136,8 +137,15 @@ function SkillCard({ skill: s, ...ctx }: { skill: Skill } & Ctx) {
           <pre className="mt-2 whitespace-pre-wrap rounded-md bg-surface-sunken p-3 text-xs text-fg">{s.instructions}</pre>
         </details>
       )}
+      {!editing && <SkillHistory skill={s} agents={previewAgents(s, ctx)} />}
     </Card>
   );
+}
+
+/** The concrete agents a skill names (a whole crew spelled out), to preview it for. */
+function previewAgents(s: Skill, ctx: Ctx): { key: string; label: string }[] {
+  const keys = s.agents.flatMap((a) => (a.endsWith(".*") ? ctx.agents.filter((x) => x.crew === a.slice(0, -2)).map((x) => x.key) : [a]));
+  return [...new Set(keys)].map((key) => ({ key, label: ctx.label.get(key) ?? key }));
 }
 
 function SkillForm({ id, initial, onDone, crews, agents, tags, limits }: { id?: string; initial: Draft; onDone: () => void } & Ctx) {

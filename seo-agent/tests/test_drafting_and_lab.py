@@ -376,7 +376,7 @@ def test_the_lab_endpoint_signs_what_it_ran() -> None:
     pytest.importorskip("fastapi")
     from fastapi.testclient import TestClient
 
-    from app.execution.verification_record import attestation_key, command_digest, verify_attestation
+    from app.execution.verification_record import attestation_key, command_digest, output_digest, verify_attestation
     from app.llm import FakeLlm, MemorySpendStore, UsageLedger
     from app.main import create_app, memory_container
 
@@ -389,11 +389,14 @@ def test_the_lab_endpoint_signs_what_it_ran() -> None:
     auth = {"Authorization": "Bearer " + "t" * 40}
     script = "IFS= read -r -d '' __lab_step <<'T' || true\nsshd -t\nT\n"
     with TestClient(create_app(c)) as client:
-        got = client.post("/internal/lab/run", json={"mode": "sandbox", "command": script, "attest": "sshd -t"}, headers=auth).json()
+        got = client.post("/internal/lab/run", json={"mode": "sandbox", "command": script, "attest": "sshd -t", "article_id": "post-7", "revision_id": "draft-7"}, headers=auth).json()
         never = client.post("/internal/lab/run", json={"mode": "sandbox", "command": "never"}, headers=auth).json()
     att = got["attestation"]
     assert verify_attestation(attestation_key("t" * 40), att)
-    assert att["mode"] == "sandbox" and att["items"] == [{"block": None, "command_sha256": command_digest("sshd -t"), "exit_code": 0, "timed_out": False}]
+    assert att["mode"] == "sandbox" and att["items"] == [{"block": None, "command_sha256": command_digest("sshd -t"), "exit_code": 0, "timed_out": False, "output_sha256": output_digest("ok")}]
+    # KAN-182: v2 binds the run to what it was for, and says where it ran only from what the manager knew.
+    assert att["v"] == 2 and att["subject"] == {"article_id": "post-7", "revision_id": "draft-7"}
+    assert att["runtime"]["api_token"] is None and att["runtime"]["image_digest"] is None
     assert "attestation" not in never  # nothing ran, nothing to sign
 
 
@@ -428,9 +431,14 @@ async def test_a_run_pod_without_the_agent_token_gets_its_commands_run(web: Fake
 
     recs = flow.state.document["verification_records"]
     assert [r["command"] for r in recs] == ["sshd -t", "ssh-keygen -l -f key.pub"]
+    from app.execution.verification_record import check_record_attestation
+
     for r in recs:
         assert verify_attestation(attestation_key(c.settings.agent_token), r["lab_attestation"])
         assert r["lab_attestation"]["items"][0]["command_sha256"] == command_digest(r["command"])
+        # KAN-182 integration: the record's stored output is what the lab manager signed, and it is bound to the draft.
+        assert check_record_attestation(attestation_key(c.settings.agent_token), r, article_id=r["article_id"], revision_id=r["revision_id"]) == ("full", "")
+        assert r["lab_attestation"]["subject"]["revision_id"] == r["revision_id"]
 
 
 async def test_no_marked_command_says_why_nothing_ran(web: FakeWebApp, caplog: pytest.LogCaptureFixture) -> None:
