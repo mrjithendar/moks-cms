@@ -68,6 +68,23 @@ export function newsCandidate(b: NewsTopicInput, now: Date) {
   };
 }
 
+/**
+ * Phase 06: the news job a topic came from (pure), from the topic's signals as newsCandidate stored them; null for any
+ * other topic. A merged story keeps the job of the topic it joined.
+ */
+export function newsJobOf(signals: Record<string, unknown> | null | undefined): { jobId: string; jobName: string; output: "news" | "article"; author: string | null } | null {
+  const j = (signals ?? {}).newsJob as Record<string, unknown> | undefined;
+  if (!j || typeof j !== "object" || typeof j.jobId !== "string") return null;
+  return { jobId: j.jobId, jobName: typeof j.jobName === "string" ? j.jobName : "", output: j.output === "article" ? "article" : "news", author: typeof j.author === "string" && j.author.trim() ? j.author.trim() : null };
+}
+
+/** The CMS user a news job's author slug stands for (an admin or an author), or null: the news desk's own rule. */
+export async function newsAuthorUserId(db: Db, authorSlug: string | null): Promise<string | null> {
+  if (!authorSlug) return null;
+  const [u] = rowsOf<{ id: string }>(await db.execute(sql`select u.id from author_profile p join "user" u on u.id = p.user_id where p.slug = ${authorSlug} and u.role in ('admin', 'author') limit 1`));
+  return u?.id ?? null;
+}
+
 const hostOf = (u: string) => {
   try {
     return new URL(u).hostname.toLowerCase().replace(/^www\./, "");

@@ -22,7 +22,7 @@ Blocked.
 builds images, publishes and rolls out to the k3s cluster (jobs `publish` and `rollout`). Production checks: the
 read-only MCP tools (`list_flow_runs`, `get_flow_run`, `get_llm_usage`, `get_settings`).
 
-Last updated: 2026-12-16 02:35 UTC.
+Last updated: 2026-12-16 02:40 UTC.
 
 ## Summary
 
@@ -263,7 +263,7 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 ## Phase 06: Intelligent editorial scheduling
 
 - **Phase name:** Intelligent editorial scheduling
-- **Status:** In review
+- **Status:** Deployed (follow-up #610 in review)
 - **Original requirements:** Scheduling that respects the owner's per-run cap on the web side as well as the agent
   (code default 5, live setting 1), a per-run total, a spend guard for "all valid topics", and the 7-topic test
   (Phase 01 row 17). The owner's Phase 06 brief adds editorial strategies, category diversity and a reason for every
@@ -275,13 +275,17 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   tests for concurrent workers, active and expired claims, unavailable slots and per-day limits (D-350).
 - **Outstanding requirements:** None in code. With the topic finder off in production the hourly reconsideration of
   the valid backlog does not run (validation and manual runs still schedule).
-- **Related PR numbers:** pending
-- **Commit SHA:** pending
+- **Related PR numbers:** #594 (merged 2026-12-16 01:44 UTC); #610 (follow-up: a news job's story shows as News desk on the
+  Calendar, owned by the job's author; in review)
+- **Commit SHA:** 0c150034 (#594 squash merge)
 - **Tests executed:** vitest editorial-topic-flows (41), research-drafting, calendar-leftovers, topic-lifecycle;
   seo-agent pytest; typecheck; eslint.
-- **CI status:** pending
-- **Deployment status:** pending
-- **Production verification:** pending
+- **CI status:** #594: every check passed on its last head (cfdbe551, runs 49693895827 and 49693895773).
+- **Deployment status:** #594's own release run (49695385669) was cancelled when the next merges queued theirs. It
+  went out with the next release: run 49695499592 for #598 built merge commit 8a95ac70 (which contains 0c150034) and
+  passed release website (amd64, arm64), release crews, publish and rollout (rollout finished 01:59 UTC).
+- **Production verification:** Release run only; no scheduling run has been read in production since (the topic
+  finder is off, so scheduling runs only after validation or by hand).
 - **Remaining risks:** `weights-v2` scores differ from v1 for topics with a Phase 05 opportunity score (they rank
   higher when it is high). Strategy rules are keyword-based and can misname a topic; they only label it and do not
   change its score.
@@ -306,22 +310,29 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   beside recall@K, MRR and latency; draft technical fixture. #583 (merged 2026-12-16 01:12 UTC, 159b8e35): deterministic claim support check against
   the text the researcher retrieved (a URL alone stays unverified), source tiers, versions, staleness and version
   mismatches, structured brief details with evidence records (migration 0100), supported-only gap facts, draft
-  sources kept through a revision, unpublished moks-rag passages never evidence (D-347). #604 (open, D-352): Lab
+  sources kept through a revision, unpublished moks-rag passages never evidence (D-347). #604 (merged 2026-12-16 01:47
+  UTC, 1c2bed61, D-352): Lab
   research cost and tokens in the run's cost and token cap, the research model URL must be on the LiteLLM host, and
   image review, alt text and visual audit calls stop at the run's token cap (Phase 01 row 18).
-- **Outstanding requirements:** Merge and release #604. Showing the evidence records in the admin. A real MOKS-RAG
+- **Outstanding requirements:** Release #604 (merged, not yet live; see Deployment status). Showing the evidence records in the admin. A real MOKS-RAG
   evaluation run with the technical fixture against the live collection (no metric has been measured yet).
 - **Related PR numbers:** #583, #597 (tracker), #604; moks-rag #49
-- **Commit SHA:** moks-rag 9e8749f5; moks-cms 159b8e35
+- **Commit SHA:** moks-rag 9e8749f5; moks-cms 159b8e35 (#583), 1c2bed61 (#604)
 - **Tests executed:** #583: seo-agent ruff, mypy (185 files), pytest 1884 passed and 25 skipped; web lint,
-  typecheck, Vitest 3207 passed, build; migration 0100 apply and rollback test. moks-rag #49: ruff check and format, pytest (rag-api CI job).
+  typecheck, Vitest 3207 passed, build; migration 0100 apply and rollback test. #604: seo-agent ruff, mypy (185
+  files), pytest 1937 passed and 28 skipped after rebasing on master; new tests fail without the fix. moks-rag #49: ruff check and format, pytest (rag-api CI job).
 - **CI status:** moks-rag #49: Lint and Test rag-api and both image builds passed. #583: test (4 shards), seo-agent, check,
   hygiene, pr-changes and all six image builds passed on the final head 805852ed. Two tests that failed on master
   were fixed in #583 (a same-millisecond queue order in `tests/queue-flows.test.ts`; the X counts window now follows
-  the caller's clock, as master's own fix also does).
+  the caller's clock, as master's own fix also does). #604: check, hygiene, pr-changes, seo-agent, test (4 shards) and
+  the crews and lab image builds passed on 2af82b41.
 - **Deployment status:** moks-rag #49: main release workflow (image and kustomize tag); evaluation code only, the
   query path is unchanged. #583: released on merge (website, crews and lab images published 01:18 UTC; `rollout` finished 01:24 UTC).
-  Migration 0100 adds one column with a default, so older pods keep working.
+  Migration 0100 adds one column with a default, so older pods keep working. #604: its release run (49695777826)
+  pushed the crews and lab images, but both `release website` jobs were cancelled while queued behind other merges'
+  releases, so `publish` and `rollout` were skipped. Production runs build 8a95ac70 (#598) at 02:01 UTC, so #602, #603
+  and #604 are not live yet; the next merged PR's release (built from the merge commit) or a manual release
+  (`workflow_dispatch`, images `changed`) carries them.
 - **Production verification:** None yet: the rollout job passed, but no research run has been checked since. The
   next research runs should show support statuses in their stored briefs.
 - **Remaining risks:** Briefs that leaned on URL-only citations now fail the source minimum more often, so those
@@ -411,7 +422,7 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 ## Phase 10: Engineering Lab verification
 
 - **Phase name:** Engineering Lab verification
-- **Status:** In review (#602, G-PERF-3); verification records merged and rolled out (#595)
+- **Status:** Deployed (owner decisions open, no-change defaults kept)
 - **Original requirements:** Lab-verified articles with a PostgreSQL backup and restore flagship demo and a "How we
   tested this" section; decide on the two unused pool emulators; reverify only when a post is due (Phase 01 row 22).
 - **Completed requirements:** Verification records per tested block with seven collector-decided outcomes, checksum,
@@ -419,23 +430,25 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   this" section without an article-wide claim unless every runnable example passed; PostgreSQL backup and recovery
   flagship fixture, local demo and CI regression tests (#595). Re-verify starts no pod when nothing is due: peek on
   `/editorial/reverify/next`, slot recorded `skipped`, migration 0103 (G-PERF-3, D-349 addendum, #602, renumbered from 0102).
-- **Outstanding requirements:** Owner decisions below.
-- **Related PR numbers:** #595 (merged), #602 (G-PERF-3)
-- **Commit SHA:** 08dc8030bdf8a3905968c80cbe0709ab1ea48496 (#595)
+- **Outstanding requirements:** None in code. Owner decisions below.
+- **Related PR numbers:** #595, #602 (G-PERF-3), #607 (migration renumbered 0102 to 0103)
+- **Commit SHA:** 08dc8030bdf8a3905968c80cbe0709ab1ea48496 (#595), 100129f6b6a3ebb44998d3ca351f0b5132e4e948 (#602),
+  25e71b3f536eedeb61d00a3374c4ce73c4ad6d00 (#607)
 - **Tests executed:** #595: seo-agent ruff, mypy, full pytest 1906 passed 28 skipped, `tests/test_lab_flagship.py` 6
   passed as a non-root user with PostgreSQL 16.15, web typecheck, lint, vitest 3215 passed, build. G-PERF-3: seo-agent
   ruff, mypy, `tests/test_console.py` and `tests/test_tools_api.py` passed, schedule test against PostgreSQL 16 with
   migration 0103 passed; `tests/editorial-reverify.test.ts` 14 passed.
-- **CI status:** #595 and #602 green on every check (seo-agent with `LAB_FLAGSHIP_REQUIRED=1`, tests 1-4/4, images,
-  hygiene).
-- **Deployment status:** #595 released and rolled out (workflow run 49693146835: website, crews and lab images
-  published, rollout succeeded 2026-12-16 01:40 UTC). #602 rolls out after its merge.
+- **CI status:** #595, #602 and #607 green on every check (seo-agent with `LAB_FLAGSHIP_REQUIRED=1`, tests 1-4/4,
+  images, hygiene, numbering).
+- **Deployment status:** #595 rolled out 2026-12-16 01:40 UTC (run 49693146835). #602 with #607 rolled out
+  2026-12-16 02:24 UTC (run 49699393426: website, crews and lab images published, rollout succeeded).
 - **Production verification:** None yet. Records start with the next lab run of each draft.
 - **Remaining risks:** The production lab image has no PostgreSQL programs, so the flagship runs in CI, not in the
   production lab. `k3s-ro` blocks run read-only against the site's own cluster, not a disposable one (existing D-202
   behaviour). Posts verified before #595 show no "How we tested this" section until their next lab run.
-- **Owner decisions required:** Add PostgreSQL client and server to the lab image so the flagship can run in the
-  production lab, or keep it in CI; keep or remove the two unused pool emulators (Phase 01 row 22).
+- **Owner decisions required:** Open, with the no-change default in place until the owner decides (coordinator,
+  2026-12-16): PostgreSQL client and server stay out of the lab image, so the flagship runs in CI only; the two unused
+  pool emulators stay (Phase 01 row 22).
 
 ## Phase 11: Content quality and factual accuracy
 

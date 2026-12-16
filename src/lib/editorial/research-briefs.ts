@@ -10,6 +10,7 @@ import { siteOrigin } from "../seo-intel/urls";
 import { isTimeSensitive } from "./pipeline";
 import { getResearchSettings, type ResearchSettings } from "./research";
 import { countsAsIndependent, hostOf, runWebFindings } from "./web-research";
+import { serpFeatures } from "../seo-intel/serp-features";
 
 /**
  * Research briefs (D-179): what content_research_agent_flow found for a calendar item, stored per run in
@@ -466,9 +467,10 @@ export async function researchSearchCallback(body: unknown) {
     : [];
   if (!metrics.length) notes.push("DataForSEO has no stored keyword metrics for these queries (the Keyword volume and difficulty job buys them for Search Console queries and tracked keywords).");
   const [serpRow] = keyword
-    ? rowsOf<{ checked_on: string; ai_overview: boolean; top_results: unknown }>(await db.execute(sql`select checked_on::text, ai_overview, top_results from seo_serp_ranks where lower(query) = ${keyword} and device = 'desktop' order by checked_on desc limit 1`))
+    ? rowsOf<{ checked_on: string; ai_overview: boolean; top_results: unknown; item_types: unknown; owned_features: unknown }>(await db.execute(sql`select checked_on::text, ai_overview, top_results, item_types, owned_features from seo_serp_ranks where lower(query) = ${keyword} and device = 'desktop' order by checked_on desc limit 1`))
     : [];
-  const serp = serpRow ? { keyword, checkedOn: serpRow.checked_on, aiOverview: Boolean(serpRow.ai_overview), top: arr<{ position: number; domain: string; url?: string; title?: string }>(serpRow.top_results).slice(0, 10), source: "DataForSEO SERP (stored)" } : null;
+  // D-358: the other results-page features (featured snippet, people also ask, videos, ...), and which link here.
+  const serp = serpRow ? { keyword, checkedOn: serpRow.checked_on, aiOverview: Boolean(serpRow.ai_overview), features: serpFeatures(arr<string>(serpRow.item_types)), ownedFeatures: serpFeatures(arr<string>(serpRow.owned_features)), top: arr<{ position: number; domain: string; url?: string; title?: string }>(serpRow.top_results).slice(0, 10), source: "DataForSEO SERP (stored)" } : null;
   if (!serp && keyword) notes.push("No stored Google results for this keyword: track it under SEO → Tracked keywords for the Live Google ranks job to check it.");
   notes.push("No live DataForSEO request is made during research: it uses what the DataForSEO jobs already bought within their monthly cap.");
   return { keyword, gsc, keywordMetrics: metrics, serp, notes };

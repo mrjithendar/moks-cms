@@ -285,6 +285,27 @@ a backup. Bucket quotas, if the provider has any, are the provider's.
    had one; issue new API keys (for example `JITHENDAR_API_KEY` for `content.yml`); MCP clients sign in again; enter
    any credential the restore reports as cleared.
 
+## Alerts
+
+The web worker checks backup health once a minute (one replica per round, `src/lib/backup/health.ts`, D-357) and
+emails the editorial alert recipients (the drafts digest and report recipients) through the site's email:
+
+- **A backup failed:** each failed backup, verification or restore of the last 48 hours, once, with its error. A failed
+  email is tried again on the next round.
+- **No recent backup:** when backups are scheduled (the backup flow's schedule, or the built-in schedule) and none has
+  completed for 36 hours on a daily schedule or 180 hours on a weekly one (`BACKUP_ALERT_MAX_AGE_HOURS` overrides
+  both). Once per missing backup; the next successful one arms it again. Nothing is checked while backups are not
+  scheduled or the storage bucket is off.
+- **Lost runs:** a backup or restore whose job ended without finishing (its pod stopped on every attempt, for example
+  during deployments) was left "running" forever. The check marks it failed with that reason, which also emails it.
+  A restore interrupted this way changed nothing in the database (one transaction).
+
+The same state is exported on `/api/metrics` as `moks_backup_last_success_timestamp_seconds`,
+`moks_backup_last_failure_timestamp_seconds`, `moks_backup_overdue` and `moks_backup_check_timestamp_seconds`, with the
+rules `BackupOverdue` and `BackupFailedRecently` in `docs/seo/prometheus-alerts.yml` for when Prometheus rules are
+applied. A full backup takes about 15 minutes; merging to master in that window restarts the worker and the backup
+starts again, so avoid releases around 20:30 UTC (02:00 Asia/Kolkata).
+
 ## Troubleshooting
 
 | Symptom | Cause and fix |
@@ -300,9 +321,10 @@ a backup. Bucket quotas, if the provider has any, are the provider's.
 | "made by a newer version of the site" | Deploy that version (or newer) first, then restore. |
 | Restore failed part-way | Nothing in the database changed (one transaction). Read the reason on the activity row; fix it and restore again. |
 | The flow run failed as "stalled" | The backup's pod stopped. The job queue gives it to another replica on its own; the next scheduled run follows. |
+| "Interrupted: the worker running it stopped on every attempt" | The pods restarted during the backup each time (usually releases). Back up again outside a release; see Alerts. |
 | No report email | Email is not set up, or there are no SEO report recipients. The report is in the flow run either way. |
 
-Logs (Loki, `service=jithendar-com`): `backup requested`, `backup finished`, `backup operation failed`, `backup operation
+Logs (Loki, `service=jithendar-com`): `backup run lost`, `backup health check failed`, `backup requested`, `backup finished`, `backup operation failed`, `backup operation
 will retry`, `old backups removed`, `scheduled backup queued`, `site restored from a backup`. Traces: `backup backup`,
 `backup verify`, `backup restore`. The agent logs (`service=seo-agent`) have `backup_start`, `backup_progress` and
 `backup_report`.

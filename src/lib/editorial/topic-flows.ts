@@ -1000,6 +1000,13 @@ export async function scheduleCommitCallback(raw: unknown, now = new Date()) {
         // D-280: the calendar item takes the post's limit (110). A longer title (stored before the limit) is fitted at a
         // word, never mid-word, and the words as written stay in the brief (originalTitle). A person's title is marked
         // titleFixed: the drafting crew may not reword it.
+        // Phase 06: a news job's story shows as News desk on the Calendar (Source filter) when it is a news post, and the
+        // job's author owns the entry, so the editorial tick writes the draft as them (automationActor prefers the owner).
+        // An "article" job's story stays a discovery topic: the source "news" would make it time-sensitive.
+        const { newsJobOf, newsAuthorUserId } = await import("./news-topics");
+        const newsJob = manual ? null : newsJobOf(t.signals);
+        const newsOwner = newsJob ? await newsAuthorUserId(tx as unknown as Db, newsJob.author) : null;
+        if (newsJob) Object.assign(brief, { newsJob: { jobId: newsJob.jobId, jobName: newsJob.jobName, output: newsJob.output } });
         const persons = personsTopic(t);
         const chosen = persons ? t.title : t.improved_title || t.title;
         const fitted = fitTitle(chosen.length >= 5 ? chosen : t.title);
@@ -1015,8 +1022,9 @@ export async function scheduleCommitCallback(raw: unknown, now = new Date()) {
           },
           {
             fingerprint: `topic:${id}`,
-            source: manual ? MANUAL_SOURCE : "discovery",
+            source: manual ? MANUAL_SOURCE : newsJob && t.time_sensitive ? "news" : "discovery",
             actor: manual ? manual.by : "schedule_topic_flow",
+            ...(newsOwner ? { ownerId: newsOwner } : {}),
             kind: "editorial_idea",
             cluster: brief.primaryKeyword || null,
             priorityScore: score,
