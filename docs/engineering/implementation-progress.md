@@ -22,7 +22,7 @@ Blocked.
 builds images, publishes and rolls out to the k3s cluster (jobs `publish` and `rollout`). Production checks: the
 read-only MCP tools (`list_flow_runs`, `get_flow_run`, `get_llm_usage`, `get_settings`).
 
-Last updated: 2026-12-16 01:35 UTC.
+Last updated: 2026-12-16 01:45 UTC.
 
 ## Summary
 
@@ -30,11 +30,11 @@ Last updated: 2026-12-16 01:35 UTC.
 | --- | --- | --- | --- |
 | 01 | Editorial architecture audit | CI verified | #570 |
 | 02 | Editorial workflow reliability | In progress | #574, #577, #578, #581, #585, #588, #589, #591, #593, #596 |
-| 03 | Unified editorial calendar | In progress | #580 |
+| 03 | Unified editorial calendar | Deployed | #580 |
 | 04 | Intelligent topic discovery | In progress | #575, #579 |
-| 05 | Topic validation and ranking | In progress | None yet |
+| 05 | Topic validation and ranking | In progress | #582 |
 | 06 | Intelligent editorial scheduling | Not started | None |
-| 07 | Evidence-driven content research | In progress | #583; moks-rag #49 |
+| 07 | Evidence-driven content research | Deployed | #583; moks-rag #49 |
 | 08 | Engineering-grade content writing | In progress | #584 |
 | 09 | Content-aware visual generation | In progress | #586 |
 | 10 | Engineering Lab verification | Not started | None |
@@ -106,7 +106,7 @@ Last updated: 2026-12-16 01:35 UTC.
   - G-RUN-3: stuck items are notified, never recovered automatically. The 2026-12-18 item at `research_failed`
     needs a new research run, which spends model budget, so it waits with row 5.
 - **Related PR numbers:** #574, #577, #578, #581, #585, #588, #589, #591, #593, #596
-- **Commit SHA:** 043be1b7 (#574), 320d92bc (#577), a0d3d47a (#578), 3c691039 (#581), 4ffec5ef (#585), 03a0ff2d (#588), 3d047271 (#589), cb3c0d67 (#591), 0f2e3455 (#593)
+- **Commit SHA:** 043be1b7 (#574), 320d92bc (#577), a0d3d47a (#578), 3c691039 (#581), 4ffec5ef (#585), 03a0ff2d (#588), 3d047271 (#589), cb3c0d67 (#591), 0f2e3455 (#593), 5b8f0a00 (#596)
 - **Tests executed:** #574: vitest full suite (3120 passed; 2 failures in `tests/admin-nav.test.tsx` that failed on
   master too and passed after rebase), `tsc`, eslint, `docs:check`, `next build`; seo-agent ruff, mypy, pytest (1809
   passed, 25 skipped, 1 failed: the Lab tool-cache test, fixed in #577). #577: the Lab test file, 52 passed with and
@@ -117,19 +117,20 @@ Last updated: 2026-12-16 01:35 UTC.
   Postgres-backed tests run only in CI (no pgvector locally).
 - **CI status:** #574 passed (run 49580757308). #577 passed (run 49632900316). #578 passed (runs 49632975858 and
   49632975987 on the PR). #581 passed. #585 passed (runs 49639936989, 49639936979 on the PR). #588 passed on the PR. #589 passed on the PR (test 1-4, seo-agent, check, website images). #591 passed on the PR
-  (run 49688065241). #593 passed on the PR.
+  (run 49688065241). #593 passed on the PR. #596 passed on the PR.
 - **Deployment status:** #574 deployed (run 49580757308: `publish` and `rollout` succeeded). #577 changed only a
   test: nothing to deploy. #578 deployed (run 49634604797: `publish` and `rollout` succeeded, rollout finished
   20:14 UTC). #585 deployed (run 49640966612: `publish` and `rollout` succeeded, rollout finished 20:42 UTC). #588 deployed (run 49645583181, rollout
   finished 21:07 UTC). #589 deployed (run 49687849575: `publish` and `rollout` succeeded, rollout finished
-  2026-12-16 01:08 UTC). #591 deployed (run 49690137706, rollout finished 01:18 UTC).
+  2026-12-16 01:08 UTC). #591 deployed (run 49690137706, rollout finished 01:18 UTC). #593 deployed
+  (run 49691715216, rollout finished 01:24 UTC). #596 deployed (run 49692731012, rollout finished 01:29 UTC).
 - **Production verification:** Not done beyond the rollouts. On 2026-12-15 around 19:55 UTC `list_flow_runs` showed
   no run in `queued`; at 20:20 UTC no run had started on the #578 build yet. #585: no alert email had reached the owner's Gmail by
   20:50 UTC, and no email from the site (weekly SEO reports included) reached it in the previous 60 days, so the
   report recipient is another address or the site's email is not set up; the site's logs and metrics port are not
   readable from here, so whether the check ran is unconfirmed.
 - **Remaining risks:** A DataForSEO budget hold of a dead holder can keep part of the budget for about 5 minutes
-  (stops early, never overspends). Rows 5 to 10 above. The LiteLLM budget below.
+  (stops early, never overspends). Row 5 and G-RUN-3 above, and the database connection limit for run pods until "Flow pods at once" is set (#596). The LiteLLM budget below.
 - **Owner decisions required:** LiteLLM budget and reset period (below). Automatic retries for research, drafting
   and images (row 5) spend model budget, so their bound needs the owner's agreement while the budget is nearly spent.
   "Flow pods at once" (`FLOW_MAX_CONCURRENT`) is a production setting; 2 or 3 is the estimated range that fits the
@@ -155,7 +156,7 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 ## Phase 03: Unified editorial calendar
 
 - **Phase name:** Unified editorial calendar
-- **Status:** In progress
+- **Status:** Deployed
 - **Original requirements:** One Calendar entry in the admin menu (`/admin/calendar`) with no child navigation; Plan,
   Discovery, Review, Results and Promotion merged into the Calendar workspace (header, summary, needs attention,
   planner, unified list, expandable details, discovery activity, performance); Editorial Settings as a full-width
@@ -165,16 +166,20 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   Discovery activity, Performance and Promotion as panels that open in place on the Calendar page; the planner and
   the unified list on that page; Editorial settings as one page of expandable sections; redirects from the old
   addresses, with their query (from the PR description; not yet checked in production).
-- **Outstanding requirements:** Screenshots from 375 to 1920 px and the Playwright e2e run (the PR says neither was
-  run: no browser in its workspace).
+- **Outstanding requirements:** Screenshots from 375 to 1920 px and the Playwright e2e run. Neither has run: the
+  workspace that built #580 has no browser, and on 2026-12-16 `npx playwright install chromium` was refused there
+  (the workspace points `PLAYWRIGHT_DOWNLOAD_HOST` at an address that does not answer). They need a machine with
+  Chrome; the e2e specs that open `/admin/review` were updated in #580 to look inside the Review queue panel.
 - **Related PR numbers:** #580
 - **Commit SHA:** 7f480909
-- **Tests executed:** Recorded in #580: full Vitest run, `tests/calendar-panels.test.ts` 16/16, typecheck, ESLint,
-  build.
+- **Tests executed:** Recorded in #580: full Vitest run after rebasing on a0d3d47 (3155 passed, 1 skipped, 0 failed),
+  `tests/calendar-panels.test.ts` 16/16, typecheck, ESLint (0 errors), build.
 - **CI status:** #580's PR checks passed (runs 49636470106, 49636469828).
-- **Deployment status:** Release run 49638410344 in progress at 20:30 UTC.
+- **Deployment status:** Released: run 49638410344 on the merge passed release website (amd64, arm64), publish and
+  rollout (rollout passed 20:30 UTC).
 - **Production verification:** None
-- **Remaining risks:** Admin menu files are also changed by UI work in another channel; conflicts to resolve at merge.
+- **Remaining risks:** Layouts at 375 to 1920 px are checked only by markup tests until the screenshots run; no live
+  page has been checked after the release.
 - **Owner decisions required:** None recorded
 
 ## Phase 04: Intelligent topic discovery
@@ -217,16 +222,39 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 - **Original requirements:** Weighted, explainable and configurable topic scoring; validation outcomes that decide
   (demand thresholds); owner overrides; news topics through validation and ranking or an audited fast lane with its
   own cap (Phase 01 rows 15 and 16).
-- **Completed requirements:** None merged yet.
-- **Outstanding requirements:** All.
-- **Related PR numbers:** None yet
-- **Commit SHA:** None
-- **Tests executed:** None recorded
-- **CI status:** None
-- **Deployment status:** None
-- **Production verification:** None
-- **Remaining risks:** None recorded
-- **Owner decisions required:** None recorded
+- **Completed requirements:** #582 (D-343): a seven-factor opportunity score (search demand, topical relevance,
+  content gap, ranking opportunity, trending signals, business value, original evidence potential) whose factors say
+  measured, judged or no data, with no data left out of the score instead of counted as 0, and coverage shown;
+  weights editable in Editorial Settings → Topic ranking (defaults 20/20/20/15/10/10/5, must add up to 100); seven
+  outcomes (New, Valid, Invalid, Held for review, Failed, Merged with existing topic, Existing article refresh
+  recommended); a topic record and twelve validation checks stored per topic and shown in the Calendar record's
+  details; valid near-duplicates of an older open topic merged into it; too few trustworthy sources held for review;
+  emerging topics not rejected for missing search history; Reject and Add anyway need a reason, stored with the
+  previous decision and audited with before and after. The Editorial Strategist (`agents-v2`, LiteLLM `cms-primary`)
+  adds four judgements, search intent and a suggested category. No migration.
+- **Outstanding requirements:** News topics still skip validation, ranking and caps (G-QC-1, row 15). Schedule
+  ranking still uses `weights-v1`; the opportunity score is carried to the schedule candidates for Phase 06 but not
+  used. The weights were not fitted to outcomes: no published topic has 28 days of Search Console data yet, so the
+  evaluation is to be repeated after that window. Demand thresholds exist as settings but none is set live (G-CFG-4).
+- **Related PR numbers:** #582
+- **Commit SHA:** 26a0434ebd52f292cfa10cb822ebf68aaf79ee23 (squash merge of #582)
+- **Tests executed:** On the PR: `npx tsc --noEmit`, `npm run lint` (0 errors), `npx vitest run` (3154 passed, 1
+  skipped, including 16 new tests in `tests/editorial-opportunity.test.ts`), `npm run build`, seo-agent `ruff check`,
+  `mypy app`, `pytest` (1822 passed, 25 skipped). Before merging, the merge with master at 03a0ff2d was tested
+  locally: 3218 passed; the two `tests/x-topics.test.tsx` failures there were a date-dependent test also failing on
+  master and fixed by #589.
+- **CI status:** Every required job passed on the PR head 216002a4 (test shards 1 to 4, check, seo-agent, hygiene,
+  image website and crews amd64 and arm64). An earlier head had one intermittent failure in
+  `tests/queue-flows.test.ts` (two jobs queued in the same millisecond are claimed in no fixed order); it is not
+  from this PR and passed on the next run.
+- **Deployment status:** Deployed: run 49687795376 on the merge released website and crews images, `publish` passed
+  00:59 UTC and `rollout` passed 01:03 UTC on 2026-12-16.
+- **Production verification:** None yet: no `validate_calendar_topic_flow` run has started since the rollout (last
+  run 2026-12-15 14:02 UTC; the topic finder is switched off, so few new topics arrive).
+- **Remaining risks:** The queue claim's arbitrary order on equal `run_at` (see CI status) can make that test fail
+  now and then. The strategist's new judgements are model estimates; the UI marks them "judged".
+- **Owner decisions required:** Whether to set demand thresholds (minimum impressions or search volume) for
+  validation; whether news topics go through validation and ranking or get an audited fast lane with its own cap.
 
 ## Phase 06: Intelligent editorial scheduling
 
@@ -249,7 +277,7 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 ## Phase 07: Evidence-driven content research
 
 - **Phase name:** Evidence-driven content research
-- **Status:** In progress
+- **Status:** Deployed
 - **Original requirements:** Research grounded in retrieved, inspectable evidence: source priority (official docs,
   release notes, original research, publications, internal knowledge, site articles, other); a structured brief (topic,
   research questions, intent, audience, claims, source URL and title, retrieved excerpt, version, publication date,
@@ -261,22 +289,26 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   LiteLLM; vision and prompt-review calls under the cap (row 18); claim-to-evidence records (row 19).
 - **Completed requirements:** moks-rag #49 (merged 2026-12-15 20:09 UTC, 9e8749f5): evaluation reports precision@K,
   nDCG@K, citation support@K, no-answer accuracy and false abstentions, duplicate evidence rate and reranking deltas
-  beside recall@K, MRR and latency; draft technical fixture. #583 (open): deterministic claim support check against
+  beside recall@K, MRR and latency; draft technical fixture. #583 (merged 2026-12-16 01:12 UTC, 159b8e35): deterministic claim support check against
   the text the researcher retrieved (a URL alone stays unverified), source tiers, versions, staleness and version
   mismatches, structured brief details with evidence records (migration 0100), supported-only gap facts, draft
   sources kept through a revision, unpublished moks-rag passages never evidence (D-347).
-- **Outstanding requirements:** Merge and release #583. Phase 01 row 18 (G-AI-2, G-AI-3, G-AI-4: Lab research cost
+- **Outstanding requirements:** Phase 01 row 18 (G-AI-2, G-AI-3, G-AI-4: Lab research cost
   and routing, calls outside the token cap). Showing the evidence records in the admin. A real MOKS-RAG evaluation run
   with the technical fixture against the live collection (no metric has been measured yet).
 - **Related PR numbers:** #583; moks-rag #49
-- **Commit SHA:** moks-rag 9e8749f5; #583 not merged yet
-- **Tests executed:** #583: seo-agent ruff, mypy, pytest 1845 passed; web lint, typecheck, Vitest 3141 passed,
-  build. moks-rag #49: ruff check and format, pytest (rag-api CI job).
-- **CI status:** moks-rag #49: Lint and Test rag-api and both image builds passed. #583: test, seo-agent, check,
-  hygiene and image jobs passed on its first push; rerun after this update.
+- **Commit SHA:** moks-rag 9e8749f5; moks-cms 159b8e35
+- **Tests executed:** #583: seo-agent ruff, mypy (185 files), pytest 1884 passed and 25 skipped; web lint,
+  typecheck, Vitest 3207 passed, build; migration 0100 apply and rollback test. moks-rag #49: ruff check and format, pytest (rag-api CI job).
+- **CI status:** moks-rag #49: Lint and Test rag-api and both image builds passed. #583: test (4 shards), seo-agent, check,
+  hygiene, pr-changes and all six image builds passed on the final head 805852ed. Two tests that failed on master
+  were fixed in #583 (a same-millisecond queue order in `tests/queue-flows.test.ts`; the X counts window now follows
+  the caller's clock, as master's own fix also does).
 - **Deployment status:** moks-rag #49: main release workflow (image and kustomize tag); evaluation code only, the
-  query path is unchanged. #583: None.
-- **Production verification:** None
+  query path is unchanged. #583: released on merge (website, crews and lab images published 01:18 UTC; `rollout` finished 01:24 UTC).
+  Migration 0100 adds one column with a default, so older pods keep working.
+- **Production verification:** None yet: the rollout job passed, but no research run has been checked since. The
+  next research runs should show support statuses in their stored briefs.
 - **Remaining risks:** Briefs that leaned on URL-only citations now fail the source minimum more often, so those
   calendar items stop at Research failed; watch the research failure counts after release.
 - **Owner decisions required:** None recorded
