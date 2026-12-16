@@ -28,6 +28,7 @@ import { calendarItemHref } from "@/lib/editorial/outcome-actions";
 import { sourceLabel } from "@/lib/editorial/source-labels";
 import { calendarSectionHref, COVERAGE_PAGE_KEY, RESULTS_KEYS } from "@/lib/editorial/calendar-address-keys";
 import { topicCoveragePage, type CoveragePage } from "@/lib/seo-intel/topic-coverage";
+import { CostOverviewDetails, money } from "./CostParts";
 import { COVERAGE_PAGE_SIZE, TopicCoverageCard } from "./TopicCoverageCard";
 import { PROVIDER_LABEL, type ArticleCitations } from "@/lib/seo-intel/ai-citations";
 
@@ -340,7 +341,7 @@ export function ResultsSection({ data, raw, timeZone: tz }: { data: ResultsData;
                         })()}
                         {v.aiCitations[r.calendarId] && <AiCitationLine c={v.aiCitations[r.calendarId]!} />}
                         {r.cost.runs > 0 && (
-                          <span className="mt-1 block text-xs text-fg-subtle" title="Model spend LiteLLM reported on the flow runs linked to this item; site-wide jobs are not counted.">
+                          <span className="mt-1 block text-xs text-fg-subtle" title="Model spend LiteLLM priced on every flow run in this item’s lineage, failed runs and retried attempts included; site-wide jobs are not counted. The item’s AI cost section has the breakdown.">
                             AI cost {usd(r.cost.generationUsd)} to write{r.cost.refreshUsd > 0 ? `, ${usd(r.cost.refreshUsd)} on refreshes` : ""}
                           </span>
                         )}
@@ -371,6 +372,12 @@ export function ResultsSection({ data, raw, timeZone: tz }: { data: ResultsData;
               )}
             </>
           )}
+
+          {/* KAN-159 (D-394): the period's AI cost by flow, model, crew agent, item and topic, failed work and drift against LiteLLM. */}
+          <details className="rounded-xl border border-line bg-surface p-4">
+            <summary className="cursor-pointer text-sm font-semibold text-fg">AI cost: {money(v.cost.totalUsd)}{v.cost.failedUsd > 0 ? `, ${money(v.cost.failedUsd)} on failed work` : ""}</summary>
+            <CostOverviewDetails cost={v.cost} tz={tz} />
+          </details>
 
           {v.models.length > 0 && (
             <details className="rounded-xl border border-line bg-surface p-4">

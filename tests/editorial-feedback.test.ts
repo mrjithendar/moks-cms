@@ -305,7 +305,9 @@ describe("90-day results, ranking queries, cost and suggested actions (D-351)", 
       if (q !== "only a") await db.execute(sql`insert into seo_gsc_query_daily (date, query, page, search_type, device, country, clicks, impressions, ctr, position) values ('2027-05-01', ${q}, ${b.url}, 'web', 'DESKTOP', 'ind', 1, 10, 0.1, 9)`);
     }
     // Two linked flow runs: one before publication (generation), one after (a refresh); an unlinked site-wide run is not counted.
-    await db.execute(sql`insert into seo_flow_runs (run_id, flow_name, target_id, status, cost_usd, started_at, triggered_by, calendar_ids) values (gen_random_uuid(), 'draft_article_flow', 'x', 'succeeded', 0.42, '2027-02-28T10:00:00Z', 'manual', ${`{${a.id}}`}::text[])`);
+    // KAN-159 (D-394): the drafting run was retried (its failed first attempt cost 0.08) and started a research run (0.05).
+    await db.execute(sql`insert into seo_flow_runs (run_id, flow_name, target_id, status, cost_usd, attempts, started_at, triggered_by, calendar_ids) values ('aaaaaaaa-0000-4000-8000-000000000001', 'draft_article_flow', 'x', 'succeeded', 0.42, '[{"attempt": 1, "status": "failed", "cost_usd": 0.08}]'::jsonb, '2027-02-28T10:00:00Z', 'manual', ${`{${a.id}}`}::text[])`);
+    await db.execute(sql`insert into seo_flow_runs (run_id, flow_name, target_id, status, cost_usd, started_at, triggered_by, parent_run_id) values (gen_random_uuid(), 'content_research_flow', 'r', 'succeeded', 0.05, '2027-02-28T10:05:00Z', 'flow', 'aaaaaaaa-0000-4000-8000-000000000001')`);
     await db.execute(sql`insert into seo_flow_runs (run_id, flow_name, target_id, status, cost_usd, started_at, triggered_by, article_ids) values (gen_random_uuid(), 'refresh_article_flow', 'y', 'succeeded', 0.1, '2027-04-10T10:00:00Z', 'manual', ${`{${a.postId}}`}::text[])`);
     await db.execute(sql`insert into seo_flow_runs (run_id, flow_name, target_id, status, cost_usd, started_at, triggered_by) values (gen_random_uuid(), 'site_audit_flow', 'site', 'succeeded', 5, '2027-03-10T10:00:00Z', 'cron')`);
 
@@ -315,7 +317,7 @@ describe("90-day results, ranking queries, cost and suggested actions (D-351)", 
 
     const v = await feedback.resultsView(feedback.parseResultsQuery({}), new Date("2027-06-02T00:00:00Z"));
     const row = v.rows.find((r) => r.calendarId === a.id)!;
-    expect(row.cost).toEqual({ generationUsd: 0.42, refreshUsd: 0.1, runs: 2 });
+    expect(row.cost).toEqual({ generationUsd: 0.55, refreshUsd: 0.1, runs: 3 });
     expect(v.rows.find((r) => r.calendarId === b.id)!.cost).toEqual({ generationUsd: 0, refreshUsd: 0, runs: 0 });
     expect(v.actions[a.id]).toMatchObject({ action: "consolidate" });
     expect(v.actions[a.id]!.reason).toContain("Shares 3 search queries with “Migrating off in-tree volume plugins”");
@@ -324,7 +326,10 @@ describe("90-day results, ranking queries, cost and suggested actions (D-351)", 
     const html = renderToStaticMarkup(ResultsSection({ data: { q: v.query, view: v }, raw: {}, timeZone: "UTC" }));
     expect(html).toContain("First 90 days");
     expect(html).toContain("Suggested: Consolidate");
-    expect(html).toContain("AI cost $0.42 to write, $0.10 on refreshes");
+    expect(html).toContain("AI cost $0.55 to write, $0.10 on refreshes");
+    // KAN-159: the period's AI cost is one expandable section of the Results page (no tab, no new page).
+    expect(html).toContain('data-testid="cost-overview"');
+    expect(html).toMatch(/<summary[^>]*>AI cost: \$/);
     // D-370: the suggestion opens the article's Calendar item, not a page outside the Calendar.
     expect(html).toContain(`href="/admin/calendar?open=c:${a.id}">Act on it in the Calendar item`);
     expect(html).not.toContain(`href="/admin/keywords?view=cannibalization"`);
