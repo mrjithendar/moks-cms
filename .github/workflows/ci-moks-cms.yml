@@ -398,6 +398,13 @@ jobs:
         env:
           LAB_FLAGSHIP_REQUIRED: "1"
         run: uv run --frozen pytest -q -rs
+      - name: Linux Lab runner (lab-runner/, D-404; standard library only, checked with this job's ruff, mypy and pytest)
+        working-directory: lab-runner
+        run: |
+          set -euo pipefail
+          ../seo-agent/.venv/bin/ruff check .
+          ../seo-agent/.venv/bin/mypy moks_lab_runner
+          ../seo-agent/.venv/bin/python -m pytest -q -p no:cacheprovider
       - name: RAG eval smoke (hashed embeddings; only that it runs; the real run is seo-agent-rag-eval.yml)
         run: uv run --frozen python scripts/rag_eval.py --embeddings hash --configs baseline-v4,token-hybrid --dsn "$SEO_AGENT_TEST_DATABASE_URL" --out "$RUNNER_TEMP/rag-eval"
       - name: Dependency audit (pip-audit on the locked production set)

@@ -12,7 +12,7 @@
  * lab      ghcr.io/mrjithendar/moks-cms-lab, seo-agent/Dockerfile.lab: ephemeral command-verification lab container
  *          (the tools on seo-agent/app/data/lab_tools.toml, freeze, agg, lab_runner.py). The list is shared: the agent
  *          tells the article writer what it holds.
- * neither  docs, Markdown, the site template, Claude's files, the agent's tests and scripts, workflows other than
+ * neither  docs, Markdown, the Linux Lab runner (lab-runner/), the site template, Claude's files, the agent's tests and scripts, workflows other than
  *          ci-moks-cms.yml, and scripts the images never contain (and their tests, scripts/tests).
  * all      .github/workflows/ci-moks-cms.yml itself (how the images are built).
  *
@@ -29,6 +29,8 @@ const NEITHER = [
   /^seo-agent\/(tests|scripts)\//,
   /^scripts\/(build-alerts\.py|check-conflict-copies\.sh|rollout-update\.py)$/,
   /^scripts\/tests\//,
+  // The Linux Lab runner (D-404) is installed on linux-lab by Ansible from this repository, not shipped in an image.
+  /^lab-runner\//,
 ];
 const LAB_ONLY = [/^seo-agent\/Dockerfile\.lab$/, /^seo-agent\/lab\//, /^seo-agent\/app\/tool_cache(_r2)?\.py$/, /^seo-agent\/app\/tool_mirrors\.py$/];
 const LAB_SHARED = [

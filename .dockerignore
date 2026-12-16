@@ -24,4 +24,6 @@ seo-agent
 .github
 .claude
 runner
+# The Linux Lab runner (D-404) runs on linux-lab, not in any image.
+lab-runner
 sites

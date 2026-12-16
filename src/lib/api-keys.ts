@@ -19,9 +19,11 @@ import { getRedis } from "./redis";
  *                (GET /api/v1/crewai/config, /status): no secrets are in either. Admins only.
  * - crewai:import import a configuration bundle (POST /api/v1/crewai/config/import): a plan, or applied in one
  *                transaction under the import's rules (a deployment restores crewconfig/ with it). Admins only.
+ * - lab:runner-enroll register the MOKS Lab runner once (POST /api/v1/lab/runners/register, KAN-190, D-404): the site
+ *                answers with the runner's own credential. Nothing else. Admins only.
  * No scope deletes a post permanently: that needs a signed-in admin or author (Admin → Posts → Trash).
  */
-export const SCOPES = ["posts:read", "posts:draft", "posts:write", "images:write", "crewai:read", "crewai:import"] as const;
+export const SCOPES = ["posts:read", "posts:draft", "posts:write", "images:write", "crewai:read", "crewai:import", "lab:runner-enroll"] as const;
 export type Scope = (typeof SCOPES)[number];
 const RATE_PER_MINUTE = 120;
 
@@ -40,6 +42,7 @@ export async function createApiKey(actor: Actor, raw: unknown): Promise<{ key: s
   if (!parsed.success) throw new PostError("The key settings are not valid.", 400, parsed.error.issues.map((i) => i.message));
   if (parsed.data.scopes.includes("images:write") && actor.role !== "admin") throw new PostError("Only an admin can create a key with the images:write scope.", 403);
   if (parsed.data.scopes.some((s) => s.startsWith("crewai:")) && actor.role !== "admin") throw new PostError("Only an admin can create a key with a crewai scope.", 403);
+  if (parsed.data.scopes.some((s) => s.startsWith("lab:")) && actor.role !== "admin") throw new PostError("Only an admin can create a key with a lab scope.", 403);
   const key = `jk_${randomBytes(32).toString("base64url")}`;
   const db = await getDb();
   const [row] = await db

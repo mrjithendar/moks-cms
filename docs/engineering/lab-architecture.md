@@ -130,6 +130,8 @@ One measurement is not a capacity plan: Phase 19 re-measures with the owner's de
 - **One Lab Manager.** The existing one is extended; no second scheduler, queue or broker. Jobs move into PostgreSQL
   (fixes F1, F6).
 - **One registered runner, many capabilities.** The runner reports only what its probes prove works.
+  Registration, heartbeats and the host layout are specified in `lab-runner-protocol.md` (Phase 17, D-404); the
+  site holds the registry in table `lab_runner`.
 - **Outbound only.** The runner polls the CMS over HTTPS with a per-runner credential; nothing in the cluster connects
   to the VM. No inbound SSH from pods, no Kubernetes agent on the VM, no GitHub Actions runner on the VM.
 - **Trust stays in the CMS.** The runner signs nothing that the site trusts. The CMS validates the lease, the attempt,

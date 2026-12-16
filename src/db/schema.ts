@@ -1458,3 +1458,30 @@ export const postAnnouncement = pgTable("post_announcement", {
   pushFailed: integer("push_failed").notNull().default(0),
   doneAt: ts("done_at"),
 });
+
+/**
+ * The MOKS Lab runner on the linux-lab VPS (KAN-190, D-404, docs/engineering/lab-runner-protocol.md). One row per
+ * registered name; at most one row is not "unregistered". The runner's credential is shown once at registration and
+ * only its SHA-256 hash is kept. Capabilities and host facts are the runner's own claims, recorded as sent.
+ */
+export const labRunner = pgTable(
+  "lab_runner",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull().unique(),
+    /** active | paused | unregistered */
+    status: text("status").notNull().default("active"),
+    credentialHash: text("credential_hash").notNull().unique(),
+    /** First characters of the credential, to tell credentials apart in logs and the admin page. */
+    credentialPrefix: text("credential_prefix").notNull(),
+    version: text("version").notNull().default(""),
+    capabilities: jsonb("capabilities").notNull().default([]),
+    host: jsonb("host").notNull().default({}),
+    /** The enrolment key's owner. */
+    registeredBy: text("registered_by").references(() => user.id, { onDelete: "set null" }),
+    registeredAt: ts("registered_at").notNull().defaultNow(),
+    lastHeartbeatAt: ts("last_heartbeat_at"),
+    unregisteredAt: ts("unregistered_at"),
+  },
+  (t) => [uniqueIndex("lab_runner_one_registered").on(sql`(true)`).where(sql`${t.status} <> 'unregistered'`)],
+);
