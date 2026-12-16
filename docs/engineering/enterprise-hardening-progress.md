@@ -27,7 +27,7 @@ Several agents share master, so migration and decision numbers are reserved per 
 | 06  | [KAN-179](https://jithendardharmapuri.atlassian.net/browse/KAN-179) | P0       | 09 (KAN-151)                             | None.                                                                                     | To Do  |        |     |           |     |          |                     |
 | 07  | [KAN-182](https://jithendardharmapuri.atlassian.net/browse/KAN-182) | P0       | 10 (KAN-152)                             | None. KAN-132 runtime work stays separate (Phase 16).                                     | To Do  |        |     |           |     |          |                     |
 | 08  | [KAN-184](https://jithendardharmapuri.atlassian.net/browse/KAN-184) | P0       | 12 (KAN-154); 02 (KAN-144)               | KAN-161 for contradicted blockers.                                                        | To Do  |        |     |           |     |          |                     |
-| 09  | [KAN-185](https://jithendardharmapuri.atlassian.net/browse/KAN-185) | P0       | 15 (KAN-157)                             | Owner step: key access and namespace creation.                                            | To Do  |        |     |           |     |          |                     |
+| 09  | [KAN-185](https://jithendardharmapuri.atlassian.net/browse/KAN-185) | P0       | 15 (KAN-157)                             | Owner step: key access and namespace creation.                                            | Implemented | claude/project-thread-iiopud | [#667](https://github.com/mrjithendar/moks-cms/pull/667) |           |     |          | Blocked: owner restores the real archive (cluster key) |
 | 10  | [KAN-160](https://jithendardharmapuri.atlassian.net/browse/KAN-160) | P1       | 05 (KAN-147); 14 (KAN-156)               | KAN-163 for decision outcomes.                                                            | To Do  |        |     |           |     |          |                     |
 | 11  | [KAN-163](https://jithendardharmapuri.atlassian.net/browse/KAN-163) | P1       | 05 (KAN-147); 13 (KAN-155); 14 (KAN-156) | KAN-160.                                                                                  | To Do  |        |     |           |     |          |                     |
 | 12  | [KAN-166](https://jithendardharmapuri.atlassian.net/browse/KAN-166) | P1       | 06 (KAN-148)                             | KAN-159 (cost estimate per article).                                                      | To Do  |        |     |           |     |          |                     |
@@ -131,7 +131,22 @@ Not started.
 
 ### KAN-185 (09) [Verify] Production backup restoration and disaster recovery test in an isolated environment
 
-Not started.
+- **Implemented (D-384).** `scripts/restore-rehearsal-report.ts` with `src/lib/backup/rehearsal-report.ts`: after the
+  restore in namespace `restore-rehearsal`, compares every table's row count with `manifest.json`, every restored
+  file's SHA-256 with `checksums/SHA256SUMS` and the restore job's record (signed, verified), records RTO and RPO,
+  and writes report.md / report.json. Read only (READ ONLY transaction, list and read on the bucket, R2 and S3
+  endpoints refused). docs/BACKUPS.md steps 5-6 run it.
+- **Tests.** `tests/backup-rehearsal-report.test.ts` (13: each rule, missing upload, changed file, fewer rows,
+  undeclared growth, setup admin, wrong key, unsigned, no restore recorded, damaged plain copy, endpoint guard);
+  `tests/backup-recovery-rehearsal.test.ts` second test runs the report on the code rehearsal's own restore (passes,
+  then names a deleted file, a changed file and a lost row). Both fail on master (the module does not exist there).
+  Also run by hand against PostgreSQL 16 and an S3-compatible test server (moto, not MinIO): exit 0 on a match,
+  exit 1 with each problem named after a file was deleted, a file changed and a row deleted.
+- **Not done here (owner step).** The real archive (`jithendar-com-backup-2026-12-16-054642-full.zip`) has not been
+  restored outside production: it needs production's `SETTINGS_ENCRYPTION_KEY` copied into the throwaway namespace
+  (docs/BACKUPS.md steps 1-4), then the report (step 5), its evidence attached to KAN-185 (step 6), the namespace
+  deleted (step 7). The site-renders check is the owner opening the rehearsal site through the port-forward.
+- **Rollback.** Revert the PR (no migration, no setting). The rehearsal's own rollback is deleting the namespace.
 
 ### KAN-160 (10) Detect keyword cannibalization, duplicate topics and overlapping search intent before writing
 
