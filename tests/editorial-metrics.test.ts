@@ -58,6 +58,10 @@ describe("editorial metrics (D-157)", () => {
     expect(text).toContain('moks_editorial_x_endpoint_state{endpoint="trends_by_woeid",state="not_permitted"} 1');
     expect(text).toContain('moks_editorial_x_endpoint_state{endpoint="counts_recent",state="available"} 0');
     expect(text).toContain("moks_editorial_x_requests_month 7");
+    // KAN-170 (D-398): the read-only inventory counts are exported per category.
+    expect(text).toMatch(/moks_editorial_inventory_findings\{category="item_post_deleted",resolution="automatic"\} 0/);
+    expect(text).toContain("moks_editorial_inventory_truncated 0");
+    expect(text).toMatch(/moks_editorial_inventory_timestamp_seconds \d+/);
     expect(text).toContain("moks_editorial_topic_model_active 1");
     expect(text).toContain('moks_editorial_topic_model_auc{scorer="model"} 0.81');
     expect(text).toContain("moks_editorial_outcome_articles 0");

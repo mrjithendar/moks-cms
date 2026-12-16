@@ -207,3 +207,38 @@ async function mcpTopicUpdate(id: string, b: UpdateInput) {
   const [n] = rowsOf<{ title: string; summary: string; status: string; validation_status: string; category: string | null }>(await db.execute(sql`select title, summary, status, validation_status, category from seo_topic_candidates where id = ${id}`));
   return { updated: true, changed, topic: { id, title: n!.title, notes: n!.summary, status: n!.status, validation: n!.validation_status, category: n!.category } };
 }
+
+/**
+ * GET /mcp-calendar/inventory?category&limit — the read-only editorial inventory (KAN-170, D-398) for the admin MCP
+ * tool get_editorial_inventory: counts per category, the dry-run fix plan and up to `limit` findings per category.
+ * It runs in one READ ONLY transaction, so it cannot change anything; nothing in the plan is applied by anyone here.
+ * The web pod has no copy of the site's Git repository, so the two categories that compare repository files with the
+ * calendar (git_file_not_linked, git_item_without_file) are only in the owner's `npm run inventory:editorial --
+ * --site-dir` report; here repo_files_checked is false and those two counts are 0.
+ */
+export async function mcpCalendarInventory(q: URLSearchParams) {
+  const { CATEGORIES, CATEGORY_KEYS, readInventory } = await import("../editorial/inventory");
+  const category = q.get("category");
+  if (category && !(CATEGORY_KEYS as readonly string[]).includes(category)) throw new CallbackError(`category is one of: ${CATEGORY_KEYS.join(", ")}.`, 400, "invalid");
+  const limit = Math.min(100, Math.max(1, Number(q.get("limit")) || 20));
+  const report = await readInventory(await getDb());
+  const keys = CATEGORY_KEYS.filter((k) => !category || k === category);
+  const origin = siteOrigin().origin;
+  return {
+    generated_at: report.generatedAt,
+    read_only: true,
+    dry_run: true,
+    repo_files_checked: false,
+    totals: report.totals,
+    truncated: report.truncated,
+    categories: keys.map((k) => ({
+      category: k,
+      label: CATEGORIES[k].label,
+      resolution: CATEGORIES[k].resolution,
+      count: report.counts[k],
+      plan: CATEGORIES[k].plan,
+      findings: report.findings.filter((f) => f.category === k).slice(0, limit).map((f) => ({ id: f.id, title: f.title ?? null, detail: f.detail })),
+    })),
+    calendar_url: `${origin}/admin/calendar`,
+  };
+}

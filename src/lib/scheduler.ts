@@ -48,6 +48,7 @@ export async function workerTick(now = new Date()) {
     }
   }
   await practiceTick(now);
+  await calendarReconcileTick();
   await editorialTick(now);
   await seoDraftTick(now);
   await seoScheduleTick(now);
@@ -57,6 +58,21 @@ export async function workerTick(now = new Date()) {
   await costDriftTick(now);
   await agentHealthTick(now);
   await dispatcherHealthTick(now);
+}
+
+/**
+ * KAN-170 (D-398): the calendar's links and statuses are kept true here, not on every read of the Calendar page
+ * (G-PERF-1): a link to a deleted post is cleared, a post-less "in review" goes back to approved, an item follows its
+ * published post, and a status that contradicts the pipeline state follows it (seo-intel/calendar.ts reconcileCalendar).
+ * Every statement is a conditional UPDATE, so several replicas running it at once agree.
+ */
+export async function calendarReconcileTick() {
+  try {
+    const { reconcileCalendar } = await import("./seo-intel/calendar");
+    await reconcileCalendar();
+  } catch (error) {
+    log.warn("calendar reconcile failed", { operation: "calendar_reconcile", err: error });
+  }
 }
 
 /** Phase 15 (D-356): an email when enabled schedules stop being started by the dispatcher, or a schedule cannot start its flow. */
