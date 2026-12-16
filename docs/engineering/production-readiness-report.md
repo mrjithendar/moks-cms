@@ -262,8 +262,11 @@ file). `tests/backup-lifecycle.test.ts` (13 tests) still covers the damaged-site
 derived from `SETTINGS_ENCRYPTION_KEY`, which lives in the cluster's Secret; this review neither holds nor asks for
 it, and must not restore into production. docs/BACKUPS.md, "Recovery rehearsal", gives the steps: a disposable
 namespace with its own empty database and bucket, the archive copied read-only from the production bucket, a restore
-from Admin → Backups, then row counts against `database/schema.json` and `sha256sum` of each restored file against
-`checksums/SHA256SUMS`. Record the archive name, counts and result here.
+from Admin → Backups, then `scripts/restore-rehearsal-report.ts` (KAN-185, D-384), which compares every table's row
+count with the manifest and every restored file's SHA-256 with `checksums/SHA256SUMS`, checks the restore job was
+signed and verified, records RTO and RPO, and writes report.md and report.json, reading only. The report's code is
+tested on fixtures and on the code rehearsal's own restore; it has not yet been run on the real archive. Record the
+archive name, the report's summary lines and its result here.
 
 ## 9. Deployment and rollback
 

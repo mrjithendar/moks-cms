@@ -3,6 +3,7 @@ import {
   Uint8ArrayReader,
   Uint8ArrayWriter,
   ZipReader,
+  ZipWriter,
   type FileEntry,
 } from "@zip.js/zip.js";
 import { eq, sql } from "drizzle-orm";
@@ -263,8 +264,11 @@ const WRITTEN_BY_RESTORE = new Set(["audit_log", "backup_run", "job"]);
 
 afterEach(() => setDbForTests(undefined));
 
-describe("recovery rehearsal: restore a full backup into an empty database and an empty bucket", () => {
-  it("brings back every row the manifest counted and every file with the checksum the archive recorded", async () => {
+/**
+ * Steps 1-3 of the rehearsal: a full backup of a small site, the site lost (a new database with migrations only, a
+ * bucket with nothing but the archive), and a restore through the same job the admin page starts.
+ */
+async function rehearse() {
     fake.buckets.clear();
     fake.uploads.clear();
     // 1. The site as it was.
@@ -320,6 +324,13 @@ describe("recovery rehearsal: restore a full backup into an empty database and a
     expect(result.signed).toBe(true);
     expect(result.verification.ok).toBe(true);
 
+    return { db, name, archiveKey, archive, files };
+}
+
+describe("recovery rehearsal: restore a full backup into an empty database and an empty bucket", () => {
+  it("brings back every row the manifest counted and every file with the checksum the archive recorded", async () => {
+    const { db, archiveKey, files } = await rehearse();
+
     // 4. Rows: every table the manifest counted has that many rows again.
     const { manifest, sums } = await readArchive(archiveKey);
     const mismatches: string[] = [];
@@ -354,4 +365,126 @@ describe("recovery rehearsal: restore a full backup into an empty database and a
     for (const [key, f] of Object.entries(files))
       expect(fake.bucket("media").get(key)!.contentType, key).toBe(f.type);
   });
+
+  it("the rehearsal report (KAN-185) passes on the restored site and names every missing file, changed file and lost row", async () => {
+    const { db, name, archive, files } = await rehearse();
+    const {
+      compareRehearsal,
+      countRestoredRows,
+      hashRestoredFiles,
+      readPlainArchive,
+      readRestoreRun,
+      renderRehearsalMarkdown,
+      uploadSums,
+    } = await import("@/lib/backup/rehearsal-report");
+
+    // The owner's input: the plain copy (what Admin → Backups → Download gives), the database and the bucket.
+    await expect(
+      readPlainArchive(new Blob([new Uint8Array(archive.body)])),
+    ).rejects.toThrow(/encrypted/);
+    const plain = await readPlainArchive(
+      new Blob([new Uint8Array(await plainCopy(archive.body))]),
+    );
+    expect(plain.problems).toEqual([]);
+    expect(plain.manifest.name).toBe(name);
+    const query = async <T,>(text: string) =>
+      rowsOf<T>(await db.execute(sql.raw(text)));
+    const report = async (
+      allowGrowth: { table: string; reason: string }[] = [],
+    ) => {
+      const tables = plain.manifest.database!.perTable.map((t) => t.name);
+      const { files: hashes, extraFiles } = await hashRestoredFiles(
+        fake.store("media"),
+        [...uploadSums(plain.sums).keys()],
+      );
+      return compareRehearsal({
+        archive: plain,
+        rows: await countRestoredRows(query, tables),
+        files: hashes,
+        extraFiles,
+        restore: await readRestoreRun(query, name),
+        allowGrowth,
+        rehearsalStartedAt: null,
+        now: new Date(),
+      });
+    };
+
+    // 1. The restored site: everything matches, only the restore's own tables grew.
+    const good = await report();
+    expect(good.problems).toEqual([]);
+    expect(good.ok).toBe(true);
+    expect(good.restore).toMatchObject({
+      status: "completed",
+      signed: true,
+      verificationOk: true,
+    });
+    expect(good.tableSummary.failed).toBe(0);
+    expect(good.tableSummary.total).toBeGreaterThan(20);
+    expect(
+      good.tables
+        .filter((t) => t.status !== "match")
+        .every((t) => t.status === "grew-expected"),
+    ).toBe(true);
+    expect(good.files).toMatchObject({
+      expected: Object.keys(files).length,
+      matched: Object.keys(files).length,
+      missing: [],
+      different: [],
+    });
+    expect(good.rto.restoreJobSeconds).not.toBeNull();
+    expect(good.rpo.archiveAgeAtRestoreSeconds).not.toBeNull();
+    expect(renderRehearsalMarkdown(good)).toContain("PASSED");
+    expect(good.archive.entriesChecked).toBe(plain.sums.size);
+
+    // 2. A missing upload, a changed upload and a lost row are each named.
+    const [gone, changed] = Object.keys(files);
+    const media = fake.bucket("media");
+    media.delete(gone!);
+    const o = media.get(changed!)!;
+    media.set(changed!, { ...o, body: Buffer.concat([o.body, Buffer.from("x")]) });
+    await db.execute(sql`delete from comment where parent_id is not null`);
+    const bad = await report();
+    expect(bad.ok).toBe(false);
+    expect(bad.files.missing).toEqual([gone]);
+    expect(bad.files.different).toEqual([changed]);
+    expect(bad.tables.find((t) => t.name === "comment")).toMatchObject({
+      expected: 2,
+      restored: 1,
+      status: "fewer",
+    });
+    expect(renderRehearsalMarkdown(bad)).toContain("FAILED");
+
+    // 3. A row the rehearsal site added itself fails unless the owner declares it, with a reason.
+    await db.execute(
+      sql`insert into category (slug, label, intro) values ('rehearsal', 'Rehearsal', 'Added after the restore')`,
+    );
+    expect(
+      (await report()).tables.find((t) => t.name === "category")!.status,
+    ).toBe("more");
+    const declared = await report([
+      { table: "category", reason: "added by hand after the restore" },
+    ]);
+    expect(declared.tables.find((t) => t.name === "category")).toMatchObject({
+      status: "grew-declared",
+      note: "added by hand after the restore",
+    });
+  });
 });
+
+/** The plain copy the download route gives: every entry decrypted with the server key, same names, no encryption. */
+async function plainCopy(body: Buffer): Promise<Uint8Array> {
+  const { serverBackupPassword } = await import("@/lib/backups");
+  const reader = new ZipReader(new Uint8ArrayReader(new Uint8Array(body)));
+  const out = new Uint8ArrayWriter();
+  const writer = new ZipWriter(out);
+  for (const e of (await reader.getEntries()) as FileEntry[]) {
+    if (e.directory) continue;
+    const data = await e.getData(new Uint8ArrayWriter(), {
+      password: e.encrypted ? serverBackupPassword() : undefined,
+    });
+    await writer.add(e.filename, new Uint8ArrayReader(data));
+  }
+  await reader.close();
+  await writer.close();
+  return out.getData();
+}

@@ -298,7 +298,9 @@ touching production.
 away everything but the archive (a new database with migrations only, a bucket that holds only the archive and its
 sidecar), restores through the same job the admin page uses, and checks that every table has the row count the
 manifest recorded and that every restored file's SHA-256, read back from the bucket, matches its line in
-`checksums/SHA256SUMS`.
+`checksums/SHA256SUMS`. A second test runs the rehearsal report below (`src/lib/backup/rehearsal-report.ts`) on that
+restore: it passes, then names a deleted file, a changed file and a lost row; `tests/backup-rehearsal-report.test.ts`
+covers each rule of the comparison, a wrong key included.
 
 **On the real archive (owner, in an isolated environment).** The archive is encrypted and signed with a key derived
 from `SETTINGS_ENCRYPTION_KEY`, which only the cluster holds, so this runs in the cluster, in its own namespace
@@ -312,6 +314,7 @@ production, send email or call an outside service. Run from a workstation with `
    ```sh
    NS=restore-rehearsal
    ARCHIVE=jithendar-com-backup-2026-12-16-054642-full.zip   # the archive to rehearse
+   STARTED=$(date -u +%FT%TZ)                                # the start of the recovery time (RTO), for step 5
    kubectl create namespace $NS
    kubectl label namespace $NS istio-injection=disabled
    PGPW=$(openssl rand -hex 24); MINIOPW=$(openssl rand -hex 24)
@@ -456,8 +459,42 @@ production, send email or call an outside service. Run from a workstation with `
    Restore…, tick database and files, type RESTORE. When it finishes, its Details page must show Verified, signature
    valid, and no error.
 
-5. Check row counts against the manifest. Download a plain copy of the archive from the rehearsal site (Admin →
-   Backups → the archive → Download), then:
+5. Compare what came back with the archive (KAN-185, D-384). Download the plain copy of the archive from the
+   rehearsal site (Admin → Backups → the archive → Download, saved as `plain-copy.zip`), then run the report from a
+   checkout of moks-cms (`npm ci` once). It reads only: the database in one read-only transaction, the bucket by
+   listing and reading, and refuses an R2 or S3 endpoint, so it can never read production's bucket by mistake.
+
+   ```sh
+   kubectl -n $NS port-forward pod/postgres 5432:5432 &
+   REHEARSAL_S3_ACCESS_KEY_ID=rehearsal REHEARSAL_S3_SECRET_ACCESS_KEY="$MINIOPW" \
+   npx tsx scripts/restore-rehearsal-report.ts \
+     --archive plain-copy.zip \
+     --database-url "postgres://rehearsal:$PGPW@localhost:5432/rehearsal" \
+     --s3-endpoint http://localhost:9000 --bucket jithendar \
+     --started-at "$STARTED" --out rehearsal-report
+   ```
+
+   It checks every entry of the plain copy against `checksums/SHA256SUMS` (a damaged download is reported, not
+   compared), every table's row count against `manifest.json`, every restored file's SHA-256 against its
+   `uploads/` line, and the restore job's own record in `backup_run` (completed, signed, verified). It writes
+   `rehearsal-report/report.json` and `report.md` and exits 0 when everything matches, 1 when it found a problem,
+   2 when it could not run.
+   - Only `audit_log`, `backup_run` and `job` may have more rows (the restore writes to them), and `user` one more
+     (the setup admin, when its email matched no archived admin). Fewer rows than the archive always fail.
+   - A table the rehearsal site wrote to by itself while it ran fails until you say why:
+     `--allow-growth <table>="<reason>"` (repeatable); the reason goes into the report.
+   - A table the restore reported it does not restore (this version has no such table) is listed, not failed.
+   - Files in the bucket that the archive does not list (written by the rehearsal site) are noted, not failed.
+   - A restore refused because the rehearsal holds a different `SETTINGS_ENCRYPTION_KEY` (or one that ran as
+     unsigned) fails with that reason: copy production's key again (step 1) and restore again.
+   - RTO is the restore job's duration and, with `--started-at`, the time from step 1; RPO is how old the archive's
+     database snapshot was when the restore started.
+
+6. Record the evidence. Attach `rehearsal-report/report.md` and `report.json` to KAN-185, and copy the summary lines
+   (archive, tables, files, RTO, RPO) into `docs/engineering/production-readiness-report.md`, section 8. The report
+   holds counts, checksums and bucket keys, no rows.
+
+   Without Node on the workstation, the same checks by hand:
 
    ```sh
    mkdir check && cd check && unzip -q ../plain-copy.zip && cd */
@@ -468,32 +505,22 @@ production, send email or call an outside service. Run from a workstation with `
          printf '%s %s\n' "$t" "$(kubectl -n $NS exec postgres -- psql -U rehearsal -d rehearsal -Atc "select count(*) from \"$t\"")"
        done | sort > ../../restored.txt
    cd ../.. && join expected.txt restored.txt | awk '$2 != $3 { print "DIFFERENT:", $0 }'
-   ```
-
-   No output means every table matches. Only `audit_log`, `backup_run` and `job` may be higher (the restore writes
-   to them), and `user` by one if the setup admin's email differs from every archived admin.
-
-6. Check the restored files against the archive's checksums.
-
-   ```sh
    mkdir -p check/restored/uploads
    mc mirror --quiet --exclude "jithendar/backups/*" rehearsal/jithendar check/restored/uploads
-   cd check/restored
-   grep '  uploads/' ../*/checksums/SHA256SUMS | sha256sum -c --quiet && echo "all files match"
-   cd ../..
+   cd check/restored && grep '  uploads/' ../*/checksums/SHA256SUMS | sha256sum -c --quiet && echo "all files match"; cd ../..
    ```
-
-   `sha256sum -c` prints each file that is missing or different; "all files match" means none. Record the archive
-   name, the row-count result and the file count in `docs/engineering/production-readiness-report.md`, section 8.
 
 7. Clean up. Everything in the namespace is on throwaway volumes.
 
    ```sh
-   kill %1 %2                       # the two port-forwards
+   kill %1 %2 %3                    # the three port-forwards
    kubectl delete namespace restore-rehearsal
    mc alias remove rehearsal
    rm -rf check expected.txt restored.txt plain-copy.zip $ARCHIVE $ARCHIVE.json   # the plain copy holds personal data
    ```
+
+   Rollback of the whole rehearsal is this step: nothing outside the namespace was changed. Keep
+   `rehearsal-report/` (no personal data) until the evidence is attached.
 
 ## Alerts
 
