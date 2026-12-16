@@ -22,7 +22,7 @@ Blocked.
 builds images, publishes and rolls out to the k3s cluster (jobs `publish` and `rollout`). Production checks: the
 read-only MCP tools (`list_flow_runs`, `get_flow_run`, `get_llm_usage`, `get_settings`).
 
-Last updated: 2026-12-16 03:25 UTC.
+Last updated: 2026-12-16 03:40 UTC.
 
 ## Summary
 
@@ -613,12 +613,13 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 - **Completed requirements:** Backup, restore and schedule alerts by email and as metrics; two rules that pointed at
   nothing removed; 29 rules regenerated and checked with promtool (#615, D-357). Validation counter exported, topics
   gauge complete, every crew agent labelled, hyphenated MCP settings groups accepted (#621). End-to-end review and
-  the final report: [production-readiness-report.md](production-readiness-report.md).
+  the final report: [production-readiness-report.md](production-readiness-report.md) (#626). Settings saves under a
+  lock (G-CFG-8); editorial audit severities and transactional calendar audits (G-EV-4, partly).
 - **Outstanding requirements:** Prometheus rules applied in the cluster and Alertmanager (G-OBS-1, owner's call);
-  audit severities and transactions (G-EV-4); configuration drift (rows 32 to 34, report only); Playwright and the
+  settings, pause and resume audits in the same transaction (G-EV-4, rest); configuration drift (rows 32 to 34, report only); Playwright and the
   recovery rehearsal (blocked, see the report); recheck of the four High findings once fixed.
-- **Related PR numbers:** #615, #621
-- **Commit SHA:** 3232ebd3 (#615), 817b115b (#621)
+- **Related PR numbers:** #615, #621, #626, and the settings lock and audit severity PR
+- **Commit SHA:** 3232ebd3 (#615), 817b115b (#621), 97ec3d4e (#626)
 - **Tests executed:** CI on #621: web 3,317 passed, 1 skipped; seo-agent 1,985 passed, 4 skipped; ruff, mypy,
   pip-audit, lint, typecheck, images built. New tests: backup health 9, dispatcher alert 7, editorial metrics 2,
   metric labels and MCP 41. promtool 3.5.0: 29 rules SUCCESS.

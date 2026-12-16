@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, schema } from "@/db";
 import { DEFAULT_EDITORIAL_SETTINGS, editorialSettingsSchema, type EditorialSettings } from "./policy";
@@ -57,12 +57,24 @@ export class EditorialSettingsError extends Error {
   }
 }
 
-async function write(value: EditorialSettings, actorId: string | null) {
+/**
+ * Read, change and write the document under one lock (G-CFG-8): two saves at the same moment (a settings save and
+ * the calendar's Pause button) used to read the same document and the later write dropped the other's change. The
+ * advisory lock serialises them even while the row does not exist yet.
+ */
+async function update(change: (before: EditorialSettings) => EditorialSettings, actorId: string | null) {
   const db = await getDb();
-  await db
-    .insert(schema.setting)
-    .values({ key: EDITORIAL_SETTINGS_KEY, value, updatedBy: actorId })
-    .onConflictDoUpdate({ target: schema.setting.key, set: { value, updatedBy: actorId, updatedAt: new Date() } });
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`setting:${EDITORIAL_SETTINGS_KEY}`}, 0))`);
+    const [row] = await tx.select().from(schema.setting).where(eq(schema.setting.key, EDITORIAL_SETTINGS_KEY));
+    const before = merge(row?.value);
+    const after = change(before);
+    await tx
+      .insert(schema.setting)
+      .values({ key: EDITORIAL_SETTINGS_KEY, value: after, updatedBy: actorId })
+      .onConflictDoUpdate({ target: schema.setting.key, set: { value: after, updatedBy: actorId, updatedAt: new Date() } });
+    return { before, after };
+  });
 }
 
 /** Validate and save the whole document; returns before/after for the audit entry. */
@@ -70,30 +82,29 @@ export async function saveEditorialSettings(raw: unknown, actor: { id: string | 
   const parsed = editorialSettingsInput.safeParse(raw ?? {});
   if (!parsed.success) throw new EditorialSettingsError("The settings are not valid.", parsed.error.issues.map((i) => `${i.path.join(".") || "body"}: ${i.message}`));
   const input = parsed.data;
-  const before = await getEditorialSettings();
-  const pauseChanged = input.paused !== before.paused;
-  const after: EditorialSettings = {
-    ...input,
-    requireApproval: input.requireApproval ?? before.requireApproval,
-    times: [...new Set(input.times)].sort(),
-    pausedAt: input.paused ? (pauseChanged ? now.toISOString() : before.pausedAt) : null,
-    pausedBy: input.paused ? (pauseChanged ? actor.label : before.pausedBy) : null,
-    pauseReason: input.paused ? input.pauseReason : "",
-  };
-  await write(after, actor.id);
-  return { before, after };
+  return update((before) => {
+    const pauseChanged = input.paused !== before.paused;
+    return {
+      ...input,
+      requireApproval: input.requireApproval ?? before.requireApproval,
+      times: [...new Set(input.times)].sort(),
+      pausedAt: input.paused ? (pauseChanged ? now.toISOString() : before.pausedAt) : null,
+      pausedBy: input.paused ? (pauseChanged ? actor.label : before.pausedBy) : null,
+      pauseReason: input.paused ? input.pauseReason : "",
+    };
+  }, actor.id);
 }
 
 /** The emergency pause on its own (the calendar's Pause / Resume button). */
 export async function setPaused(paused: boolean, reason: string, actor: { id: string | null; label: string }, now = new Date()) {
-  const before = await getEditorialSettings();
-  const after: EditorialSettings = {
-    ...before,
-    paused,
-    pauseReason: paused ? reason.trim().slice(0, 300) : "",
-    pausedAt: paused ? (before.paused ? before.pausedAt : now.toISOString()) : null,
-    pausedBy: paused ? (before.paused ? before.pausedBy : actor.label) : null,
-  };
-  await write(after, actor.id);
-  return { before, after };
+  return update(
+    (before) => ({
+      ...before,
+      paused,
+      pauseReason: paused ? reason.trim().slice(0, 300) : "",
+      pausedAt: paused ? (before.paused ? before.pausedAt : now.toISOString()) : null,
+      pausedBy: paused ? (before.paused ? before.pausedBy : actor.label) : null,
+    }),
+    actor.id,
+  );
 }

@@ -112,7 +112,7 @@ The coordinator has sent each High finding to its phase's thread. This review re
 | No permanently stuck recoverable workflows | Met for known cases | Soft failures end failed, queued runs without a pod end after 3 h (#578), lost backups and restores end failed (#615; production: the backup stuck since 2026-12-15 20:49 UTC was marked failed at 2026-12-16 02:49 UTC with "Interrupted… start a backup again"). Recovery itself is manual: retries are off by the owner's choice |
 | Valid evidence for technical examples | Partly met | Research evidence must be supported by retrieved text (#583, #604). Phase 10 reader pages trust stored outcomes and can state false isolation claims (High, open) |
 | Actionable reason for every critical failure | Mostly met | Error text on every refusal; PoolTimeout reason (#596); backup, schedule, spend and agent-down emails name the cause. With the quality gate off, missing mandatory evidence is not a critical blocker (Phase 11) |
-| Audit record per publication | Met for publishing | #605 adds an append-only publication record (D-354). Other audit rows are still all severity info and some are written outside their transaction (G-EV-4) |
+| Audit record per publication | Met for publishing | #605 adds an append-only publication record (D-354). Editorial audits now carry warning and notice severities, and calendar publication audits commit with their change; settings, pause and resume audits are written just after theirs (G-EV-4) |
 | No horizontal tabs | Met in the editorial area | Guard test `admin-no-new-tabs` passes. Outside the editorial area, `/admin/models/labels` has a tab-like link row (pre-existing) |
 | No secondary sidebar | Met in the editorial area | Guard tests pass. `/admin/crewai/runs/[id]` has an in-page sidebar (pre-existing, outside the editorial menu) |
 | Exactly one Calendar menu item | Met | `admin-menu.ts:110`; test "one Calendar entry with nothing under it" (#580, D-342) |
@@ -186,8 +186,8 @@ Open, by severity. Each has an owner phase; "rechecking" means a fix is in its p
 - Prometheus rules are generated (29 rules) but not applied in the cluster, and there is no Alertmanager
   (G-OBS-1). Email covers spend, agent down, backups, restores and schedules; it does not cover the other 24 rules.
 - Automatic retries are off by the owner's choice (G-RUN-1); recovery of a failed draft is a person's action.
-- Audit rows are all severity info and some are written outside the transaction (G-EV-4). #605 adds an append-only
-  publication record for publishing; other audits are unchanged.
+- Editorial audits now have severities and the calendar publication audits commit with their change (G-EV-4, partly
+  fixed). Settings, pause and resume audits are still written just after their change commits.
 - The scheduler counts missing ranking data as 0 (`topic_ranking.py:330`).
 - Old calendar read reconciles and filters in memory (G-PERF-1); two admin API trees for calendar items (G-DUP-8).
 - Discovery starts a pod every hour even when nothing is due (G-PERF-2); news ingest runs twice (G-DUP-2, G-DUP-7).
@@ -208,7 +208,7 @@ Open, by severity. Each has an owner phase; "rechecking" means a fix is in its p
   a flow with no crewconfig file (G-DEP-2), the cache-bus Redis tenant (G-DEP-3), Langfuse keys (G-DEP-4), the
   doubled per-run token cap (G-AI-7), crewconfig format 2 against format 3 (row 34), site specifics still in
   moks-cms (row 33).
-- Settings saves without a lock (G-CFG-8); triggers misattributed (G-EV-2); least privilege declared for few flows
+- Triggers misattributed (G-EV-2); least privilege declared for few flows
   (G-SEC-2); calendar sync and metrics scrape unbounded (G-PERF-5).
 - Pre-existing navigation outside the editorial area: a tab-like row at `/admin/models/labels` and an in-page sidebar
   at `/admin/crewai/runs/[id]`.
@@ -264,6 +264,6 @@ Next steps for engineering, in order:
 1. Merge the four High fixes, then recheck each against its finding (this review).
 2. Run the blocked checks in an environment that allows them: Playwright at the six widths, and one restore
    rehearsal.
-3. Close the Phase 15 code items: audit severities and transactions (G-EV-4), the settings lock (G-CFG-8), bounded
+3. Close the Phase 15 code items left: settings, pause and resume audits in their transaction (G-EV-4), bounded
    calendar sync and metrics scrape (G-PERF-5).
 4. Read one production run of each phase once the finder is on.
