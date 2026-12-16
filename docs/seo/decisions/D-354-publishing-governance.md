@@ -92,4 +92,10 @@
   (caches, search engines) runs as for any live edit, and the live check runs again. Two rollbacks at once: one wins,
   the other is refused because the post changed. Quality checks are not run again: the restored content is the one
   that passed them and was approved.
+- **Resilience tests (follow-up, tests only).** `tests/editorial-publication.test.ts` "Phase 12 resilience" holds
+  these rules under the spec's failure cases: a post is never published before its instant (stored in UTC; local
+  times, including daylight-saving gaps and repeats, resolve to one instant through `publishAtOf`); a moved time
+  keeps the approval and publishes once; an unreachable live page or a failing follow-up is retried without
+  publishing again; duplicate callbacks and a rollback sent twice take effect once; an interrupted rollback leaves
+  nothing behind, and a pending live check is taken up by the sweep.
 - **Not in this change (left open, recorded in the tracker).** Governance statuses are shown by the API only.

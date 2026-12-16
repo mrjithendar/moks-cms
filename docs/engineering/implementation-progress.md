@@ -573,9 +573,11 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 - **Governed rollback (follow-up PR, no migration):** an admin rolls a published calendar post back to a version this
   item published, with a reason and the version they saw; the restored content hash must equal the published one,
   and the approval and a `rolled_back` record commit with it. D-354.
-- **Outstanding requirements:** governance statuses are shown by the API only; separate timezone, provider-failure,
-  duplicate-callback and interruption tests beyond the existing concurrency and refusal tests.
-- **Related PR numbers:** #605 (merged), #630 (merged), #648 (merged, checks after publication), governed rollback (open, draft)
+- **Resilience tests (follow-up PR, tests only):** time zone boundaries (the scheduled instant to the millisecond,
+  an IST time on the previous UTC day, daylight-saving gaps and repeats), changed schedules, unreachable live pages
+  and failing follow-ups, duplicate callbacks and rollbacks, and interruptions inside a rollback or a live check.
+- **Outstanding requirements:** governance statuses are shown by the API only.
+- **Related PR numbers:** #605 (merged), #630 (merged), #648 (merged, checks after publication), #654 (governed rollback), resilience tests (open, draft)
 - **Commit SHA:** #605 b2e09699; #630 f2886342 (squash of head 171f66b7); #648 98166cb5 (squash of head c949c87a)
 - **Tests executed:** #605: full local run 274 files, 3242 passed, 1 skipped; typecheck clean; lint 0 errors;
   `npm run build` passes. #630: full local run 3373 passed, 1 skipped, typecheck, lint, build. #648: editorial
