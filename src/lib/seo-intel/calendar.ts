@@ -393,6 +393,8 @@ export type CreateItemMeta = {
   actor?: string;
   /** The ranked topic it was made from (D-151): recorded as a "topic_selected" step before "calendar_created". */
   selected?: { candidateId: string; score: number | null; method: string | null; explanation: string | null };
+  /** The item's owner (a user id; the caller checks it is an admin or an author). Their account writes its draft. */
+  ownerId?: string | null;
 };
 
 /** Atomic insert with optional fingerprint (returns null on fingerprint conflict). */
@@ -401,9 +403,9 @@ export async function createItemWithMeta(input: z.output<typeof createSchema>, m
   const brief = { notes: input.notes ?? "", ...(input.primaryKeyword ? { primaryKeyword: input.primaryKeyword } : {}), ...(meta.brief ?? {}), source: meta.source ?? "manual" };
   const rows = rowsOf<{ id: string }>(
     await db.execute(sql`
-      insert into seo_editorial_calendar (fingerprint, title, status, kind, category, cluster, priority_score, priority_band, target_date, target_time, brief, evidence)
+      insert into seo_editorial_calendar (fingerprint, title, status, kind, category, cluster, priority_score, priority_band, target_date, target_time, brief, evidence, owner_id)
       values (${meta.fingerprint ?? null}, ${input.title}, 'approved', ${meta.kind ?? "editorial_idea"}, ${input.category ?? null}, ${meta.cluster ?? null}, ${meta.priorityScore ?? 0}, ${meta.priorityBand ?? "low"},
-        ${input.targetDate ?? null}, ${input.targetDate ? (input.targetTime ?? null) : null}::time, ${JSON.stringify(brief)}::jsonb, ${JSON.stringify(meta.evidence ?? [])}::jsonb)
+        ${input.targetDate ?? null}, ${input.targetDate ? (input.targetTime ?? null) : null}::time, ${JSON.stringify(brief)}::jsonb, ${JSON.stringify(meta.evidence ?? [])}::jsonb, ${meta.ownerId ?? null})
       on conflict (fingerprint) do nothing returning id`),
   );
   const id = rows[0]?.id ?? null;
