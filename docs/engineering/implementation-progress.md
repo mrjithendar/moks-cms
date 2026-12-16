@@ -436,29 +436,43 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   provenance, AI label, cost, attempts and duration recorded per draft image; review images carry width and height.
   Already in place before this phase and not counted here: LiteLLM image jobs, the Visual crew, the draft image plan
   and placement, draw.io diagrams (D-209), infographics, alt text from the image, the AI label, media storage and
-  format optimization, and Lab captures.
+  format optimization, and Lab captures. Follow-ups to the Phase 15 review's guard finding: #632 refuses plain
+  requests (a terminal, prompt or monitor within 60 characters of commands, logs or metrics) and no longer lets a
+  style word such as "stylized" exempt them; #641 lets only server-built prompts skip the guard (server flag
+  `JobDeps.sitePrompt`, never matched from the text) and refuses other wordings (screengrab, print screen,
+  written-out commands, a chart of a measure) and the same requests in ten more languages.
 - **Outstanding requirements:** The image planner does not yet use the writer's image requirements from Phase 08;
   Mermaid only for draw.io diagrams and architecture specs (no Mermaid for other infographic layouts); the
-  duplicate check reads the newest 5000 draft images and skips SVG; the fake-evidence guard reads English prompts;
+  duplicate check reads the newest 5000 draft images and skips SVG; the fake-evidence guard uses fixed word lists in
+  English and ten more languages, so other phrasings or languages can still get through;
   layout-shift protection is added on the review page only (published pages unchanged); no live generation run since
   the merge.
-- **Related PR numbers:** #586
-- **Commit SHA:** 08cbbeaaf8d07b0e11761aead9b5be77721187b9 (squash merge of e9b08e52)
+- **Related PR numbers:** #586, #632, #641
+- **Commit SHA:** 08cbbeaaf8d07b0e11761aead9b5be77721187b9 (#586, squash of e9b08e52); 344425df (#632, head 099ea909);
+  da3e45c8 (#641, head 30847bcb)
 - **Tests executed:** Web typecheck, eslint on the changed folders, `scripts/check-doc-ids.mjs`, build; vitest full
   suite 3178 passed / 1 skipped / 0 failed (after rebasing on Phase 03), and 144 passed in the seven affected files
   after the final rebase. New: `tests/content-aware-visuals.test.ts` (12) and a D-348 block in
   `tests/editorial-research-drafting.test.ts` (10: regenerate, concurrent regenerate, superseded job, provider
   failure then retry, a person's cover kept, reviewer hold, duplicate across articles, cost and duration, approved
-  draft refused, fake-evidence prompt refused). No migration.
-- **CI status:** Every required job passed on the PR head e9b08e52 (test shards 1 to 4, check, seo-agent, hygiene, image website amd64 and arm64); the merged-change run 49644106515 passed scope, release website, publish and rollout.
-- **Deployment status:** Released: the moks-cms workflow run 49644106515 on the merge built and published the website image (publish passed 20:54 UTC) and the rollout job passed at 20:58 UTC on the k3s cluster.
-- **Production verification:** None. No image was generated after the merge, so no run record shows the new
-  behaviour yet.
+  draft refused, fake-evidence prompt refused). No migration. #632: three new guard tests (fail on the old guard), full
+  suite 3354 passed / 1 skipped / 0 failed. #641: four new guard tests (two fail on the #632 guard), `createJob`
+  refuses a typed template-like prompt, full suite 3374 passed / 1 skipped / 0 failed; after the merge the three
+  changed test files pass on master da3e45c8.
+- **CI status:** #586: every required job passed on head e9b08e52. #632: every job passed on head 099ea909. #641: on
+  head 30847bcb, test shards 2 and 4 failed on two master tests left by #639 (`editorial-git-import`,
+  `seo-v2-drafts`), red on master too and outside this PR's files; every other job passed. Another session merged
+  #641 at 03:59 UTC before those were fixed; master was fixed by #643 and #644.
+- **Deployment status:** #586 released by run 49644106515 (publish 20:54, rollout 20:58 UTC, 2026-12-15). #632 and
+  #641's own release runs were cancelled because newer master commits replace them (D-362); #632 went out with run
+  49710325564 and #641 with run 49714564699 (release commit 666e96f1, publish 04:07, rollout passed 04:11 UTC,
+  2026-12-16).
+- **Production verification:** None. No image was generated after the merges, so no run record shows the new
+  behaviour yet; the owner chose to wait for the next scheduled draft (2026-12-16) rather than spend budget.
 - **Remaining risks:** Sections that are short now get no illustration (by design), so some drafts carry fewer
   images than before; the duplicate check could hold a draft whose diagram legitimately matches one in another
   article.
-- **Owner decisions required:** Whether to spend a few cents of LiteLLM budget on one Regenerate in production to
-  verify it, or wait for the next scheduled draft.
+- **Owner decisions required:** None now. The owner chose to wait for the next scheduled draft for the live check.
 
 ## Phase 10: Engineering Lab verification
 
