@@ -22,7 +22,7 @@ Blocked.
 builds images, publishes and rolls out to the k3s cluster (jobs `publish` and `rollout`). Production checks: the
 read-only MCP tools (`list_flow_runs`, `get_flow_run`, `get_llm_usage`, `get_settings`).
 
-Last updated: 2026-12-16 02:20 UTC.
+Last updated: 2026-12-16 02:22 UTC.
 
 ## Summary
 
@@ -305,22 +305,29 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   beside recall@K, MRR and latency; draft technical fixture. #583 (merged 2026-12-16 01:12 UTC, 159b8e35): deterministic claim support check against
   the text the researcher retrieved (a URL alone stays unverified), source tiers, versions, staleness and version
   mismatches, structured brief details with evidence records (migration 0100), supported-only gap facts, draft
-  sources kept through a revision, unpublished moks-rag passages never evidence (D-347). #604 (open, D-352): Lab
+  sources kept through a revision, unpublished moks-rag passages never evidence (D-347). #604 (merged 2026-12-16 01:47
+  UTC, 1c2bed61, D-352): Lab
   research cost and tokens in the run's cost and token cap, the research model URL must be on the LiteLLM host, and
   image review, alt text and visual audit calls stop at the run's token cap (Phase 01 row 18).
-- **Outstanding requirements:** Merge and release #604. Showing the evidence records in the admin. A real MOKS-RAG
+- **Outstanding requirements:** Release #604 (merged, not yet live; see Deployment status). Showing the evidence records in the admin. A real MOKS-RAG
   evaluation run with the technical fixture against the live collection (no metric has been measured yet).
 - **Related PR numbers:** #583, #597 (tracker), #604; moks-rag #49
-- **Commit SHA:** moks-rag 9e8749f5; moks-cms 159b8e35
+- **Commit SHA:** moks-rag 9e8749f5; moks-cms 159b8e35 (#583), 1c2bed61 (#604)
 - **Tests executed:** #583: seo-agent ruff, mypy (185 files), pytest 1884 passed and 25 skipped; web lint,
-  typecheck, Vitest 3207 passed, build; migration 0100 apply and rollback test. moks-rag #49: ruff check and format, pytest (rag-api CI job).
+  typecheck, Vitest 3207 passed, build; migration 0100 apply and rollback test. #604: seo-agent ruff, mypy (185
+  files), pytest 1937 passed and 28 skipped after rebasing on master; new tests fail without the fix. moks-rag #49: ruff check and format, pytest (rag-api CI job).
 - **CI status:** moks-rag #49: Lint and Test rag-api and both image builds passed. #583: test (4 shards), seo-agent, check,
   hygiene, pr-changes and all six image builds passed on the final head 805852ed. Two tests that failed on master
   were fixed in #583 (a same-millisecond queue order in `tests/queue-flows.test.ts`; the X counts window now follows
-  the caller's clock, as master's own fix also does).
+  the caller's clock, as master's own fix also does). #604: check, hygiene, pr-changes, seo-agent, test (4 shards) and
+  the crews and lab image builds passed on 2af82b41.
 - **Deployment status:** moks-rag #49: main release workflow (image and kustomize tag); evaluation code only, the
   query path is unchanged. #583: released on merge (website, crews and lab images published 01:18 UTC; `rollout` finished 01:24 UTC).
-  Migration 0100 adds one column with a default, so older pods keep working.
+  Migration 0100 adds one column with a default, so older pods keep working. #604: its release run (49695777826)
+  pushed the crews and lab images, but both `release website` jobs were cancelled while queued behind other merges'
+  releases, so `publish` and `rollout` were skipped. Production runs build 8a95ac70 (#598) at 02:01 UTC, so #602, #603
+  and #604 are not live yet; the next merged PR's release (built from the merge commit) or a manual release
+  (`workflow_dispatch`, images `changed`) carries them.
 - **Production verification:** None yet: the rollout job passed, but no research run has been checked since. The
   next research runs should show support statuses in their stored briefs.
 - **Remaining risks:** Briefs that leaned on URL-only citations now fail the source minimum more often, so those
