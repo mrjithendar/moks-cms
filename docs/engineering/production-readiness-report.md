@@ -10,9 +10,9 @@ highest-risk defects found by the Phase 01 audit are fixed and tested (unapprove
 be published, a lost or repeated callback cannot publish twice, stuck runs now end and notify). It is not ready
 for the claim the specification asks for, for four reasons, each detailed below:
 
-1. Of the four High findings from this review, two fixes have merged and two are in review (status at 03:30 UTC,
+1. Of the four High findings from this review, three fixes have merged and one is in review (status at 03:30 UTC,
    section 6a): the fake-screenshot guard (Phase 09, #632 merged, partly closed); a reader page that can show cluster
-   details (Phase 10, #629 merged); reports that can mix markets (Phase 14, #631); maintenance corrections publishing
+   details (Phase 10, #629 merged); reports that can mix markets (Phase 14, #631 merged, D-364); maintenance corrections publishing
    outside the new governance (Phase 12 and 13, #630). The P0 from the audit (G-SEC-1, a
    `posts:draft` key scheduling a Git item without approval) is fixed on master by #605.
 2. The checks that need a real browser (Playwright, the 375 to 1920 px layout checks, screenshots) and the
@@ -94,11 +94,11 @@ production run this review could not do.
 | 07 Evidence research | Mostly met | Retrieved text must support a claim (no model decides); source priority, versions and stale sources; generated content never trusted as evidence; Lab and vision calls under the run cap (#583, #597, #604, moks-rag #49) | Evidence records now show in the Calendar row (#620, D-361); retrieval evaluation measures citation support (#628). No production research run since #604. `attribute()` still accepts `verified` from a caller that sends no support field |
 | 08 Content writing | Mostly met | Section rewrites, author notes, writing standards (#584). 57 tests pass for 08 and 09 | Human-reviewed scoring of AI drafts needs live drafts. The image planner ignores the writer's image requirements. A `#` comment inside a code fence counts as a heading, so that section fails twice and the draft ends generation_failed (no data loss) |
 | 09 Visual generation | Partly met | Content-aware visuals, provenance, duplicate checks (#586) | #632 merged: plain requests and "stylized" are now refused. Still open: a person's prompt that starts like the site's cover template skips the guard (`jobs.ts:160`); other wordings ("a tablet showing kubectl get pods", non-English text) pass; "a laptop screen showing search results" is now refused too. Diagram duplicates compared by bytes only; SVG skipped |
-| 10 Lab verification | Partly met | Verification records, reverify, flagship test in CI (#595, #602, #607) | #629 merged: k3s-ro output withheld, the environment line chosen per mode, records checked before a pass. Before it, the reader page "How we tested this" could show node names, pod names, public IPs and internal hosts from k3s-ro blocks, and always said the test ran on disposable systems. Still open: the record checksum is unkeyed and the collector self-declared, so a forged record can pass |
+| 10 Lab verification | Partly met | Verification records, reverify, flagship test in CI (#595, #602, #607) | #629 merged: k3s-ro output withheld, the environment line chosen per mode, records checked before a pass; #638 (D-349 addendum) shows a pass only with the lab manager's HMAC signature for that command and mode. Before them, the reader page "How we tested this" could show node names, pod names, public IPs and internal hosts from k3s-ro blocks, and always said the test ran on disposable systems. After #638, records stored before it read "Needs a person to check" until the next lab run; the signature covers the command and exit code, not the output |
 | 11 Quality and accuracy | Partly met | Claim checks, blockers on both approval paths and automation (#598) | With the quality gate off, missing mandatory evidence is not a critical blocker (`checks.ts:864`). Baseline is thin: 133 of 136 rows share one commit and all 881 claims are needs_review |
 | 12 Publishing governance | Mostly met | #605 merged: Git publish rights, text-bound publish requests, append-only publication record (D-354). G-SEC-1 test passes on master and failed on the code before it; 29 tests pass with #613's | Backlog row 25, governed rollback, and the sitemap, internal-link and promotion checks are not done. #613's corrections may publish through the draft approval path outside D-354 (rechecking). The audit trigger lets an update that mentions "erased user" rewrite detail |
 | 13 Self-maintaining content | Partly met | #613 merged (D-356): dependency inventory, statuses, pass, fail, correct, pass test (25 tests pass) | Backlog rows 26 and 27 not done. A correction under test can starve the live article's weekly verification |
-| 14 SEO intelligence | Mostly met | Markets storage, mobile ranks, decay, refresh, SERP features with actions (#601, #614, #618). 75 tests pass | **High:** readers can still mix markets: `keyword-metrics-sql.ts:22` falls back to another market, and `strategy.ts:152` and `research-briefs.ts:470` read ranks without location or language. Topic cluster coverage (#622) and per-article AI citations (#627, D-360) merged. Market fix in review (#631). Competitor gaps and competitor backlinks not built |
+| 14 SEO intelligence | Mostly met | Markets storage, mobile ranks, decay, refresh, SERP features with actions (#601, #614, #618). 75 tests pass | #631 merged (D-364): keyword metrics no longer fall back to another market, and the rank readers in `strategy.ts` and `research-briefs.ts` filter by market. No test covers another market's rank in strategy. Topic cluster coverage (#622) and per-article AI citations (#627, D-360) merged. Competitor gaps and competitor backlinks not built |
 | 15 Production readiness | In progress | Backup, restore and schedule alerts by email, dead alert rules removed (#615, D-357); validation counter, every crew agent labelled, hyphenated MCP settings groups (#621) | See sections 5, 7 and 10 |
 
 The coordinator has sent each High finding to its phase's thread. This review rechecks each one when its fix merges.
@@ -110,8 +110,8 @@ Read-only review of each fix's diff against its finding, with the targeted tests
 | Finding | PR | State | Closes it? | Left open |
 | --- | --- | --- | --- | --- |
 | Phase 09 guard bypass | #632 | Merged 03:24 UTC | Partly | Cover-template prefix skips the guard (`jobs.ts:160`); other wordings and non-English pass; some harmless screen prompts now refused. 51 tests pass |
-| Phase 10 page leak | #629 | Merged 03:28 UTC | Yes for the leak and the isolation claim | Record checksum is an unkeyed sha256 with a self-declared collector, so a poster of records can forge a pass; Git import stores records as sent. 41 web and 44 agent tests pass |
-| Phase 14 market mixing | #631 | In review | Yes | No test for another market's rank in strategy; an unset market setting defaults to 2840. 102 tests pass |
+| Phase 10 page leak | #629, #638 | Merged 03:28 and 03:40 UTC | Yes | #638 closes the forged-pass gap with a keyed signature (from its description and tests; I did not rerun them). Git import still stores records as sent. #629: 41 web and 44 agent tests pass locally |
+| Phase 14 market mixing | #631 | Merged 03:38 UTC (D-364) | Yes | No test for another market's rank in strategy; an unset market setting defaults to 2840. 102 tests pass |
 | Phase 12 second publish path | #630 | In review | Mostly | Approval record at scheduling is best effort; the 0107 trigger lets an update swap one email in `detail` for another; its rollback deletes draft and rolled-back records (export first). 46 tests pass |
 
 ## 3. Acceptance targets
@@ -130,7 +130,7 @@ Read-only review of each fix's diff against its finding, with the targeted tests
 | Exactly one Calendar menu item | Met | `admin-menu.ts:110`; test "one Calendar entry with nothing under it" (#580, D-342) |
 | No mobile horizontal overflow | Not verified | Only static checks (`mobile-overflow.test.ts`, passes). The browser check is blocked (section 5) |
 | No mock production metrics | Met for what was checked | Gauges are read from the database; the two Prometheus rules that pointed at a metric nobody emits were removed (#615). The Phase 11 baseline is real but thin (section 6) |
-| No unresolved critical release defects | Not met | High findings still open: Phase 14 market mixing (#631) and Phase 12 second publish path (#630) in review; Phase 09 guard partly fixed (#632); Phase 10 leak fixed (#629) |
+| No unresolved critical release defects | Not met | High findings still open: Phase 12 second publish path (#630 in review); Phase 09 guard partly fixed (#632). Fixed: Phase 10 leak (#629), Phase 14 market mixing (#631) |
 
 ## 4. Tests executed and results
 
@@ -189,9 +189,9 @@ The Calendar list is paged in SQL with one query a page (test), and the old cale
 Open, by severity. Each has an owner phase; "rechecking" means a fix is in its phase's thread.
 
 **High**
-- Phase 10 reader page: cluster details and the false isolation claim fixed by #629; stored records can still be forged by anyone who can post them (unkeyed checksum).
+- Phase 10 reader page: fixed by #629 and #638 (signed passes). Older records show "Needs a person to check" until re-verified.
 - Phase 09 fake-screenshot guard: partly fixed by #632; the cover-template prefix still skips it.
-- Phase 14 readers can mix markets (fix #631 in review).
+- Phase 14 market mixing: fixed by #631 (D-364).
 - Phase 12 maintenance corrections from Phase 13 may publish outside the new governance (fix #630 in review).
 
 **Medium**
@@ -204,7 +204,8 @@ Open, by severity. Each has an owner phase; "rechecking" means a fix is in its p
 - Old calendar read reconciles and filters in memory (G-PERF-1); two admin API trees for calendar items (G-DUP-8).
 - Discovery starts a pod every hour even when nothing is due (G-PERF-2); news ingest runs twice (G-DUP-2, G-DUP-7).
 - Release pipeline: master has no branch protection, so PRs merged before their checks finished (#598, #602, #603,
-  and #621, merged by another session 48 s before its last check passed; that check then passed);
+  #621, merged by another session 48 s before its last check passed, and #633, merged 43 s before its last check
+  finished; both sets of checks then passed);
   the release gate does not wait for hygiene. Fixed since by #624 (D-362): only the newest master commit is
   released, and `:latest` never moves back to an older commit. Before it, a release waiting behind another could be
   cancelled (it happened to #615 at 02:37 UTC; the next release, #618, carried it), which is now how a newer merge
@@ -253,7 +254,7 @@ k3s cluster. There is no push trigger and no manual deploy step in this review.
 - Migrations: every migration since Phase 02 has a `src/db/rollback/NNNN_*.down.sql`, and each new one adds
   columns or tables without dropping data. Run the down file only after the code that uses it is reverted.
 - Phase 15 changes: #615 has no migration (revert the PR; the Prometheus rules file is regenerated by
-  `scripts/build-alerts.py`). #621 has no migration (revert the PR).
+  `scripts/build-alerts.py`). #621 and #633 have no migration (revert the PR); #626 is docs only.
 
 **Recommended before calling it enterprise ready** (owner's actions, I changed none):
 1. Add a ruleset on master: require check, test 1 to 4, seo-agent and hygiene, and the branch up to date.

@@ -22,7 +22,7 @@ Blocked.
 builds images, publishes and rolls out to the k3s cluster (jobs `publish` and `rollout`). Production checks: the
 read-only MCP tools (`list_flow_runs`, `get_flow_run`, `get_llm_usage`, `get_settings`).
 
-Last updated: 2026-12-16 03:40 UTC.
+Last updated: 2026-12-16 03:50 UTC.
 
 ## Summary
 
@@ -665,16 +665,17 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   settings, pause and resume audits in the same transaction (G-EV-4, rest); configuration drift (rows 32 to 34, report only); Playwright and the
   recovery rehearsal (blocked, see the report); recheck of the four High findings once fixed.
 - **Related PR numbers:** #615, #621, #626, #633
-- **Commit SHA:** 3232ebd3 (#615), 817b115b (#621), 97ec3d4e (#626)
+- **Commit SHA:** 3232ebd3 (#615), 817b115b (#621), 97ec3d4e (#626), 350d4b32 (#633)
 - **Tests executed:** CI on #621: web 3,317 passed, 1 skipped; seo-agent 1,985 passed, 4 skipped; ruff, mypy,
   pip-audit, lint, typecheck, images built. New tests: backup health 9, dispatcher alert 7, editorial metrics 2,
   metric labels and MCP 41. promtool 3.5.0: 29 rules SUCCESS.
-- **CI status:** Passed on both PRs.
+- **CI status:** Passed on #615, #621, #626 and #633 (#621 and #633 were merged by another session shortly before their last check finished; those checks then passed).
 - **Deployment status:** #615 deployed with the #618 release (rollout 2026-12-16 about 02:50 UTC; #615's own
-  release was cancelled while waiting behind another). #621 release running at the time of writing.
+  release was cancelled while waiting behind another). #621 and #633: their own release runs were cancelled by newer
+  merges, as D-362 intends; #633 goes live with the release of #638 (pending at 03:41 UTC).
 - **Production verification:** #615: the backup stuck "running" since 2026-12-15 20:49 UTC was marked failed at
   2026-12-16 02:49:09 UTC with "Interrupted… start a backup again" (`get_backup_status`).
-- **Remaining risks:** See the report: four High findings from the review; no browser checks; no recovery rehearsal;
+- **Remaining risks:** See the report: High findings left are Phase 12 (#630 in review) and Phase 09 (partly fixed); no browser checks; no recovery rehearsal;
   Prometheus rules not applied; no branch protection on master.
 - **Owner decisions required:** Start a backup before the overdue email (36 h, 2026-12-16 08:45 UTC); a ruleset on
   master and hygiene in the release gate; Prometheus rules and Alertmanager or email only.
