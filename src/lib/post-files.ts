@@ -22,6 +22,7 @@ import { createPost, PostError, updatePost } from "./posts";
  *   blank such as `[YOUR NUMBER]` or `[ASK JITHENDAR: …]`, so a blank never reaches readers);
  * - a file without `featuredImage` keeps the post's cover (D-200): a cover set in the admin is not cleared by a push;
  * - `createOnly` never changes an existing post (D-369: a draft of it with no calendar item gets a parked Git item);
+ * - a published post the file is pushed for, changed or not, is recorded as a Git article at "Published" (D-373);
  * - a file that matches its draft writes nothing (D-371: a draft with no calendar item still gets a parked Git item);
  * - a new slug is refused (409) when its address redirects to a post (the post was moved in the admin) or when a live
  *   post already has the file's title or meta description (lib/post-duplicates.ts): the existing post is the one to
@@ -133,6 +134,21 @@ async function parkFromFile(db: Db, post: PostRow, actor: Actor, reason: "create
   }
 }
 
+/**
+ * D-373: a published post made from a file in the site's repository is a Git article too. The post is never changed;
+ * its calendar item is recorded straight at "Published" (or, when it has one from another source, retagged as Git).
+ */
+async function recordPublishedFromFile(db: Db, post: PostRow, actor: Actor): Promise<Partial<PushOutcome>> {
+  if (post.deletedAt || post.status !== "published") return {};
+  try {
+    const { recordPublishedGitItem } = await import("./editorial/git-import");
+    const id = await recordPublishedGitItem(post, actor, db);
+    return id ? { calendar: calendarOf(id, "published") } : {};
+  } catch (err) {
+    return { warnings: [`Not recorded in the editorial calendar (${err instanceof Error ? err.message : String(err)}).`] };
+  }
+}
+
 export async function pushPostFile(
   auth: { actor: Actor; canPublish: boolean },
   collection: Collection,
@@ -174,14 +190,15 @@ export async function pushPostFile(
     // D-369: the file is in the repository, so a draft made from it that has no calendar item at all (pushed before
     // D-199 or made through the API) gets a parked Git item: it shows under Source = GitHub, nothing is spent, and the
     // post itself is not changed. A run of the site's content workflow in "create" mode backfills them this way.
-    if (current.deletedAt || !EDITABLE.has(current.status)) return outcome("exists", current, exists);
+    // D-373: a published post from the file is recorded as a Git article at "Published"; the post is not changed.
+    if (current.deletedAt || !EDITABLE.has(current.status)) return outcome("exists", current, { ...exists, ...(await recordPublishedFromFile(db, current, actor)) });
     return outcome("exists", current, { ...exists, ...(await parkFromFile(db, current, actor, "create_push")) });
   }
   if (current.deletedAt) return outcome("skipped", current, { reason: `${url} is in the trash; restore it in Admin → Posts → Trash first` });
   const live = !EDITABLE.has(current.status);
   if (live && !(opts.updateLive && auth.canPublish)) {
     const how = opts.updateLive ? "this key can only edit drafts (scope posts:draft)" : "edit it in Admin → Posts";
-    return outcome("skipped", current, { reason: `${url} is ${current.status}; ${how}` });
+    return outcome("skipped", current, { reason: `${url} is ${current.status}; ${how}`, ...(await recordPublishedFromFile(db, current, actor)) });
   }
   // D-200: readers never see a blank the author has not filled; the post stays as it is until the file is fixed.
   if (live) {
@@ -203,7 +220,7 @@ export async function pushPostFile(
     if (git) return outcome("unchanged", current, { calendar: calendarOf(git.id, git.state) });
     // D-371: every draft sent as a file comes from the site's repository, so one with no calendar item is parked as a
     // Git article even when the file matches it: nothing is written to the post and nothing is spent.
-    return outcome("unchanged", current, live ? {} : await parkFromFile(db, current, actor, "unchanged_push"));
+    return outcome("unchanged", current, live ? await recordPublishedFromFile(db, current, actor) : await parkFromFile(db, current, actor, "unchanged_push"));
   }
   // baseVersion: if an editor saved or published it since it was read above, the write is refused (409).
   const updated = await updatePost(actor, current.id, next, { baseVersion: current.version });

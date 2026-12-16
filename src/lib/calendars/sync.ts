@@ -15,8 +15,9 @@ import { CalendarProviderError, PROVIDER_LABELS, type CalendarEvent, type Calend
  * Two-way sync between the editorial items and the active connected calendar (D-186).
  *
  * Push: every dated item (not deleted) is one event; a new date, time or title updates it, and an item that loses its
- * date or is deleted loses its event. Pull: when someone moves an item's event in their calendar, the item takes the
- * new date; when they delete the event, the item's date is cleared. Pull never publishes: a post that was scheduled
+ * date or is deleted loses its event. A Git article recorded after it was published (D-373, `brief.git_recorded` =
+ * published_push) is the site's history, not a plan: it adds no event. Pull: when someone moves an item's event in
+ * their calendar, the item takes the new date; when they delete the event, the item's date is cleared. Pull never publishes: a post that was scheduled
  * goes back to draft with a note, and a person presses Schedule again (AGENTS.md rule 10, D-148, D-181). An event
  * that moks-cms did not write becomes an item only when the admin turned that on for the connection.
  *
@@ -52,7 +53,7 @@ async function itemRows(db: Db, itemId?: string): Promise<ItemRow[]> {
         case when p.status = 'scheduled' and p.published_at is not null then to_char(p.published_at at time zone ${zoneName()}, 'HH24:MI')
              else to_char(c.target_time, 'HH24:MI') end as time
       from seo_editorial_calendar c left join post p on p.id = c.post_id and p.deleted_at is null
-      where c.status <> 'dropped' ${scope}`),
+      where c.status <> 'dropped' and coalesce(c.brief ->> 'git_recorded', '') <> 'published_push' ${scope}`),
   );
 }
 
