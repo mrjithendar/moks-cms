@@ -8,7 +8,7 @@ import type { QualityReport } from "@/lib/editorial/quality/report";
 import { CLAIM_VERDICT_LABELS, CLAIM_VERDICTS, type ClaimVerdict, type EvaluatedClaim } from "@/lib/editorial/quality/types";
 
 /**
- * Claim-to-evidence (Phase 11, D-350): the material factual claims of the item's latest check run, each with the
+ * Claim-to-evidence (Phase 11, D-355): the material factual claims of the item's latest check run, each with the
  * evidence it was matched against, its verdict and how sure the match is. An admin accepts a claim they checked
  * (their word that it is true) or rejects one that is wrong (approval then waits for a fix). In a crew draft a section
  * with claims that block can be rewritten on its own (the existing section rewrite, with the claims as instructions).

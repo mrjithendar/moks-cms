@@ -1,4 +1,4 @@
-## Phase 11: claim-to-evidence quality checks (D-350, 2026-12-16)
+## Phase 11: claim-to-evidence quality checks (D-355, 2026-12-16)
 
 - **What changed.** Every material factual claim in an article (figures, counts, versions, dated events, production
   use, first-hand results) is matched against the evidence on record (Lab output, retrieved source excerpts, research

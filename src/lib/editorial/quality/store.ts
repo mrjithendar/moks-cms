@@ -189,7 +189,7 @@ export async function recordApproval(db: Db, runId: string, by: string, note: st
   return rows.length > 0;
 }
 
-// --- Claim-to-evidence (Phase 11, D-350; migration 0101) ------------------------------------------------------------
+// --- Claim-to-evidence (Phase 11, D-355; migration 0101) ------------------------------------------------------------
 
 /** Store a run's claims (a claim stored twice keeps the later verdict). */
 export async function writeClaims(db: Db, runId: string, postId: string, claims: EvaluatedClaim[]): Promise<void> {

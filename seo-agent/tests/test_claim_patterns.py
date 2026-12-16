@@ -1,4 +1,4 @@
-"""The claim patterns of the writing check and the web app's claim-to-evidence check agree (Phase 11, D-350).
+"""The claim patterns of the writing check and the web app's claim-to-evidence check agree (Phase 11, D-355).
 
 tests/fixtures/claim_patterns.json is read by this test and by moks-cms tests/quality-claims.test.ts: a change to a
 pattern in seo-agent/app/flows/writing.py or src/lib/editorial/quality/claims.ts fails whichever side was not changed.
