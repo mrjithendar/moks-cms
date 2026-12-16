@@ -250,6 +250,30 @@ async def test_a_flow_step_starts_a_child_run_and_waits_for_it(crews: Crews) -> 
     assert web.jobs  # the sync ran
 
 
+async def test_a_child_run_and_the_job_relay_carry_keys_from_their_run(crews: Crews) -> None:
+    """Phase 02 G-RUN-8/9: a retried attempt of the parent gets the child it started (the key names the parent run and the
+    step), and the job relay's POST /jobs/run carries an Idempotency-Key, so a retry after a read timeout runs no job twice."""
+    from app.webapp import IDEMPOTENCY_KEY
+
+    spec = flow({"kind": "flow", "flow": "gsc_sync_flow", "save_as": "sync"})
+    c, web = container(spec)
+    keys: list[str | None] = []
+    first = web.run_job
+
+    async def run_job(job_type: str, slot: str | None, trigger: str) -> dict[str, Any]:
+        keys.append(IDEMPOTENCY_KEY.get())
+        return await first(job_type, slot, trigger)
+
+    web.run_job = run_job  # type: ignore[method-assign]
+    fr = await go(c)
+    assert fr["status"] == "succeeded", fr
+    child = next(r for r in c.store.rows.values() if r["flow_name"] == "gsc_sync_flow")
+    assert child["idempotency_key"] == f"{fr['run_id']}:custom_flow:child:sync"
+    again = await c.runner.kickoff("gsc_sync_flow", {}, triggered_by="flow", idempotency_key=child["idempotency_key"])
+    assert again == {"run_id": child["run_id"], "status": "succeeded", "existing": True}
+    assert keys == [f"{child['run_id']}:gsc_sync_flow:run_job"]
+
+
 async def test_a_test_run_starts_no_other_flow(crews: Crews) -> None:
     c, _ = container(flow({"kind": "flow", "flow": "gsc_sync_flow", "save_as": "sync"}, crew_step("after")))
     fr = await go(c, dry_run=True)

@@ -122,7 +122,9 @@ def _job_flow(flow: str, job: str) -> type[SeoFlow[JobState]]:
                     f"Asking the web app to run {JOB_WORDS.get(self.JOB, self.JOB)}" + (f", scheduled for {slot}" if trigger == "schedule" and slot else ", started by hand"),
                     extra={"event": "job_requested", "job": self.JOB, "slot": slot, "trigger": trigger},
                 )
-                r = await self.retry(lambda: self.deps.web.run_job(self.JOB, slot, trigger))
+                # Phase 02 G-RUN-8: the call carries an Idempotency-Key (this run and step), so a retry after a read timeout is
+                # answered with the first call's result (or told to wait while it runs) instead of running the job twice.
+                r = await self.once("run_job", lambda: self.deps.web.run_job(self.JOB, slot, trigger))
                 relay_job_lines(self.JOB, r)
                 st = str(r.get("status") or "")
                 log.log(logging.WARNING if st == "failed" else logging.INFO, job_result(self.JOB, r), extra={"event": "job_result", "job": self.JOB, "status": st, "rows": r.get("rows")})

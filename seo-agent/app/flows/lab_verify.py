@@ -66,6 +66,7 @@ from ..execution.lab_tools import catalogue as lab_tools
 from ..execution.lab_tools import commands_in
 from ..execution.lab_vcluster import run_cluster
 from ..execution.links import draft_links
+from ..execution.verification_record import build_record
 from ..logs import log_fields
 from ..metrics import LAB_COMMANDS, LAB_FALLBACKS, LAB_TOOL_INSTALLS, LAB_VERIFIED_WITH, lab_failover_layer, lab_tool_label
 from ..narrate import count
@@ -382,6 +383,36 @@ def body_from_recordings(recordings: list[dict[str, Any]]) -> str:
     return "\n\n".join(parts) + "\n"
 
 
+def verification_records(
+    blocks: list[Any], transcript: list[dict[str, Any]], ran: dict[int, tuple[dict[str, Any], float]], classes: dict[int, str],
+    marks: dict[int, Markers], exit_ok: dict[int, bool], *, article_id: str | None, revision_id: str | None, catalogue: Any,
+) -> list[dict[str, Any]]:
+    """D-349 (Phase 10): the verification record of each marked block (execution/verification_record.py). The lab
+    manager is the collector: exit codes, output, image digest and timing come from its result, never from the article.
+    A block the lab never reached (the lab went away) is `environment_unavailable`."""
+    by_block = {t.get("block"): t for t in transcript if isinstance(t, dict)}
+    out: list[dict[str, Any]] = []
+    for blk in blocks:
+        mk = marks.get(blk.index) or getattr(blk, "markers", None) or Markers()
+        res = ran.get(blk.index, (None, 0.0))[0]
+        fell_back = {str(f).split(" → ", 1)[0] for f in (res or {}).get("fallbacks") or []}
+        versions = {n: tool.version for n in commands_in(blk.command) if n not in fell_back and (tool := catalogue.tool(n)) is not None}
+        conditions: list[str] = []
+        if res:
+            conditions += [f"lab failover: {f}" for f in res.get("failover") or [] if not str(f).startswith("another node")]
+            conditions += [f"fallback tool: {f}" for f in res.get("fallbacks") or []]
+            conditions += [f"emulator, not the real service: {e}" for e in res.get("emulators") or [] if e != "browser"]
+            if res.get("emulation"):
+                conditions.append(str(res["emulation"]))
+        out.append(build_record(
+            article_id=article_id, revision_id=revision_id, block=blk.index, lang=blk.lang, mode=blk.mode, command=blk.command,
+            transcript=by_block.get(blk.index), lab_class=classes.get(blk.index), exit_ok=exit_ok.get(blk.index, False),
+            expected="a passing syntax check" if mk.no_run else mk.wanted(), expected_output=mk.expect.text if mk.expect else None,
+            result=res, tool_versions=versions, conditions=conditions, collector="lab-manager",
+        ))
+    return out
+
+
 UNVERIFIED_CLAIM = "No command was verified in the lab"
 
 
@@ -503,6 +534,10 @@ class LabVerification:
         skipped, syntax_checked, mismatched, matched = 0, 0, 0, 0
         sandbox_steps: list[tuple[str, Markers]] = []
         outcomes: dict[int, str] = {}  # for the transcript (KAN-127) when the markers decide it
+        # D-349 (Phase 10): why a block did not pass, as one of verification_record.OUTCOMES, and its markers as run.
+        classes: dict[int, str] = {}
+        marks: dict[int, Markers] = {}
+        exit_ok: dict[int, bool] = {}
         step_emulators: dict[str, None] = {}
         large = False  # D-288: the negative control runs every step, so it gets the large size when one asked for it
         clustered = False  # D-302: and its own cluster when a step had one
@@ -541,6 +576,7 @@ class LabVerification:
                 LAB_COMMANDS.labels("skipped").inc()
                 flags.append({"claim": blk.command[:200], "reason": f'Not verified: the lab has no syntax check for {blk.lang or "plain"} blocks (lab="no_run"), so it was not run', "severity": "warning"})
                 outcomes[blk.index] = "skipped"
+                classes[blk.index] = "unsupported"
                 continue
             if mk.timeout_s and not effective_timeout(mk, limit_s):
                 flags.append({"claim": blk.command[:200], "reason": f'timeout="{mk.timeout_s}" is not below the lab\'s own limit ({limit_s} s), which applies: a block timeout can only lower it', "severity": "warning"})
@@ -550,6 +586,7 @@ class LabVerification:
                 outside += 1
                 LAB_COMMANDS.labels("cant_verify").inc()
                 flags.append({"claim": blk.command[:200], "reason": f"Can't verify in the lab: the command needs {need}, which the lab does not have", "severity": "warning"})
+                classes[blk.index] = "unsupported"
                 continue
             send = blk
             in_session = blk.mode == "sandbox" and bool(session_of(blk.command)) and not mk.no_run
@@ -565,6 +602,7 @@ class LabVerification:
                 step_emulators.update(dict.fromkeys(getattr(blk, "emulators", ()) or ()))
                 large = large or getattr(blk, "size", "") == "large"
                 clustered = clustered or has_cluster(blk)
+            marks[blk.index] = mk
             t0 = time.monotonic()
             try:
                 if blk.mode == "sandbox" and session_of(blk.command) and not mk.no_run:
@@ -575,6 +613,7 @@ class LabVerification:
                 refused += 1
                 LAB_COMMANDS.labels("refused").inc()
                 flags.append({"claim": blk.command[:200], "reason": f"Not verified: the lab will not run this command ({str(e)[:200]})", "severity": "warning"})
+                classes[blk.index] = "unsupported"
                 continue
             except Exception as e:  # the lab ran nothing (token refused, down, no answer): the other commands would fail the same way
                 unavailable = str(e)[:200] if isinstance(e, LabUnavailable) else f"{type(e).__name__}: {str(e)[:200]}"
@@ -584,6 +623,7 @@ class LabVerification:
                 unverified += 1
                 LAB_COMMANDS.labels("skipped").inc()
                 flags.append({"claim": blk.command[:200], "reason": f"Not verified: it did not run because {str(res['skipped'])[:200]}", "severity": "warning"})
+                classes[blk.index] = "skipped"
                 continue
             rc = int(res.get("exit_code", 1))
             ran[blk.index] = (res, time.monotonic() - t0)
@@ -608,6 +648,7 @@ class LabVerification:
                 or res.get("emulators_off") or res.get("emulator_errors") or res.get("not_started") or res.get("timed_out")
             )
             ok = not lab_trouble and (rc == 0 if mk.no_run else mk.passes(rc))
+            exit_ok[blk.index] = ok and not mk.no_run
             if any(not f.startswith("another node") for f in res.get("failover") or []):
                 # D-233: the lab pod ran on the other CPU type or an older lab image: not what a reader runs.
                 if rc == 0:
@@ -686,20 +727,24 @@ class LabVerification:
             elif setup_failed:
                 unverified += 1
                 LAB_COMMANDS.labels("setup_failed").inc()
+                classes[blk.index] = "needs_human_verification"
                 flags.append({"claim": blk.command[:200], "reason": f'Not verified: the hidden setup (lab="setup") failed before this block ran: {stderr[:200]}', "severity": "warning"})
             elif block_timeout:
                 unverified += 1
                 LAB_COMMANDS.labels("timed_out").inc()
+                classes[blk.index] = "needs_human_verification"
                 flags.append({"claim": blk.command[:200], "reason": f'Not verified: the block did not finish within its own timeout ({effective_timeout(mk, limit_s)} s, timeout="{mk.timeout_s}")', "severity": "warning"})
             elif cwd_failed:
                 unverified += 1
                 LAB_COMMANDS.labels("read_only").inc()
+                classes[blk.index] = "needs_human_verification"
                 flags.append({"claim": blk.command[:200], "reason": f'Not verified: the lab could not make or enter cwd="{mk.cwd}"', "severity": "warning"})
             elif tools := missing_commands(rc, str(res.get("stderr") or "")):
                 # A Terraform calendar draft (2026-12-04) failed validation on "terraform: command not found": the
                 # lab image had no terraform, which says nothing about the article (D-158).
                 unverified += 1
                 LAB_COMMANDS.labels("missing_tool").inc()
+                classes[blk.index] = "environment_unavailable"
                 missing.update(dict.fromkeys(tools))
                 errors = [*(res.get("wake_errors") or []), *(res.get("install_errors") or [])]
                 why = f" (could not install: {'; '.join(map(str, errors))[:200]})" if errors else ""
@@ -715,20 +760,24 @@ class LabVerification:
                 # system": the lab could not write, which says nothing about the article (D-195).
                 unverified += 1
                 LAB_COMMANDS.labels("read_only").inc()
+                classes[blk.index] = "unsupported"
                 flags.append({"claim": blk.command[:200], "reason": "Not verified: the command writes outside the lab's writable folder (the lab's file system is read-only there)", "severity": "warning"})
             elif res.get("emulators_off") or res.get("emulator_errors"):
                 # D-231: the command needed an emulator that is switched off or did not start: nothing about the article.
                 unverified += 1
                 LAB_COMMANDS.labels("emulator_unavailable").inc()
+                classes[blk.index] = "environment_unavailable"
                 why = "; ".join([*(f"{n} is off (SEO_LAB_EMULATORS)" for n in res.get("emulators_off") or []), *map(str, res.get("emulator_errors") or [])])
                 flags.append({"claim": blk.command[:200], "reason": f"Not verified: the emulator it needs is not available ({why[:200]})", "severity": "warning"})
             elif res.get("not_started"):
                 unverified += 1
                 LAB_COMMANDS.labels("not_started").inc()
+                classes[blk.index] = "environment_unavailable"
                 flags.append({"claim": blk.command[:200], "reason": f"Not verified: the lab pod did not start in time ({str(res.get('stderr') or '')[:150]})", "severity": "warning"})
             elif res.get("timed_out"):
                 unverified += 1
                 LAB_COMMANDS.labels("timed_out").inc()
+                classes[blk.index] = "environment_unavailable"
                 flags.append({"claim": blk.command[:200], "reason": f"Not verified: the lab did not answer within {st.lab_job_timeout_s} s", "severity": "warning"})
             else:
                 failed += 1
@@ -745,6 +794,13 @@ class LabVerification:
         for t in doc["lab_transcript"]:
             if (rec_entry := recorded.get(t["block"])) is not None:
                 rec_entry["lab"]["outcome"] = t["outcome"]
+        # D-349 (Phase 10): one verification record per marked block, with the fixed outcome set.
+        doc["verification_records"] = verification_records(
+            blocks, doc["lab_transcript"], ran, classes, marks, exit_ok,
+            article_id=str(getattr(s, "article_id", "") or getattr(s, "live_post_id", "") or "") or None,
+            revision_id=str(getattr(s, "draft_id", "") or "") or None,
+            catalogue=cat,
+        )
         control = ""
         if not unavailable and hidden.get("check"):
             control = await self._negative_control(hidden, sandbox_steps, tuple(step_emulators), limit_s, lab_fn, flags, large, clustered)

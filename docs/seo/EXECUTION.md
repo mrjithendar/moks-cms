@@ -69,6 +69,12 @@ One failed run touches no other.
   (`src/lib/media-gen/jobs.ts`). Reports keep their own two-hour cap.
 - **Database connections:** each run pod uses up to 5 (pool 3, CrewAI persistence 1, the run's lock 1). Count them
   against the database role's limit before raising the limit. `SEO_AGENT_DB_POOL_MAX` changes the pool.
+  Count the children too: they hold pods outside the limit. A worked count: behind PgBouncer in session mode every client
+  connection holds one server connection, so the role's server connections must cover the web pods
+  (pods × `DATABASE_POOL_MAX`), the agent service and (root runs + their children) × 5. With no limit, a burst of runs
+  goes past that: their pods wait for a connection and fail with `PoolTimeout` (the run's error now says so and names
+  this setting) or exit before recording anything (G-RUN-11, 2026-12-14). The execution manager logs
+  `flow_pods_unlimited` once when the limit is 0.
 
 ## Workflows (D-176)
 

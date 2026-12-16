@@ -344,6 +344,9 @@ async def test_weekly_fans_out_with_at_most_two_concurrent_children(llm, web, ca
     assert getattr(recs, "recommendations_created", None) == 2 and getattr(recs, "refreshed", None) == 1
     assert peak <= 2 and all(ch["outcome"] == "draft_ready" for ch in r["outputs"]["children"])
     assert web.published == []
+    # Phase 02 G-RUN-9: each child is keyed by this run and its draft, so a retried attempt gets the same child.
+    kids = [x for x in c.store.rows.values() if x["flow_name"] == "optimize_article_flow"]
+    assert sorted(x["idempotency_key"] for x in kids) == sorted(f"{r['run_id']}:weekly_recommendations_flow:optimize:{d}" for d in drafts)
 
 
 async def test_weekly_releases_its_reserved_drafts_when_it_stops_before_fan_out(llm, web, monkeypatch: pytest.MonkeyPatch) -> None:

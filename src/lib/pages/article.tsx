@@ -10,6 +10,7 @@ import { Container } from "@/components/Container";
 import { CategoryIcon, ChevronDown, ClockIcon } from "@/components/icons";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { ContentTypeBadge, PreviewBadge, SponsoredBadge } from "@/components/ContentTypeBadge";
+import { HowWeTested } from "@/components/HowWeTested";
 import { JsonLd } from "@/components/JsonLd";
 import { mdxComponents } from "@/components/Mdx";
 import { MembersGate } from "@/components/MembersGate";
@@ -136,6 +137,9 @@ export async function ArticleView({
   const category = cats.get(fm.category);
   // News desk expiry policy (per job, optional): never deletes; shows a notice with a link to newer coverage.
   const expiry = collection === "news" && article.id && !article.preview ? await (await import("@/lib/news/corrections")).newsExpiry(article.id) : null;
+  // Phase 10 (D-349): "How we tested this", from the lab's verification records; none on a preview or a members-gated
+  // page (the section would describe code the reader cannot see), and never an error: the section is optional.
+  const tested = article.id && !article.preview && !gated ? await (await import("@/lib/editorial/verification-summary")).verificationForPost(article.id, article.body) : null;
   const crumbs = [
     { name: "Home", path: "/" },
     { name: collectionLabels[collection], path: `/${collection}` },
@@ -266,6 +270,8 @@ export async function ArticleView({
 
             {!article.preview && <ArticleEngagement collection={collection} slug={article.slug} />}
             {!article.preview && ads?.slots.articleEnd && <AdSlot client={ads.client} slot={ads.slots.articleEnd} test={ads.test} />}
+
+            {tested && <HowWeTested v={tested} />}
 
             {fm.sources.length > 0 && (
               <section aria-labelledby="sources" className="mt-12 border-t border-line pt-8">

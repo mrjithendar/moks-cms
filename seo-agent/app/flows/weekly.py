@@ -67,7 +67,9 @@ class WeeklyRecommendationsFlow(SeoFlow[WeeklyState]):
 
             async def one(it: dict[str, Any]) -> dict[str, Any]:
                 async with sem:
-                    started = await runner.kickoff("optimize_article_flow", {"article_id": it["articleId"], "draft_id": it["draftId"], "recommendation_ids": it.get("recommendationIds", []), "trigger": "weekly"}, triggered_by="flow", correlation_id=self.state.id)
+                    started = await runner.kickoff("optimize_article_flow", {"article_id": it["articleId"], "draft_id": it["draftId"], "recommendation_ids": it.get("recommendationIds", []), "trigger": "weekly"}, triggered_by="flow", correlation_id=self.state.id,
+                        # Phase 02 G-RUN-9: a retried attempt of this run gets the child it already started, not a second one.
+                        idempotency_key=self.once_key(f"optimize:{it['draftId']}"))
                     kicked_off.add(str(it["draftId"]))
                     done = started if started.get("existing") else await runner.wait(started["run_id"])
                     child_state = done.get("outputs") if isinstance(done.get("outputs"), dict) else {}

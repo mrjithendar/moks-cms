@@ -34,10 +34,10 @@ Statuses: Fixed · Partly fixed · Verified open · Open · Owner decision.
 | G-RUN-5 Long waits inside pods | Open | — | 02 (not in backlog rows) |
 | G-RUN-6 Web loops guarded per process only | Fixed | #574: publish claims carry the run id, approval, eligibility and publish run in one transaction over the locked row, concurrent publish callbacks publish once. Row 7 PR: `stuckAlertTick` and `startDueDrafts` claim one round per replica (`claimRound`) | 02 |
 | G-RUN-7 Agent outage switches to legacy path with no alert | Fixed: email after 10 minutes down and on recovery, metrics and rule `SeoAgentLegacyFallback` | #591 | 02 |
-| G-RUN-8 Job relay retries without idempotency key | Open | — | 02 |
-| G-RUN-9 No idempotency key on news dispatch, fan-out, custom children | Open | — | 02 |
+| G-RUN-8 Job relay retries without idempotency key | Fixed: `run_job` goes through `once()` and carries a key per run | #593 | 02 |
+| G-RUN-9 No idempotency key on news dispatch, fan-out, custom children | Fixed: all three pass `idempotency_key` to `kickoff` | #593 | 02 |
 | G-RUN-10 `claimPublication` does not check the claiming run | Fixed | #574: claims and publishes carry the run id; another run cannot take an active claim | 02 |
-| G-RUN-11 Database pool exhaustion on Dec 14 | Open | Not investigated yet | 02 |
+| G-RUN-11 Database pool exhaustion on Dec 14 | Investigated: a burst of hand-started runs and their children ran out of database connections (8 PoolTimeout, 3 lost); runs now say which setting to lower; setting the pod limit is the owner's call | #596 | 02 |
 
 ## AI and LiteLLM
 
@@ -94,7 +94,7 @@ Statuses: Fixed · Partly fixed · Verified open · Open · Owner decision.
 | G-CFG-1 Per-run cap clamped and not enforced on the web side | Open | Live setting still 1 per run | 06 |
 | G-CFG-2 "All valid topics" starts every item at once | Open | — | 06 |
 | G-CFG-3 Agent 240 s vs gateway 120 s timeouts | Open | — | 15 |
-| G-CFG-4 Demand never rejects | Open | — | 05 |
+| G-CFG-4 Demand never rejects | Partly fixed | #582 (D-343): explainable, configurable opportunity scoring; demand thresholds remain settings with none set live, and no demand data still passes (emerging topics are never rejected for it) | 05 |
 | G-CFG-5 Crew bounds differ | Open | — | 15 |
 | G-CFG-6 `RAG_MODE: vector` has no effect | Open | — | 15 |
 | G-CFG-7 Kong and app MCP rate limits differ | Open | — | 15 |
