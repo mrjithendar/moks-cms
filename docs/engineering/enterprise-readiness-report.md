@@ -1,8 +1,9 @@
 # Enterprise readiness report: epic KAN-158
 
-KAN-181 (requirement 27, D-402). Version 1, 2026-12-16 11:40 UTC, checked on master `28850bf` (includes KAN-172's `4f8b482`; its release run
-49783887486 was still running). The last finished release is master `979313d`, run
-[49779300547](https://github.com/mrjithendar/moks-cms/actions/runs/49779300547), rollout finished 11:10 UTC.
+KAN-181 (requirement 27, D-402). Version 2, 2026-12-16 12:50 UTC, checked on master `c6fe744` (KAN-164's quantity
+association, #716). Releases of KAN-167 part 2 (`eb5f1aa`, with master `b7b6837`, run 49798171298) and KAN-164
+(`c6fe744`, run 49798990011) were still running; the last finished rollout is KAN-176's pinned verdicts, run
+[49794664698](https://github.com/mrjithendar/moks-cms/actions/runs/49794664698), 12:31 UTC.
 
 This report sorts every acceptance criterion of the 27 tickets in epic
 [KAN-158](https://jithendardharmapuri.atlassian.net/browse/KAN-158) by how far its evidence goes, lists every
@@ -11,26 +12,27 @@ acceptance criterion. Evidence is a pull request, a merge commit, a CI run, a te
 or a read-only production reading. Nothing that could not be checked is marked as passed. Writing this report changed
 no production resource, setting, schedule, budget or content.
 
-Other threads are working on the independent review of 2026-12-16 11:08 UTC (sections 1 to 5: quantity association in
-KAN-164, PRs #700, #701 and #703, the dataset in KAN-176, end-to-end failure scenarios in KAN-167, production
-reconciliation in KAN-170). This report reads their tickets and is refreshed as their work lands.
+Sections 1 to 5 of the independent review of 2026-12-16 11:08 UTC were done in other tickets: quantity association
+(KAN-164, #716), PRs #700, #701 and #703 (all merged), the dataset (KAN-176, 150 cases), the end-to-end workflow with
+failure scenarios (KAN-167, #714) and the read-only production reconciliation (KAN-170). This report reads their
+tickets and is refreshed as their work lands.
 
 ## Verdict
 
 **Not ready.** Verdict: Not ready.
 
-The code of 23 of the 27 tickets is merged, and every merged change passed CI. All but KAN-172 (merged 11:16 UTC,
-release run 49783887486 in progress) is deployed. The platform is
-not ready to be called enterprise production ready, because:
+The code of 26 of the 27 tickets is merged (KAN-178 has not started), every merged change passed CI on its last
+commit, and no epic pull request is open. The review's three quantity cases now give the expected verdicts, and the
+regression dataset passes 150 of 150 with no expected failures. The platform is still not ready to be called
+enterprise production ready, because:
 
-1. **Open P0 defects.** Review cases 1 to 3 (a quantity matched to the wrong property or component) still give
-   *supported, high confidence, not blocking* on master `28850bf` (section 4, D1). KAN-172 (PR #700) merged at 11:16 UTC as `4f8b482`;
-   KAN-175 (PR #703) is not merged. KAN-185 (P0) has no real-archive restore yet.
-2. **Nothing new is production verified** except KAN-164's read-only baseline. Every other production check waits on
-   a production run (the topic finder is paused by the owner) or on an owner step.
-3. **Owner-only steps are open:** isolated restore of the real archive, alert delivery (token, terraform apply,
-   test email), the GitHub ruleset, the 20-draft human evaluation and the 72-hour observation (KAN-178), which needs
-   the owner's explicit OK before it starts.
+1. **Nothing new is production verified** apart from KAN-164's read-only baseline and KAN-170's read-only
+   reconciliation. Editorial automation has been paused since 2026-12-15 16:28 UTC, so the checks for KAN-172, KAN-175
+   and most other tickets wait on the next research or crew run, which is the owner's decision.
+2. **Owner-only steps are open:** isolated restore of the real archive (KAN-185, P0), alert delivery (token,
+   terraform apply, test email), the GitHub ruleset, decisions on the reconciliation findings, the 20-draft human
+   evaluation and the 72-hour observation (KAN-178), which needs the owner's explicit OK before it starts.
+3. **Two releases were still rolling out** when this version was checked (KAN-167 part 2 and KAN-164).
 
 ## 1. Final acceptance criteria
 
@@ -41,20 +43,20 @@ description.
 
 | Id | Criterion | Metric and method | Current evidence | State | What is missing |
 | --- | --- | --- | --- | --- | --- |
-| A1 | All critical factual regression cases pass | Dataset run (`npm run quality:regression -- --check`) plus the review's cases 1 to 3 | Dataset on master `28850bf`, run in this review: 117 cases, 115 pass, 2 expected fail (contradiction-08, KAN-175; writing-quality-10, KAN-171), 0 fail. Review cases 1 to 3 reproduced on `28850bf`: all three *supported, high, not blocking* | Fail | KAN-164 subject-property-value-unit association; KAN-175 (#703) and KAN-171 (#701) merged; dataset expanded with the review's cases (KAN-176) and 0 expected fail on critical cases |
-| A2 | No unresolved P0 defects | Jira P0 tickets in a Done-ready state and no open P0 finding | P0 tickets: KAN-161, 164, 169, 179, 182, 184, 185 merged and deployed; KAN-172 merged `4f8b482`, deploy in progress; KAN-175 not merged; KAN-185 owner restore open; review case 1 marked CRITICAL against KAN-164 | Fail | D1, D2, D3 in section 4; KAN-185 restore |
-| A3 | Complete CI verification | Every check green on the last commit of every merged PR; release and rollout green | Every merged ticket PR has a green head (Jira comments per ticket). Release run [49779300547](https://github.com/mrjithendar/moks-cms/actions/runs/49779300547) for master `979313d`: tests 1 to 4, check, seo-agent, publish and rollout success. Not complete: two ticket PRs open (#701, #703); master has no required checks, and several PRs were merged by the shared account before their last CI finished (all later passed: D7) | Open | #701, #703 merged green; owner imports `docs/engineering/master-ruleset.json` (O6) |
+| A1 | All critical factual regression cases pass | Dataset run (`npm run quality:regression -- --check`) plus the review's cases 1 to 3 | Dataset on master `c6fe744`, run in this review: 150 cases, 150 pass, 0 expected fail, 0 fail (contradiction-08 fixed by KAN-175, writing-quality-10 by KAN-171, review cases added as numerical-16 to 37 by KAN-164). Review cases 1 to 3 on `c6fe744`: case 1 *unsupported*, blocking (`quantity_context`); cases 2 and 3 *contradicted*, blocking (`quantity_compare`). CI green on the merged head ([#716](https://github.com/mrjithendar/moks-cms/pull/716), b99af94) | Pass | In CI and on master; the KAN-164 release (run 49798990011) was still running. A paraphrase judged as a contradiction is open (D11) |
+| A2 | No unresolved P0 defects | Jira P0 tickets in a Done-ready state and no open P0 finding | All nine P0 tickets merged: KAN-161, 164, 169, 172, 175, 179, 182, 184, 185. D1, D2 and D3 fixed on master; KAN-172 and KAN-175 deployed (11:33 and 12:21 UTC); KAN-164's fix releasing. Not closed: KAN-185's real-archive restore and the production checks of KAN-172 and KAN-175, which wait on the next research run | Open | KAN-164 release finishes; KAN-185 restore (O1); next research run read for KAN-172 and KAN-175 (O5) |
+| A3 | Complete CI verification | Every check green on the last commit of every merged PR; release and rollout green | Every merged epic PR has an all-green last commit (checked for #701, #703, #714, #716 in this review; earlier ones in their Jira comments); no epic PR is open. Rollouts green through run 49794664698 (12:31 UTC). Not complete: two releases running; master still has no required checks, so nothing stops a red merge (D7) | Open | Runs 49798171298 and 49798990011 finish green; owner imports `docs/engineering/master-ruleset.json` (O6) |
 | A4 | Responsive browser tests pass | CI job `e2e (Calendar, six widths)` | Green on the latest PR head, run [49780013599](https://github.com/mrjithendar/moks-cms/actions/runs/49780013599) (#703), and on every merged ticket head since #666 ([run 49747981900](https://github.com/mrjithendar/moks-cms/actions/runs/49747981900): 18 of 18 at 375, 390, 768, 1024, 1440, 1920 px) | Pass | Calendar only. The job runs on pull requests, not on master pushes; it is not a required check; screenshots are CI artifacts, not attached to KAN-167; no production smoke at 375 and 1440 px yet (O9) |
 | A5 | Successful isolated disaster recovery rehearsal | `npm run rehearsal:report` exit 0 on the real archive restored in namespace `restore-rehearsal` | In code: passes in CI ([KAN-185 merge a8ac433](https://github.com/mrjithendar/moks-cms/commit/a8ac4332184f9877c4c9d3e46af95817fd4e1207)). Archive `jithendar-com-backup-2026-12-16-054642-full.zip` (305 MB, R2) completed and verified 2026-12-16. Real-archive restore not run | Blocked | Owner step O1 |
 | A6 | Verified alert delivery | Owner confirms the admin test alert and the amtool test email; Prometheus lists the moks-cms groups | Code merged ([7abdeac](https://github.com/mrjithendar/moks-cms/commit/7abdeace030a70c6ba8596539772adb69fd6b73c)), cluster rules merged (k8s-deployments #136, #139). Token, terraform apply and test emails not done | Blocked | Owner step O2 |
 | A7 | Historical content reconciliation | Read-only inventory in production with every finding owned and a recommended action | Inventory code deployed (KAN-170, 4468b0a, 10:06 UTC). Read-only reconciliation in production, 11:00 to 11:14 UTC, through the MCP read tools ([tracker, KAN-170 section](enterprise-hardening-progress.md); Jira comment 10291): 112 published, 65 drafts, 127 Git files, 179 active Calendar items, nothing queued or running; owner decisions listed (9 ready Git articles unscheduled, 2 topics published twice, 6 groups of overlapping drafts, 7 items past their slot). The inventory tool itself (`get_editorial_inventory`) was not yet exposed over MCP, so it has not run in production | Open | Owner decisions on each finding (O3); D9 answered; one run of the inventory tool in production |
 | A8 | Human evaluation of 20 technical drafts | 20 AI drafts scored by a person against a written rubric, results recorded | None. No draft has been written since the hardening changes went live, and no rubric or record exists | Open | Owner OK to produce drafts (spends LiteLLM budget) and the owner's review (O10) |
 | A9 | Controlled 72-hour production observation | KAN-178 plan approved by the owner, window run in Human approval only mode, report with real numbers | KAN-178 is To Do. No plan, no window | Blocked | Owner's explicit OK (O11). Must not start from an agent |
-| B1 | Zero P0 | Same as A2 | See A2 | Fail | See A2 |
+| B1 | Zero P0 | Same as A2 | See A2 | Open | See A2 |
 | B2 | Zero unexplained discovery outcomes | Sum of decisions equals raw candidates on every discovery run | Code and tests deployed (KAN-169, ed2d846); no discovery run since: the finder is paused by the owner | Blocked | One owner-approved manual run (O4) |
 | B3 | Zero duplicate publications on retry | Duplicate-address count on published posts; replay tests | Tests pass in CI (Phase 02, D-340). Production reading in Phase 15: the 100 newest posts have no duplicate address. Not re-read since the hardening releases | Open | The KAN-170 reconciliation's duplicate kinds read in production |
 | B4 | Zero unauthorized publications | Every publish path refuses a critical blocker; publication record per publish | 21 tests ([KAN-184 #675](https://github.com/mrjithendar/moks-cms/pull/675)); no publication since the release to read | Open | Audit and approval record of the next real approval (O5) |
-| B5 | Zero accepted contradictions in the dataset | Dataset contradiction and numerical categories, 0 fail and 0 expected fail | contradiction-08 is an expected fail; review cases 1 to 3 not yet in the dataset | Fail | KAN-175, KAN-164, KAN-176 |
+| B5 | Zero accepted contradictions in the dataset | Dataset contradiction and numerical categories, 0 fail and 0 expected fail | 150 of 150 on `c6fe744`; contradiction-08 and the review's cases pass ([#716](https://github.com/mrjithendar/moks-cms/pull/716), [#703](https://github.com/mrjithendar/moks-cms/pull/703)) | Pass | The model-judged cases are not in CI (section 6) |
 | B6 | Zero fabricated Lab evidence | Lab attestation v2 failures; v1 records shown as partial | Tests deployed (KAN-182, 1400791). No lab run or Re-verify since | Open | Next Re-verify, read the post's How we tested box (O5) |
 | B7 | Traceability | Every run of a Calendar item shown with stage, cost and trace | Timeline deployed (KAN-180, eb73de2); AI cost per article deployed (KAN-159, 94ad09c) | Open | Owner opens one published item's Timeline and AI cost (O5) |
 | B8 | Isolated restore | Same as A5 | See A5 | Blocked | O1 |
@@ -69,15 +71,15 @@ description.
 
 Stages, in order: Implemented (code on a branch), CI verified (all checks green), Merged, Deployed (rollout finished),
 Production verified (acceptance checked against production with evidence). "Owner" names the owner step that the
-next stage waits on (section 5). Jira status as read at 11:15 UTC.
+next stage waits on (section 5). Jira status as read at 11:15 UTC, updated from the ticket threads' reports through 12:41 UTC.
 
 | Req | Key | P | Jira | Highest stage reached | Merge | Next stage waits on |
 | --- | --- | --- | --- | --- | --- | --- |
 | 01 | [KAN-161](https://jithendardharmapuri.atlassian.net/browse/KAN-161) | P0 | In Review | Deployed (08:19 UTC) | 695fcdc | A new crew draft whose evidence contradicts a claim (O5) |
-| 02 | [KAN-164](https://jithendardharmapuri.atlassian.net/browse/KAN-164) | P0 | In Review | Production verified for the original criteria; review defect D1 open | edd4e6d, d967718 | D1 fix in the KAN-164 thread |
+| 02 | [KAN-164](https://jithendardharmapuri.atlassian.net/browse/KAN-164) | P0 | In Review | Production verified for the original criteria; review fix (D1) merged `c6fe744`, releasing | edd4e6d, d967718, c6fe744 | Release run 49798990011; D11 |
 | 03 | [KAN-169](https://jithendardharmapuri.atlassian.net/browse/KAN-169) | P0 | In Review | Deployed (08:35) | ed2d846 | Owner-approved manual discovery run (O4) |
-| 04 | [KAN-172](https://jithendardharmapuri.atlassian.net/browse/KAN-172) | P0 | In Progress | Merged `4f8b482` (#700, CI green on 544d2cf, run 49782953777) | 4f8b482 | Release run 49783887486, then production check |
-| 05 | [KAN-175](https://jithendardharmapuri.atlassian.net/browse/KAN-175) | P0 | In Progress | CI verified on PR #703 (run 49780013599), draft | none | Rebase on 4f8b482, green CI, merge (review section 2) |
+| 04 | [KAN-172](https://jithendardharmapuri.atlassian.net/browse/KAN-172) | P0 | In Review | Deployed (run 49783887486, 11:33 UTC) | 4f8b482 | Next research run, read over MCP (O5); automation paused |
+| 05 | [KAN-175](https://jithendardharmapuri.atlassian.net/browse/KAN-175) | P0 | In Review | Deployed (run 49793458845, 12:21 UTC) | c05e5b9 | Next research run: `sourceConflicts` read over MCP (O5); automation paused |
 | 06 | [KAN-179](https://jithendardharmapuri.atlassian.net/browse/KAN-179) | P0 | In Review | Deployed | 2c0b941 | Next draft's media jobs (O5) |
 | 07 | [KAN-182](https://jithendardharmapuri.atlassian.net/browse/KAN-182) | P0 | In Review | Deployed (08:53) | 1400791 | Next lab run or Re-verify (O5) |
 | 08 | [KAN-184](https://jithendardharmapuri.atlassian.net/browse/KAN-184) | P0 | In Review | Deployed (09:51) | 88fa371 | Next real approval (O5) |
@@ -86,7 +88,7 @@ next stage waits on (section 5). Jira status as read at 11:15 UTC.
 | 11 | [KAN-163](https://jithendardharmapuri.atlassian.net/browse/KAN-163) | P1 | In Progress | Deployed (run 49779300547, 11:10) | 8fb06ba | Read decisions after the daily maintenance scan |
 | 12 | [KAN-166](https://jithendardharmapuri.atlassian.net/browse/KAN-166) | P1 | In Review | Deployed (10:26) | 124e06b | Owner OK to read the next scheduling run (O5) |
 | 13 | [KAN-168](https://jithendardharmapuri.atlassian.net/browse/KAN-168) | P1 | In Review | Deployed (09:37); site style file live (jithendar.com #118) | c88763b | Owner adds an approved experience (O5) |
-| 14 | [KAN-171](https://jithendardharmapuri.atlassian.net/browse/KAN-171) | P1 | In Progress | CI verified on PR #701, draft; conflicts with master | none | Rebase, green CI, merge (review section 2) |
+| 14 | [KAN-171](https://jithendardharmapuri.atlassian.net/browse/KAN-171) | P1 | In Review | Deployed (run 49788801510, 11:54 UTC) | e845fa5 | Owner runs `scripts/originality-baseline.ts` read only (O5) |
 | 15 | [KAN-174](https://jithendardharmapuri.atlassian.net/browse/KAN-174) | P1 | In Review | Deployed (10:41) | c4359d1 | Owner OK for a draft with images (O5) |
 | 16 | [KAN-177](https://jithendardharmapuri.atlassian.net/browse/KAN-177) | P1 | In Review | Deployed (run 49757808285) | d054a6b | Owner-approved resume (O5) |
 | 17 | [KAN-180](https://jithendardharmapuri.atlassian.net/browse/KAN-180) | P1 | In Review | Deployed (10:41) | eb73de2 | Owner opens a Timeline (O5) |
@@ -94,10 +96,10 @@ next stage waits on (section 5). Jira status as read at 11:15 UTC.
 | 19 | [KAN-159](https://jithendardharmapuri.atlassian.net/browse/KAN-159) | P1 | In Review | Deployed (09:04) | 94ad09c | Owner compares one article's AI cost (O5) |
 | 20 | [KAN-162](https://jithendardharmapuri.atlassian.net/browse/KAN-162) | P1 | In Review | Deployed (10:41) | 17424c4 | Owner OK to set Drain briefly (O7); alert rule to cluster (O8) |
 | 21 | [KAN-165](https://jithendardharmapuri.atlassian.net/browse/KAN-165) | P1 | In Review | Deployed with master d054a6b (run 49757808285) and every release since; cluster PRs merged, not applied | 7abdeac | O2, O6 |
-| 22 | [KAN-167](https://jithendardharmapuri.atlassian.net/browse/KAN-167) | P1 | In Review | Deployed (run 49753395703, 08:53) | 0284f80 | Required check (O6), production smoke (O9); review section 4 in progress |
-| 23 | [KAN-170](https://jithendardharmapuri.atlassian.net/browse/KAN-170) | P1 | In Review | Deployed (10:06) | 4468b0a | Production inventory and reconciliation (O3); review section 5 in progress |
+| 22 | [KAN-167](https://jithendardharmapuri.atlassian.net/browse/KAN-167) | P1 | In Review | Part 1 deployed (08:53); part 2 (workflow end to end, #714) merged `eb5f1aa`, releasing with master b7b6837 | 0284f80, eb5f1aa | Release run 49798171298; required check (O6), production smoke (O9) |
+| 23 | [KAN-170](https://jithendardharmapuri.atlassian.net/browse/KAN-170) | P1 | In Review | Deployed (10:06); read-only production reconciliation done (11:14) | 4468b0a | Owner decisions on its findings and one inventory-tool run (O3) |
 | 24 | [KAN-173](https://jithendardharmapuri.atlassian.net/browse/KAN-173) | P2 | In Review | Deployed (09:50) | a63893b | Owner opens Content ROI (O5) |
-| 25 | [KAN-176](https://jithendardharmapuri.atlassian.net/browse/KAN-176) | P2 | In Review | Merged; no runtime change | c9f5ba7 | Dataset expansion (review section 3) |
+| 25 | [KAN-176](https://jithendardharmapuri.atlassian.net/browse/KAN-176) | P2 | In Review | Merged; 150 cases, 0 expected fail; no runtime change | c9f5ba7, 391b442 | Model-judged runner (not built, owner-triggered) |
 | 26 | [KAN-178](https://jithendardharmapuri.atlassian.net/browse/KAN-178) | P2 | To Do | Not started | none | Owner's explicit OK (O11) |
 | 27 | [KAN-181](https://jithendardharmapuri.atlassian.net/browse/KAN-181) | P2 | In Progress | Implemented (this report) | none | Every A criterion Pass |
 
@@ -130,7 +132,7 @@ until production exercises it.
 | Job green on master | CI on pull requests | The job runs on pull requests only, by design; green on every merged head since #666 and on #703 (run 49780013599). It does not run on master pushes and is not required |
 | Screenshots at six widths attached to Jira | Not done | Screenshots are uploaded as CI artifacts; none attached to KAN-167 |
 | Production smoke at 375 and 1440 px | Owner action | O9 |
-| Review section 4 (full workflow with failure scenarios) | In progress | KAN-167 thread |
+| Review section 4 (full workflow with failure scenarios) | CI, merged `eb5f1aa`, releasing | `tests/editorial-workflow-e2e.test.ts`: one topic from Discovery to Maintenance in isolation, the eleven failure scenarios, and no automatic publication with any of seven critical checks failed (gate on and off, before and after scheduling: 28 cases). It found and fixed a scheduled post whose checks went stale. Agent flows, real models, the real Lab and the public site are not covered |
 
 ### KAN-170 (23, P1) Reconciliation
 
@@ -165,16 +167,16 @@ until production exercises it.
 | KAN-164 | Tests 3, 4, 5 extract a quantity claim, unsupported and blocking with no evidence | Production verified | Read-only baseline over the site repository: 737 quantity claims, was 0 (Jira, 15:21 IST) |
 | KAN-164 | MB vs GB, seconds vs minutes, percent vs points, GiB vs GB | CI, deployed | `quantities.json` (83 cases) in both suites |
 | KAN-164 | Claim-pattern fixture green in both languages | CI | #679 green |
-| KAN-164 | Review: quantity tied to its subject, property, component, environment, version, period and bound | Fail | Cases 1 to 3 supported on `28850bf` (D1); KAN-164 thread |
+| KAN-164 | Review: quantity tied to its subject, property, component, environment, version, period and bound | CI, merged c6fe744, releasing | Cases 1 to 3 give the expected verdicts on `c6fe744`; 30 shared association cases in TypeScript and Python; numerical-16 to 37 |
 | KAN-169 | Decisions add up to raw candidates; mismatch fails the run | CI, deployed | Production blocked: finder paused (O4) |
 | KAN-169 | Zero-result run shows a reason per source | CI, deployed | Same |
 | KAN-169 | No decision dropped beyond 20 | CI, deployed | Server-side paging |
-| KAN-172 | Low-credibility-only material claim blocked | CI verified, merged 4f8b482 | Deploy pending |
-| KAN-172 | attribute() without support cannot mark verified | CI verified, merged 4f8b482 | Deploy pending |
-| KAN-172 | Gate-off no longer hides missing mandatory evidence | CI verified, merged 4f8b482 | Deploy pending; KAN-176's audit (11:13 UTC) found no weakened assertion in #700's four dataset edits |
-| KAN-175 | Opposite polarity or different quantities across sources recorded as a conflict | CI on #703 | Not merged |
-| KAN-175 | A draft stating either side blocked until reviewed | CI on #703 | Not merged |
-| KAN-175 | Other product or major version is not support | CI on #703 | Not merged |
+| KAN-172 | Low-credibility-only material claim blocked | CI, deployed | Next research run (O5) |
+| KAN-172 | attribute() without support cannot mark verified | CI, deployed | Next research run (O5) |
+| KAN-172 | Gate-off no longer hides missing mandatory evidence | CI, deployed | KAN-176's audit found no weakened assertion in #700's four dataset edits |
+| KAN-175 | Opposite polarity or different quantities across sources recorded as a conflict | CI, deployed | Next research run (O5) |
+| KAN-175 | A draft stating either side blocked until reviewed | CI, deployed | Next research run (O5) |
+| KAN-175 | Other product or major version is not support | CI, deployed | Next research run (O5) |
 | KAN-179 | Test 6 refused with an actionable reason | CI, deployed | Rule `artefact_badge` |
 | KAN-179 | Agent visual crew refuses the same fixture | CI, deployed | `test_fake_evidence.py` |
 | KAN-179 | Legitimate diagrams pass | CI, deployed | 60-case fixture |
@@ -191,9 +193,9 @@ until production exercises it.
 | KAN-166 | Two commits at once cannot exceed the cap | CI, deployed | Lock test |
 | KAN-168 | First-person claim blocking without a matching approved experience | CI, deployed | Owner adds an experience |
 | KAN-168 | Style guide per site via config | Deployed | jithendar.com #118 merged 09:35 UTC, deploy run succeeded |
-| KAN-171 | Copied paragraph blocked | CI on #701 | Not merged, conflicts |
-| KAN-171 | Generic intro flagged | CI on #701 | writing-quality-10 still expected fail on master |
-| KAN-171 | Original Lab-backed article scores high | CI on #701 | Not merged |
+| KAN-171 | Copied paragraph blocked | CI, deployed | Read-only baseline by the owner (O5) |
+| KAN-171 | Generic intro flagged | CI, deployed | writing-quality-10 passes (a warning by design, asserted by writing-quality-14) |
+| KAN-171 | Original Lab-backed article scores high | CI, deployed | Same |
 | KAN-174 | Every writer requirement maps to an entry or a reason | CI, deployed | Production needs image budget (owner OK) |
 | KAN-174 | Reused assets do not regenerate | CI, deployed | Same |
 | KAN-177 | Resume after research makes zero new research calls | CI, deployed | `test_stage_checkpoints.py` |
@@ -207,22 +209,23 @@ until production exercises it.
 | KAN-162 | Drain starts nothing new; running runs finish | CI, deployed | Owner OK to set Drain briefly (O7) |
 | KAN-162 | Human approval only blocks auto-publish | CI, deployed | Same |
 | KAN-173 | Cost per click only when clicks > 0 | CI, deployed | Results needs admin sign-in |
-| KAN-176 | At least 100 cases, honest results, known failures linked | Merged | 117 cases; 115 pass, 2 expected fail on `28850bf` |
+| KAN-176 | At least 100 cases, honest results, known failures linked | Merged | 150 cases; 150 pass, 0 expected fail on `c6fe744` |
 
 ## 4. Remaining defects
 
 | Id | Defect | Severity | Ticket | State |
 | --- | --- | --- | --- | --- |
-| D1 | A quantity is accepted as support when the number matches but the property (memory vs storage) or the component (server vs client) differs; the review's cases 1 to 3 give *supported, high confidence, not blocking* | Critical (P0) | KAN-164 with KAN-175 | Reproduced on `979313d` and again on `28850bf` in this review; fix in progress in the KAN-164 thread |
-| D2 | Source credibility and mandatory evidence not enforced on master | P0 | KAN-172, PR #700 | Fixed on master `4f8b482` (11:16 UTC); open until deployed |
-| D3 | Conflicting research sources not detected on master; an unquantified contradiction is not extracted (contradiction-08) | P0 | KAN-175, PR #703 | PR green, draft, waits for #700 |
-| D4 | Generic filler not flagged (writing-quality-10); copied paragraphs not blocked on master | P1 | KAN-171, PR #701 | PR conflicts with master |
+| D1 | A quantity was accepted as support when the number matched but the property (memory vs storage) or the component (server vs client) differed; the review's cases 1 to 3 gave *supported, high confidence, not blocking* | Critical (P0) | KAN-164 with KAN-175 | Fixed on master `c6fe744` (#716), checked in this review; release run 49798990011 running |
+| D2 | Source credibility and mandatory evidence not enforced | P0 | KAN-172, PR #700 | Fixed and deployed (`4f8b482`, 11:33 UTC); production read waits on the next research run |
+| D3 | Conflicting research sources not detected; an unquantified contradiction was not extracted (contradiction-08) | P0 | KAN-175, PR #703 | Fixed and deployed (`c05e5b9`, 12:21 UTC); production read waits on the next research run |
+| D4 | Generic filler not flagged (writing-quality-10); copied paragraphs not blocked | P1 | KAN-171, PR #701 | Fixed and deployed (`e845fa5`, 11:54 UTC) |
 | D5 | The 30 editorial rules (with `SeoDiscoveryAccountingError`, k8s-deployments #139) are merged in the cluster repository but not applied; Prometheus does not evaluate them until `terraform apply`. The KAN-165 tracker section still says #139 is a follow-up | P1 | KAN-165 | Owner step O2 |
 | D6 | moks-cms now generates 31 editorial rules (`docs/seo/alerts-for-minikube-repo.yaml`); the cluster copy has 30 and lacks `EditorialEmergencyModeNotNormal` (KAN-162) | P2 | KAN-162 | Owner step O8 |
 | D7 | Master has no required checks; the shared account merged #687, #693, #694 and #698 (and k8s-deployments #139) before CI on their last commit finished. All passed afterwards, but nothing stops a red merge | P1 (process) | KAN-165 | Owner step O6 |
-| D8 | Tracker rows lag Jira and git: KAN-163 (row Implemented, merged 8fb06ba and deployed; tracker PR #709 open), KAN-165 (row Implemented, merged 7abdeac), KAN-167 (row CI verified, merged 0284f80 and deployed), KAN-177 (row Implemented, merged d054a6b and deployed), KAN-185 (row Implemented, merged a8ac433 and deployed), KAN-171, KAN-175 (rows To Do, PRs #701, #703 open), KAN-172 (row To Do, merged 4f8b482) | P2 (docs) | Each ticket | Each ticket owns its row; this report holds the correct state |
+| D8 | Tracker rows lagged Jira and git (KAN-163, 165, 167, 171, 172, 175, 177, 185) | P2 (docs) | Each ticket | Mostly brought up to date by the tickets' own tracker PRs (#709, #713, #717, #719); each ticket owns its row, and this report holds the state it checked |
 | D9 | The 35 Git-managed items in review show pipeline state `calendar_created` (KAN-170 reconciliation, 11:14 UTC); not yet explained | P2 (to triage) | KAN-170 | Open question for engineering; read-only, nothing changed |
-| D10 | PR #701 makes writing-quality-10 pass on an originality warning, not a block (KAN-176 audit) | P1 | KAN-171 | KAN-171 to assert the intended severity or document why a warning is right |
+| D10 | PR #701 made writing-quality-10 pass on an originality warning, not a block (KAN-176 audit) | P1 | KAN-171 | Closed: KAN-171 documents the warning as the ticket's intended outcome, writing-quality-14 asserts it, and KAN-176's audit accepts it |
+| D11 | A paraphrase carrying the same three numbers as its claim was judged to contradict it (found while building KAN-167's workflow test, reported to KAN-164). Blocks wrongly, never passes wrongly. Not reproduced in this review | P2 | KAN-164 | Open; needs the example from the KAN-167 thread and a dataset case |
 
 ## 5. Owner actions
 
@@ -320,7 +323,9 @@ MCP at fixed times. After: a report with the real numbers on KAN-178.
 
 ## 6. Production dependencies and limits
 
-- The topic finder is paused by the owner (2026-12-15); discovery and scheduling checks wait on O4.
+- The topic finder is paused by the owner (2026-12-15), and editorial automation has been paused since 2026-12-15
+  16:28 UTC. Discovery, scheduling, research and crew checks (KAN-169, 166, 172, 175, 161 and others) wait on O4 and O5.
+- `get_editorial_inventory` is now offered over the site's MCP server (seen 2026-12-16 11:29 UTC); running it is O3.
 - The live per-run cap stays 1 and automatic retries stay off (owner's choices).
 - Automatic publishing stays off; no agent may turn it on.
 - Production verification of most tickets needs a new draft, which spends LiteLLM budget (O5).
@@ -334,4 +339,7 @@ MCP at fixed times. After: a report with the real numbers on KAN-178.
 ## 7. Change log of this report
 
 - Version 1, 2026-12-16 11:40 UTC, checked on master `28850bf`; rebased on `00bd182` with KAN-170's reconciliation
-  (A7, D9) and KAN-176's audit (D10).
+  (A7, D9) and KAN-176's audit (D10). Merged as e0a6a1b (#712).
+- Version 2, 2026-12-16 12:50 UTC, checked on master `c6fe744`: KAN-171, KAN-172, KAN-175 deployed; KAN-164 (#716)
+  and KAN-167 part 2 (#714) merged and releasing. A1 and B5 now Pass; A2 and B1 Fail to Open; D1 to D4 fixed, D10
+  closed, D11 added.
