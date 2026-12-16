@@ -4,6 +4,7 @@ import { rowsOf } from "@/db/rows";
 import { auditArticle } from "../audit-article";
 import { loadArticles, type Article } from "../data";
 import { expectedCtr } from "../queries";
+import { keywordMetricsSql } from "../keyword-metrics-sql";
 import type { SeoSettings } from "../settings";
 import { daysBetween } from "../sqlutil";
 import { periodsFor } from "./freshness";
@@ -211,7 +212,7 @@ export async function windowData(db: Db, s: SeoSettings, windowDays: WindowDays,
   if (allQueries.length) {
     const arr = `{${allQueries.map((q) => `"${q.replace(/["\\]/g, "\\$&")}"`).join(",")}}`;
     for (const r of rowsOf<{ query: string; intent: string }>(await db.execute(sql`select query, intent from seo_query_intents where query = any(${arr}::text[])`))) intents.set(r.query, r.intent);
-    for (const r of rowsOf<{ query: string; search_volume: number | null; keyword_difficulty: number | null }>(await db.execute(sql`select query, search_volume, keyword_difficulty from seo_keyword_metrics where query = any(${arr}::text[])`))) {
+    for (const r of rowsOf<{ query: string; search_volume: number | null; keyword_difficulty: number | null }>(await db.execute(sql`select query, search_volume, keyword_difficulty from ${keywordMetricsSql()} km where query = any(${arr}::text[])`))) {
       dfs.set(r.query, { volume: r.search_volume === null ? null : num(r.search_volume), kd: r.keyword_difficulty === null ? null : num(r.keyword_difficulty) });
     }
   }

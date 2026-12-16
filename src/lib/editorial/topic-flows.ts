@@ -13,6 +13,7 @@ import { factorsOf, isEmerging, MIN_SOURCE_AVAILABILITY, OPPORTUNITY_VERSION, op
 import { ALL_VALID_TOPICS, opportunityWeightsOf, TOPIC_FACTORS, TOPIC_WEIGHTS } from "./ranking-policy";
 import { fitTitle, personsTopic, TITLE_MAX, titleTooLong } from "./titles";
 import { judge, loadArticleUrls, loadSearchConsole, pageHits, queryKey, recommendationFor, researchRecommendation, storedVerdict, topicQueries, type ArticleRef, type QueryRow, type SearchConsoleIndex, type Verdict } from "./validation";
+import { keywordMetricsSql } from "../seo-intel/keyword-metrics-sql";
 import { TOP_POSITIONS } from "../seo-intel/rules";
 
 /**
@@ -90,7 +91,7 @@ async function keywordMetrics(db: Db, queries: string[]): Promise<Map<string, Ke
   const qs = [...new Set(queries.map((q) => q.toLowerCase()).filter((q) => q.length > 1 && q.length <= 80))];
   if (!qs.length) return new Map();
   const rows = rowsOf<{ query: string; search_volume: number | null; keyword_difficulty: number | null; main_intent: string | null }>(
-    await db.execute(sql`select query, search_volume, keyword_difficulty, main_intent from seo_keyword_metrics where query = any(${textArray(qs)}::text[])`),
+    await db.execute(sql`select query, search_volume, keyword_difficulty, main_intent from ${keywordMetricsSql()} km where query = any(${textArray(qs)}::text[])`),
   );
   return new Map(rows.map((m) => [m.query.toLowerCase(), { query: m.query, searchVolume: m.search_volume, keywordDifficulty: m.keyword_difficulty, mainIntent: m.main_intent }]));
 }

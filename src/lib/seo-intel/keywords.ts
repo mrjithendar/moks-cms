@@ -9,6 +9,7 @@ import { mlDecision, mlIntents, mlQueryClusters } from "./ml";
 import { sendSeoAlert } from "./notify";
 import { expectedCtr as fallbackCtr } from "./queries";
 import { getSeoSettings, type SeoSettings } from "./settings";
+import { keywordMetricsSql } from "./keyword-metrics-sql";
 import { llmConfig } from "../llm/client";
 import { addDays } from "./sqlutil";
 
@@ -252,7 +253,7 @@ export async function keywordTable(p: KwParams) {
           exists (select 1 from seo_tracked_keywords t where t.query = coalesce(c.query, pr.query)) as tracked, fs.first_seen,
           km.search_volume as volume, km.keyword_difficulty as difficulty
         from cur c full outer join prev pr on pr.query = c.query
-        left join seo_keyword_metrics km on km.query = coalesce(c.query, pr.query)
+        left join ${keywordMetricsSql()} km on km.query = coalesce(c.query, pr.query)
         left join best b on b.query = coalesce(c.query, pr.query)
         left join seo_query_intents qi on qi.query = coalesce(c.query, pr.query)
         left join seo_query_clusters qc on qc.query = coalesce(c.query, pr.query)
@@ -432,7 +433,7 @@ export async function contentGapsPage(p: KwParams): Promise<{ asOf: string | nul
       from paged
       left join lateral (
         select km.query, km.search_volume, km.keyword_difficulty, km.main_intent
-        from seo_keyword_metrics km left join q q2 on q2.query = km.query
+        from ${keywordMetricsSql()} km left join q q2 on q2.query = km.query
         where ${hasMetrics}
           and not exists (select 1 from seo_keyword_ignores i where i.query = km.query)
           and (km.query = paged.parent_topic
@@ -441,7 +442,7 @@ export async function contentGapsPage(p: KwParams): Promise<{ asOf: string | nul
         limit 1) h on true
       left join lateral (
         select jsonb_agg(jsonb_build_object('query', t.query, 'volume', km.search_volume, 'difficulty', km.keyword_difficulty) order by t.ord) as m
-        from unnest(paged.top_queries) with ordinality as t(query, ord) left join seo_keyword_metrics km on km.query = t.query) tm on true
+        from unnest(paged.top_queries) with ordinality as t(query, ord) left join ${keywordMetricsSql()} km on km.query = t.query) tm on true
       order by paged.impressions desc, paged.cluster_id asc`),
   );
   const n = (x: unknown) => (x === null || x === undefined ? null : Number(x));

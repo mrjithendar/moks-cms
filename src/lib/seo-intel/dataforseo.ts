@@ -5,6 +5,7 @@ import { log } from "../log";
 import { SkipRun, type RunContext, type RunOutcome } from "./jobs";
 import type { SeoSettings } from "./settings";
 import { addDays } from "./sqlutil";
+import type { Market } from "./keyword-metrics-sql";
 import { siteOrigin } from "./urls";
 
 /**
@@ -18,6 +19,11 @@ import { siteOrigin } from "./urls";
  *   yet, which Search Console cannot show.
  * - `backlinks`: referring-domain snapshot of this site (Backlinks API; DataForSEO bills that API with its own monthly
  *   minimum, so it is off by default). New and lost referring domains are the diff with the previous snapshot.
+ *
+ * Markets (D-351): keyword metrics are keyed by (query, location, language), so a keyword keeps separate numbers for every
+ * market it was bought for; changing the market in settings buys the new market's numbers and keeps the old ones.
+ * Readers take one row per query with `keywordMetricsSql`, the configured market's first. Rank rows also carry the
+ * device (desktop, and mobile when `rankTracking.mobile` is on); readers default to desktop.
  *
  * Credentials come only from the environment (DATAFORSEO_LOGIN, DATAFORSEO_PASSWORD; the Kubernetes Secret), never the
  * database. Spend is the `cost` DataForSEO returns, stored on each job row (detail.costUsd) and capped by
@@ -234,6 +240,8 @@ async function metered(ctx: RunContext, deps: DfsDeps, body: (c: DfsClient) => P
 /** A Postgres text[] literal (the pattern keywords.ts uses for `any(...)`). */
 const textArray = (xs: string[]) => `{${xs.map((x) => `"${x.replace(/["\\]/g, "\\$&")}"`).join(",")}}`;
 const round = (n: number) => Math.round(n * 1e5) / 1e5;
+
+export { keywordMetricsSql, type Market } from "./keyword-metrics-sql";
 const int = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.round(v) : null);
 const float = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
 
@@ -262,8 +270,8 @@ export async function staleKeywords(db: Db, s: SeoSettings["dataforseo"], now: D
         union all
         select query, sum(impressions)::float8 from seo_gsc_query_daily where search_type = 'web' and date > ${since} group by query),
       ranked as (select query, max(weight) as weight from candidates group by query order by 2 desc limit ${s.keywordMetrics.maxKeywords})
-      select r.query from ranked r left join seo_keyword_metrics m on m.query = r.query
-      where (m.query is null or m.fetched_at < ${cutoff} or m.location_code <> ${s.locationCode} or m.language_code <> ${s.languageCode})
+      select r.query from ranked r left join seo_keyword_metrics m on m.query = r.query and m.location_code = ${s.locationCode} and m.language_code = ${s.languageCode}
+      where (m.query is null or m.fetched_at < ${cutoff})
         and not exists (select 1 from seo_keyword_ignores i where i.query = r.query)
         and length(r.query) <= 80 and array_length(regexp_split_to_array(trim(r.query), '\\s+'), 1) <= 10
       order by r.weight desc`),
@@ -310,7 +318,7 @@ export async function runKeywordMetrics(ctx: RunContext, deps: DfsDeps = {}): Pr
       await ctx.db.execute(sql`
         insert into seo_keyword_metrics (query, location_code, language_code, search_volume, keyword_difficulty, cpc, competition, main_intent, monthly_searches, fetched_at)
         values ${sql.join(values, sql`, `)}
-        on conflict (query) do update set location_code = excluded.location_code, language_code = excluded.language_code, search_volume = excluded.search_volume,
+        on conflict (query, location_code, language_code) do update set search_volume = excluded.search_volume,
           keyword_difficulty = excluded.keyword_difficulty, cpc = excluded.cpc, competition = excluded.competition, main_intent = excluded.main_intent,
           monthly_searches = excluded.monthly_searches, fetched_at = excluded.fetched_at`);
       rows += batch.length;
@@ -368,7 +376,7 @@ export async function discoveryKeywordIdeas(
       await db.execute(sql`
         insert into seo_keyword_metrics (query, location_code, language_code, search_volume, keyword_difficulty, cpc, competition, main_intent, monthly_searches, fetched_at)
         values ${sql.join(values, sql`, `)}
-        on conflict (query) do update set location_code = excluded.location_code, language_code = excluded.language_code, search_volume = excluded.search_volume,
+        on conflict (query, location_code, language_code) do update set search_volume = excluded.search_volume,
           keyword_difficulty = excluded.keyword_difficulty, cpc = excluded.cpc, competition = excluded.competition, main_intent = excluded.main_intent,
           monthly_searches = excluded.monthly_searches, fetched_at = excluded.fetched_at`);
     }
@@ -410,6 +418,11 @@ export function readSerp(result: SerpResult | null, host: string): { position: n
   };
 }
 
+/** The devices a rank run checks: always desktop, and mobile when switched on (each doubles the requests). */
+export function rankDevices(r: { mobile?: boolean }): ("desktop" | "mobile")[] {
+  return r.mobile ? ["desktop", "mobile"] : ["desktop"];
+}
+
 export async function runSerpRanks(ctx: RunContext, deps: DfsDeps = {}): Promise<RunOutcome> {
   const s = ctx.settings.dataforseo;
   if (!s.rankTracking.enabled) throw new SkipRun("Rank tracking is switched off.", "disabled");
@@ -419,20 +432,24 @@ export async function runSerpRanks(ctx: RunContext, deps: DfsDeps = {}): Promise
   const host = siteOrigin(ctx.deps.env ?? process.env).hostname;
   const day = ctx.now.toISOString().slice(0, 10);
   const pages = Math.ceil(s.rankTracking.depth / 10);
+  const devices = rankDevices(s.rankTracking);
   return metered(ctx, deps, async (c) => {
     let rows = 0;
     for (const query of tracked) {
-      const result = await c.post<SerpResult>("serp/google/organic/live/regular", { keyword: query, location_code: s.locationCode, language_code: s.languageCode, depth: s.rankTracking.depth }, EST.serpPage * pages);
-      const r = readSerp(result, host);
-      await ctx.db.execute(sql`
-        insert into seo_serp_ranks (query, checked_on, location_code, language_code, position, url, ai_overview, item_types, top_results, checked_at)
-        values (${query}, ${day}, ${s.locationCode}, ${s.languageCode}, ${r.position}, ${r.url}, ${r.aiOverview}, ${JSON.stringify(r.itemTypes)}::jsonb, ${JSON.stringify(r.top)}::jsonb, ${ctx.now.toISOString()})
-        on conflict (query, checked_on, location_code) do update set position = excluded.position, url = excluded.url, ai_overview = excluded.ai_overview,
-          item_types = excluded.item_types, top_results = excluded.top_results, checked_at = excluded.checked_at, language_code = excluded.language_code`);
-      rows++;
-      await ctx.heartbeat();
+      // Desktop first: when the budget runs out mid-run, every keyword checked so far has its desktop rank.
+      for (const device of devices) {
+        const result = await c.post<SerpResult>("serp/google/organic/live/regular", { keyword: query, location_code: s.locationCode, language_code: s.languageCode, depth: s.rankTracking.depth, device }, EST.serpPage * pages);
+        const r = readSerp(result, host);
+        await ctx.db.execute(sql`
+          insert into seo_serp_ranks (query, checked_on, location_code, language_code, device, position, url, ai_overview, item_types, top_results, checked_at)
+          values (${query}, ${day}, ${s.locationCode}, ${s.languageCode}, ${device}, ${r.position}, ${r.url}, ${r.aiOverview}, ${JSON.stringify(r.itemTypes)}::jsonb, ${JSON.stringify(r.top)}::jsonb, ${ctx.now.toISOString()})
+          on conflict (query, checked_on, location_code, language_code, device) do update set position = excluded.position, url = excluded.url, ai_overview = excluded.ai_overview,
+            item_types = excluded.item_types, top_results = excluded.top_results, checked_at = excluded.checked_at`);
+        rows++;
+        await ctx.heartbeat();
+      }
     }
-    return { rows, detail: { tracked: tracked.length } };
+    return { rows, detail: { tracked: tracked.length, devices } };
   });
 }
 
@@ -487,11 +504,12 @@ type SerpHistory = { latest: { position: number | null; aiOverview: boolean; che
  * Live Google positions of tracked queries over `days`, oldest first, and the latest check with every stored top
  * result (up to 10, readSerp): with all of them, the domains ranking above the site are complete at positions 6–10 too.
  */
-export async function serpHistory(queries: string[], days = 120) {
+export async function serpHistory(queries: string[], days = 120, opts: { device?: "desktop" | "mobile"; market?: Market | null } = {}) {
   if (!queries.length) return new Map<string, SerpHistory>();
   const db = await getDb();
+  const market = opts.market ? sql` and location_code = ${opts.market.locationCode} and language_code = ${opts.market.languageCode}` : sql``;
   const rows = rowsOf<{ query: string; checked_on: string; position: number | null; ai_overview: boolean; top_results: SerpTopResult[] | null }>(
-    await db.execute(sql`select query, checked_on::text, position, ai_overview, top_results from seo_serp_ranks where query = any(${textArray(queries)}::text[]) and checked_on > current_date - ${days}::int order by query, checked_on`),
+    await db.execute(sql`select query, checked_on::text, position, ai_overview, top_results from seo_serp_ranks where query = any(${textArray(queries)}::text[]) and device = ${opts.device ?? "desktop"}${market} and checked_on > current_date - ${days}::int order by query, checked_on`),
   );
   const out = new Map<string, SerpHistory>();
   for (const r of rows) {

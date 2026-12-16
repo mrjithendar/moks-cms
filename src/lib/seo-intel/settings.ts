@@ -210,7 +210,7 @@ const settingsSchema = z.object({
     /** Hard monthly cap on DataForSEO spend (USD); a run stops before a request that would cross it. */
     monthlyBudgetUsd: num(0, 1000),
     keywordMetrics: z.object({ enabled: z.boolean(), maxKeywords: num(10, 10_000), refreshDays: num(7, 180) }),
-    rankTracking: z.object({ enabled: z.boolean(), weekday, hourUtc: hour, depth: num(10, 100) }),
+    rankTracking: z.object({ enabled: z.boolean(), weekday, hourUtc: hour, depth: num(10, 100), mobile: z.boolean() }),
     backlinks: z.object({ enabled: z.boolean(), weekday, hourUtc: hour }),
   }),
   /** AI visibility (ai-visibility.ts): weekly prompts to AI assistants; are we cited? Keys only from the environment. */
@@ -320,7 +320,7 @@ export const DEFAULT_SEO_SETTINGS: SeoSettings = {
     languageCode: "en",
     monthlyBudgetUsd: 5,
     keywordMetrics: { enabled: true, maxKeywords: 1000, refreshDays: 30 },
-    rankTracking: { enabled: true, weekday: 3, hourUtc: 5, depth: 30 },
+    rankTracking: { enabled: true, weekday: 3, hourUtc: 5, depth: 30, mobile: false },
     backlinks: { enabled: false, weekday: 0, hourUtc: 5 },
   },
   aiVisibility: {

@@ -3,6 +3,7 @@ import type { Db } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { loadAnalysisData } from "../data";
 import { runRules, type Candidate, type Evidence } from "../rules";
+import { keywordMetricsSql } from "../keyword-metrics-sql";
 import { scoreOf } from "../scoring";
 import type { SeoSettings } from "../settings";
 import type { Basis, MetricSource } from "./metrics";
@@ -148,9 +149,9 @@ export async function strategyData(db: Db, s: SeoSettings, now = new Date()): Pr
       )
       select c.query, c.clicks, c.impressions, c.position, c.pages, p.clicks as p_clicks, p.impressions as p_impr,
         k.search_volume, k.keyword_difficulty, k.cpc, coalesce(k.main_intent, i.intent) as intent, coalesce(ml.cluster_label, qc.parent_topic) as cluster,
-        (select r.position from seo_serp_ranks r where r.query = c.query order by r.checked_on desc limit 1) as live_rank,
-        (select r.checked_on::text from seo_serp_ranks r where r.query = c.query order by r.checked_on desc limit 1) as live_on
-      from c left join p on p.query = c.query left join seo_keyword_metrics k on k.query = c.query left join seo_query_intents i on i.query = c.query
+        (select r.position from seo_serp_ranks r where r.query = c.query and r.device = 'desktop' order by r.checked_on desc limit 1) as live_rank,
+        (select r.checked_on::text from seo_serp_ranks r where r.query = c.query and r.device = 'desktop' order by r.checked_on desc limit 1) as live_on
+      from c left join p on p.query = c.query left join ${keywordMetricsSql()} k on k.query = c.query left join seo_query_intents i on i.query = c.query
         left join seo_ml_query_clusters ml on ml.query = c.query left join seo_query_clusters qc on qc.query = c.query
       order by c.impressions desc limit ${TOP_QUERIES}`),
   );

@@ -8,13 +8,14 @@ import { recordEditorialOutcomeWindow } from "../metrics";
 import { CallbackError } from "../seo-agent/callbacks";
 import { addDays } from "../seo-intel/sqlutil";
 import { TOPIC_FACTORS, TOPIC_WEIGHTS, type TopicFactor } from "./ranking-policy";
+import { suggestOutcomeAction, type OutcomeAction, type Overlap } from "./outcome-actions";
 import { calendarSourceSql } from "./source-sql";
 
 /**
  * The SEO feedback loop (D-156). Every published editorial calendar article gets a `seo_topic_outcomes` row: what was
  * predicted when its topic was selected (the factor values and score frozen in the calendar brief, D-151) and what it
- * measured in Search Console and GA4 over three windows counted from the day after publication: days 1–7, days 1–28
- * and days 29–56. A window is recorded only when the synced data reaches its last day (Search Console, and GA4 when GA4
+ * measured in Search Console and GA4 over four windows counted from the day after publication: days 1–7, days 1–28,
+ * days 29–56 and days 1–90 (D-351). A window is recorded only when the synced data reaches its last day (Search Console, and GA4 when GA4
  * is connected); until then it stays empty. Nothing is estimated or filled with zeros.
  *
  * The outcomes train the topic model (editorial_feedback_flow in the SEO agent): a logistic model over the ranking
@@ -26,6 +27,7 @@ export const WINDOWS = [
   { key: "d7", label: "First 7 days", from: 1, to: 7 },
   { key: "d28", label: "First 28 days", from: 1, to: 28 },
   { key: "d56", label: "Days 29–56", from: 29, to: 56 },
+  { key: "d90", label: "First 90 days", from: 1, to: 90 },
 ] as const;
 export type WindowKey = (typeof WINDOWS)[number]["key"];
 
@@ -40,6 +42,11 @@ export type OutcomeWindow = {
   sessions: number | null;
   engagedSessions: number | null;
   keyEvents: number | null;
+  /**
+   * Distinct Search Console queries the article showed for in the window (D-351). Absent on windows measured before
+   * migration 0102: read it with `?? null`.
+   */
+  rankingKeywords?: number | null;
 };
 
 const day = (v: unknown) => new Date(String(v)).toISOString().slice(0, 10);
@@ -63,6 +70,11 @@ async function measure(db: Db, postId: string, start: string, end: string, withG
   );
   const clicks = Number(g?.clicks ?? 0);
   const impressions = Number(g?.impressions ?? 0);
+  const [k] = rowsOf<{ n: number | null }>(
+    await db.execute(sql`
+      select count(distinct query)::int as n from seo_gsc_query_daily
+      where search_type = 'web' and date between ${start} and ${end} and impressions > 0 and page in (select url from seo_url_map where article_id = ${postId})`),
+  );
   let ga4: { sessions: number | null; engaged: number | null; key: number | null } = { sessions: null, engaged: null, key: null };
   if (withGa4) {
     const [a] = rowsOf<{ sessions: number | null; engaged: number | null; key: number | null }>(
@@ -73,7 +85,7 @@ async function measure(db: Db, postId: string, start: string, end: string, withG
     ga4 = { sessions: num(a?.sessions), engaged: num(a?.engaged), key: num(a?.key) };
   }
   const position = num(g?.position);
-  return { start, end, clicks, impressions, ctr: impressions ? Math.round((clicks / impressions) * 10000) / 10000 : null, position: position === null ? null : Math.round(position * 10) / 10, sessions: ga4.sessions, engagedSessions: ga4.engaged, keyEvents: ga4.key };
+  return { start, end, clicks, impressions, ctr: impressions ? Math.round((clicks / impressions) * 10000) / 10000 : null, position: position === null ? null : Math.round(position * 10) / 10, sessions: ga4.sessions, engagedSessions: ga4.engaged, keyEvents: ga4.key, rankingKeywords: Number(k?.n ?? 0) };
 }
 
 /**
@@ -98,8 +110,8 @@ export async function captureTopicOutcomes(now = new Date(), db?: Db): Promise<{
       returning calendar_id`),
   ).length;
   const through = await syncedThrough(db);
-  const open = rowsOf<{ calendar_id: string; post_id: string; published_at: string; d7: unknown; d28: unknown; d56: unknown }>(
-    await db.execute(sql`select calendar_id, post_id, published_at, d7, d28, d56 from seo_topic_outcomes where d7 is null or d28 is null or d56 is null order by published_at`),
+  const open = rowsOf<{ calendar_id: string; post_id: string; published_at: string; d7: unknown; d28: unknown; d56: unknown; d90: unknown }>(
+    await db.execute(sql`select calendar_id, post_id, published_at, d7, d28, d56, d90 from seo_topic_outcomes where d7 is null or d28 is null or d56 is null or d90 is null order by published_at`),
   );
   const [tracked] = rowsOf<{ n: number }>(await db.execute(sql`select count(*)::int as n from seo_topic_outcomes`));
   let measured = 0;
@@ -143,7 +155,17 @@ export type OutcomeRow = {
   d7: OutcomeWindow | null;
   d28: OutcomeWindow | null;
   d56: OutcomeWindow | null;
+  d90: OutcomeWindow | null;
+  /** What the article cost to make and to keep up (D-351); see `ArticleCost`. */
+  cost: ArticleCost;
 };
+
+/**
+ * Model spend on an article, as LiteLLM reported it on the CrewAI flow runs linked to its calendar item or the post
+ * (seo_flow_runs.calendar_ids / article_ids): runs that started before publication count as generation, later runs as
+ * refresh. Runs not linked to the item (site-wide jobs) are not counted, so this is a floor, never an estimate.
+ */
+export type ArticleCost = { generationUsd: number; refreshUsd: number; runs: number };
 
 export type Group = { key: string; articles: number; measured: number; clicks28: number | null; impressions28: number | null; position28: number | null; predicted: number | null };
 
@@ -209,8 +231,13 @@ export async function feedbackSummary(db?: Db): Promise<FeedbackSummary> {
   db ??= await getDb();
   const rows = rowsOf<Record<string, unknown>>(
     await db.execute(sql`
-      select o.*, c.title, p.collection, case when p.id is not null then '/' || p.collection || '/' || p.slug end as path
+      select o.*, c.title, p.collection, case when p.id is not null then '/' || p.collection || '/' || p.slug end as path,
+        fr.generation_usd, fr.refresh_usd, fr.cost_runs
       from seo_topic_outcomes o join seo_editorial_calendar c on c.id = o.calendar_id left join post p on p.id = o.post_id and p.deleted_at is null
+      left join lateral (
+        select coalesce(sum(r.cost_usd) filter (where r.started_at < o.published_at), 0)::float8 as generation_usd,
+          coalesce(sum(r.cost_usd) filter (where r.started_at >= o.published_at), 0)::float8 as refresh_usd, count(*)::int as cost_runs
+        from seo_flow_runs r where r.calendar_ids @> array[o.calendar_id::text] or r.article_ids @> array[o.post_id::text]) fr on true
       -- D-283: a deleted or trashed item, or a deleted post, is no longer counted (its row stays, so a restore brings it back).
       -- D-295: nor an unpublished one, until it is published again.
       where c.status <> 'dropped' and p.id is not null and p.status = 'published'
@@ -232,6 +259,8 @@ export async function feedbackSummary(db?: Db): Promise<FeedbackSummary> {
       d7: (r.d7 as OutcomeWindow | null) ?? null,
       d28: (r.d28 as OutcomeWindow | null) ?? null,
       d56: (r.d56 as OutcomeWindow | null) ?? null,
+      d90: (r.d90 as OutcomeWindow | null) ?? null,
+      cost: { generationUsd: Number(r.generation_usd ?? 0), refreshUsd: Number(r.refresh_usd ?? 0), runs: Number(r.cost_runs ?? 0) },
     }),
   );
   const pairs = rows.filter((r) => r.predicted !== null && r.d28);
@@ -263,7 +292,7 @@ export const RESULT_METRICS = [
   { id: "position", label: "Position" },
   { id: "sessions", label: "Sessions (GA4)" },
 ] as const;
-export const RESULT_SORTS = ["published", "title", "predicted", "d7", "d28", "d56"] as const;
+export const RESULT_SORTS = ["published", "title", "predicted", "d7", "d28", "d56", "d90"] as const;
 
 export type ResultPeriod = (typeof RESULT_PERIODS)[number]["id"];
 export type ResultMetric = (typeof RESULT_METRICS)[number]["id"];
@@ -412,10 +441,41 @@ export type ResultsView = {
   bySource: Group[];
   byCategory: Group[];
   flags: Record<string, "over" | "under">;
+  /** The suggested editorial action per calendar item (D-351); items with too little data have none. */
+  actions: Record<string, OutcomeAction>;
   options: { sources: string[]; categories: string[]; collections: string[] };
   syncedThrough: FeedbackSummary["syncedThrough"];
   models: TopicModelRow[];
 };
+
+/**
+ * For each of `postIds`, the other article it shares most Search Console queries with over the 90 synced days up to
+ * `through` (a query counts when both articles' pages had at least 5 impressions for it). Feeds the "consolidate"
+ * suggestion (D-351); the Keywords cannibalization view lists the queries themselves.
+ */
+export async function articleOverlaps(postIds: string[], through: string | null, db?: Db): Promise<Map<string, Overlap>> {
+  const out = new Map<string, Overlap>();
+  if (!postIds.length || !through) return out;
+  db ??= await getDb();
+  const start = addDays(through, -89);
+  const ids = sql.join(postIds.map((id) => sql`${id}::uuid`), sql`, `);
+  const rows = rowsOf<{ post_id: string; other_id: string; other_title: string | null; shared: number }>(
+    await db.execute(sql`
+      with aq as (
+        select m.article_id, q.query from seo_gsc_query_daily q join seo_url_map m on m.url = q.page
+        where q.search_type = 'web' and q.date between ${start} and ${through} and m.article_id is not null
+        group by m.article_id, q.query having sum(q.impressions) >= 5),
+      pairs as (
+        select a.article_id as post_id, b.article_id as other_id, count(*)::int as shared
+        from aq a join aq b on a.query = b.query and a.article_id <> b.article_id
+        where a.article_id in (${ids}) group by a.article_id, b.article_id)
+      select distinct on (pairs.post_id) pairs.post_id::text, pairs.other_id::text, p.title as other_title, pairs.shared
+      from pairs left join post p on p.id = pairs.other_id
+      order by pairs.post_id, pairs.shared desc, pairs.other_id`),
+  );
+  for (const r of rows) out.set(String(r.post_id), { sharedQueries: Number(r.shared), otherTitle: r.other_title });
+  return out;
+}
 
 /** Everything the Results page and its CSV export show, for one set of filters. */
 export async function resultsView(q: ResultsQuery, now = new Date(), db?: Db): Promise<ResultsView> {
@@ -423,6 +483,12 @@ export async function resultsView(q: ResultsQuery, now = new Date(), db?: Db): P
   const today = now.toISOString().slice(0, 10);
   const filtered = filterOutcomeRows(s.rows, q, now);
   const uniq = (xs: string[]) => [...new Set(xs)].sort();
+  const overlaps = await articleOverlaps(filtered.map((r) => r.postId).filter((id): id is string => !!id), s.syncedThrough.gsc, db);
+  const actions: Record<string, OutcomeAction> = {};
+  for (const r of filtered) {
+    const a = suggestOutcomeAction(r, r.postId ? overlaps.get(r.postId) : null);
+    if (a) actions[r.calendarId] = a;
+  }
   return {
     query: q,
     today,
@@ -432,6 +498,7 @@ export async function resultsView(q: ResultsQuery, now = new Date(), db?: Db): P
     bySource: group(filtered, sourcesOf),
     byCategory: group(filtered, (r) => [categoryOf(r)]),
     flags: performanceFlags(filtered),
+    actions,
     options: { sources: uniq(s.rows.flatMap(sourcesOf)), categories: uniq(s.rows.map(categoryOf)), collections: uniq(s.rows.map((r) => r.collection).filter((c): c is string => !!c)) },
     syncedThrough: s.syncedThrough,
     models: s.models,

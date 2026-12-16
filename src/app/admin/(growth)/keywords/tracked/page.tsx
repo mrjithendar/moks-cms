@@ -7,7 +7,7 @@ import { Badge } from "@/components/seo/badges";
 import { TrendLine } from "@/components/seo/Charts";
 import { TrackKeywordForm } from "@/components/seo/TrackKeywordForm";
 import { Empty } from "@/components/seo/ui";
-import { dataForSeoStatus, serpHistory } from "@/lib/seo-intel/dataforseo";
+import { dataForSeoStatus, keywordMetricsSql, serpHistory } from "@/lib/seo-intel/dataforseo";
 import { addDays } from "@/lib/seo-intel/sqlutil";
 import { trackedKeywords } from "@/lib/seo-intel/keywords";
 import { getSeoSettings } from "@/lib/seo-intel/settings";
@@ -24,11 +24,15 @@ export default async function TrackedPage() {
   const [t, s] = await Promise.all([trackedKeywords(), getSeoSettings()]);
   const queries = t.rows.map((r) => r.query);
   const db = await getDb();
-  const [serp, dfs, metrics] = await Promise.all([
-    serpHistory(queries),
+  // The configured market's numbers (D-351); mobile ranks only when mobile tracking is on.
+  const market = { locationCode: s.dataforseo.locationCode, languageCode: s.dataforseo.languageCode };
+  const mobileOn = s.dataforseo.rankTracking.mobile;
+  const [serp, mobile, dfs, metrics] = await Promise.all([
+    serpHistory(queries, 120, { market }),
+    serpHistory(mobileOn ? queries : [], 120, { market, device: "mobile" }),
     dataForSeoStatus(s),
     queries.length
-      ? rowsOf<{ query: string; search_volume: number | null; keyword_difficulty: number | null }>(await db.execute(sql`select query, search_volume, keyword_difficulty from seo_keyword_metrics where query = any(${`{${queries.map((q) => `"${q.replace(/["\\]/g, "\\$&")}"`).join(",")}}`}::text[])`))
+      ? rowsOf<{ query: string; search_volume: number | null; keyword_difficulty: number | null }>(await db.execute(sql`select query, search_volume, keyword_difficulty from ${keywordMetricsSql(market)} km where query = any(${`{${queries.map((q) => `"${q.replace(/["\\]/g, "\\$&")}"`).join(",")}}`}::text[])`))
       : [],
   ]);
   const metric = new Map(metrics.map((m) => [m.query, m]));
@@ -56,6 +60,7 @@ export default async function TrackedPage() {
             const last = [...r.history].reverse().find((v) => Number.isFinite(v));
             const alert = r.last_alert as { from: number; to: number } | null;
             const g = serp.get(r.query);
+            const gm = mobile.get(r.query);
             const m = metric.get(r.query);
             return (
               <li key={r.query}><Card className="!p-4">
@@ -63,7 +68,8 @@ export default async function TrackedPage() {
                   <p className="font-semibold text-fg">{r.query}</p>
                   <p className="text-sm tabular-nums text-fg-muted">
                     Search Console {last === undefined ? "—" : last.toFixed(1)}
-                    {g?.latest && <> · Google <strong className="text-fg">{g.latest.position ?? `> ${s.dataforseo.rankTracking.depth}`}</strong></>}
+                    {g?.latest && <> · Google <strong className="text-fg">{g.latest.position ?? `> ${s.dataforseo.rankTracking.depth}`}</strong>{gm?.latest && " desktop"}</>}
+                    {gm?.latest && <> · <strong className="text-fg">{gm.latest.position ?? `> ${s.dataforseo.rankTracking.depth}`}</strong> mobile</>}
                   </p>
                 </div>
                 <div className="mt-1 flex flex-wrap gap-1.5 text-xs">

@@ -13,7 +13,7 @@ DataForSEO.
 | Job | When | Endpoint | Writes | Shows in |
 |---|---|---|---|---|
 | `dataforseo_keywords` | daily, 2 h after the GSC sync hour; only queries whose metrics are older than `refreshDays` | DataForSEO Labs `keyword_overview/live` (≤ 700 keywords per request) | `seo_keyword_metrics` | Keywords: **Volume** and **KD** columns (sortable), CSV export, Tracked keywords |
-| `serp_ranks` | weekly (`rankTracking.weekday`, `hourUtc`) | SERP `google/organic/live/regular`, one request per tracked keyword, `depth` results | `seo_serp_ranks` (one row per keyword per day) | Tracked keywords: live Google position, AI Overview badge, top results |
+| `serp_ranks` | weekly (`rankTracking.weekday`, `hourUtc`) | SERP `google/organic/live/regular`, one request per tracked keyword and device, `depth` results | `seo_serp_ranks` (one row per keyword, day, market and device) | Tracked keywords: live Google position, AI Overview badge, top results |
 | `backlinks` | weekly (`backlinks.weekday`, `hourUtc`); **off by default** | Backlinks `summary/live` + `referring_domains/live` (top 1,000 by rank) | `seo_backlink_snapshots`, `seo_referring_domains` (kept a year) | Backlinks page: totals, gained and lost referring domains |
 
 - Keywords: the top `maxKeywords` Search Console queries by 90-day impressions, plus every tracked keyword. A query
@@ -23,7 +23,13 @@ DataForSEO.
 - Backlinks: the Backlinks API has its own monthly minimum at DataForSEO. Switch `backlinks.enabled` on only once that
   subscription is active, or the job fails with DataForSEO's access error.
 - All three use the market in Settings: `locationCode` (2840 United States, 2356 India, 2826 United Kingdom) and
-  `languageCode`. Changing the market makes every keyword stale, so the next daily run re-buys them.
+  `languageCode`. Since D-351 (migration 0102) keyword metrics are keyed by query **and market**: changing the market
+  buys the keywords for the new market and keeps the old market's rows; switching back finds them still fresh. Every
+  reader goes through `keywordMetricsSql()` (`src/lib/seo-intel/keyword-metrics-sql.ts`), one row per query, the
+  configured market's when it exists, else the newest of another market.
+- Ranks are checked on desktop. `rankTracking.mobile` (off by default) adds a mobile check per keyword; each is billed
+  like the desktop one, so it doubles the job's cost. Desktop is checked first per keyword, so a budget stop mid-run
+  leaves desktop complete. Readers that predate devices (strategy, research briefs, Tracked keywords) read desktop.
 
 ## Runs that buy nothing, and who started a run
 
