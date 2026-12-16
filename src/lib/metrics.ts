@@ -210,6 +210,7 @@ type MediaRegistry = {
   retries: Counter;
   assets: Counter;
   renderDuration: Histogram;
+  fakeEvidence: Counter;
 };
 const JOB_BUCKETS = [5, 10, 20, 30, 45, 60, 90, 120, 180, 300, 600, 1200];
 const gm = globalThis as unknown as { __mediaMetrics?: MediaRegistry };
@@ -227,6 +228,7 @@ function mediaRegistry(): MediaRegistry {
     retries: new Counter("moks_media_generation_retries_total", "Retries: a job handed to a runner again (reason restart) or generated again after a review (reason attempt), by job type."),
     assets: new Counter("moks_media_assets_stored_total", "Files kept in the media library from generation, by job type."),
     renderDuration: new Histogram("moks_media_infographic_render_duration_seconds", "Time to draw an infographic (Satori + Resvg), by shape and outcome.", [0.05, 0.1, 0.25, 0.5, 1, 2, 5]),
+    fakeEvidence: new Counter("moks_media_fake_evidence_refusals_total", "Image and video requests refused because the model would invent evidence (a screenshot, terminal output, a CI badge, a test count), by rule and source (request or site_prompt). KAN-179."),
   };
   return gm.__mediaMetrics;
 }
@@ -244,6 +246,13 @@ export function recordMediaBackend(endpoint: string, outcome: string, seconds: n
   r.litellmRequests.inc({ model_alias: a, endpoint: e, status: outcome === "ok" ? "ok" : "error" });
   if (outcome !== "ok") r.litellmErrors.inc({ model_alias: a, endpoint: e, error_category: safe(outcome) });
   if (e !== "model_info") r.generationDuration.observe({ model_alias: a, endpoint: e }, seconds);
+}
+
+const FAKE_EVIDENCE_RULES = ["screenshot", "command", "surface_output", "chart", "artefact_badge", "artefact_tests", "artefact_coverage", "artefact_status", "artefact_benchmark", "artefact_metric", "artefact_verification"];
+
+/** KAN-179: a request refused by the fake-evidence check (lib/media-gen/jobs.ts validate), by rule and source. */
+export function recordFakeEvidenceRefusal(rule: string, source: "request" | "site_prompt") {
+  mediaRegistry().fakeEvidence.inc({ rule: FAKE_EVIDENCE_RULES.includes(rule) ? rule : "other", source });
 }
 
 /** A job was recorded (lib/media-gen/jobs.ts createJob, lib/infographics/jobs.ts). */

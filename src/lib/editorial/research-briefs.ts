@@ -4,6 +4,7 @@ import { getDb, type Db } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { log } from "../log";
 import { CallbackError } from "../seo-agent/callbacks";
+import { recordResearchCheckpoint } from "./checkpoints";
 import { docsHosts } from "../seo-agent/docs-hosts";
 import { inMarketSql, keywordMetricsSql } from "../seo-intel/keyword-metrics-sql";
 import { siteOrigin } from "../seo-intel/urls";
@@ -182,6 +183,8 @@ export const saveResearchSchema = z.object({
     .default({}),
   error: z.string().max(1000).nullable().default(null),
   researchedAt: z.string().max(40).nullable().default(null),
+  // D-391 (KAN-177): the hash of what the research read; with a complete brief it becomes the stage's checkpoint.
+  checkpoint: z.object({ inputsHash: z.string().regex(/^[0-9a-f]{64}$/) }).optional(),
 });
 export type SaveResearchInput = z.input<typeof saveResearchSchema>;
 
@@ -367,7 +370,11 @@ export async function saveResearch(raw: unknown, opts: { db?: Db; now?: Date } =
       returning id`),
   );
   log.info("research brief stored", { operation: "editorial_research", outcome: status });
-  return { researchId: row!.id, status, error, required, independent, sources: sources.length, claims: brief.claims.length, verified: brief.claims.filter((c) => c.verified).length, attribution: { ...attribution, notOfficial: notCounted } };
+  const checkpoint =
+    status === "complete" && parsed.data.checkpoint
+      ? await recordResearchCheckpoint(db, { calendarId: brief.calendarId, inputsHash: parsed.data.checkpoint.inputsHash, researchId: row!.id, runId: brief.runId })
+      : false;
+  return { researchId: row!.id, status, error, checkpoint, required, independent, sources: sources.length, claims: brief.claims.length, verified: brief.claims.filter((c) => c.verified).length, attribution: { ...attribution, notOfficial: notCounted } };
 }
 
 type Row = Record<string, unknown>;

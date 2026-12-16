@@ -24,7 +24,7 @@ Several agents share master, so migration and decision numbers are reserved per 
 | 03  | [KAN-169](https://jithendardharmapuri.atlassian.net/browse/KAN-169) | P0       | 04 (KAN-146)                             | None. Finder stays paused; verification uses the manual refresh only with owner approval. | Deployed | KAN-169-discovery-decision-accounting | [#674](https://github.com/mrjithendar/moks-cms/pull/674) | ed2d846 | Green | Yes (2026-12-16 08:35 UTC) | Blocked: finder paused by owner |
 | 04  | [KAN-172](https://jithendardharmapuri.atlassian.net/browse/KAN-172) | P0       | 07 (KAN-149)                             | KAN-161 (contradicted verdicts feed corroboration).                                       | To Do  |        |     |           |     |          |                     |
 | 05  | [KAN-175](https://jithendardharmapuri.atlassian.net/browse/KAN-175) | P0       | 07 (KAN-149); 11 (KAN-153)               | KAN-161 and KAN-164.                                                                      | To Do  |        |     |           |     |          |                     |
-| 06  | [KAN-179](https://jithendardharmapuri.atlassian.net/browse/KAN-179) | P0       | 09 (KAN-151)                             | None.                                                                                     | To Do  |        |     |           |     |          |                     |
+| 06  | [KAN-179](https://jithendardharmapuri.atlassian.net/browse/KAN-179) | P0       | 09 (KAN-151)                             | None.                                                                                     | Implemented | KAN-179-fake-evidence-images |     |           |     |          |                     |
 | 07  | [KAN-182](https://jithendardharmapuri.atlassian.net/browse/KAN-182) | P0       | 10 (KAN-152)                             | None. KAN-132 runtime work stays separate (Phase 16).                                     | Implemented | claude/project-thread-ofxv3s | [#676](https://github.com/mrjithendar/moks-cms/pull/676) |           |     |          |                     |
 | 08  | [KAN-184](https://jithendardharmapuri.atlassian.net/browse/KAN-184) | P0       | 12 (KAN-154); 02 (KAN-144)               | KAN-161 for contradicted blockers.                                                        | Implemented | claude/project-thread-fduyr2 | [#675](https://github.com/mrjithendar/moks-cms/pull/675) |           |     |          |                     |
 | 09  | [KAN-185](https://jithendardharmapuri.atlassian.net/browse/KAN-185) | P0       | 15 (KAN-157)                             | Owner step: key access and namespace creation.                                            | Implemented | claude/project-thread-iiopud | [#667](https://github.com/mrjithendar/moks-cms/pull/667) |           |     |          | Blocked: owner restores the real archive (cluster key) |
@@ -34,7 +34,7 @@ Several agents share master, so migration and decision numbers are reserved per 
 | 13  | [KAN-168](https://jithendardharmapuri.atlassian.net/browse/KAN-168) | P1       | 08 (KAN-150)                             | KAN-161 for judge changes.                                                                | To Do  |        |     |           |     |          |                     |
 | 14  | [KAN-171](https://jithendardharmapuri.atlassian.net/browse/KAN-171) | P1       | 08 (KAN-150); 11 (KAN-153)               | None.                                                                                     | To Do  |        |     |           |     |          |                     |
 | 15  | [KAN-174](https://jithendardharmapuri.atlassian.net/browse/KAN-174) | P1       | 09 (KAN-151); 08 (KAN-150)               | KAN-179.                                                                                  | To Do  |        |     |           |     |          |                     |
-| 16  | [KAN-177](https://jithendardharmapuri.atlassian.net/browse/KAN-177) | P1       | 02 (KAN-144)                             | KAN-180 (timeline shows stages).                                                          | To Do  |        |     |           |     |          |                     |
+| 16  | [KAN-177](https://jithendardharmapuri.atlassian.net/browse/KAN-177) | P1       | 02 (KAN-144)                             | KAN-180 (timeline shows stages).                                                          | Implemented | claude/project-thread-8s3opl | [#668](https://github.com/mrjithendar/moks-cms/pull/668) |           | Green |          |                     |
 | 17  | [KAN-180](https://jithendardharmapuri.atlassian.net/browse/KAN-180) | P1       | 03 (KAN-145)                             | KAN-159.                                                                                  | To Do  |        |     |           |     |          |                     |
 | 18  | [KAN-183](https://jithendardharmapuri.atlassian.net/browse/KAN-183) | P1       | 08 (KAN-150)                             | None.                                                                                     | CI verified | claude/project-thread-m5z0e5 | [#669](https://github.com/mrjithendar/moks-cms/pull/669) |           | Green on 379a313 |          | Pending: read skills over MCP after release |
 | 19  | [KAN-159](https://jithendardharmapuri.atlassian.net/browse/KAN-159) | P1       | 15 (KAN-157)                             | None.                                                                                     | In Progress | KAN-159-cost-attribution | [#673](https://github.com/mrjithendar/moks-cms/pull/673) |           | Pending |          |                     |
@@ -136,7 +136,23 @@ Not started.
 
 ### KAN-179 (06) Prevent fabricated screenshots, terminal output, charts, dashboards, CI badges and verification results in images
 
-Not started.
+- **Implemented (D-381).** Artefact rules in `src/lib/media-gen/evidence.ts` (`fakeEvidence` returns the rule and an
+  actionable reason): badges, test counts, coverage, build or checks state on a page, benchmarks, metric figures on a
+  panel, verification reports. Site-built prompts are checked on their article words (`siteTemplateWords`,
+  `fakeEvidenceInArticleWords`). `jobs.ts` throws `FakeEvidenceError`, counts
+  `moks_media_fake_evidence_refusals_total{rule,source}` and logs at most 200 characters of the prompt. The draft
+  image planner skips a refused image with a "Skipped: …" note and no job. The agent runs the same rules
+  (`seo-agent/app/fake_evidence.py`): the Visual crew rewrites or refuses, and every prompt is checked again before
+  the image call (`seo_visual_fake_evidence_refusals_total{rule,source}`).
+- **Tests.** Shared fixture `tests/fixtures/fake-evidence.json` (60 cases: 30+ refused phrasings with Test 6 and the
+  five listed failure cases, allowed diagrams), run by `tests/content-aware-visuals.test.ts` and
+  `seo-agent/tests/test_fake_evidence.py` (68, including crew rewrite, crew refusal and as-written refusal end to end
+  with no image call). `tests/editorial-research-drafting.test.ts`: a media job refused end to end and the planner
+  skipping a refused cover, then requesting it after the title is fixed. All fail on master.
+- **Factual regression Test 6.** Refused with rule `artefact_badge` and the reason "would invent the result … must
+  come from a real run".
+- **Not built.** A code-rendered SVG from a verified CI record (no CI-run record store exists).
+- **Rollback.** Revert the PR (no migration, no setting).
 
 ### KAN-182 (07) Strengthen Lab evidence integrity, authenticity, reproducibility and environment isolation
 
@@ -217,7 +233,24 @@ Not started.
 
 ### KAN-177 (16) Safe workflow resumption from failed stages with checkpointing, idempotency and retry controls
 
-Not started.
+Implemented (D-391, migration 0114), not yet merged or deployed.
+
+- **Problem.** A draft that failed after research could only be restarted from the beginning (Generate again,
+  Improve), which researched again: the same research model calls, paid twice. Automatic retries are off (owner's
+  choice), so this is a person's action.
+- **Change.** Research checkpoint keyed by (lineage `calendar:<id>`, stage `research`, inputs hash) in
+  `seo_flow_checkpoints`, written when a complete brief is stored. Calendar detail → "Resume from failed stage"
+  (contextual, admins only, audit `calendar.resume`, compare-and-set so two presses start one run) starts research with
+  `resume: true`; the flow reuses the brief only when the hash matches, else says why and researches.
+- **Relay idempotency.** Already on master since Phase 02 (D-184): `jobs.py` sends an Idempotency-Key on
+  `POST /jobs/run`; a replay test was added.
+- **Retries.** Unchanged and off by default (Automatic retries 0).
+- **Evidence.** `seo-agent/tests/test_stage_checkpoints.py` (6 tests: researcher called once on resume, 0 research
+  tokens, changed inputs research again) fails on master (module missing) and passes on the branch; seo-agent suite
+  1961 passed, 28 skipped; ruff and mypy clean. `tests/flow-checkpoints.test.ts` (7) and the `/jobs/run` replay test in
+  `tests/callback-idempotency.test.ts` pass. E2E of the Calendar button not run: Playwright browsers cannot be
+  downloaded in this sandbox.
+- **Follow-up.** KAN-180 (timeline) can show `outputs.checkpoint` per run. Images are not checkpointed (Retry images).
 
 ### KAN-180 (17) Complete editorial execution timeline for every Calendar item (stages, durations, inputs, outputs, costs, evidence, failures, traces)
 

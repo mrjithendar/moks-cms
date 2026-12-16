@@ -204,21 +204,34 @@ export async function improveCalendarDraft(calendarId: string, actor: Actor, ins
  * current draft. `fresh`: an open draft row from an earlier run is closed first, so the new one snapshots the post as it
  * is now (the handoff only writes over exactly that text).
  */
-async function startDrafting(calendarId: string, postId: string, actor: Actor, opts: { trigger: string; feedback?: string; notes?: string; fresh?: boolean }, deps: AgentDeps) {
+async function startDrafting(
+  calendarId: string,
+  postId: string,
+  actor: Actor,
+  opts: { trigger: string; feedback?: string; notes?: string; fresh?: boolean; resumeDraftId?: string },
+  deps: AgentDeps,
+) {
   await refuseGitItem(calendarId);
   const db = await getDb();
-  const open = await openDraft(db, postId);
-  if (open?.status === "generating") throw new CalendarError("The SEO agent is already writing this draft.", 409);
-  if (open && ["scheduled", "publishing"].includes(open.status)) throw new CalendarError("This draft is approved and waiting to publish.", 409);
-  if (open && opts.fresh) await db.execute(sql`update seo_drafts set status = 'superseded', failure_reason = 'Replaced by a new run (Improve).', updated_at = now() where id = ${open.id}`);
-  const base = await loadBase(db, postId);
-  const d = await reserveDraft(db, postId, base, opts.trigger, { kind: "new_article", threadManaged: true, calendarId });
-  // A draft reused after a failed attempt shows as being written again, not failed, while the new run works.
-  await db.execute(sql`update seo_drafts set status = 'generating', failure_reason = null, calendar_id = ${calendarId}, updated_at = now() where id = ${d.id} and status = 'generation_failed'`);
+  let d: { id: string };
+  if (opts.resumeDraftId) {
+    // D-391: the caller already claimed the failed draft (generation_failed → generating), so it is the one run.
+    d = { id: opts.resumeDraftId };
+  } else {
+    const open = await openDraft(db, postId);
+    if (open?.status === "generating") throw new CalendarError("The SEO agent is already writing this draft.", 409);
+    if (open && ["scheduled", "publishing"].includes(open.status)) throw new CalendarError("This draft is approved and waiting to publish.", 409);
+    if (open && opts.fresh) await db.execute(sql`update seo_drafts set status = 'superseded', failure_reason = 'Replaced by a new run (Improve).', updated_at = now() where id = ${open.id}`);
+    const base = await loadBase(db, postId);
+    d = await reserveDraft(db, postId, base, opts.trigger, { kind: "new_article", threadManaged: true, calendarId });
+    // A draft reused after a failed attempt shows as being written again, not failed, while the new run works.
+    await db.execute(sql`update seo_drafts set status = 'generating', failure_reason = null, calendar_id = ${calendarId}, updated_at = now() where id = ${d.id} and status = 'generation_failed'`);
+  }
   await db.execute(sql`update seo_editorial_calendar set status = 'drafting', updated_at = now() where id = ${calendarId} and status not in ('published', 'dropped')`);
   const inputs: Record<string, unknown> = { calendar_id: calendarId, draft_id: d.id, article_id: postId };
   if (opts.feedback) inputs.feedback = opts.feedback.slice(0, FEEDBACK_MAX);
   else if (opts.notes) inputs.notes = opts.notes.slice(0, FEEDBACK_MAX); // KAN-141: a fresh run's comments (no draft to revise)
+  if (opts.resumeDraftId) inputs.resume = true;
   const flow = DRAFTING_FLOW;
   const { moveTo } = await import("../editorial/pipeline");
   await moveTo(calendarId, "article_research", { actor: actor.label, db, note: null, detail: { trigger: opts.trigger, draftId: d.id, flow } });
@@ -233,6 +246,42 @@ async function startDrafting(calendarId: string, postId: string, actor: Actor, o
     throw e;
   }
   return { orchestrator: "crewai" as const, draftId: d.id, runId: r.run_id, flow };
+}
+
+/**
+ * D-391 (KAN-177), Calendar "Resume from failed stage": a drafting chain that failed after its research finished starts
+ * again from the stage that failed. The research flow runs with resume: true and the same feedback or notes as the
+ * failed run; when the hash of what it would research from matches the stored checkpoint (editorial/checkpoints.ts),
+ * it reuses that brief with no research model calls and hands it straight to draft_topic_flow. If the brief, notes,
+ * feedback or Lab setting changed since, the hash differs and the research runs again. Offered only for a failed draft
+ * with a research checkpoint; one resume at a time (the failed draft row is claimed with a compare-and-set).
+ */
+export async function resumeCalendarDraft(calendarId: string, actor: Actor, deps: AgentDeps = {}) {
+  await refuseGitItem(calendarId);
+  if ((await orchestrator(deps)) === "legacy") throw new CalendarError("Resume needs the SEO agent, and it is disabled (Settings → Integrations → SEO agent).", 409);
+  const item = await getItem(calendarId);
+  if (!item) throw new CalendarError("Calendar item not found.", 404);
+  if (item.draft === "writing") throw new CalendarError("The SEO agent is already writing this draft.", 409);
+  if (item.draft !== "failed" || !item.postId) throw new CalendarError("Only a failed draft can be resumed. Use Generate draft or Improve.", 409);
+  const db = await getDb();
+  const { hasResearchCheckpoint } = await import("../editorial/checkpoints");
+  if (!(await hasResearchCheckpoint(db, calendarId)))
+    throw new CalendarError("Nothing to resume: no stage of this item's drafting finished, so it would start from the beginning. Use Improve or Generate draft.", 409);
+  const open = await openDraft(db, item.postId);
+  if (open?.status !== "generation_failed") throw new CalendarError("Only a failed draft can be resumed. Use Generate draft or Improve.", 409);
+  // The same request as the failed run, so the research inputs (and their hash) are the same.
+  const [last] = rowsOf<{ inputs: unknown }>(
+    await db.execute(sql`select inputs from seo_flow_runs where flow_name = ${DRAFTING_FLOW} and inputs ->> 'calendar_id' = ${calendarId} order by started_at desc limit 1`),
+  );
+  const prev = (typeof last?.inputs === "string" ? JSON.parse(last.inputs) : (last?.inputs ?? {})) as { feedback?: unknown; notes?: unknown };
+  const feedback = typeof prev.feedback === "string" && prev.feedback ? prev.feedback : undefined;
+  const notes = !feedback && typeof prev.notes === "string" && prev.notes ? prev.notes : undefined;
+  // Two presses (or two admins) at once: only the one that flips the failed row starts a run.
+  const claimed = rowsOf(
+    await db.execute(sql`update seo_drafts set status = 'generating', failure_reason = null, calendar_id = ${calendarId}, updated_at = now() where id = ${open.id} and status = 'generation_failed' returning id`),
+  );
+  if (!claimed.length) throw new CalendarError("This draft is already being resumed.", 409);
+  return { ...(await startDrafting(calendarId, item.postId, actor, { trigger: "resume", feedback, notes, resumeDraftId: open.id }, deps)), resumed: true as const };
 }
 
 /**

@@ -5,7 +5,7 @@ import { getDb, schema } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { audit } from "../audit";
 import { log } from "../log";
-import { recordMediaAssetStored, recordMediaJobFinished, recordMediaJobSubmitted, recordMediaQueueWait, recordMediaRetry } from "../metrics";
+import { recordFakeEvidenceRefusal, recordMediaAssetStored, recordMediaJobFinished, recordMediaJobSubmitted, recordMediaQueueWait, recordMediaRetry } from "../metrics";
 import type { Actor } from "../posts";
 import { PostError } from "../posts";
 import { withSpan } from "../trace";
@@ -13,7 +13,8 @@ import { jobLog } from "./job-log";
 import { errorCategory, jobStage, jobTypeOf, type JobType, type Stage } from "./job-types";
 import { mediaCapabilities, type MediaCapabilities } from "./capabilities";
 import { nearestSize, purposeById, type MediaKind, type Preset } from "./catalog";
-import { fakeEvidenceRequest } from "./evidence";
+import { fakeEvidence, fakeEvidenceInArticleWords, type EvidenceRule } from "./evidence";
+import { siteTemplateWords } from "./simple";
 import { dropCandidates, jobOutputs, keepOutputs, type Decision, type JobRow, type KeptMedia, type OutputRow } from "./service";
 
 /**
@@ -106,11 +107,23 @@ type Env = Record<string, string | undefined>;
  * `sitePrompt`: the prompt was built on the server by the site's own template from an article (simple.ts
  * defaultPrompt or inlinePrompt), so the article's words may name kubectl or a dashboard while the template forbids
  * drawing them. Set only by server code, never from a request body: text that merely starts like the template is
- * checked like any other prompt.
+ * checked like any other prompt. KAN-179: the article's words inside it (title, summary, topics, section text) are still
+ * checked, with the rules that fit an article (fakeEvidenceInArticleWords): a badge, a test count or a screenshot of
+ * output in an edited title is refused.
  */
 export type JobDeps = { env?: Env; caps?: MediaCapabilities; now?: number; dispatch?: (job: JobRow) => Promise<void>; sitePrompt?: boolean };
 
 const staff = (a: Actor) => a.role === "admin" || a.role === "author";
+
+/** KAN-179: a request refused because an image model would invent evidence. `rule` is the refusal counter's label. */
+export class FakeEvidenceError extends PostError {
+  constructor(
+    message: string,
+    readonly rule: EvidenceRule,
+  ) {
+    super(message, 400);
+  }
+}
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 
 /** A stable key for "the same request": the person, the kind and every parameter, in a fixed order. */
@@ -162,9 +175,14 @@ function validate(input: JobInput, caps: MediaCapabilities, article: { title: st
   if (!purpose.kinds.includes(input.kind)) throw new PostError(`“${purpose.label}” is not a ${input.kind} type.`, 400);
   if (input.source === "prompt") {
     if (input.prompt.length < PROMPT_MIN) throw new PostError(`Describe the ${input.kind} in at least ${PROMPT_MIN} characters.`, 400);
-    // D-348: screenshots, terminal output, dashboards and metric charts come from a genuine run, never a model.
-    const fake = sitePrompt ? null : fakeEvidenceRequest(input.prompt);
-    if (fake) throw new PostError(fake, 400);
+    // D-348, KAN-179: screenshots, terminal output, dashboards, metric charts, badges and test counts come from a
+    // genuine run, never a model. A site prompt is checked on the article's own words inside it.
+    const fake = sitePrompt ? fakeEvidenceInArticleWords(siteTemplateWords(input.prompt)) : fakeEvidence(input.prompt);
+    if (fake) {
+      recordFakeEvidenceRefusal(fake.rule, sitePrompt ? "site_prompt" : "request");
+      log.info("media request refused: fake evidence", { event: "media_fake_evidence_refused", rule: fake.rule, source: sitePrompt ? "site_prompt" : "request", purpose: input.purpose, prompt: input.prompt.slice(0, 200) });
+      throw new FakeEvidenceError(fake.reason, fake.rule);
+    }
   } else if (!article) {
     throw new PostError("Choose the article to start from.", 400);
   }

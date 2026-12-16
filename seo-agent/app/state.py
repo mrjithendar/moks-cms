@@ -90,6 +90,8 @@ class ContentResearchInput(ResearchDraftInput):
     # KAN-141: Improve on an item with no written draft (research or drafting failed, or never drafted) is a fresh run:
     # the person's comments come as `notes` for the researcher, never as `feedback` (there is nothing to revise).
     notes: str | None = Field(default=None, max_length=2000)
+    # KAN-177 (D-391): "Resume from failed stage": reuse the item's research checkpoint when the inputs are unchanged.
+    resume: bool = False
 
 
 class SectionTarget(_In):
@@ -239,6 +241,9 @@ class ContentResearchState(RunState):
     research: dict[str, Any] = Field(default_factory=dict)  # the researcher's output
     agent: dict[str, Any] = Field(default_factory=dict)  # its execution metadata
     result: dict[str, Any] = Field(default_factory=dict)  # what the web app stored: research_id, status, sources…
+    resume: bool = False  # KAN-177: look up the research checkpoint before researching
+    inputs_hash: str | None = None  # KAN-177: app/flows/checkpoints.py research_inputs_hash, computed in load
+    checkpoint: dict[str, Any] = Field(default_factory=dict)  # KAN-177: what the lookup found {stage, reused, reason}
 
 
 class DraftTopicState(RunState):

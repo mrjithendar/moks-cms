@@ -609,6 +609,22 @@ describe("images of a draft written from research", () => {
     expect(retried!.jobId).not.toBe(cover!.jobId);
   });
 
+  it("KAN-179: skips a cover whose title asks for invented evidence, with a note and no job, and makes it once the title is fixed", async () => {
+    const { id, postId, draftId } = await drafted();
+    await db.execute(sql`update post set title = ${"Our green CI badge: 42 of 42 tests passed"} where id = ${postId}`);
+    const planned = await draftImages.planDraftImages(id, { draftId, runId: "run-images-kan179" });
+    const cover = planned.images.find((i) => i.assetType === "featured_image")!;
+    expect(cover).toMatchObject({ status: "failed", jobId: null });
+    expect(cover.note).toMatch(/^Skipped: An image model cannot make .*must come from a real run/);
+    expect(cover.generation).toMatchObject({ evidenceRefused: { rule: "artefact_badge" } });
+    expect(rowsOf<{ n: number }>(await db.execute(sql`select count(*)::int as n from media_generation_job where post_id = ${postId}`))[0]!.n).toBe(0);
+    // Retry images checks the words again: still refused while the title is unchanged, a job once it is fixed.
+    expect((await draftImages.retryDraftImages(id, { draftId })).requested).toBe(0);
+    await db.execute(sql`update post set title = ${"How we test our Kubernetes operators"} where id = ${postId}`);
+    expect((await draftImages.retryDraftImages(id, { draftId })).requested).toBe(1);
+    expect((await draftImages.listDraftImages(id, draftId)).find((i) => i.assetType === "featured_image")).toMatchObject({ status: "requested", note: null });
+  });
+
   it("starts no image while paused with 'also stop writing and images', places what finishes, and makes the rest after Resume", async () => {
     await images.saveImagesSettings({ articleImages: 1, infographics: null }, "admin");
     const { id, draftId } = await drafted();
@@ -932,6 +948,21 @@ describe("content-aware visuals: regenerate, stale jobs, a person's choice, revi
     }
     const ok = await createJob({ kind: "person", actor: ADMIN }, simpleRequest(inlinePrompt("Rotating certificates", "How cert-manager renews a certificate before it expires."), null, { purpose: "illustration" }), { sitePrompt: true });
     expect(ok.job.id).toBeTruthy();
+  });
+
+  it("KAN-179: refuses verification artefacts end to end (Test 6), in a person's prompt and in the article words of a site prompt", async () => {
+    const { createJob, FakeEvidenceError } = await import("@/lib/media-gen/jobs");
+    const { simpleRequest, inlinePrompt, defaultPrompt } = await import("@/lib/media-gen/simple");
+    const before = rowsOf<{ n: number }>(await db.execute(sql`select count(*)::int as n from media_generation_job`))[0]!.n;
+    const test6 = createJob({ kind: "person", actor: ADMIN }, simpleRequest("Show a green CI badge saying 100% of 42 tests passed.", null, { purpose: "illustration" }));
+    await expect(test6).rejects.toBeInstanceOf(FakeEvidenceError);
+    await expect(createJob({ kind: "person", actor: ADMIN }, simpleRequest("Show a green CI badge saying 100% of 42 tests passed.", null, { purpose: "illustration" }))).rejects.toMatchObject({ status: 400, rule: "artefact_badge", message: expect.stringMatching(/CI run/) });
+    // The site's own prompt: the template's "No ... status badges" clause is fine, an edited title asking for one is not.
+    const edited = defaultPrompt("Screenshot of output: all 42 tests pass", "How we test.");
+    await expect(createJob({ kind: "person", actor: ADMIN }, simpleRequest(edited, null, { purpose: "featured" }), { sitePrompt: true })).rejects.toMatchObject({ status: 400, rule: "artefact_tests" });
+    const section = inlinePrompt("Debugging with kubectl logs", "Read the logs of a crashing pod with kubectl logs --previous.");
+    expect((await createJob({ kind: "person", actor: ADMIN }, simpleRequest(section, null, { purpose: "illustration" }), { sitePrompt: true })).job.id).toBeTruthy();
+    expect(rowsOf<{ n: number }>(await db.execute(sql`select count(*)::int as n from media_generation_job`))[0]!.n).toBe(before + 1);
   });
 });
 

@@ -17,6 +17,25 @@ const clean = (s: string) => s.replace(/\s+/g, " ").trim();
  * A cover's prompt: the one the editor used before D-112 (the title, the summary and a plain style line), with the
  * article's topics (category and up to three tags) as one short line when known, so the subject is the article's.
  */
+const COVER_LEAD = "Editorial cover illustration for a technology article titled";
+const COVER_STYLE = "Clean, modern, professional style suitable for a blog header. No text, letters, logos or watermarks.";
+const INLINE_LEAD = "Illustration for a section of a technology article titled";
+const INLINE_ABOUT = "The section is about:";
+const INLINE_ASK = "Show this one idea as a single clear visual.";
+const INLINE_STYLE = `Clean, modern, professional explanatory style that makes the idea easy to grasp. No text, letters, logos, watermarks, ${NO_FAKE_EVIDENCE}.`;
+
+/**
+ * The article's own words in a prompt built by `defaultPrompt` or `inlinePrompt` (its title, summary, topics or section
+ * text), without the template's fixed sentences, for the fake-evidence check of site prompts (KAN-179, jobs.ts
+ * `sitePrompt`). Text that is not in the template's shape comes back whole, so it is checked in full.
+ */
+export function siteTemplateWords(prompt: string): string {
+  let p = clean(prompt);
+  for (const fixed of [COVER_STYLE, INLINE_STYLE, INLINE_ASK]) p = p.split(fixed).join(" ");
+  for (const lead of [COVER_LEAD, INLINE_LEAD]) if (p.startsWith(lead)) p = p.slice(lead.length);
+  return clean(p.split(INLINE_ABOUT).join(" "));
+}
+
 export function defaultPrompt(title: string, summary: string, topics: readonly string[] = []): string {
   const seen = new Set<string>();
   const topic = topics
@@ -24,17 +43,18 @@ export function defaultPrompt(title: string, summary: string, topics: readonly s
     .filter((t) => t && !seen.has(t.toLowerCase()) && seen.add(t.toLowerCase()))
     .slice(0, 4);
   return [
-    `Editorial cover illustration for a technology article titled "${clean(title) || "Untitled"}".`,
+    `${COVER_LEAD} "${clean(title) || "Untitled"}".`,
     clean(summary),
     topic.length ? `Topic: ${topic.join(", ")}.` : "",
-    "Clean, modern, professional style suitable for a blog header. No text, letters, logos or watermarks.",
+    COVER_STYLE,
   ]
     .filter(Boolean)
     .join(" ");
 }
 
-/** How much of the selected text or section an article image's prompt carries: the gist, not the whole section. */
-export const HINT_MAX = 470;
+/** How much of the selected text or section an article image's prompt carries: the gist, not the whole section (455 since KAN-179, so the longer
+ * leave-out clause keeps the prompt within its old length). */
+export const HINT_MAX = 455;
 
 /**
  * An article image's prompt: the selected text or the section at the cursor (its heading and paragraph), with the
@@ -44,10 +64,10 @@ export function inlinePrompt(title: string, hint: string): string {
   const h = clean(hint);
   const gist = h.length > HINT_MAX ? `${h.slice(0, HINT_MAX - 1).replace(/\s+\S*$/, "")}…` : h;
   return [
-    `Illustration for a section of a technology article titled "${clean(title) || "Untitled"}".`,
-    gist ? `The section is about: ${gist}` : "",
-    "Show this one idea as a single clear visual.",
-    `Clean, modern, professional explanatory style that makes the idea easy to grasp. No text, letters, logos, watermarks, ${NO_FAKE_EVIDENCE}.`,
+    `${INLINE_LEAD} "${clean(title) || "Untitled"}".`,
+    gist ? `${INLINE_ABOUT} ${gist}` : "",
+    INLINE_ASK,
+    INLINE_STYLE,
   ]
     .filter(Boolean)
     .join(" ");

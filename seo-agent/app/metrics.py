@@ -94,6 +94,9 @@ FLOW_RUNS = Counter("seo_flow_runs_total", "Flow runs by final status.", ["flow"
 FLOW_DURATION = Histogram("seo_flow_duration_seconds", "Flow run wall-clock duration.", ["flow"], buckets=_BUCKETS, registry=REGISTRY)
 # D-176 workflows: attempts that ended in a retry (by the kind of failure), and the starts of workflows waiting for a run.
 FLOW_RETRIES = Counter("seo_flow_retries_total", "Flow run attempts that will be retried, by kind of failure.", ["flow", "error_type"], registry=REGISTRY)
+# KAN-177 (D-391): stage checkpoints. result: written (a complete stage recorded), reused (a resumed run skipped the
+# stage), no_checkpoint / inputs_changed / brief_not_complete / unavailable (a resumed run ran the stage again).
+STAGE_CHECKPOINTS = Counter("seo_flow_stage_checkpoints_total", "Stage checkpoints written and looked up by resumed runs, by result.", ["flow", "stage", "result"], registry=REGISTRY)
 WORKFLOW_EVENTS = Counter("seo_workflow_events_total", "Event triggers fired when a run ended, by outcome.", ["workflow", "outcome"], registry=REGISTRY)
 STEP_DURATION = Histogram("seo_flow_step_duration_seconds", "Flow step duration.", ["flow", "step"], buckets=_BUCKETS, registry=REGISTRY)
 CREW_RUNS = Counter("seo_crew_runs_total", "Crew runs by result.", ["crew", "status"], registry=REGISTRY)
@@ -226,6 +229,19 @@ NEWS_QUALITY_FAILURE_RATIO = Gauge("news_quality_failure_ratio_7d", "Share of dr
 
 def one_of(value: str, allowed: set[str]) -> str:
     return value if value in allowed else "other"
+
+
+# Image prompts refused before the image call because they ask a model to draw evidence (KAN-179, D-381): `rule` is
+# one of app/fake_evidence.py RULES, `source` is crew (the Visual crew's prompt) or as_written (the person's or the
+# site's prompt, sent without the crew).
+FAKE_EVIDENCE_SOURCES = {"crew", "as_written"}
+FAKE_EVIDENCE_REFUSALS = Counter("seo_visual_fake_evidence_refusals_total", "Image prompts refused because they ask for fabricated evidence (KAN-179), by rule and source.", ["rule", "source"], registry=REGISTRY)
+
+
+def record_fake_evidence_refusal(rule: str, source: str) -> None:
+    from .fake_evidence import RULES
+
+    FAKE_EVIDENCE_REFUSALS.labels(one_of(rule, set(RULES)), one_of(source, FAKE_EVIDENCE_SOURCES)).inc()
 
 
 # --- LLM call outcomes and reindex reuse (docs/seo/RAG.md). `outcome` ∈ LLM_OUTCOMES.
