@@ -335,7 +335,8 @@ async function mediaGauges(db: Awaited<ReturnType<typeof import("@/db").getDb>>,
 export const EDITORIAL_STATES = ["topic_selected", "calendar_created", "article_research", "article_drafted", "images_generated", "ready_for_review", "content_validated", "scheduled", "published", "research_failed", "generation_failed", "image_generation_failed", "validation_failed", "publish_failed", "cancelled"] as const;
 const EDITORIAL_FAILED = ["research_failed", "generation_failed", "image_generation_failed", "validation_failed", "publish_failed"];
 const EDITORIAL_OPEN = ["topic_selected", "calendar_created", "article_research", "article_drafted", "images_generated", "ready_for_review", "content_validated", ...EDITORIAL_FAILED];
-const TOPIC_STATUSES = ["new", "scheduled", "rejected", "routed", "expired"];
+// G-EV-3: every status seo_topic_candidates allows (migrations 0089, 0090), so removed topics are counted too.
+const TOPIC_STATUSES = ["new", "scheduled", "rejected", "routed", "expired", "deleted", "archived", "trashed"];
 const TOPIC_VALIDATION_STATUSES = ["new", "valid", "invalid", "held", "failed"];
 const X_ENDPOINT_IDS = ["counts_recent", "search_recent", "trends_by_woeid", "personalized_trends"];
 const X_STATES = ["available", "rate_limited", "not_permitted", "needs_user_context", "no_credits", "unauthorized", "error"];
@@ -406,7 +407,8 @@ export function recordEditorialOutcomeWindow(window: string, n = 1) {
 
 function renderEditorial(): string[] {
   const r = editorialRegistry();
-  return [r.transitions, r.tick, r.tickItems, r.held, r.images, r.xRequests, r.outcomes, r.publications, r.outOfOrder].map((m) => m.render());
+  // G-EV-3: validation was counted but never rendered.
+  return [r.transitions, r.tick, r.tickItems, r.held, r.images, r.xRequests, r.outcomes, r.validation, r.publications, r.outOfOrder].map((m) => m.render());
 }
 
 /**
