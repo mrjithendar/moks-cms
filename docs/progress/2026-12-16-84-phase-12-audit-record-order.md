@@ -11,4 +11,3 @@
 - **Test:** `tests/publishing-governance.test.ts` "records written in one transaction keep the order they were
   written in": 40 records in five transactions come back in the order written, each with its own time. It failed
   before the fix.
-- Also records the Phase 12 releases (#654, #656) in the tracker.
