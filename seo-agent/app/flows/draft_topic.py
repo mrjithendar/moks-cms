@@ -53,6 +53,7 @@ from ..webapp import WebAppError
 from .base import SeoFlow, log_validation
 from .content_research import RESEARCH_TAGS, evidence_assessment, researcher_spec, run_tags, seed_retrievals
 from .gap_research import gap_researcher_input, merge_gap_facts, unsupported_claims
+from .lab_plan import writer_feedback
 from .lab_verify import LabVerification, lab_tag_note
 from .shingles import source_texts
 from .writing import WRITING_FORMATS, content_types_for, format_guide, format_tags, infer_format, issue_flags, support_text, writing_issues
@@ -449,6 +450,7 @@ def check_document(out: a.WriterOutput, brief: dict[str, Any], research: dict[st
 @persist(INSTANCE_ONLY)
 class DraftTopicFlow(LabVerification, SeoFlow[DraftTopicState]):
     FLOW: ClassVar[str] = "draft_topic_flow"
+    MAX_CORRECTIONS: ClassVar[int] = MAX_ATTEMPTS - 1  # D-409: the writer's corrections after Lab results
 
     @start()
     async def load(self) -> None:
@@ -704,6 +706,9 @@ class DraftTopicFlow(LabVerification, SeoFlow[DraftTopicState]):
             report = await self.retry(lambda: self.deps.web.validate(str(s.article_id), {"draftId": s.draft_id, "kind": "new_article", "document": doc}))
             s.validation_report = report
             s.problems = [str(e) for e in report.get("errors") or []]
+            if s.problems:
+                # D-409 (KAN-196): the Lab's real results for the blocks that failed, while the writer has an attempt left.
+                s.problems += writer_feedback(doc.get("lab_transcript") or [], attempt=s.attempts - s.gap_rewrites, max_attempts=MAX_ATTEMPTS)
             log_validation(log, report, retry=bool(s.problems) and s.attempts < MAX_ATTEMPTS)
 
     @router(validate_draft)
