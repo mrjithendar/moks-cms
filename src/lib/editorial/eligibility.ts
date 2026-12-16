@@ -92,11 +92,14 @@ export function canApprove(actor: Pick<Actor, "id" | "role" | "label"> | null | 
  * other checks are requirement 3, so one failure is never reported twice. Tests replace these readers.
  */
 export type GateFailureInfo = { checkId: string; label: string; status: string; explanation: string };
-export type GateReading = GateStatus & { failures?: GateFailureInfo[] };
+export type GateReading = GateStatus & { failures?: GateFailureInfo[]; critical?: GateFailureInfo[] };
 export type GateReader = (target: { calendarId: string; postId: string | null }, db: Db) => Promise<GateReading | null>;
-export const gates: { quality: GateReader; visual: GateReader } = {
+export const gates: { quality: GateReader; visual: GateReader; critical: (target: { calendarId: string; postId: string | null }, db: Db) => Promise<GateFailureInfo[]> } = {
   quality: async (target, db) => (await import("./quality/gate")).qualityGate(target, db),
   visual: async (target, db) => (await import("./quality/gate")).visualAuditGate(target, db),
+  // Phase 11 (D-350): the rules' critical blockers of the post as it is now (from its current check run, else run in
+  // memory: no model, nothing written).
+  critical: async (target, db) => (target.postId ? (await import("./quality/gate")).approvalBlockers({ calendarId: target.calendarId, postId: target.postId }, db) : []),
 };
 
 const failureWords = (failures: GateFailureInfo[]) =>
@@ -239,6 +242,11 @@ export async function publicationEligibility(
     const others = (quality.failures ?? []).filter((f) => !imageChecks.has(f.checkId));
     if (pending) reasons.push({ code: "quality_pending", requirement: 3, kind: "wait", message: quality.status === "stale" ? "The post changed since its quality checks ran: they run again on this version." : "The quality checks have not passed on the current version yet." });
     else if (others.length || !imageChecks.size) reasons.push({ code: "quality_failed", requirement: 3, kind: "hold", message: others.length ? `The quality checks failed: ${failureWords(others)}.` : "The quality checks failed." });
+  } else if (!quality?.required) {
+    // Phase 11 (D-350): with the gate off, the rules' critical blockers still hold an item (a claim without evidence in a
+    // crew draft, an invented citation, failed Lab output…), for a person's publish and the automation alike.
+    const critical = quality?.critical?.length ? quality.critical : await gates.critical(target, db);
+    if (critical.length) reasons.push({ code: "quality_failed", requirement: 3, kind: "hold", message: `Critical quality failures: ${failureWords(critical)}.` });
   }
 
   // 4. The required visual audits pass.

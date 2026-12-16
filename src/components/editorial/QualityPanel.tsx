@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { Card } from "@/components/admin/ui";
 import { Alert, Button, Field, Textarea } from "@/components/ui/form";
 import type { QualityReport } from "@/lib/editorial/quality/report";
+import { ClaimEvidence } from "./ClaimEvidence";
 
 /**
  * The quality report of one calendar item (D-180): the gate, every check by category with its evidence, the Visual
@@ -64,6 +65,23 @@ function GateSummary({ report }: { report: QualityReport }) {
     <Alert tone={tone}>
       <p className="font-medium">{text}</p>
       {!enabled && <p className="mt-1 text-sm">The quality gate is off (Editorial → Editorial Settings → Writing → Quality Controls → Quality review): these checks are for information and do not hold the item.</p>}
+      {report.blockers.length > 0 && (
+        <div className="mt-2 text-sm">
+          <p className="font-medium">Critical failures block approval and publishing, whatever the score:</p>
+          <ul className="mt-1 list-disc space-y-0.5 pl-5">
+            {report.blockers.map((f) => (
+              <li key={f.checkId}>
+                <span className="font-medium">{f.label}</span>: {f.explanation}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {report.score !== null && (
+        <p className="mt-1 text-sm">
+          Quality score {report.score}/100 (checks passed, warnings count half). The score is a summary only: it never overrides a failed mandatory or critical check.
+        </p>
+      )}
       {gate.status !== "running" && gate.failures.length > 0 && (
         <ul className="mt-2 list-disc space-y-0.5 pl-5 text-sm">
           {gate.failures.map((f) => (
@@ -158,6 +176,7 @@ export function QualityPanel({ report }: { report: QualityReport }) {
           {!report.run.current && " · about an earlier version"}
         </p>
       )}
+      <ClaimEvidence report={report} />
       {report.categories.map((cat) => (
         <Card key={cat.category}>
           <h2 className="mb-3 text-base font-semibold text-fg">{CATEGORY_LABELS[cat.category] ?? cat.category}</h2>

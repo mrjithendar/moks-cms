@@ -1,5 +1,8 @@
 import { analyseArticle, editorArticleInput, type LiveAnalysis } from "@/lib/seo-intel/live-analysis";
-import type { CheckDef, CheckResult, CheckStatus, GateFailure, ImageRole, Readiness, StoredCheck, VisualAspect, VisualAuditRow } from "./types";
+import { slugForm } from "@/lib/seo-intel/article-rules";
+import type { LabBlock } from "../lab-transcript";
+import { evaluateClaims, type ClaimContext } from "./claims";
+import type { CheckDef, CheckResult, CheckStatus, EvaluatedClaim, GateFailure, ImageRole, Readiness, StoredCheck, VisualAspect, VisualAuditRow } from "./types";
 import { VISUAL_ASPECTS } from "./types";
 
 /**
@@ -9,9 +12,14 @@ import { VISUAL_ASPECTS } from "./types";
  *
  * The set of checks is versioned (QUALITY_VERSION) and each check has its own version, stored with every result.
  */
-export const QUALITY_VERSION = "quality-v1";
+export const QUALITY_VERSION = "quality-v2";
 
-const def = (id: string, category: CheckDef["category"], label: string, mandatory: boolean, source: CheckDef["source"], about: string, version = "1"): CheckDef => ({ id, category, label, mandatory, source, version, about });
+/** The number of a quality version ("quality-v2" → 2; anything unreadable → 1, the first). */
+export const versionNumber = (v: string | null | undefined) => Number(/(\d+)$/.exec(v ?? "")?.[1] ?? 1) || 1;
+
+const def = (id: string, category: CheckDef["category"], label: string, mandatory: boolean, source: CheckDef["source"], about: string, version = "1", since?: string): CheckDef => ({ id, category, label, mandatory, source, version, about, ...(since ? { since } : {}) });
+/** Phase 11 (D-350): checks added in quality-v2. A run made under quality-v1 is not blocked by their absence. */
+const v2 = (id: string, category: CheckDef["category"], label: string, mandatory: boolean, about: string): CheckDef => def(id, category, label, mandatory, "rules", about, "1", "quality-v2");
 
 export const CHECKS: readonly CheckDef[] = [
   // Content
@@ -27,6 +35,13 @@ export const CHECKS: readonly CheckDef[] = [
   def("completeness", "content", "Completeness", false, "editorial", "The article covers what its title and outline promise."),
   def("originality", "content", "Originality", false, "editorial", "The article adds something of its own rather than restating common material."),
   def("editorial_review", "content", "Editorial review", true, "editorial", "The Editorial Quality Reviewer's overall verdict: a rejected article cannot be approved."),
+  v2("claim_evidence", "content", "Claim evidence", true, "Every material factual claim (a figure, version, date, production or first-hand claim) is stated by evidence on record, or a person accepted it."),
+  v2("citation_validity", "content", "Citation validity", true, "Every external link is a well-formed address and, in a crew draft, one of the sources research found."),
+  v2("execution_evidence", "content", "Execution evidence", true, "The article's Lab-marked commands ran in the Lab, and none failed or printed other output than the article shows."),
+  v2("software_versions", "content", "Software versions", true, "Versions the article names agree with the evidence, which names no newer one."),
+  v2("references", "content", "Broken references", false, "Footnotes have their notes and in-page links point at a heading."),
+  v2("accessibility", "content", "Accessibility", false, "Link text says where it goes and tables have a header row."),
+  v2("content_freshness", "content", "Content freshness", false, "No stale source, no old \"as of\" date, and a published article updated within two years."),
   // SEO
   def("seo_title", "seo", "H1 and SEO title", true, "rules", "A title, no second H1 in the body, and a search title that fits results."),
   def("meta_description", "seo", "Meta description", true, "rules", "A meta description of a length search results show."),
@@ -138,7 +153,7 @@ export type QualityFacts = {
   post: PostFacts;
   calendar: { id: string; title: string; status: string; pipelineState: string; targetDate: string | null; postId: string | null } | null;
   /** The latest new_article draft of the item: the crew's fact-check flags and its sources. */
-  draft: { id: string; calendarId: string | null; flags: { code: string; severity: string; message: string; resolved?: boolean }[]; sources: string[] } | null;
+  draft: { id: string; calendarId: string | null; flags: { code: string; severity: string; message: string; resolved?: boolean }[]; sources: string[]; kind?: string } | null;
   /** Phase 6's research brief (seo_editorial_research), when that table exists and has one. */
   research: { status: string; sources: number; unverifiedClaims: string[] } | null;
   /** The item's topic candidate (topic selection), when it came from one. */
@@ -160,6 +175,12 @@ export type QualityFacts = {
   /** A person approved an earlier version of this item (a run whose content hash is not the current one). */
   earlierApproval: { by: string; at: string } | null;
   settings: QualitySettings;
+  /** Phase 11 (D-350): the evidence on record for the article's claims (claims.ts). Absent: none. */
+  claimContext?: ClaimContext;
+  /** Phase 11: the draft's Lab transcript, and the blocks whose failure a person marked fixed. */
+  lab?: { transcript: LabBlock[]; resolvedBlocks: number[] };
+  /** Phase 11: the addresses of the sources research found (a cited source, not an invented one). */
+  researchSources?: string[];
 };
 
 // --- helpers ---------------------------------------------------------------------------------------------------------
@@ -206,8 +227,16 @@ const fileStem = (s: string | null) => (s ?? "").replace(/\.[a-z0-9]+$/i, "").re
 
 // --- the rules -------------------------------------------------------------------------------------------------------
 
-/** Every rules check over the facts. Pure. */
-export function ruleChecks(f: QualityFacts): CheckResult[] {
+/** The crew wrote the article (its draft is a new_article draft); a Git article or a post written by hand was not. */
+export const aiDrafted = (f: Pick<QualityFacts, "draft">) => !!f.draft && (f.draft.kind ?? "new_article") === "new_article";
+
+/** The article's material claims, judged against the evidence on record (claims.ts). */
+export function claimsOf(f: QualityFacts): EvaluatedClaim[] {
+  return evaluateClaims(f.post.body, f.claimContext ?? { aiDrafted: aiDrafted(f), evidence: [], unverified: f.research?.unverifiedClaims ?? [], reviews: {} });
+}
+
+/** Every rules check over the facts. Pure. `claims` defaults to claimsOf(f) (the service passes them to store them). */
+export function ruleChecks(f: QualityFacts, claims: EvaluatedClaim[] = claimsOf(f)): CheckResult[] {
   const a = liveAnalysis(f.post, f.now);
   const live = (id: string) => a.checks.find((c) => c.id === id);
   const out: CheckResult[] = [];
@@ -230,6 +259,7 @@ export function ruleChecks(f: QualityFacts): CheckResult[] {
     else if (warnings.length || unverified.length) out.push(r("factual_evidence", "warning", [warnings.length ? `${plural(warnings.length, "fact-check warning")}: ${list(warnings.map((w) => w.message), 3)}` : "", unverified.length ? `${plural(unverified.length, "research claim")} without a verified source: ${list(unverified, 3)}` : ""].filter(Boolean).join(" "), { draftId: f.draft.id, warnings: warnings.slice(0, 20), unverifiedClaims: unverified.slice(0, 20) }));
     else out.push(r("factual_evidence", "passed", "The crew's fact-check of the draft found no errors.", { draftId: f.draft.id }));
   }
+  out.push(...evidenceChecks(f, claims));
   {
     const limit = f.settings.duplicateSimilarity;
     const ev = { duplicates: f.duplicates, similar: f.similar, limit };
@@ -595,6 +625,187 @@ export function visualChecks(rows: VisualAuditRow[], error: string | null): Chec
   return out;
 }
 
+// --- Phase 11: evidence, citations, execution, versions, references, accessibility, freshness (D-350) ----------------
+
+const VERDICT_WORDS: Record<EvaluatedClaim["verdict"], string> = { supported: "supported", contradicted: "contradicted", unsupported: "unsupported", outdated: "outdated", opinion: "opinion", needs_review: "needs a person's review" };
+const clip = (s: string, n = 90) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+
+/** Links of the body outside code: [text](url), and <a href>. Images left out. */
+export function bodyLinks(body: string): { text: string; url: string }[] {
+  const prose = body.replace(/(```|~~~)[\s\S]*?\1/g, "");
+  const out: { text: string; url: string }[] = [];
+  for (const m of prose.matchAll(/(?<!!)\[([^\]]*)\]\(\s*([^)\s]*)(?:\s+"[^"]*")?\s*\)|<a\s[^>]*href=["']([^"']*)["'][^>]*>([\s\S]*?)<\/a>/g)) {
+    out.push(m[3] !== undefined ? { text: (m[4] ?? "").replace(/<[^>]+>/g, "").trim(), url: m[3].trim() } : { text: (m[1] ?? "").trim(), url: (m[2] ?? "").trim() });
+  }
+  return out;
+}
+
+const PLACEHOLDER_HOST = /(^|\.)(example\.(com|org|net)|localhost|your-?(site|domain|company)\.\w+|domain\.com|test|invalid|example|local)$/i;
+
+/** Why an address cannot be a real citation, or null. */
+export function malformedUrl(url: string): string | null {
+  if (!url) return "empty address";
+  if (/todo|xxx|placeholder|\{\{|<url>|^url$/i.test(url)) return "a placeholder";
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return "not a valid address";
+  }
+  if (u.protocol !== "https:" && u.protocol !== "http:") return `the ${u.protocol.replace(":", "")} scheme`;
+  if (!u.hostname.includes(".") || /^\d+\.\d+\.\d+\.\d+$/.test(u.hostname) || PLACEHOLDER_HOST.test(u.hostname)) return `the host ${u.hostname} is not a public site`;
+  return null;
+}
+
+/** An address as compared with the sources on record: host without www, path without its trailing slash, no fragment or tracking parameters. */
+export function normalizeUrl(url: string): string | null {
+  try {
+    const u = new URL(url);
+    for (const k of [...u.searchParams.keys()]) if (/^utm_|^ref$|^fbclid$|^gclid$/i.test(k)) u.searchParams.delete(k);
+    const q = u.searchParams.toString();
+    return `${u.hostname.replace(/^www\./, "").toLowerCase()}${u.pathname.replace(/\/+$/, "") || ""}${q ? `?${q}` : ""}`;
+  } catch {
+    return null;
+  }
+}
+
+const hostOf = (url: string) => {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "").toLowerCase();
+  } catch {
+    return null;
+  }
+};
+
+const firstLine = (command: string) => (command.split("\n").find((l) => l.trim() && !/^\s*#/.test(l)) ?? "").trim();
+const LAB_BAD = new Set(["failed", "output_mismatch"]);
+const VAGUE_LINK = /^(here|click here|this|this link|link|read more|more|this page|this article|go|learn more)$/i;
+
+export function evidenceChecks(f: QualityFacts, claims: EvaluatedClaim[]): CheckResult[] {
+  const out: CheckResult[] = [];
+  const p = f.post;
+  const ai = aiDrafted(f);
+  const byVerdict = (xs: EvaluatedClaim[]) => {
+    const o: Partial<Record<EvaluatedClaim["verdict"], number>> = {};
+    for (const c of xs) o[c.verdict] = (o[c.verdict] ?? 0) + 1;
+    return o;
+  };
+  const line = (c: EvaluatedClaim) => `${VERDICT_WORDS[c.verdict]}: "${clip(c.claim)}"`;
+
+  // Claim evidence.
+  {
+    const material = claims.filter((c) => c.material);
+    const blocking = claims.filter((c) => c.blocking);
+    const open = material.filter((c) => !c.blocking && c.verdict !== "supported" && c.review?.decision !== "accepted");
+    const ev = { claims: claims.length, material: material.length, verdicts: byVerdict(claims), blocking: blocking.map((c) => c.key).slice(0, 50), aiDrafted: ai };
+    if (!material.length) out.push(r("claim_evidence", "skipped", claims.length ? `Only opinions: ${plural(claims.length, "sentence")} framed as the writer's view.` : "No material factual claim (a figure, version, date, production or first-hand claim) found.", ev));
+    else if (blocking.length) out.push(r("claim_evidence", "failed", `${plural(blocking.length, "claim")} of ${material.length} without evidence or a person's acceptance: ${list(blocking.map(line), 3)}`, ev));
+    else if (open.length) out.push(r("claim_evidence", "warning", `Written by a person: ${plural(open.length, "claim")} with no evidence on record for the reviewer to confirm: ${list(open.map(line), 3)}`, ev));
+    else out.push(r("claim_evidence", "passed", `All ${plural(material.length, "material claim")} are stated by evidence on record or accepted by a person.`, ev));
+  }
+
+  // Citation validity.
+  {
+    const siteHost = hostOf(p.url);
+    const external = bodyLinks(p.body).filter((l) => /^[a-z][a-z0-9+.-]*:/i.test(l.url) && !/^mailto:|^tel:/i.test(l.url) && hostOf(l.url) !== siteHost);
+    const malformed = external.map((l) => ({ ...l, why: malformedUrl(l.url) })).filter((l) => l.why);
+    const known = [...p.sources.map((s) => s.url), ...(f.draft?.sources ?? []), ...(f.researchSources ?? []), ...(f.claimContext?.evidence ?? []).map((e) => e.url ?? "")].filter(Boolean);
+    const knownUrls = new Set(known.map(normalizeUrl).filter((x): x is string => !!x));
+    const knownHosts = new Set(known.map(hostOf).filter((x): x is string => !!x));
+    const wellFormed = external.filter((l) => !malformedUrl(l.url));
+    const unknownHost = ai ? wellFormed.filter((l) => !knownHosts.has(hostOf(l.url) ?? "")) : [];
+    const otherPage = ai ? wellFormed.filter((l) => knownHosts.has(hostOf(l.url) ?? "") && !knownUrls.has(normalizeUrl(l.url) ?? "")) : [];
+    const ev = { links: external.length, malformed: malformed.map((l) => ({ url: l.url, why: l.why })).slice(0, 20), notFromResearch: unknownHost.map((l) => l.url).slice(0, 20), otherPages: otherPage.map((l) => l.url).slice(0, 20), aiDrafted: ai };
+    if (!external.length) out.push(r("citation_validity", "skipped", "The article links to no external page.", ev));
+    else if (malformed.length) out.push(r("citation_validity", "failed", `${plural(malformed.length, "link")} cannot be a real citation: ${list(malformed.map((l) => `${clip(l.url, 70)} (${l.why})`), 3)}`, ev));
+    else if (unknownHost.length) out.push(r("citation_validity", "failed", `${plural(unknownHost.length, "link")} to a site none of the recorded sources is on, so it may be made up: ${list(unknownHost.map((l) => clip(l.url, 80)), 3)}. Link a source research found, or add the page to the post's sources.`, ev));
+    else if (otherPage.length) out.push(r("citation_validity", "warning", `${plural(otherPage.length, "link")} to a page research did not retrieve, on a site it did: ${list(otherPage.map((l) => clip(l.url, 80)), 3)}`, ev));
+    else out.push(r("citation_validity", "passed", ai ? `All ${plural(external.length, "external link")} are sources on record.` : `All ${plural(external.length, "external link")} are well-formed addresses (written by a person: not compared with research).`, ev));
+  }
+
+  // Execution evidence.
+  {
+    const transcript = f.lab?.transcript ?? [];
+    const resolved = new Set(f.lab?.resolvedBlocks ?? []);
+    const marked = [...p.body.matchAll(/^\s*(```|~~~)[^\n]*\bverify=["']?(sandbox|k3s-ro)/gm)].length;
+    const inBody = transcript.filter((b) => {
+      const first = firstLine(b.command);
+      return !!first && p.body.includes(first);
+    });
+    const bad = inBody.filter((b) => (LAB_BAD.has(b.outcome) || b.timedOut) && !resolved.has(b.block));
+    const notRun = inBody.filter((b) => b.outcome === "not_run" || b.outcome === "not_verified");
+    const ev = { marked, blocks: transcript.length, inBody: inBody.length, failed: bad.map((b) => ({ block: b.block, outcome: b.outcome, timedOut: b.timedOut, command: clip(firstLine(b.command), 120) })), notRun: notRun.map((b) => b.block) };
+    const what = (b: LabBlock) => `"${clip(firstLine(b.command), 60)}" ${b.timedOut ? "timed out" : b.outcome === "output_mismatch" ? "printed other output than the article shows" : `failed${b.exitCode !== null ? ` (exit ${b.exitCode})` : ""}`}`;
+    if (bad.length) out.push(r("execution_evidence", "failed", `${plural(bad.length, "command")} the article shows did not pass in the Lab: ${list(bad.map(what), 3)}`, ev));
+    else if (marked && !transcript.length) out.push(r("execution_evidence", "unverified", `${plural(marked, "command")} marked for the Lab, but no Lab run of this article is on record.`, ev));
+    else if (notRun.length) out.push(r("execution_evidence", "warning", `${plural(notRun.length, "command")} did not run in the Lab, so their output is not verified.`, ev));
+    else if (inBody.length) out.push(r("execution_evidence", "passed", `${plural(inBody.length, "command")} ran in the Lab with the output the article shows.`, ev));
+    else out.push(r("execution_evidence", "skipped", transcript.length ? "None of the commands the Lab ran is still in the article." : "No command of this article is marked for the Lab.", ev));
+  }
+
+  // Software versions.
+  {
+    const versions = claims.filter((c) => c.material && c.kinds.includes("version"));
+    const wrong = versions.filter((c) => (c.verdict === "outdated" || c.verdict === "contradicted") && c.review?.decision !== "accepted");
+    const blocking = wrong.filter((c) => c.blocking);
+    const unconfirmed = versions.filter((c) => c.verdict !== "supported" && !wrong.includes(c) && c.review?.decision !== "accepted");
+    const ev = { versions: versions.map((c) => ({ key: c.key, version: c.applicableVersion, verdict: c.verdict })).slice(0, 30) };
+    if (!versions.length) out.push(r("software_versions", "skipped", "The article names no software version.", ev));
+    else if (blocking.length) out.push(r("software_versions", "failed", `${plural(blocking.length, "version")} disagree with the evidence: ${list(blocking.map((c) => `${c.applicableVersion ?? "?"} (${c.reason})`), 3)}`, ev));
+    else if (wrong.length || unconfirmed.length) out.push(r("software_versions", "warning", `${plural(wrong.length + unconfirmed.length, "version")} not confirmed by evidence: ${list([...wrong, ...unconfirmed].map((c) => `${c.applicableVersion ?? "?"}: ${VERDICT_WORDS[c.verdict]}`), 3)}`, ev));
+    else out.push(r("software_versions", "passed", `${plural(versions.length, "version")} the article names agree with the evidence.`, ev));
+  }
+
+  // References: footnotes and in-page links.
+  {
+    const prose = p.body.replace(/(```|~~~)[\s\S]*?\1/g, "");
+    const defs = new Set([...prose.matchAll(/^\s*\[\^([^\]]+)\]:/gm)].map((m) => m[1]!));
+    const refs = [...new Set([...prose.matchAll(/\[\^([^\]]+)\](?!:)/g)].map((m) => m[1]!))];
+    const missing = refs.filter((x) => !defs.has(x));
+    const slugs = new Set([...prose.matchAll(/^#{1,6}\s+(.+?)\s*#*\s*$/gm)].map((m) => slugForm(m[1]!.replace(/[`*_]/g, ""))));
+    for (const m of prose.matchAll(/\bid=["']([^"']+)["']/g)) slugs.add(m[1]!);
+    const anchors = bodyLinks(p.body).filter((l) => l.url.startsWith("#") && l.url.length > 1 && !l.url.startsWith("#lab-block-") && !slugs.has(decodeURIComponent(l.url.slice(1))));
+    const ev = { footnotes: refs.length, missingNotes: missing, brokenAnchors: anchors.map((l) => l.url) };
+    if (missing.length || anchors.length) out.push(r("references", "warning", [missing.length ? `${plural(missing.length, "footnote")} without a note: ${list(missing.map((x) => `[^${x}]`), 4)}` : "", anchors.length ? `${plural(anchors.length, "in-page link")} to no heading: ${list(anchors.map((l) => l.url), 4)}` : ""].filter(Boolean).join(". "), ev));
+    else if (!refs.length && !bodyLinks(p.body).some((l) => l.url.startsWith("#"))) out.push(r("references", "skipped", "No footnotes or in-page links.", ev));
+    else out.push(r("references", "passed", "Every footnote has its note and every in-page link its heading.", ev));
+  }
+
+  // Accessibility of the text (images are the image checks').
+  {
+    const links = bodyLinks(p.body);
+    const empty = links.filter((l) => !l.text);
+    const vague = links.filter((l) => VAGUE_LINK.test(l.text));
+    const bare = links.filter((l) => /^https?:\/\//i.test(l.text));
+    const lines = p.body.replace(/(```|~~~)[\s\S]*?\1/g, "").split("\n");
+    let tables = 0;
+    let headerless = 0;
+    for (let i = 0; i < lines.length; i++) {
+      if (/^\s*\|/.test(lines[i]!) && !/^\s*\|/.test(lines[i - 1] ?? "")) {
+        tables++;
+        if (!/^\s*\|?\s*:?-{3,}/.test(lines[i + 1] ?? "")) headerless++;
+      }
+    }
+    const notes = [empty.length ? `${plural(empty.length, "link")} with no text` : "", vague.length ? `${plural(vague.length, "link")} whose text does not say where it goes (${list(vague.map((l) => `"${l.text}"`), 3)})` : "", bare.length ? `${plural(bare.length, "link")} whose text is a bare address` : "", headerless ? `${plural(headerless, "table")} without a header row` : ""].filter(Boolean);
+    const ev = { links: links.length, empty: empty.length, vague: vague.map((l) => l.text).slice(0, 10), bare: bare.length, tables, headerless };
+    out.push(notes.length ? r("accessibility", "warning", notes.join("; "), ev) : r("accessibility", "passed", "Link text says where each link goes, and every table has a header row.", ev));
+  }
+
+  // Freshness.
+  {
+    const year = f.now.getUTCFullYear();
+    const prose = p.body.replace(/(```|~~~)[\s\S]*?\1/g, "");
+    const asOf = [...prose.matchAll(/\b(as of|at the time of writing in|currently, in)\s+(?:[A-Z][a-z]+\s+)?((?:19|20)\d{2})\b/gi)].map((m) => Number(m[2])).filter((y) => y < year - 1);
+    const stale = (f.claimContext?.evidence ?? []).filter((e) => e.stale && e.url);
+    const lastChange = p.updatedAt ?? p.publishedAt;
+    const old = p.status === "published" && lastChange && f.now.getTime() - new Date(lastChange).getTime() > 730 * 86_400_000;
+    const notes = [asOf.length ? `"as of" ${list([...new Set(asOf)].map(String), 3)}` : "", stale.length ? `${plural(stale.length, "stale source")}: ${list([...new Set(stale.map((e) => e.url!))].map((u) => clip(u, 70)), 3)}` : "", old ? `last updated ${lastChange!.slice(0, 10)}, over two years ago` : ""].filter(Boolean);
+    const ev = { asOf, staleSources: stale.map((e) => e.url).slice(0, 10), lastChange };
+    out.push(notes.length ? r("content_freshness", "warning", notes.join("; "), ev) : r("content_freshness", "passed", "No stale source or old \"as of\" date.", ev));
+  }
+  return out;
+}
+
 // --- readiness -------------------------------------------------------------------------------------------------------
 
 /** Checks expected from a source that never reported: unverified (never read as a pass). */
@@ -605,12 +816,18 @@ export function missingAsUnverified(present: Iterable<string>, source: CheckDef[
     .map((c) => r(c.id, "unverified", why, {}));
 }
 
-/** Blocking failures: mandatory checks that failed or could not be made. A mandatory check with no result counts. */
-export function blockingFailures(checks: Pick<StoredCheck, "checkId" | "status" | "explanation">[]): GateFailure[] {
+/** Whether a check belongs to runs of a quality version (a check added later is not asked of older runs). */
+export const appliesTo = (d: Pick<CheckDef, "since">, version: string = QUALITY_VERSION) => !d.since || versionNumber(version) >= versionNumber(d.since);
+
+/**
+ * Blocking failures: mandatory checks that failed or could not be made. A mandatory check with no result counts, when
+ * the run's quality version has it (a quality-v1 run is not blocked by a check quality-v2 added).
+ */
+export function blockingFailures(checks: Pick<StoredCheck, "checkId" | "status" | "explanation">[], version: string = QUALITY_VERSION): GateFailure[] {
   const by = new Map(checks.map((c) => [c.checkId, c]));
   const out: GateFailure[] = [];
   for (const d of CHECKS) {
-    if (!d.mandatory) continue;
+    if (!d.mandatory || !appliesTo(d, version)) continue;
     const c = by.get(d.id);
     if (!c) out.push({ checkId: d.id, label: d.label, status: "unverified", explanation: "No result was recorded for this check." });
     else if (c.status === "failed" || c.status === "unverified") out.push({ checkId: d.id, label: d.label, status: c.status, explanation: c.explanation });
@@ -618,8 +835,8 @@ export function blockingFailures(checks: Pick<StoredCheck, "checkId" | "status" 
   return out;
 }
 
-export function readinessOf(checks: Pick<StoredCheck, "checkId" | "status" | "explanation">[]): { readiness: Readiness; failures: GateFailure[] } {
-  const failures = blockingFailures(checks);
+export function readinessOf(checks: Pick<StoredCheck, "checkId" | "status" | "explanation">[], version: string = QUALITY_VERSION): { readiness: Readiness; failures: GateFailure[] } {
+  const failures = blockingFailures(checks, version);
   return { readiness: failures.length ? "blocked" : "ready_for_review", failures };
 }
 
@@ -627,4 +844,34 @@ export function summaryOf(checks: Pick<StoredCheck, "status">[]): Partial<Record
   const out: Partial<Record<CheckStatus, number>> = {};
   for (const c of checks) out[c.status] = (out[c.status] ?? 0) + 1;
   return out;
+}
+
+/**
+ * Critical publication blockers (Phase 11, D-350): the failures no score and no switch overrides: unsupported or
+ * contradicted claims, invented or broken citations, failed Lab runs and wrong versions, the crew's fact-check errors
+ * and missing research. They block a person's approval even when the quality gate is off.
+ */
+export const CRITICAL_CHECKS: ReadonlySet<string> = new Set(["claim_evidence", "citation_validity", "execution_evidence", "software_versions", "factual_evidence", "research_sources"]);
+
+/**
+ * The critical blockers among a run's checks: a critical check that failed (not one that could not be made). Missing
+ * research counts only for a crew draft that states material claims: evidence is mandatory where there is something
+ * to evidence, and a person's own article has its author as its source (D-350).
+ */
+export function criticalBlockers(checks: (Pick<StoredCheck, "checkId" | "status" | "explanation"> & { evidence?: Record<string, unknown> })[], version: string = QUALITY_VERSION): GateFailure[] {
+  const claimEv = checks.find((c) => c.checkId === "claim_evidence")?.evidence ?? {};
+  const evidenceNeeded = claimEv.aiDrafted === true && Number(claimEv.material ?? 0) > 0;
+  return blockingFailures(checks, version).filter((f) => CRITICAL_CHECKS.has(f.checkId) && f.status === "failed" && (f.checkId !== "research_sources" || evidenceNeeded));
+}
+
+/**
+ * The quality score (0–100): passed checks plus half of the warnings, over the checks that applied (skipped and
+ * pending ones left out). Shown beside the blockers, never instead of them: a high score with one critical blocker is
+ * still blocked. Null when no check applied.
+ */
+export function qualityScore(checks: Pick<StoredCheck, "status">[]): number | null {
+  const applied = checks.filter((c) => c.status !== "skipped");
+  if (!applied.length) return null;
+  const points = applied.reduce((n, c) => n + (c.status === "passed" ? 1 : c.status === "warning" ? 0.5 : 0), 0);
+  return Math.round((points / applied.length) * 100);
 }

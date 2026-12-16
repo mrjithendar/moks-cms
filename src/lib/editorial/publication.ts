@@ -181,6 +181,17 @@ async function itemOrThrow(calendarId: string, db: Db) {
  * on this version, else refused with the failures), and an admin's Approve in the quality review is this approval
  * (approvalFromQualityReview).
  */
+/**
+ * Phase 11 (D-350): no approval while a critical quality check fails on the post as it is now (claims without
+ * evidence, invented citations, failed Lab runs, wrong versions, fact-check errors, no research). No score and no
+ * switch overrides this; both approval paths ask it.
+ */
+async function refuseCriticalBlockers(db: Db, calendarId: string, postId: string): Promise<void> {
+  const { approvalBlockers } = await import("./quality/gate");
+  const blockers = await approvalBlockers({ calendarId, postId }, db);
+  if (blockers.length) throw new PublicationError("Not approved: critical quality checks failed on the post as it is now. Fix them (or accept the claims a person has checked) and approve again.", 409, "quality", blockers.map((f) => `${f.label}: ${f.explanation}`));
+}
+
 export async function approvePublication(calendarId: string, actor: Actor, opts: { note?: string | null; db?: Db } = {}): Promise<LifecycleView> {
   requireApprover(actor, "approve a publication");
   const db = opts.db ?? (await getDb());
@@ -201,6 +212,7 @@ export async function approvePublication(calendarId: string, actor: Actor, opts:
       throw e;
     }
   }
+  await refuseCriticalBlockers(db, calendarId, row.post_id);
   await recordApproval(db, calendarId, actor, "approve", opts.note ?? null);
   await audit(actor, "seo.calendar.approve", calendarId, { postId: row.post_id, note: opts.note ?? null });
   const changes = await syncLifecycle([calendarId], { actor: actor.label, reason: opts.note ? `Approved: ${opts.note}` : "Approved for publication.", db });
@@ -216,6 +228,8 @@ export async function approvePublication(calendarId: string, actor: Actor, opts:
 export async function approvalFromQualityReview(calendarId: string, actor: Actor, note: string | null = null): Promise<boolean> {
   if (!canApprove(actor)) return false;
   const db = await getDb();
+  const [item] = rowsOf<{ post_id: string | null }>(await db.execute(sql`select post_id from seo_editorial_calendar where id = ${calendarId}`));
+  if (item?.post_id) await refuseCriticalBlockers(db, calendarId, String(item.post_id));
   await recordApproval(db, calendarId, actor, "quality", note);
   await sync(calendarId, actor.label, note ? `Approved in the quality review: ${note}` : "Approved in the quality review.", { source: "quality" }, db);
   return true;

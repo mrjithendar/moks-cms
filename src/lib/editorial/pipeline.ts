@@ -418,7 +418,7 @@ async function qualityStep(db: Db, item: ReadyRow): Promise<void> {
     return noteOn(db, item.id, `Checking quality: waiting for ${waiting}.`);
   }
   const checks = await runChecks(db, run.id);
-  const { readiness, failures } = readinessOf(checks);
+  const { readiness, failures } = readinessOf(checks, run.version);
   if (readiness === "ready_for_review") {
     const warnings = checks.filter((c) => c.status === "warning").length;
     if (isGitItem(item.brief)) {
