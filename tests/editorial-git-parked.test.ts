@@ -141,19 +141,78 @@ describe("a create-mode push of a draft with no calendar item (D-369)", () => {
     expect(await itemsOf(p.id)).toHaveLength(1);
   });
 
-  it("leaves a draft that already has a calendar item, and a published post, as they are", async () => {
+  it("leaves a draft that already has a calendar item as it is", async () => {
     const p = await plainDraft("crew-api-draft");
     const id = await cal.createItemWithMeta({ title: "Crew draft" }, { fingerprint: "crew:2", source: "discovery" }, db);
     await db.execute(sql`update seo_editorial_calendar set post_id = ${p.id} where id = ${id}`);
     expect((await pushPostFile(AUTH, "blog", "crew-api-draft", mdx("crew-api-draft"), { createOnly: true })).calendar).toBeUndefined();
     expect((await itemsOf(p.id)).map((i) => i.id)).toEqual([id]);
+    expect(kickoffs).toEqual([]);
+  });
+});
 
-    const live = await plainDraft("live-post");
-    await db.execute(sql`update post set status = 'published', published_at = now() where id = ${live.id}`);
-    const out = await pushPostFile(AUTH, "blog", "live-post", mdx("live-post"), { createOnly: true });
-    expect(out).toMatchObject({ action: "exists" });
-    expect(out.calendar).toBeUndefined();
-    expect(await itemsOf(live.id)).toEqual([]);
+/** A post made from its file and then published on the site, with no calendar item. */
+async function livePost(slug: string, status: "published" | "scheduled" | "archived" = "published") {
+  const p = await plainDraft(slug);
+  await db.execute(sql`update post set status = ${status}, published_at = '2026-03-02T09:30:00Z' where id = ${p.id}`);
+  const [after] = await db.select().from(schema.post).where(sql`id = ${p.id}`);
+  return after!;
+}
+
+describe("a published article from the repository (D-373)", () => {
+  it("is recorded as a Git article at Published by a create-mode push, with the post unchanged and nothing spent", async () => {
+    const p = await livePost("live-post");
+    const out = await pushPostFile(AUTH, "blog", "live-post", mdx("live-post", BODY.replace("quietly", "silently")), { createOnly: true });
+    expect(out).toMatchObject({ action: "exists", id: p.id, status: "published", calendar: { state: "published" } });
+    const [it1] = await itemsOf(p.id);
+    expect(it1).toMatchObject({ id: out.calendar!.id, status: "published", pipeline_state: "published", pipeline_note: git.GIT_RECORDED_NOTE, brief: expect.objectContaining({ source: "git", git_recorded: "published_push", file: "blog/live-post.mdx" }) });
+    const [dates] = rowsOf<{ same: boolean }>(await db.execute(sql`select c.published_at = p.published_at as same from seo_editorial_calendar c join post p on p.id = c.post_id where c.id = ${it1!.id}`));
+    expect(dates!.same).toBe(true);
+    expect(await gitRows()).toContain(p.id);
+    expect(kickoffs).toEqual([]);
+    // No draft row and no publish rights: nothing is prepared or published for it.
+    expect(rowsOf(await db.execute(sql`select 1 from seo_drafts where calendar_id = ${it1!.id}`))).toEqual([]);
+    expect(it1!.brief.git_publish_rights).toBe(false);
+    const [after] = await db.select().from(schema.post).where(sql`id = ${p.id}`);
+    expect(after!.version).toBe(p.version);
+    expect(after!.body).toBe(p.body);
+    expect(after!.status).toBe("published");
+    // A second run adds nothing.
+    const again = await pushPostFile(AUTH, "blog", "live-post", mdx("live-post"), { createOnly: true });
+    expect(again.calendar?.id).toBe(it1!.id);
+    expect(await itemsOf(p.id)).toHaveLength(1);
+  });
+
+  it("is recorded by an ordinary push that leaves the live post alone", async () => {
+    const p = await livePost("live-normal");
+    const out = await pushPostFile(AUTH, "blog", "live-normal", mdx("live-normal", BODY.replace("quietly", "silently")));
+    expect(out).toMatchObject({ action: "skipped", calendar: { state: "published" } });
+    expect((await itemsOf(p.id)).map((i) => i.brief.source)).toEqual(["git"]);
+    const [after] = await db.select().from(schema.post).where(sql`id = ${p.id}`);
+    expect(after!.version).toBe(p.version);
+    expect(kickoffs).toEqual([]);
+  });
+
+  it("retags the item a published article already has, and keeps where it came from", async () => {
+    const p = await livePost("live-discovered");
+    const id = await cal.createItemWithMeta({ title: "Discovered" }, { fingerprint: "disc:9", source: "discovery" }, db);
+    await db.execute(sql`update seo_editorial_calendar set post_id = ${p.id}, status = 'published', pipeline_state = 'published' where id = ${id}`);
+    const out = await pushPostFile(AUTH, "blog", "live-discovered", mdx("live-discovered"), { createOnly: true });
+    expect(out.calendar?.id).toBe(id);
+    const items = await itemsOf(p.id);
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ id, status: "published", brief: expect.objectContaining({ source: "git", git_recorded: "retagged", source_before: "discovery" }) });
+    expect(kickoffs).toEqual([]);
+  });
+
+  it("leaves scheduled and archived posts out", async () => {
+    for (const status of ["scheduled", "archived"] as const) {
+      const p = await livePost(`live-${status}`, status);
+      const out = await pushPostFile(AUTH, "blog", `live-${status}`, mdx(`live-${status}`), { createOnly: true });
+      expect(out).toMatchObject({ action: "exists" });
+      expect(out.calendar).toBeUndefined();
+      expect(await itemsOf(p.id)).toEqual([]);
+    }
     expect(kickoffs).toEqual([]);
   });
 });
