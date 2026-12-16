@@ -11,7 +11,7 @@ import { linkChangesFor } from "./internal-links";
 import { dataBlock, safeQueries } from "./llm";
 import { getSeoSettings, type DraftCategory, type SeoSettings } from "./settings";
 import { llmConfig, type LlmConfig } from "../llm/client";
-import { STYLE_GUIDE } from "./style-guide";
+import { siteStyleGuide } from "./site-style-guide";
 import { siteOrigin } from "./urls";
 
 /**
@@ -261,7 +261,7 @@ export async function generateDraft(articleId: string, opts: GenerateOpts = {}):
         model,
         purpose: "draft",
         promptVersion: DRAFT_PROMPT_VERSION,
-        call: { cachedSystem: [DRAFT_RULES, STYLE_GUIDE], system: "", user, schema: MODEL_OUTPUT_JSON_SCHEMA, maxTokens: s.drafts.maxOutputTokens },
+        call: { cachedSystem: [DRAFT_RULES, siteStyleGuide()], system: "", user, schema: MODEL_OUTPUT_JSON_SCHEMA, maxTokens: s.drafts.maxOutputTokens },
         schema: modelOutputSchema,
         check: checker(base, vctx, keep.length + 1, keep),
         draftId: draft.id,

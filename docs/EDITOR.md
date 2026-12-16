@@ -68,8 +68,8 @@ stored Markdown ─parse─▶ editor document ─serialize─▶ stored Markdow
 - **✨ Suggest title / Suggest description** (sidebar → Search appearance, post and page editors, D-131): a model
   suggests up to three SEO titles or meta descriptions from the title, summary and body in the editor (unsaved edits
   included) and, once the post or page is saved, its top Search Console queries of the last 28 days. It follows the
-  site style guide the SEO agent drafts against (`src/lib/seo-intel/style-guide.ts`, generated into
-  [seo/STYLE_GUIDE.md](seo/STYLE_GUIDE.md)) and is told to use only facts in the article. Options outside the field's
+  site style guide the SEO agent drafts against (the site's `config/style-guide.md`, read at run time, D-388; the
+  built-in `src/lib/seo-intel/style-guide.ts` while a site has none; see [seo/STYLE_GUIDE.md](seo/STYLE_GUIDE.md)) and is told to use only facts in the article. Options outside the field's
   limits (`src/lib/seo/field-limits.ts`: title 10–110, description 50–160) or naming a number or year the article does
   not state are dropped; when none is left the model is asked once more with the reasons. **Use** puts an option in the
   field, where it can be edited; nothing is saved until Save/Update. One call through LiteLLM's fast alias on the

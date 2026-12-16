@@ -10,7 +10,7 @@ import { headingsOf } from "../seo-intel/audit-article";
 import { topQueriesFor } from "../seo-intel/drafts";
 import { dataBlock, safeQueries } from "../seo-intel/llm";
 import { logUsage, modelJson } from "../seo-intel/model-calls";
-import { STYLE_GUIDE } from "../seo-intel/style-guide";
+import { siteStyleGuide } from "../seo-intel/site-style-guide";
 import { FIELD_NAME, META_LIMITS, screenOptions, type MetaField } from "./meta-suggest-rules";
 
 /**
@@ -24,7 +24,7 @@ import { FIELD_NAME, META_LIMITS, screenOptions, type MetaField } from "./meta-s
  *   the key from LiteLLM's /key/info, as the media library's alt text does). A call LiteLLM refuses for its budget says
  *   the same.
  * - What the model sees: the editor's current title, summary, headings and body (unsaved edits included), the site
- *   style guide the SEO agent drafts against (seo-intel/style-guide.ts), and the page's top Search Console queries of
+ *   style guide the SEO agent drafts against (the site's config/style-guide.md, seo-intel/site-style-guide.ts), and the page's top Search Console queries of
  *   its last 28 days when the post or page is saved and has any. Article text and queries go in <data> blocks, with
  *   secrets and addresses redacted; queries that look like personal data are dropped.
  * - What the author gets: up to three options per field within the editor's limits (lib/seo/field-limits.ts), with
@@ -220,7 +220,7 @@ export async function suggestMeta(actor: Actor, raw: unknown, deps: MetaDeps = {
     model: config.modelFast,
     purpose: META_PURPOSE,
     promptVersion: META_PROMPT_VERSION,
-    call: { cachedSystem: [META_RULES, STYLE_GUIDE], system: "", user, schema: OPTIONS_JSON_SCHEMA, maxTokens: MAX_TOKENS, timeoutMs: CALL_TIMEOUT_MS },
+    call: { cachedSystem: [META_RULES, siteStyleGuide()], system: "", user, schema: OPTIONS_JSON_SCHEMA, maxTokens: MAX_TOKENS, timeoutMs: CALL_TIMEOUT_MS },
     schema: optionsSchema,
     // Nothing usable → one retry with the reasons; some usable → the rest are dropped below.
     check: (v) => {

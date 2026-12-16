@@ -345,7 +345,7 @@ def test_the_writer_gets_the_style_guide_through_its_tool_and_the_official_docs_
     assert w.style_guide == "Write plainly." and w.official_docs == ["kubernetes.io", "developer.hashicorp.com"]
     text = task_text(AGENTS["writer"], w)
     assert "Write plainly." not in text and "developer.hashicorp.com" in text  # the tool serves the guide, not the input block
-    assert "author_confirm" in AGENTS["writer"].instructions and AGENTS["writer"].prompt_version == "agents-v7"
+    assert "author_confirm" in AGENTS["writer"].instructions and AGENTS["writer"].prompt_version == "agents-v8"
     assert "never fold" in AGENTS["writer"].instructions  # KAN-58: each removed claim is an unsupported item
 
 

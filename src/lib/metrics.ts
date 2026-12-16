@@ -501,6 +501,14 @@ async function editorialGauges(db: Awaited<ReturnType<typeof import("@/db").getD
   } catch {
     /* before migrations 0070 and 0071 */
   }
+  try {
+    // KAN-168 (D-388): what backs the first-person claims of each post's latest quality check.
+    const { firstHandClaimSupport } = await import("@/lib/editorial/author-experience");
+    const f = await firstHandClaimSupport(db);
+    out.push(gauge("moks_editorial_first_hand_claims", "First-person claims in each post's latest quality check, by what supports them (experience = an approved author experience, none = unsupported).", (["experience", "notes", "lab", "none"] as const).map((k) => ({ labels: { support: k }, value: f[k] }))));
+  } catch {
+    /* before migration 0113 */
+  }
   return out.join("\n");
 }
 

@@ -60,6 +60,16 @@ export function readSiteJson<T>(relative: string, fallback?: T): T {
   return JSON.parse(fs.readFileSync(file, "utf8")) as T;
 }
 
+/** A text file of the site folder (server only), or null when the site has none or it is empty. */
+export function readSiteText(relative: string): string | null {
+  const fs = nodeFs();
+  if (!fs) throw new Error(`${relative}: site files are read on the server only`);
+  const file = `${siteConfigDir()}/${relative}`;
+  if (!fs.existsSync(file)) return null;
+  const text = fs.readFileSync(file, "utf8");
+  return text.trim() ? text : null;
+}
+
 const BLANK: SiteFile = {
   host: "localhost",
   name: "",

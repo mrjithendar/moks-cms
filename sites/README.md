@@ -14,7 +14,8 @@ that run its images to the new `:latest` digests, a rolling update (D-167).
                    Settings → Search & SEO → Robots.txt & AI crawlers overrides it (D-124)
   config/          redirects.json ([{"source", "destination"}], 308), gone.json (paths answered with 410): both
                    answered before the database's redirects (Admin → Redirects lists them read-only, D-122),
-                   hire-me-profile.json (/hire-me)
+                   hire-me-profile.json (/hire-me), style-guide.md (the site's writing style guide the AI
+                   writer and metadata suggestions follow, read at run time; without it the built-in guide, D-388)
   content/         blog/ news/ projects/ pages/ authors/ (MDX), python-practice/
   public/images/   images the articles use, served as /images/…
   docs/            sources of the articles' figures, and scripts that check the articles (never shipped)
