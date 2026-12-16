@@ -30,7 +30,7 @@ Several agents share master, so migration and decision numbers are reserved per 
 | 09  | [KAN-185](https://jithendardharmapuri.atlassian.net/browse/KAN-185) | P0       | 15 (KAN-157)                             | Owner step: key access and namespace creation.                                            | Implemented | claude/project-thread-iiopud | [#667](https://github.com/mrjithendar/moks-cms/pull/667) |           |     |          | Blocked: owner restores the real archive (cluster key) |
 | 10  | [KAN-160](https://jithendardharmapuri.atlassian.net/browse/KAN-160) | P1       | 05 (KAN-147); 14 (KAN-156)               | KAN-163 for decision outcomes.                                                            | Implemented | KAN-160-intent-overlap | [#685](https://github.com/mrjithendar/moks-cms/pull/685) |           | Pending |          |                     |
 | 11  | [KAN-163](https://jithendardharmapuri.atlassian.net/browse/KAN-163) | P1       | 05 (KAN-147); 13 (KAN-155); 14 (KAN-156) | KAN-160.                                                                                  | To Do  |        |     |           |     |          |                     |
-| 12  | [KAN-166](https://jithendardharmapuri.atlassian.net/browse/KAN-166) | P1       | 06 (KAN-148)                             | KAN-159 (cost estimate per article).                                                      | To Do  |        |     |           |     |          |                     |
+| 12  | [KAN-166](https://jithendardharmapuri.atlassian.net/browse/KAN-166) | P1       | 06 (KAN-148)                             | KAN-159 (cost estimate per article).                                                      | Implemented | KAN-166-capacity-aware-scheduling |     |           |     |          |                     |
 | 13  | [KAN-168](https://jithendardharmapuri.atlassian.net/browse/KAN-168) | P1       | 08 (KAN-150)                             | KAN-161 for judge changes.                                                                | In Review | KAN-168-author-experiences | [#682](https://github.com/mrjithendar/moks-cms/pull/682) | c88763b | Green | 2026-12-16 09:37 UTC | Pending: owner adds an experience |
 | 14  | [KAN-171](https://jithendardharmapuri.atlassian.net/browse/KAN-171) | P1       | 08 (KAN-150); 11 (KAN-153)               | None.                                                                                     | To Do  |        |     |           |     |          |                     |
 | 15  | [KAN-174](https://jithendardharmapuri.atlassian.net/browse/KAN-174) | P1       | 09 (KAN-151); 08 (KAN-150)               | KAN-179.                                                                                  | To Do  |        |     |           |     |          |                     |
@@ -42,7 +42,7 @@ Several agents share master, so migration and decision numbers are reserved per 
 | 21 | [KAN-165](https://jithendardharmapuri.atlassian.net/browse/KAN-165) | P1 | 15 (KAN-157) | Owner steps. | Implemented | claude/project-thread-voetkr | moks-cms#671; k8s-deployments#136 |  |  |  |  |
 | 22  | [KAN-167](https://jithendardharmapuri.atlassian.net/browse/KAN-167) | P1       | 03 (KAN-145); 15 (KAN-157)               | None.                                                                                     | CI verified | KAN-167-responsive-e2e | [#666](https://github.com/mrjithendar/moks-cms/pull/666) |           | [run 49747981900](https://github.com/mrjithendar/moks-cms/actions/runs/49747981900): e2e 18 of 18 passed |          |                     |
 | 23  | [KAN-170](https://jithendardharmapuri.atlassian.net/browse/KAN-170) | P1       | 03 (KAN-145); 02 (KAN-144)               | None.                                                                                     | Implemented | KAN-170-editorial-inventory | [#689](https://github.com/mrjithendar/moks-cms/pull/689) |           | Pending |          | Pending: owner runs the inventory read only in production |
-| 24  | [KAN-173](https://jithendardharmapuri.atlassian.net/browse/KAN-173) | P2       | 14 (KAN-156)                             | KAN-159.                                                                                  | Implemented | KAN-173-content-roi |     |           |     |          |                     |
+| 24  | [KAN-173](https://jithendardharmapuri.atlassian.net/browse/KAN-173) | P2       | 14 (KAN-156)                             | KAN-159.                                                                                  | Deployed | KAN-173-content-roi | [#687](https://github.com/mrjithendar/moks-cms/pull/687) | a63893b | Green | 2026-12-16 09:50 UTC | Blocked: Results needs admin sign-in; MCP get_overview gives site totals only |
 | 25  | [KAN-176](https://jithendardharmapuri.atlassian.net/browse/KAN-176) | P2 | 11 (KAN-153) | KAN-161, KAN-164, KAN-179 for passing. | Implemented | KAN-176-quality-regression-dataset | [#693](https://github.com/mrjithendar/moks-cms/pull/693) |  | Pending |  |  |
 | 26  | [KAN-178](https://jithendardharmapuri.atlassian.net/browse/KAN-178) | P2       | 15 (KAN-157)                             | P0 tickets merged and deployed; KAN-162, KAN-165.                                         | To Do  |        |     |           |     |          |                     |
 | 27  | [KAN-181](https://jithendardharmapuri.atlassian.net/browse/KAN-181) | P2       | 15 (KAN-157)                             | All tickets.                                                                              | To Do  |        |     |           |     |          |                     |
@@ -243,7 +243,16 @@ Not started.
 
 ### KAN-166 (12) Capacity-aware scheduling based on queue depth, resources, publishing limits and budget signals
 
-Not started.
+- Decision D-387, no migration (limits live in the Topic ranking setting). Branch KAN-166-capacity-aware-scheduling.
+- A run's cap = min(the owner's cap left in the run, room from open drafts, drafting runs, free slots in 14 days, the
+  LiteLLM budget above its reserve). Pure `capacity()` with a reason and every input; enforced again per topic under
+  the schedule lock. "All valid topics" is bounded by it. The owner's live cap of 1 is never raised.
+- Defaults change nothing in production: no draft or run limit until the owner sets one; 10 % budget reserve.
+- Regression tests failed on master: a review queue at its limit still scheduled; two commits at once passed the cap;
+  the agent ignored capacity. Browser test for the Calendar's capacity sentence not run in the sandbox (no Playwright
+  browsers); covered by a server test of the same sentence.
+- Production check (owner OK needed, it creates content): read the next scheduling run's summary
+  (`result.capacity`) with the MCP `get_flow_run`.
 
 ### KAN-168 (13) Author-specific expertise, writing preferences, approved experiences and per-website writing styles
 
@@ -414,6 +423,9 @@ Decision D-397. No migration.
 - **Production check.** Open Calendar → Performance summary → Content ROI, or the cohorts CSV (admin sign-in). MCP
   `get_overview` reports site KPIs only, so it cannot show this.
 - **Rollback.** Revert the pull request.
+- **Release.** #687 merged 2026-12-16 09:36 UTC as a63893b (merged by the shared account before CI on the head commit
+  finished; every check on that commit then passed). jithendar-com and the worker rolled out 09:50 UTC, seo-agent
+  09:51 UTC. Production check recorded as blocked until an admin opens Results.
 
 ### KAN-176 (25) Permanent content quality regression dataset with at least 100 representative test cases
 

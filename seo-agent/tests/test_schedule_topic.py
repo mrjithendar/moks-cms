@@ -25,9 +25,13 @@ class ScheduleWeb(FakeWebApp):
     max_per_run: int | str = 5
     taken_by_other_run: set[str] = field(default_factory=set)
     commits: list[dict[str, Any]] = field(default_factory=list)
+    capacity: dict[str, Any] | None = None  # KAN-166: absent, as from a web app before it
 
     async def editorial_schedule_candidates(self, body: dict[str, Any]) -> dict[str, Any]:
-        return {"now": NOW, "topics": self.topics, "existingTitles": ["Terraform drift detection in CI pipelines"], "priorities": {"kubernetes": 80}, "maxPerRun": self.max_per_run, "weights": {}}
+        out = {"now": NOW, "topics": self.topics, "existingTitles": ["Terraform drift detection in CI pipelines"], "priorities": {"kubernetes": 80}, "maxPerRun": self.max_per_run, "weights": {}}
+        if self.capacity is not None:
+            out["capacity"] = self.capacity
+        return out
 
     async def editorial_schedule_commit(self, body: dict[str, Any]) -> dict[str, Any]:
         self.commits.append(body)
@@ -256,3 +260,43 @@ def test_the_backlog_is_reconsidered_after_discovery_without_new_topics_but_not_
     assert schedule_after_discovery({"outputs": {"result": {"pending_validation": 3, "valid_waiting": 2}}}) is None
     # A disabled discovery run reports nothing waiting (find_content_topics_flow), so disabled automation stays off.
     assert schedule_after_discovery({"outputs": {"outcome": "disabled", "result": {}}}) is None
+
+
+# KAN-166 (D-387): capacity from the web app bounds the run, and the run summary records it.
+FULL_REVIEW = {
+    "cap": 0,
+    "free": 0,
+    "limitedBy": "drafts",
+    "reason": "Capacity: nothing can be scheduled now: 12 drafts are already open (0 waiting to be written, 0 being researched or written, 0 drafted with images or checks under way, 12 waiting for review), at or over your limit of 10.",
+    "waiting": "Waiting: nothing can be scheduled now: 12 drafts are already open. It is considered again in the next run.",
+    "room": {"owner": 5, "drafts": 0},
+    "inputs": {"ownerCap": 5, "drafts": {"queued": 0, "research": 0, "drafting": 0, "review": 12}, "maxOpenDrafts": 10},
+}
+
+
+async def test_a_full_review_queue_schedules_nothing_and_the_run_says_why(llm: Any) -> None:
+    topics = [valid(i, f"Distinct backlog subject {i} alpha beta") for i in range(1, 8)]  # a backlog of seven
+    web = ScheduleWeb(topics=topics, capacity=FULL_REVIEW)
+    r = await run(memory_container(settings(), llm=llm, web=web))
+    assert r["status"] == "succeeded" and r["outputs"]["outcome"] == "none_scheduled"
+    body = web.commits[0]
+    assert body["selected"] == []
+    assert all(FULL_REVIEW["waiting"] in x["explanation"] for x in body["ranked"])
+    cap = r["outputs"]["result"]["capacity"]
+    assert cap["effective_cap"] == 0 and cap["limited_by"] == "drafts" and "waiting for review" in cap["reason"]
+    assert cap["inputs"]["drafts"]["review"] == 12
+
+
+async def test_all_valid_topics_is_bounded_by_capacity(llm: Any) -> None:
+    topics = [valid(i, f"Distinct backlog subject {i} alpha beta", scores={"audience_relevance": i / 10}) for i in range(1, 10)]
+    budget = {**FULL_REVIEW, "cap": 3, "free": 3, "limitedBy": "budget", "reason": "Capacity: up to 3 topics in this run, limited by the budget.", "waiting": "Waiting: up to 3 topics in this run. It is considered again in the next run."}
+    web = ScheduleWeb(topics=topics, max_per_run="all", capacity=budget)
+    r = await run(memory_container(settings(), llm=llm, web=web))
+    assert sum(len(c["selected"]) for c in web.commits) == 3
+    assert r["outputs"]["result"]["capacity"]["effective_cap"] == 3 and r["outputs"]["result"]["capacity"]["limited_by"] == "budget"
+
+
+async def test_without_capacity_the_owners_cap_alone_applies(llm: Any) -> None:
+    web = ScheduleWeb(topics=[valid(i, f"Distinct backlog subject {i} alpha beta") for i in range(1, 4)], max_per_run=2)
+    r = await run(memory_container(settings(), llm=llm, web=web))
+    assert len(web.commits[0]["selected"]) == 2 and "capacity" not in r["outputs"]["result"]

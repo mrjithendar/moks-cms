@@ -142,3 +142,48 @@ def test_title_similarity_matches_the_web_apps_rules() -> None:
     assert tr.near_duplicate("Kubernetes operator patterns", ["kubernetes operators pattern"]) is not None  # plurals
     assert tr.near_duplicate("How to use Terraform", ["Terraform guide"]) is None  # one meaningful term only
     assert tr.title_similarity("Kubernetes gateway api ingress", "Gateway api for kubernetes ingress controllers") >= 0.65
+
+
+# KAN-166 (D-387): capacity lowers the run's limit; it never raises the owner's.
+def _cap(cap: int | None, limited_by: str | None = "drafts") -> tr.Capacity:
+    return tr.Capacity(cap=cap, limited_by=limited_by, reason="Capacity: nothing can be scheduled now: 9 drafts are already open.", waiting="Waiting: 9 drafts are already open. It is considered again in the next run.")
+
+
+@pytest.mark.parametrize(
+    ("owner", "capacity", "expected"),
+    [
+        (None, None, 5),  # no capacity reading: the owner's cap (five when unset), as before
+        (None, _cap(None, None), 5),  # capacity with no limit
+        (None, _cap(3), 3),  # capacity below five
+        (2, _cap(3), 2),  # the owner's cap is lower: it holds
+        (1, _cap(9), 1),  # capacity never raises the owner's cap
+        (5, _cap(0), 0),  # review queue full, budget at the reserve or no slot: nothing
+        (tr.ALL, _cap(7), 7),  # "all valid topics" is bounded by capacity
+        (tr.ALL, _cap(None, None), 7),  # "all" with no capacity limit: every allowed topic
+        (tr.ALL, _cap(0, "budget"), 0),
+    ],
+)
+def test_capacity_table(owner: int | str | None, capacity: tr.Capacity | None, expected: int) -> None:
+    ts = [topic(str(i), f"Unique subject {i} alpha beta", scores={"audience_relevance": 1 - i / 20}) for i in range(8)]
+    ts[0]["allowed"] = False
+    ranked = tr.rank(ts, now=NOW)
+    assert len(tr.select(ranked, owner, capacity=capacity)) == expected
+
+
+def test_a_topic_left_out_by_capacity_says_why() -> None:
+    ranked = tr.rank([topic(str(i), f"Unique subject {i} alpha beta") for i in range(3)], now=NOW)
+    cap = _cap(0)
+    why = tr.waiting(ranked, tr.select(ranked, 5, capacity=cap), 5, capacity=cap)
+    assert set(why) == {"0", "1", "2"} and all(v == cap.waiting for v in why.values())
+    # the owner's own limit keeps the owner's sentence, even when capacity is equal
+    owner = tr.Capacity(cap=1, limited_by="owner", reason="", waiting="x")
+    sel = tr.select(ranked, 1, capacity=owner)
+    assert all("this run's limit of 1 topic was reached" in v for v in tr.waiting(ranked, sel, 1, capacity=owner).values())
+
+
+def test_capacity_of_reads_the_web_apps_payload_and_ignores_a_bad_one() -> None:
+    c = tr.capacity_of({"cap": 2, "limitedBy": "budget", "reason": "Capacity: up to 2", "waiting": "Waiting: w"})
+    assert c == tr.Capacity(cap=2, limited_by="budget", reason="Capacity: up to 2", waiting="Waiting: w")
+    assert tr.capacity_of({"cap": None, "limitedBy": None}) is not None
+    for bad in (None, [], {"cap": -1}, {"cap": "3"}, {"cap": True}):
+        assert tr.capacity_of(bad) is None

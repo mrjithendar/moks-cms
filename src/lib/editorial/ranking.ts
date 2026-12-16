@@ -4,6 +4,7 @@ import { rowsOf } from "@/db/rows";
 import { audit } from "../audit";
 import { CallbackError } from "../seo-agent/callbacks";
 import { topicOutcome } from "./opportunity";
+import { capacitySettingsSchema } from "./capacity-policy";
 import { DEFAULT_RANKING_SETTINGS, opportunityWeightsSchema, rankingSettingsSchema, type RankingSettings, type TopicModel } from "./ranking-policy";
 
 /**
@@ -23,6 +24,8 @@ function merge(raw: unknown): RankingSettings {
     selection: { ...DEFAULT_RANKING_SETTINGS.selection, ...(v.selection ?? {}) },
     // Weights that no longer parse are dropped (the defaults apply) instead of losing every other setting.
     opportunityWeights: opportunityWeightsSchema.safeParse(v.opportunityWeights).success ? v.opportunityWeights : undefined,
+    // KAN-166: capacity limits that no longer parse are dropped the same way (the defaults apply).
+    capacity: capacitySettingsSchema.safeParse(v.capacity).success ? v.capacity : undefined,
   };
   const parsed = rankingSettingsSchema.safeParse(merged);
   return parsed.success ? parsed.data : { ...DEFAULT_RANKING_SETTINGS };
@@ -48,7 +51,8 @@ export async function saveRankingSettings(raw: unknown, actorId: string | null) 
   const parsed = rankingSettingsSchema.safeParse(raw ?? {});
   if (!parsed.success) throw new RankingSettingsError("The settings are not valid.", parsed.error.issues.map((i) => `${i.path.join(".") || "body"}: ${i.message}`));
   const before = await getRankingSettings();
-  const after = parsed.data;
+  // KAN-166: a body without capacity limits (an older form or client) keeps the saved ones.
+  const after = parsed.data.capacity === undefined && before.capacity !== undefined ? { ...parsed.data, capacity: before.capacity } : parsed.data;
   const db = await getDb();
   await db
     .insert(schema.setting)

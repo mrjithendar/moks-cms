@@ -381,14 +381,58 @@ def cap_of(max_per_run: int | str | None) -> int | None:
     return MAX_PER_RUN if max_per_run is None else max(0, min(MAX_PER_RUN, int(max_per_run)))
 
 
-def select(ranked: Sequence[Ranked], max_per_run: int | str | None = None, *, spread: bool = False) -> list[Ranked]:
+@dataclass(frozen=True)
+class Capacity:
+    """KAN-166 (D-387): the run's capacity as the web app computed it (capacity-policy.ts). `cap` is the effective
+    limit (the owner's cap lowered by open drafts, drafting runs, free slots and the LiteLLM budget), None for none;
+    `limited_by` names the signal that set it ("owner" when the owner's own cap did); `waiting` is the sentence a topic
+    left out because of capacity gets."""
+
+    cap: int | None
+    limited_by: str | None
+    reason: str
+    waiting: str
+
+
+def capacity_of(raw: Any) -> Capacity | None:
+    """The candidates' `capacity`, or None when absent or not readable (an older web app: the owner's cap alone)."""
+    if not isinstance(raw, Mapping):
+        return None
+    cap = raw.get("cap")
+    if cap is not None and (isinstance(cap, bool) or not isinstance(cap, int) or cap < 0):
+        return None
+    limited = raw.get("limitedBy")
+    reason = str(raw.get("reason") or "")
+    waiting_text = str(raw.get("waiting") or "") or "Waiting: there is no capacity for more topics now. It is considered again in the next run."
+    return Capacity(cap=cap, limited_by=str(limited) if isinstance(limited, str) else None, reason=reason, waiting=waiting_text)
+
+
+def limit_of(max_per_run: int | str | None, capacity: Capacity | None = None) -> int | None:
+    """The run's limit: the owner's (cap_of) lowered by capacity; None for none."""
+    cap = cap_of(max_per_run)
+    if capacity is None or capacity.cap is None:
+        return cap
+    return capacity.cap if cap is None else min(cap, capacity.cap)
+
+
+def _by_capacity(max_per_run: int | str | None, capacity: Capacity | None) -> bool:
+    """Whether capacity, not the owner's cap, set the run's limit."""
+    if capacity is None or capacity.cap is None or capacity.limited_by in (None, "owner"):
+        return False
+    owner = cap_of(max_per_run)
+    return owner is None or capacity.cap < owner
+
+
+def select(ranked: Sequence[Ranked], max_per_run: int | str | None = None, *, spread: bool = False, capacity: Capacity | None = None) -> list[Ranked]:
     """The best topics in allowed categories, at most `max_per_run`, never more than MAX_PER_RUN; every one with ALL.
+
+    KAN-166: `capacity` lowers that limit (with ALL it is the only limit), so a run with no room selects nothing.
 
     With `spread` (Topic ranking → spread categories, Phase 06) one topic per category is taken first, best first, and
     the rest of the run's limit is filled best first; the result stays in rank order. Topics without a category are
     each their own. Without `spread` it is simply the best ones."""
     allowed = [r for r in ranked if r.allowed]
-    cap = cap_of(max_per_run)
+    cap = limit_of(max_per_run, capacity)
     if cap is None:
         return allowed
     if not spread or cap >= len(allowed):
@@ -411,17 +455,20 @@ def select(ranked: Sequence[Ranked], max_per_run: int | str | None = None, *, sp
     return sorted(picked, key=lambda r: order[r.id])
 
 
-def waiting(ranked: Sequence[Ranked], selected: Sequence[Ranked], max_per_run: int | str | None = None, *, spread: bool = False) -> dict[str, str]:
-    """Why each topic not selected waits, in a sentence (Phase 06: shown with its ranking)."""
+def waiting(ranked: Sequence[Ranked], selected: Sequence[Ranked], max_per_run: int | str | None = None, *, spread: bool = False, capacity: Capacity | None = None) -> dict[str, str]:
+    """Why each topic not selected waits, in a sentence (Phase 06: shown with its ranking; KAN-166: or capacity's)."""
     chosen = {r.id for r in selected}
-    cap = cap_of(max_per_run)
+    cap = limit_of(max_per_run, capacity)
+    by_capacity = _by_capacity(max_per_run, capacity)
     out: dict[str, str] = {}
     for r in ranked:
         if r.id in chosen:
             continue
         if not r.allowed:
             continue  # explain() already says its category is not allowed
-        if cap is not None and len(selected) >= cap:
+        if cap is not None and len(selected) >= cap and by_capacity and capacity is not None:
+            out[r.id] = capacity.waiting
+        elif cap is not None and len(selected) >= cap:
             more = " (one topic per category first)" if spread else ""
             out[r.id] = f"Waiting: this run's limit of {cap} topic{'s' if cap != 1 else ''} was reached by better-ranked topics{more}; it is considered again in the next run."
         else:
