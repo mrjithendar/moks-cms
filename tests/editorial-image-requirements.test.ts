@@ -31,8 +31,8 @@ const BODY = [
   "Check the Certificate's Ready condition and the Secret's new notAfter date.",
 ].join("\n");
 
-const doc = (reqs: Record<string, unknown>[]) => ({ image_requirements: reqs });
-const reqsOf = (reqs: Record<string, unknown>[]) => req.requirementsOf(doc(reqs));
+const doc = (reqs: unknown[]) => ({ image_requirements: reqs });
+const reqsOf = (reqs: unknown[]) => req.requirementsOf(doc(reqs));
 const row = (p: { position: number; assetType: string; section: { heading: string } | null; source?: string; unmet?: string; requirement?: { index: number } }) => [p.position, p.assetType, p.section?.heading ?? null, p.source ?? null, p.requirement?.index ?? null, p.unmet ?? null];
 
 describe("the writer's image requirements come first (KAN-174)", () => {

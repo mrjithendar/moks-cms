@@ -33,7 +33,7 @@ Several agents share master, so migration and decision numbers are reserved per 
 | 12  | [KAN-166](https://jithendardharmapuri.atlassian.net/browse/KAN-166) | P1       | 06 (KAN-148)                             | KAN-159 (cost estimate per article).                                                      | Implemented | KAN-166-capacity-aware-scheduling |     |           |     |          |                     |
 | 13  | [KAN-168](https://jithendardharmapuri.atlassian.net/browse/KAN-168) | P1       | 08 (KAN-150)                             | KAN-161 for judge changes.                                                                | In Review | KAN-168-author-experiences | [#682](https://github.com/mrjithendar/moks-cms/pull/682) | c88763b | Green | 2026-12-16 09:37 UTC | Pending: owner adds an experience |
 | 14  | [KAN-171](https://jithendardharmapuri.atlassian.net/browse/KAN-171) | P1       | 08 (KAN-150); 11 (KAN-153)               | None.                                                                                     | To Do  |        |     |           |     |          |                     |
-| 15  | [KAN-174](https://jithendardharmapuri.atlassian.net/browse/KAN-174) | P1       | 09 (KAN-151); 08 (KAN-150)               | KAN-179.                                                                                  | To Do  |        |     |           |     |          |                     |
+| 15  | [KAN-174](https://jithendardharmapuri.atlassian.net/browse/KAN-174) | P1       | 09 (KAN-151); 08 (KAN-150)               | KAN-179.                                                                                  | Implemented | KAN-174-image-requirements |     |           |     |          | Pending: media jobs of the next draft with image requirements |
 | 16  | [KAN-177](https://jithendardharmapuri.atlassian.net/browse/KAN-177) | P1       | 02 (KAN-144)                             | KAN-180 (timeline shows stages).                                                          | Implemented | claude/project-thread-8s3opl | [#668](https://github.com/mrjithendar/moks-cms/pull/668) |           | Green |          |                     |
 | 17  | [KAN-180](https://jithendardharmapuri.atlassian.net/browse/KAN-180) | P1       | 03 (KAN-145)                             | KAN-159.                                                                                  | To Do  |        |     |           |     |          |                     |
 | 18  | [KAN-183](https://jithendardharmapuri.atlassian.net/browse/KAN-183) | P1       | 08 (KAN-150)                             | None.                                                                                     | Deployed | claude/project-thread-m5z0e5 | [#669](https://github.com/mrjithendar/moks-cms/pull/669) | 42642d7 | Green | 2026-12-16 08:53 UTC (release 0284f80) | Blocked: the admin MCP server has no skills tool; check on Your skills |
@@ -286,7 +286,29 @@ Not started.
 
 ### KAN-174 (15) Image consistency, writer-to-image-planner integration, visual relevance and existing asset reuse
 
-Not started.
+- **Implemented (D-390), no migration.** `src/lib/editorial/image-requirements.ts` maps the writer's
+  `image_requirements` onto the article before the headings: the cover's description, a diagram or illustration in
+  its own section within the owner's numbers (still a maximum), an image already in the section kept, or an unmet row
+  (`failed`, "Not planned: <reason>", `generation.plan.unmet`, no job; Retry images skips it) for a removed section, a
+  screenshot, a second image for one section, a number used up, a second cover or a Git article with its own images.
+  Every requirement maps to an entry. The description leads the request (cover summary, diagram focus, illustration
+  hint) and is kept on the row for retries and regenerations.
+- **Reuse.** An image an earlier draft of the same article put in a section with the same heading, of the same kind,
+  still in the media library with alt text, is recorded as made (`generation.reusedFrom`) and placed by the next
+  settle: no job. One fingerprint counts once.
+- **Style.** Editorial Settings → Images → Site visual style (`styleProfile`, at most 300 characters) in cover and
+  illustration prompts; a save without it keeps it.
+- **G-QC-3.** `seo-agent/app/flows/media.py` keeps no image when the reviewer accepts none: the job fails
+  `review_rejected` with the advice; the draft row gets the note and the draft the `visual_review_rejected` flag.
+- **Observability.** `moks_editorial_image_plan_total{source, outcome}`; the plan log line counts requirements,
+  heading entries, reuses and unmet ones; agent event `media_review_rejected`.
+- **Tests.** `tests/editorial-image-requirements.test.ts` (10, 8 fail on master), 4 new in
+  `tests/editorial-research-drafting.test.ts`, `seo-agent/tests/test_media_flow.py` (34). Full vitest suite: 3680
+  passed, 1 skipped. Playwright "Draft images section" not run here: the sandbox cannot download browsers.
+- **Rollback.** Revert the PR (no migration; a saved `styleProfile` key is ignored by the old code).
+- **Production check (owner's OK needed, it spends image budget).** After the next calendar draft whose writer lists
+  image requirements: `list_media_jobs` over MCP and the draft's review page (rows from requirements, unmet rows with
+  reasons, no regenerated reuse).
 
 ### KAN-177 (16) Safe workflow resumption from failed stages with checkpointing, idempotency and retry controls
 
