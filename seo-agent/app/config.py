@@ -192,6 +192,9 @@ class Settings:
     llm_timeout_s: float = 120.0
     fanout_concurrency: int = 2
     weekly_max_articles: int = 10
+    # Phase 01 row 29 (G-AI-5): the most flagged articles one performance audit analyses in depth on cms-primary when
+    # the run names no deep_max. It used to be every flagged article.
+    performance_deep_max: int = 10
     embeddings_provider: str = "onnx"
     embeddings_model_dir: str = "/models/bge-small-en-v1.5"
     ollama_url: str = ""
@@ -527,6 +530,7 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         llm_timeout_s=max(30.0, min(900.0, _float("SEO_LLM_TIMEOUT_SECONDS", Settings.llm_timeout_s, env))),
         fanout_concurrency=max(1, _int("SEO_AGENT_FANOUT_CONCURRENCY", Settings.fanout_concurrency, env)),
         weekly_max_articles=_int("SEO_AGENT_WEEKLY_MAX_ARTICLES", Settings.weekly_max_articles, env),
+        performance_deep_max=max(0, min(200, _int("SEO_PERFORMANCE_DEEP_MAX", Settings.performance_deep_max, env))),
         embeddings_provider=provider,
         embeddings_model_dir=model_dir,
         ollama_url=env.get("OLLAMA_URL", "").rstrip("/"),

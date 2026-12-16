@@ -114,6 +114,23 @@ export const adminMcpEnabled = (env: Record<string, string | undefined> = proces
 export const FLOW_OWNED_JOBS = ["gsc_sync", "ga4_sync", "technical_scan", "recommendations", "drafts_weekly", "report_weekly", "report_monthly"] as const;
 
 /**
+ * Phase 01 row 28 (G-DUP-4): which built-in flow schedule (seo_flow_schedules, migration 0037) covers each job type in
+ * FLOW_OWNED_JOBS. Three job types have no flow of their own and two flows cover more than one: the weekly
+ * recommendations schedule refreshes the recommendation rules in its prepare step and drafts the week's articles (so
+ * `recommendations` and `drafts_weekly` are weekly, not unscheduled), and report_flow writes both reports.
+ * `recommendations_flow` stays as the on-demand run (Run now, the generate button); no schedule of its own is needed.
+ */
+export const FLOW_OWNED_JOB_SCHEDULES = {
+  gsc_sync: "gsc_sync_flow",
+  ga4_sync: "ga4_sync_flow",
+  technical_scan: "tech_audit_flow",
+  recommendations: "weekly_recommendations_flow",
+  drafts_weekly: "weekly_recommendations_flow",
+  report_weekly: "report_flow",
+  report_monthly: "report_flow",
+} as const satisfies Record<(typeof FLOW_OWNED_JOBS)[number], string>;
+
+/**
  * The built-in documentation hosts plus the deployment's SEO_AGENT_DOCS_ALLOWLIST, which adds hosts (D-145; it used
  * to replace the list). The hosts an admin saved in the agent's Settings are added by docs-hosts.ts (docsHosts).
  */

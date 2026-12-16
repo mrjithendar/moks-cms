@@ -189,6 +189,8 @@ const ROUTES: [method: string, pattern: RegExp, handler: (m: RegExpExecArray, bo
   ["POST", /^\/drafts\/([^/]+)\/verify$/, (m, b) => cb.verify(m[1]!, b)],
   ["POST", /^\/drafts\/([^/]+)\/submit$/, (m) => cb.submit(m[1]!)],
   ["GET", /^\/gsc\/queries$/, (_m, _b, q) => cb.gscQueries(q)],
+  // Phase 01 row 29 (G-PERF-4): internal_linking's queries for many articles in one call.
+  ["POST", /^\/gsc\/queries\/articles$/, (_m, b) => cb.gscQueriesForArticles(b)],
   ["POST", /^\/fetch-docs$/, (_m, b) => cb.fetchDocs(b)],
   // KAN-133: a draft's links, checked with HEAD requests from the web app's guarded fetcher (never from the lab).
   ["POST", /^\/editorial\/link-check$/, (_m, b) => cb.draftLinkCheck(b)],

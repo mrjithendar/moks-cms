@@ -46,7 +46,7 @@ Statuses: Fixed · Partly fixed · Verified open · Open · Owner decision.
 | G-AI-2 Two paths can bypass LiteLLM | Partly fixed | #604 (D-352): Lab research refuses a model URL off the LiteLLM host; production already used LiteLLM. Embeddings mode `api` (off; production uses in-cluster Ollama) unchanged | 07 |
 | G-AI-3 Lab research cost not in run cost or token cap | Fixed | #604 (D-352) | 07 |
 | G-AI-4 Prompt review, vision and auditor calls bypass the token cap | Fixed | #604 (D-352): image review, alt text and visual audit calls stop at the cap; prompt review already counted (`run.add`) | 07 |
-| G-AI-5 Performance audit deep-analyses every flagged article | Open | — | 14 |
+| G-AI-5 Performance audit deep-analyses every flagged article | Fixed | PR "Phase 14: bound the performance audit and batch internal linking's Search Console calls": a run with no `deep_max` analyses at most `SEO_PERFORMANCE_DEEP_MAX` (default 10) flagged articles, most-seen first | 14 |
 | G-AI-6 A retried discovery run can buy news labels again | Open | — | 04 |
 | G-AI-7 Per-run token cap doubled in production | Open | — | 15 |
 | G-AI-8 Report narrative and seo_ml model use | Open | — | 14 |
@@ -80,7 +80,7 @@ Statuses: Fixed · Partly fixed · Verified open · Open · Owner decision.
 | G-DUP-1 Five RAG indexing paths | Open | — | 13 |
 | G-DUP-2 Seven topic entry points; news ingest twice | Open | #575 records a run ledger but keeps every entry point | 04 |
 | G-DUP-3 Two publication systems | Open | — | 12 |
-| G-DUP-4 `recommendations_flow` unscheduled | Open | — | 14 |
+| G-DUP-4 `recommendations_flow` unscheduled | Fixed | Same PR: `recommendations` and `drafts_weekly` are covered by the weekly recommendations schedule (its prepare step refreshes the rules), the two reports by `report_flow`; `FLOW_OWNED_JOB_SCHEDULES` names the schedule for each and a test checks each exists. `recommendations_flow` stays the on-demand run | 14 |
 | G-DUP-5 News crew has no live caller | Open | — | 13 |
 | G-DUP-6 Six admin skills target the dead news crew | Open | — | 13 |
 | G-DUP-7 News runs recorded twice | Open | — | 04 |
@@ -112,7 +112,7 @@ Statuses: Fixed · Partly fixed · Verified open · Open · Owner decision.
 | G-PERF-1 Calendar GET reconciles and reads up to 1500 rows | Open | — | 03 |
 | G-PERF-2 Discovery starts a pod every hour | Open | #575 records why each run asked or skipped each source; the hourly pod is unchanged. The owner stopped the finder on 2026-12-15 | 04 |
 | G-PERF-3 Reverify starts a pod every hour | Open | — | 10 |
-| G-PERF-4 internal_linking's sequential calls | Open | — | 14 |
+| G-PERF-4 internal_linking's sequential calls | Fixed | Same PR: `internal_linking_flow` fetches each article's queries once per run, in one batched call per source article (`POST /gsc/queries/articles`), with per-article calls only against an older web app | 14 |
 | G-PERF-5 Calendar sync and metrics scrape unbounded | Open | — | 15 |
 | G-PERF-6 rag_reindex one by one; manager polls every 2 s | Open | — | 13 |
 

@@ -11,7 +11,7 @@ vi.mock("next/cache", () => ({ revalidatePath: () => {}, revalidateTag: () => {}
 
 const { seoTick } = await import("@/lib/seo-intel/jobs");
 const { JOB_FLOWS, RUNNABLE_BY_FLOW, startSeoJob } = await import("@/lib/seo-intel/job-flows");
-const { FLOW_OWNED_JOBS } = await import("@/lib/seo-agent/config");
+const { FLOW_OWNED_JOBS, FLOW_OWNED_JOB_SCHEDULES } = await import("@/lib/seo-agent/config");
 const { saveSeoSettings } = await import("@/lib/seo-intel/settings");
 const { handleCallback } = await import("@/lib/seo-agent/internal-server");
 const { captureLogs, log } = await import("@/lib/log");
@@ -67,6 +67,19 @@ describe("which flow runs each SEO job", () => {
       expect(JOB_FLOWS, t).toHaveProperty(t);
     }
     expect(RUNNABLE_BY_FLOW).not.toContain("x_topic_counts");
+  });
+
+  it("every job type the scheduler leaves to a built-in flow schedule has one (Phase 01 row 28, G-DUP-4)", async () => {
+    const fs = await import("node:fs");
+    const seeded = fs.readFileSync("src/db/migrations/0037_crewai_schedules_crews.sql", "utf8");
+    expect(Object.keys(FLOW_OWNED_JOB_SCHEDULES).sort()).toEqual([...FLOW_OWNED_JOBS].sort());
+    for (const [job, flow] of Object.entries(FLOW_OWNED_JOB_SCHEDULES)) {
+      expect(seeded, `${job} -> ${flow}`).toContain(`'${flow}'`);
+      expect(SCHEDULABLE_FLOWS, flow).toContain(flow);
+    }
+    // recommendations_flow stays the on-demand run; the weekly schedule refreshes the rules.
+    expect(JOB_FLOWS.recommendations).toBe("recommendations_flow");
+    expect(FLOW_OWNED_JOB_SCHEDULES.recommendations).toBe("weekly_recommendations_flow");
   });
 });
 
