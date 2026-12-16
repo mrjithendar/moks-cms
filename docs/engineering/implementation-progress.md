@@ -41,7 +41,7 @@ Last updated: 2026-12-16 04:05 UTC.
 | 11 | Content quality and factual accuracy | In progress | #598 |
 | 12 | Enterprise publishing governance | In progress | #605, #630, #648 |
 | 13 | Self-maintaining technical content | Not started | None |
-| 14 | SEO intelligence and continuous improvement | Not started | None |
+| 14 | SEO intelligence and continuous improvement | Deployed | #601, #609, #614, #618, #622, #627, #631, #647, #651 |
 | 15 | Enterprise production readiness | In progress | #615, #621 |
 
 ## Phase 01: Editorial architecture audit
@@ -639,7 +639,7 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 ## Phase 14: SEO intelligence and continuous improvement
 
 - **Phase name:** SEO intelligence and continuous improvement
-- **Status:** Partially complete
+- **Status:** Deployed (paid competitor data deferred: the no-spend default is kept, owner review later)
 - **Original requirements:** SEO feedback into planning; schedule or retire `recommendations_flow`; bound the
   performance audit's deep analysis and batch internal-linking calls (Phase 01 rows 28 and 29). Phase 14 brief:
   competitor keyword gap, topic cluster coverage, content decay, multi-country keyword metrics, mobile and desktop
@@ -662,21 +662,28 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   - D-368 (#647): learned changes wait for a person's sign-off. Query clusters and intent no longer switch
     themselves on; ML models opens with "Waiting for your approval" (models to review, a pending weights proposal);
     a sign-off names the version reviewed; the topic model needs 50 measured articles.
-  - D-370 (this PR): a Calendar item shows its article's report (7, 28, 56 and 90-day windows and the suggested next
+  - D-370 (#651): a Calendar item shows its article's report (7, 28, 56 and 90-day windows and the suggested next
     step, with a link to where to act), and the Results suggestion opens that Calendar item.
-- **Outstanding requirements:** Competitor keyword gap and competitor backlinks (need a billed DataForSEO source;
-  owner's decision on cost). Referring domains per article (Phase 15 review). Extra markets are the owner's call.
-- **Related PR numbers:** moks-cms #601, #609, #614, #618, #622, #627, #631, #647, and this PR
+- **Outstanding requirements:** Deferred on the owner's 2026-12-16 instruction to take the recommended defaults and
+  review later: competitor keyword gap, competitor backlinks and referring domains per article. Each needs DataForSEO's
+  billed Backlinks or competitor APIs (Backlinks has its own monthly minimum and is off by default), so nothing is
+  bought and nothing is built on data the site does not have. Extra markets and mobile ranks stay off (2840/en only).
+- **Related PR numbers:** moks-cms #601, #609, #614, #618, #622, #627, #631, #647, #651, and this PR
 - **Commit SHA:** #601 54c5a6eec7a4e9e60b7cf457f07344e547ea17ff; #614 680e8de8; #618
   bfd210970085414aa67c6ddf579e6994b0705ca0; #622 8a257c70d23912a91430ba039f7ec4063291794a; #627
-  35a10e1741e02b7727ca162243242699dab82419
+  35a10e1741e02b7727ca162243242699dab82419; #631 7d26fe49bdad838578698a10f2f3bcf20326b6cc; #647
+  3205fba19211f5243e953c475b133debc73b68a3; #651 be8a54b1bb03a12334c86aec0c4ae62745f6ac42
 - **Tests executed:** Per PR, locally: `tsc --noEmit` clean, eslint clean, check-doc-ids OK, targeted vitest (#618 80
-  passed, #622 42 passed, #627 68 passed, D-364 125 passed); seo-agent pytest for #618. CI ran the full suite.
-- **CI status:** #614, #618, #622 and #627: test shards 1 to 4, seo-agent, check, hygiene and website images all
+  passed, #622 42 passed, #627 68 passed, D-364 125 passed, #647 42 vitest and 33 pytest, #651 77 vitest and 271 in
+  the workspace and layout files); seo-agent pytest for #618 and #647; `next build` for #647 and #651. CI ran the full
+  suite.
+- **CI status:** #614, #618, #622, #627, #631, #647 and #651: test shards 1 to 4, seo-agent, check, hygiene and website images all
   passed on the merged head. #622 first failed `tests/mobile-overflow.test.ts` (table cells without a minimum width),
-  fixed before merge.
+  fixed before merge. #647 was marked ready and merged at 04:11 UTC before its test run finished; that run (49715965412)
+  then passed at 04:14 UTC.
 - **Deployment status:** #601 rolled out 2026-12-16 01:51 UTC (migration 0102 applied). #618 rolled out 02:52 UTC
-  (migration 0106). #622 rolled out 03:12 UTC. #627's release was queued when this entry was written. Rollbacks:
+  (migration 0106). #622 rolled out 03:12 UTC. #627 rolled out 03:43 UTC. #631's own release was cancelled by a newer one; it went out with #647's
+  release, rolled out 04:21 UTC (website and crews images). #651 rolled out 04:39 UTC. Rollbacks:
   `src/db/rollback/0102_seo_markets_outcomes.down.sql`, `src/db/rollback/0106_serp_owned_features.down.sql`; the
   others are revert-only.
 - **Production verification:** Rollouts only. The live market is 2840/en (read-only settings check), so D-364 keeps
@@ -684,7 +691,7 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 - **Remaining risks:** Mobile ranks off until ticked. Suggested actions need 28 days of data before most rules fire.
   SERP owned features fill in from the next weekly rank check. A market change now shows no keyword figures until
   the jobs buy them for the new market.
-- **Owner decisions required:** Signing off a query-cluster or intent model on ML models once one beats its rule
+- **Owner decisions required:** For review later, defaults kept: signing off a query-cluster or intent model on ML models once one beats its rule
   (D-368; until then the site uses the rules). Whether to tick Mobile rank tracking (doubles rank-check cost); whether to pay for
   competitor keyword gap and backlink data; whether to track extra markets.
 
