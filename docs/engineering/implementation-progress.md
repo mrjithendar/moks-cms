@@ -22,14 +22,14 @@ Blocked.
 builds images, publishes and rolls out to the k3s cluster (jobs `publish` and `rollout`). Production checks: the
 read-only MCP tools (`list_flow_runs`, `get_flow_run`, `get_llm_usage`, `get_settings`).
 
-Last updated: 2026-12-16 01:20 UTC.
+Last updated: 2026-12-16 01:35 UTC.
 
 ## Summary
 
 | Phase | Name | Status | PRs |
 | --- | --- | --- | --- |
 | 01 | Editorial architecture audit | CI verified | #570 |
-| 02 | Editorial workflow reliability | In progress | #574, #577, #578, #581, #585, #588, #589, #591, #593 |
+| 02 | Editorial workflow reliability | In progress | #574, #577, #578, #581, #585, #588, #589, #591, #593, row 10 PR |
 | 03 | Unified editorial calendar | In progress | #580 |
 | 04 | Intelligent topic discovery | In progress | #575, #579 |
 | 05 | Topic validation and ranking | In progress | None yet |
@@ -97,14 +97,16 @@ Last updated: 2026-12-16 01:20 UTC.
     agent health gauges and two rules (#591). G-RUN-3 re-checked live: stuck items match D-188.
   - Backlog row 9 (G-RUN-8, G-RUN-9): the job relay, news dispatch, weekly fan-out and custom-flow children carry
     idempotency keys, so a retried call reuses the first run instead of starting a second one (#593).
+  - Backlog row 10 (G-RUN-11): the 2026-12-14 database connection run-out investigated (8 runs failed with
+    `PoolTimeout`, 3 pods exited before recording a result); a run that fails this way now records which setting
+    holds runs back, and the agent logs once when the pod limit is 0 (this PR).
 - **Outstanding requirements:**
   - Backlog row 5 (G-RUN-1, G-OBS-3): verified still present on 2026-12-15: only discovery and scheduling are
     retryable and `FLOW_RETRY_ATTEMPTS` defaults to 0; no notice on a final failure.
   - G-RUN-3: stuck items are notified, never recovered automatically. The 2026-12-18 item at `research_failed`
     needs a new research run, which spends model budget, so it waits with row 5.
-  - Row 10 (G-RUN-11): the Dec 14 database pool exhaustion is not investigated yet.
-- **Related PR numbers:** #574, #577, #578, #581, #585, #588, #589, #591, #593
-- **Commit SHA:** 043be1b7 (#574), 320d92bc (#577), a0d3d47a (#578), 3c691039 (#581), 4ffec5ef (#585), 03a0ff2d (#588), 3d047271 (#589), cb3c0d67 (#591)
+- **Related PR numbers:** #574, #577, #578, #581, #585, #588, #589, #591, #593, row 10 PR
+- **Commit SHA:** 043be1b7 (#574), 320d92bc (#577), a0d3d47a (#578), 3c691039 (#581), 4ffec5ef (#585), 03a0ff2d (#588), 3d047271 (#589), cb3c0d67 (#591), 0f2e3455 (#593)
 - **Tests executed:** #574: vitest full suite (3120 passed; 2 failures in `tests/admin-nav.test.tsx` that failed on
   master too and passed after rebase), `tsc`, eslint, `docs:check`, `next build`; seo-agent ruff, mypy, pytest (1809
   passed, 25 skipped, 1 failed: the Lab tool-cache test, fixed in #577). #577: the Lab test file, 52 passed with and
@@ -115,12 +117,12 @@ Last updated: 2026-12-16 01:20 UTC.
   Postgres-backed tests run only in CI (no pgvector locally).
 - **CI status:** #574 passed (run 49580757308). #577 passed (run 49632900316). #578 passed (runs 49632975858 and
   49632975987 on the PR). #581 passed. #585 passed (runs 49639936989, 49639936979 on the PR). #588 passed on the PR. #589 passed on the PR (test 1-4, seo-agent, check, website images). #591 passed on the PR
-  (run 49688065241).
+  (run 49688065241). #593 passed on the PR.
 - **Deployment status:** #574 deployed (run 49580757308: `publish` and `rollout` succeeded). #577 changed only a
   test: nothing to deploy. #578 deployed (run 49634604797: `publish` and `rollout` succeeded, rollout finished
   20:14 UTC). #585 deployed (run 49640966612: `publish` and `rollout` succeeded, rollout finished 20:42 UTC). #588 deployed (run 49645583181, rollout
   finished 21:07 UTC). #589 deployed (run 49687849575: `publish` and `rollout` succeeded, rollout finished
-  2026-12-16 01:08 UTC).
+  2026-12-16 01:08 UTC). #591 deployed (run 49690137706, rollout finished 01:18 UTC).
 - **Production verification:** Not done beyond the rollouts. On 2026-12-15 around 19:55 UTC `list_flow_runs` showed
   no run in `queued`; at 20:20 UTC no run had started on the #578 build yet. #585: no alert email had reached the owner's Gmail by
   20:50 UTC, and no email from the site (weekly SEO reports included) reached it in the previous 60 days, so the
@@ -130,6 +132,8 @@ Last updated: 2026-12-16 01:20 UTC.
   (stops early, never overspends). Rows 5 to 10 above. The LiteLLM budget below.
 - **Owner decisions required:** LiteLLM budget and reset period (below). Automatic retries for research, drafting
   and images (row 5) spend model budget, so their bound needs the owner's agreement while the budget is nearly spent.
+  "Flow pods at once" (`FLOW_MAX_CONCURRENT`) is a production setting; 2 or 3 is the estimated range that fits the
+  database connections (progress 2026-12-16-03).
 
 ### LiteLLM budget record (read only, 2026-12-15 about 19:55 UTC)
 

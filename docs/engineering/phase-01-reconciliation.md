@@ -37,7 +37,7 @@ Statuses: Fixed · Partly fixed · Verified open · Open · Owner decision.
 | G-RUN-8 Job relay retries without idempotency key | Fixed: `run_job` goes through `once()` and carries a key per run | #593 | 02 |
 | G-RUN-9 No idempotency key on news dispatch, fan-out, custom children | Fixed: all three pass `idempotency_key` to `kickoff` | #593 | 02 |
 | G-RUN-10 `claimPublication` does not check the claiming run | Fixed | #574: claims and publishes carry the run id; another run cannot take an active claim | 02 |
-| G-RUN-11 Database pool exhaustion on Dec 14 | Open | Not investigated yet | 02 |
+| G-RUN-11 Database pool exhaustion on Dec 14 | Investigated: a burst of hand-started runs and their children ran out of database connections (8 PoolTimeout, 3 lost); runs now say which setting to lower; setting the pod limit is the owner's call | row 10 PR | 02 |
 
 ## AI and LiteLLM
 
