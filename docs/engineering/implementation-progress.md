@@ -29,7 +29,7 @@ Last updated: 2026-12-16 01:20 UTC.
 | Phase | Name | Status | PRs |
 | --- | --- | --- | --- |
 | 01 | Editorial architecture audit | CI verified | #570 |
-| 02 | Editorial workflow reliability | In progress | #574, #577, #578, #581, #585, #588, #589, #591, row 9 PR |
+| 02 | Editorial workflow reliability | In progress | #574, #577, #578, #581, #585, #588, #589, #591, #593 |
 | 03 | Unified editorial calendar | In progress | #580 |
 | 04 | Intelligent topic discovery | In progress | #575, #579 |
 | 05 | Topic validation and ranking | In progress | None yet |
@@ -96,14 +96,14 @@ Last updated: 2026-12-16 01:20 UTC.
   - Backlog row 8 (G-RUN-7): an email when the agent stays unreachable and the site falls back to the legacy path,
     agent health gauges and two rules (#591). G-RUN-3 re-checked live: stuck items match D-188.
   - Backlog row 9 (G-RUN-8, G-RUN-9): the job relay, news dispatch, weekly fan-out and custom-flow children carry
-    idempotency keys, so a retried call reuses the first run instead of starting a second one (this PR).
+    idempotency keys, so a retried call reuses the first run instead of starting a second one (#593).
 - **Outstanding requirements:**
   - Backlog row 5 (G-RUN-1, G-OBS-3): verified still present on 2026-12-15: only discovery and scheduling are
     retryable and `FLOW_RETRY_ATTEMPTS` defaults to 0; no notice on a final failure.
   - G-RUN-3: stuck items are notified, never recovered automatically. The 2026-12-18 item at `research_failed`
     needs a new research run, which spends model budget, so it waits with row 5.
   - Row 10 (G-RUN-11): the Dec 14 database pool exhaustion is not investigated yet.
-- **Related PR numbers:** #574, #577, #578, #581, #585, #588, #589, #591, row 9 PR
+- **Related PR numbers:** #574, #577, #578, #581, #585, #588, #589, #591, #593
 - **Commit SHA:** 043be1b7 (#574), 320d92bc (#577), a0d3d47a (#578), 3c691039 (#581), 4ffec5ef (#585), 03a0ff2d (#588), 3d047271 (#589), cb3c0d67 (#591)
 - **Tests executed:** #574: vitest full suite (3120 passed; 2 failures in `tests/admin-nav.test.tsx` that failed on
   master too and passed after rebase), `tsc`, eslint, `docs:check`, `next build`; seo-agent ruff, mypy, pytest (1809
