@@ -29,7 +29,7 @@ Last updated: 2026-12-16 02:20 UTC.
 | Phase | Name | Status | PRs |
 | --- | --- | --- | --- |
 | 01 | Editorial architecture audit | CI verified | #570 |
-| 02 | Editorial workflow reliability | In progress | #574, #577, #578, #581, #585, #588, #589, #591, #593, #596, G-OBS-3 PR |
+| 02 | Editorial workflow reliability | In progress | #574, #577, #578, #581, #585, #588, #589, #591, #593, #596, #612 |
 | 03 | Unified editorial calendar | Deployed | #580 |
 | 04 | Intelligent topic discovery | In progress | #575, #579 |
 | 05 | Topic validation and ranking | In progress | #582 |
@@ -101,14 +101,14 @@ Last updated: 2026-12-16 02:20 UTC.
     `PoolTimeout`, 3 pods exited before recording a result); a run that fails this way now records which setting
     holds runs back, and the agent logs once when the pod limit is 0 (#596).
   - G-OBS-3: one email as soon as items enter a failed step, on by default, can be turned off under Stuck items
-    (this PR).
+    (#612).
 - **Outstanding requirements:**
   - Backlog row 5, G-RUN-1 (automatic retries): kept off on the owner's call on 2026-12-16, since retries spend model
     budget. Only discovery and scheduling are retryable and `FLOW_RETRY_ATTEMPTS` defaults to 0.
   - "Flow pods at once" left unchanged on the owner's call (2026-12-16); 2 or 3 is the estimated range that fits.
   - G-RUN-3: stuck items are notified, never recovered automatically. The 2026-12-18 item at `research_failed`
     needs a new research run, which spends model budget; not rerun, on the owner's call (2026-12-16).
-- **Related PR numbers:** #574, #577, #578, #581, #585, #588, #589, #591, #593, #596, G-OBS-3 PR
+- **Related PR numbers:** #574, #577, #578, #581, #585, #588, #589, #591, #593, #596, #612
 - **Commit SHA:** 043be1b7 (#574), 320d92bc (#577), a0d3d47a (#578), 3c691039 (#581), 4ffec5ef (#585), 03a0ff2d (#588), 3d047271 (#589), cb3c0d67 (#591), 0f2e3455 (#593), 5b8f0a00 (#596)
 - **Tests executed:** #574: vitest full suite (3120 passed; 2 failures in `tests/admin-nav.test.tsx` that failed on
   master too and passed after rebase), `tsc`, eslint, `docs:check`, `next build`; seo-agent ruff, mypy, pytest (1809
