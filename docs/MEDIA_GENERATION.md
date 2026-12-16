@@ -302,9 +302,26 @@ Phase 09 builds on the draft image pipeline above; the full record is
   an icon or motif with no output in it passes), adds the same rule to the site's own
   article-image prompt, and flags an AI image described as a screenshot. It also catches other wordings (screengrab,
   print screen, a written-out command such as `kubectl get pods`, a line chart of latency) and the same requests in
-  Spanish, Portuguese, French, German, Italian, Polish, Russian, Hindi, Chinese, Japanese and Korean. Only prompts the
-  server builds itself skip the check, by a server-side flag (`JobDeps.sitePrompt`); text that looks like the site's
-  cover template is checked like any other prompt.
+  Spanish, Portuguese, French, German, Italian, Polish, Russian, Hindi, Chinese, Japanese and Korean. Text that looks
+  like the site's cover template is checked like any other prompt.
+- **No invented verification artefacts (KAN-179, D-381).** The same check refuses CI, build and coverage badges
+  (shields.io style, status pills), test counts ("all 42 tests pass", "128 passed, 0 failed", "41 of 42 tests"),
+  coverage figures, a build or checks state shown on a page, benchmark and Lighthouse figures, uptime or latency
+  figures on a status page or panel, and verification reports; a style word never lets one through, while a
+  "developer celebrating a passing build" or a CI pipeline flow diagram still passes. Each refusal names its rule
+  (`fakeEvidence`), counts it in `moks_media_fake_evidence_refusals_total{rule,source}` and logs at most 200
+  characters of the prompt. Prompts the server builds itself (`JobDeps.sitePrompt`) are no longer skipped: their
+  article words (title, summary, topics, section, without the template's fixed sentences, `siteTemplateWords`) are
+  checked for artefacts and for a screenshot of output, so a title edited to "Screenshot of output: all 42 tests
+  pass" is refused while an article about `kubectl logs` keeps its section image. The draft image planner skips a
+  refused request (status failed, note "Skipped: …", `generation.evidenceRefused`), and a retry after the title is
+  fixed requests it. The agent applies the same rules (`seo-agent/app/fake_evidence.py`): a crew prompt that asks for
+  evidence goes back to the prompt writer once, and is refused before the image call if the rewrite still asks;
+  every prompt is checked again right before the image call
+  (`seo_visual_fake_evidence_refusals_total{rule,source}`). Both sides run the shared cases in
+  `tests/fixtures/fake-evidence.json`. A genuine figure comes from a real run: a Lab capture, a terminal capture or
+  a link to the CI run. Rendering a badge as code from a verified CI record is not built (no CI-run record store
+  exists).
 - **Editable sources.** Diagrams keep the .drawio file (D-209) and now a Mermaid text written from the same checked
   diagram (`src/lib/diagrams/mermaid.ts`), copied from the review page.
 - **No duplicates across articles.** `src/lib/media-gen/fingerprint.ts` (a 64-bit difference hash with sharp) and the

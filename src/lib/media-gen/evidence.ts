@@ -11,6 +11,12 @@
  * - `NO_FAKE_EVIDENCE`: the clause the site's own article-image prompt carries (the section's text may talk about
  *   kubectl output or a Grafana panel; the picture must still not pretend to show it).
  * - `evidenceImageIssue`: an AI-generated image whose alt text or title presents it as a screenshot or real output.
+ * - KAN-179 (D-381): verification artefacts (a CI or coverage badge, a test count, "build passing", a benchmark or uptime
+ *   figure, a verification report) are refused whatever surface or style a prompt names: a model would invent the
+ *   result. `fakeEvidence` says which rule refused (the refusal counter's label). `fakeEvidenceInArticleWords` checks
+ *   the article's own words inside a prompt the site built (simple.ts siteTemplateWords) with the narrower rules that
+ *   fit an article's text. The Visual crew runs the same rules (seo-agent/app/fake_evidence.py); the shared cases are
+ *   tests/fixtures/fake-evidence.json.
  */
 
 /** What a request asks a model to draw: a screenshot, terminal, console, log, dashboard or metric chart. */
@@ -60,6 +66,9 @@ const fold = (text: string) => text.normalize("NFD").replace(/(\p{Script=Latin})
 const COMMAND =
   /(?<![\w-])(?:(?:kubectl|docker|podman|terraform|helm|git|psql|mysql|redis-cli|curl|npm|pip|systemctl|journalctl|aws|gcloud|az|k9s)\s+(?:get|describe|logs?|apply|delete|ps|run|exec|images|plan|init|install|upgrade|list|ls|status|diff|show|top|rollout|events|-{1,2}[a-z][\w-]*)|htop|nvidia-smi|neofetch)(?![\w-])/i;
 
+/** Words that ask for a capture of a screen, whatever it shows (an article's words name a screenshot only to ask for one). */
+const SHOT = /\b(?:screen ?shots?|screen ?captures?|screen ?grabs?|screen ?caps?|print ?screens?)\b/i;
+
 /** A chart, graph or plot of a measured value: the model would invent the numbers. */
 const CHART = /\b(?:graphs?|charts?|plots?|heat ?maps?|histograms?|sparklines?)\b|(?<![\p{L}\p{N}])(?:graficos?|graphiques?|grafik\p{L}*|график\p{L}*)(?![\p{L}\p{N}])|图表|圖表|グラフ|그래프/iu;
 const MEASURE =
@@ -72,7 +81,7 @@ const NEAR = 60;
 const ABSTRACT = /\b(icon|abstract|symbol(ic)?|stylized|stylised|motif|metaphor)\b/i;
 
 export const GENUINE_EVIDENCE_HINT =
-  "Screenshots, terminal and console output, dashboards and metric charts must come from a real run: record the command in the Lab (the editor's Record now) or use a terminal capture, not an image model.";
+  "Screenshots, terminal and console output, dashboards, metric charts, CI and coverage badges, test counts and benchmark figures must come from a real run: record the command in the Lab (the editor's Record now), use a terminal capture, or link the CI run, not an image model.";
 
 /**
  * The shape of the prompts the site writes itself from an article (simple.ts). Only a description: anyone can type
@@ -116,26 +125,125 @@ function chartOfMeasure(p: string): string | null {
 }
 
 /**
- * The reason a request is refused, or null. A prompt that depicts real tool output (a screenshot; a terminal, prompt
- * or monitor showing commands, logs or metrics; a command line written out; a chart of measured values) is refused
- * whatever style it asks for and in any of the listed languages: "stylized" or "abstract" does not make invented
- * output genuine. Only an idea with no output in it ("a stylized terminal icon", "an abstract dashboard motif") is
- * allowed. Genuine evidence never passes through here: it comes from the Lab's captures. The site's own article-image
- * prompts are exempted by the caller that builds them (jobs.ts `sitePrompt`), never by how a prompt begins.
+ * KAN-179: verification artefacts. Each rule is a thing plus the context that makes it a result: a badge or shield next
+ * to CI, test, coverage or status words; a count of tests that passed or failed; a coverage figure; a build, pipeline or
+ * checks state on a page; a benchmark with a number; a measured value (uptime, latency, error rate) with its unit on a
+ * page or panel; a verification report. A badge with no such context ("a police badge"), a shield as a metaphor, a
+ * flow diagram of a pipeline or "a passing build" as an idea stays allowed.
  */
-export function fakeEvidenceRequest(prompt: string | null | undefined): string | null {
-  const p = fold((prompt ?? "").replace(/\s+/g, " ").trim());
+const NUM = String.raw`\d+(?:[.,]\d+)?`;
+const BADGE = /(?<![\p{L}\p{N}])(?:badges?|shields?(?:\.io)?|status (?:pills?|icons?|chips?|lights?|indicators?)|insignias?|abzeichen|distintivos?|selos?|значк\p{L}*)(?![\p{L}\p{N}])|徽章|バッジ|배지/u;
+const BADGE_CONTEXT = /(?<![\p{L}\p{N}])(?:ci|cd|builds?|pipelines?|workflows?|tests?|testes|pruebas|coverage|cobertura|couverture|abdeckung|copertura|passing|passed|failing|failed|bestanden|green|red|status|checks?|quality gate|releases?|versions?|deploy(?:ed|ments?)?|uptime)(?![\p{L}\p{N}])|\d+(?:[.,]\d+)? ?%/u;
+const TESTS = String.raw`(?:unit |integration |e2e |end-to-end |smoke )?(?:tests?|specs?|test cases?|checks?|assertions?|testes|pruebas|тест\p{L}*)`;
+const PASSED = String.raw`(?:passed|passing|pass|passes|failed|failing|fail|fails|green|succeeded|ok|bestanden|reussis|pasaron|aprobad[oa]s|passaram|superati|пройден\p{L}*)`;
+const TEST_COUNT = [
+  new RegExp(String.raw`(?<![\p{L}\p{N}])${NUM} ?(?:/|of|out of|von|de|sur|di|из) ?${NUM} ${TESTS}`, "u"),
+  new RegExp(String.raw`(?<![\p{L}\p{N}])(?:all )?${NUM} ${TESTS} (?:have |are |were )?${PASSED}(?![\p{L}\p{N}])`, "u"),
+  new RegExp(String.raw`(?<![\p{L}\p{N}])${NUM} (?:passed|failed|passing|failing|skipped)(?![\p{L}\p{N}])`, "u"),
+  new RegExp(String.raw`${NUM} ?% (?:of (?:the |all )?(?:${NUM} )?)?${TESTS}`, "u"),
+  new RegExp(String.raw`(?<![\p{L}\p{N}])${TESTS} ${PASSED}:? ?${NUM}`, "u"),
+];
+const COVERAGE_WORD = String.raw`(?:coverage|cobertura|couverture|abdeckung|copertura|покрыти\p{L}*)`;
+const COVERAGE = [new RegExp(String.raw`(?<![\p{L}\p{N}])${COVERAGE_WORD}(?![\p{L}\p{N}])[^.;]{0,25}?${NUM} ?%`, "u"), new RegExp(String.raw`${NUM} ?% (?:[\p{L}-]+ ){0,2}${COVERAGE_WORD}(?![\p{L}\p{N}])`, "u")];
+const STATUS = /\b(?:builds?|pipelines?|workflows?|ci|checks?|deploy(?:ment)?s?|jobs?|runs?|tests?)\b (?:is |are |was |were |has |have )?(?:all )?(?:passing|passed|failing|failed|green|red|succeeded|successful|broken)\b/;
+const SHOWN = /\b(?:show|shows|showing|shown|display|displays|displaying|reads?|reading|says?|saying|page|ui|panel|screen|tab|github actions|gitlab|jenkins|circleci|buildkite|travis|argo ?cd|dashboard|status)\b/;
+const BENCHMARK = /\b(?:benchmarks?|load tests?|perf(?:ormance)? tests?|lighthouse(?: scores?)?|speed ?tests?|stress tests?)\b/;
+const METRIC = /\b(?:uptime|availability|latenc(?:y|ies)|error[- ]rates?|p(?:50|90|95|99|999)|throughput|response times?|apdex|requests? per second|rps|qps|cpu (?:usage|utili[sz]ation|load)|memory (?:usage|utili[sz]ation)|load average)\b/;
+const VALUE = /\b\d+(?:[.,]\d+)? ?(?:%|ms|s|rps|qps|req\/s|gb|mb)(?!\w)/;
+const METRIC_SHOWN = /\b(?:status page|page|panel|screen|shows?|showing|displays?|displaying|reads?|reading|reports?|readout|dashboard|widget|tile)\b/;
+const VERIFICATION = /\b(?:verification|validation|lab) (?:results?|reports?|passed|succeeded|summary)\b|\b(?:every|all) (?:[\w-]+ ){0,2}(?:verified|validated)\b/;
+
+export type EvidenceRule = "screenshot" | "command" | "surface_output" | "chart" | "artefact_badge" | "artefact_tests" | "artefact_coverage" | "artefact_status" | "artefact_benchmark" | "artefact_metric" | "artefact_verification";
+/** Every rule, for the refusal counter's fixed label set. */
+export const EVIDENCE_RULES: readonly EvidenceRule[] = ["screenshot", "command", "surface_output", "chart", "artefact_badge", "artefact_tests", "artefact_coverage", "artefact_status", "artefact_benchmark", "artefact_metric", "artefact_verification"];
+export type EvidenceRefusal = { rule: EvidenceRule; shown: string; reason: string };
+
+/** `a` and a match of `b` within NEAR characters of it, as the text that shows them, or null. */
+function near(p: string, a: RegExp, b: RegExp): string | null {
+  const g = new RegExp(a.source, a.flags.includes("g") ? a.flags : `${a.flags}g`);
+  for (let m = g.exec(p); m; m = g.exec(p)) {
+    const other = b.exec(p.slice(Math.max(0, m.index - NEAR), Math.min(p.length, m.index + m[0].length + NEAR)));
+    if (other) return other[0] === m[0] ? m[0] : `${m[0]} … ${other[0]}`;
+    if (m[0].length === 0) g.lastIndex++;
+  }
+  return null;
+}
+
+/** The verification artefact a folded prompt asks for, or null. Never cancelled by a style word. */
+function artefact(p: string): { rule: EvidenceRule; shown: string } | null {
+  const badge = near(p, BADGE, BADGE_CONTEXT);
+  if (badge) return { rule: "artefact_badge", shown: badge };
+  const count = TEST_COUNT.map((r) => r.exec(p)?.[0]).find(Boolean);
+  if (count) return { rule: "artefact_tests", shown: count };
+  const coverage = COVERAGE.map((r) => r.exec(p)?.[0]).find(Boolean);
+  if (coverage) return { rule: "artefact_coverage", shown: coverage };
+  const status = near(p, STATUS, SHOWN);
+  if (status) return { rule: "artefact_status", shown: status };
+  const bench = near(p, BENCHMARK, /\d/);
+  if (bench) return { rule: "artefact_benchmark", shown: bench };
+  const metric = near(p, METRIC, VALUE);
+  if (metric && METRIC_SHOWN.test(p)) return { rule: "artefact_metric", shown: metric };
+  const verified = VERIFICATION.exec(p)?.[0];
+  if (verified) return { rule: "artefact_verification", shown: verified };
+  return null;
+}
+
+const refusal = (rule: EvidenceRule, shown: string): EvidenceRefusal => ({
+  rule,
+  shown,
+  reason: `An image model cannot make "${shown.slice(0, 120)}": it would invent the ${rule.startsWith("artefact_") ? "result" : "output"}. ${GENUINE_EVIDENCE_HINT}`,
+});
+
+const normalise = (prompt: string | null | undefined) => fold((prompt ?? "").replace(/\s+/g, " ").trim());
+
+/**
+ * Why a request is refused, with the rule that refused it, or null. A prompt that depicts real tool output (a
+ * screenshot; a terminal, prompt or monitor showing commands, logs or metrics; a command line written out; a chart of
+ * measured values) or a verification artefact (KAN-179) is refused whatever style it asks for and in any of the listed
+ * languages: "stylized" or "abstract" does not make invented output genuine. Only an idea with no output in it ("a
+ * stylized terminal icon", "an abstract dashboard motif") is allowed. Genuine evidence never passes through here: it
+ * comes from the Lab's captures. The site's own article-image prompts are checked by `fakeEvidenceInArticleWords` on
+ * their article words (jobs.ts `sitePrompt`), never exempted by how a prompt begins.
+ */
+export function fakeEvidence(prompt: string | null | undefined): EvidenceRefusal | null {
+  const p = normalise(prompt);
   if (!p) return null;
+  const art = artefact(p);
+  if (art) return refusal(art.rule, art.shown);
   const shot = DEPICT.exec(p)?.[0] ?? SHOT_INTL.map((r) => r.exec(p)?.[0]).find(Boolean) ?? null;
-  const shown = shot ?? COMMAND.exec(p)?.[0] ?? surfaceWithOutput(p) ?? chartOfMeasure(p);
+  const command = shot ? null : (COMMAND.exec(p)?.[0] ?? null);
+  const surface = shot || command ? null : surfaceWithOutput(p);
+  const chart = shot || command || surface ? null : chartOfMeasure(p);
+  const shown = shot ?? command ?? surface ?? chart;
   if (!shown) return null;
   // An icon or motif with no output in it is an idea, not evidence. Any output, command or screenshot cancels that.
   if (ABSTRACT.test(p) && !outputIn(p) && !COMMAND.test(p) && !/screen ?shots?|screen ?captures?|screen ?grabs?/i.test(p) && !anyOf(SHOT_INTL, p) && !chartOfMeasure(p)) return null;
-  return `An image model cannot make "${shown}": it would invent the output. ${GENUINE_EVIDENCE_HINT}`;
+  return refusal(shot ? "screenshot" : command ? "command" : surface ? "surface_output" : "chart", shown);
+}
+
+/** The reason a request is refused, or null (`fakeEvidence` without the rule). */
+export function fakeEvidenceRequest(prompt: string | null | undefined): string | null {
+  return fakeEvidence(prompt)?.reason ?? null;
+}
+
+/**
+ * The article's own words inside a prompt the site built (its title, summary, topics or section text: simple.ts
+ * siteTemplateWords), checked with the rules that fit an article's text (KAN-179). An article about kubectl or Grafana
+ * may name commands, logs and dashboards, and the template forbids drawing them, so those rules do not apply here. A
+ * verification artefact (a badge, a test count, a coverage or uptime figure) or a screenshot of output does: the image
+ * model would draw it whatever the template's "No …" clause says.
+ */
+export function fakeEvidenceInArticleWords(words: string | null | undefined): EvidenceRefusal | null {
+  const p = normalise(words);
+  if (!p) return null;
+  const art = artefact(p);
+  if (art) return refusal(art.rule, art.shown);
+  const shot = near(p, SHOT, OUTPUT) ?? SHOT_INTL.map((r) => near(p, r, OUTPUT) ?? OUTPUT_INTL.map((o) => near(p, r, o)).find(Boolean)).find(Boolean) ?? null;
+  return shot ? refusal("screenshot", shot) : null;
 }
 
 /** Added to the site's own article-image prompt (simple.ts inlinePrompt). */
-export const NO_FAKE_EVIDENCE = "screenshots, terminal windows, logs, dashboards or charts";
+export const NO_FAKE_EVIDENCE = "screenshots, terminals, logs, dashboards, charts, badges or test results";
 
 const CLAIMS_REAL = /\b(screen ?shot|screen ?capture|terminal output|console output|command output|captured output|dashboard|grafana|real output|actual output)\b/i;
 

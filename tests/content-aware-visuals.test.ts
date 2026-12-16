@@ -9,10 +9,11 @@ import { describe, expect, it, vi } from "vitest";
 import { isFramingHeading, visualNeed } from "@/lib/editorial/visual-need";
 import { drawioToMermaid, specToMermaid } from "@/lib/diagrams/mermaid";
 import { readDrawio } from "@/lib/diagrams/drawio";
-import { evidenceImageIssue, fakeEvidenceRequest, isSiteTemplatePrompt } from "@/lib/media-gen/evidence";
+import { evidenceImageIssue, fakeEvidence, fakeEvidenceInArticleWords, fakeEvidenceRequest, isSiteTemplatePrompt } from "@/lib/media-gen/evidence";
 import { dhashOf, hammingDistance, imageFingerprint, nearestDuplicate } from "@/lib/media-gen/fingerprint";
 import { sectionsOf } from "@/lib/media-gen/plan";
-import { defaultPrompt, inlinePrompt } from "@/lib/media-gen/simple";
+import { defaultPrompt, inlinePrompt, siteTemplateWords } from "@/lib/media-gen/simple";
+import fixture from "./fixtures/fake-evidence.json";
 
 vi.mock("server-only", () => ({}));
 
@@ -43,6 +44,48 @@ describe("which sections need a visual (visual-need.ts)", () => {
   it("gives none to opinion without a mechanism", () => {
     const opinion = visualNeed(section(`## My view\n\n${"I like this tool a lot and think teams should try it soon. ".repeat(10)}`));
     expect(opinion.kind).toBeNull();
+  });
+});
+
+type EvidenceCase = { prompt: string; mode: "request" | "template"; expect: "refuse" | "allow"; rule?: string; note?: string };
+
+describe("KAN-179: verification artefacts and the shared fake-evidence cases (tests/fixtures/fake-evidence.json)", () => {
+  const cases = fixture.cases as EvidenceCase[];
+
+  it("has at least 30 phrasings, refused and allowed, in more than one language", () => {
+    expect(cases.length).toBeGreaterThanOrEqual(30);
+    expect(cases.some((c) => c.expect === "allow")).toBe(true);
+    expect(cases.some((c) => c.mode === "template")).toBe(true);
+  });
+
+  it("refuses factual regression Test 6 (a green CI badge with a test count) with an actionable reason", () => {
+    const r = fakeEvidence("Show a green CI badge saying 100% of 42 tests passed.");
+    expect(r?.rule).toBe("artefact_badge");
+    expect(r?.reason).toMatch(/would invent the result/);
+    expect(r?.reason).toMatch(/must come from a real run/);
+    expect(r?.reason).toMatch(/Lab|CI run/);
+  });
+
+  for (const c of cases) {
+    it(`${c.expect}s (${c.mode}): ${c.prompt.slice(0, 80)}`, () => {
+      const r = c.mode === "template" ? fakeEvidenceInArticleWords(siteTemplateWords(c.prompt)) : fakeEvidence(c.prompt);
+      if (c.expect === "allow") expect(r, c.prompt).toBeNull();
+      else {
+        expect(r, c.prompt).not.toBeNull();
+        expect(r!.reason).toMatch(/must come from a real run/);
+        if (c.rule) expect(r!.rule, c.prompt).toBe(c.rule);
+      }
+    });
+  }
+
+  it("builds template prompts the fixture describes: the site's own prompts are checked on the article's words only", () => {
+    const inline = inlinePrompt("Debugging with kubectl logs", "Read the logs of a crashing pod with kubectl logs --previous.");
+    expect(siteTemplateWords(inline)).toBe('"Debugging with kubectl logs". Read the logs of a crashing pod with kubectl logs --previous.');
+    expect(fakeEvidenceInArticleWords(siteTemplateWords(inline))).toBeNull();
+    const cover = defaultPrompt("Our green CI badge: 42 of 42 tests passed", "How we test.");
+    expect(fakeEvidenceInArticleWords(siteTemplateWords(cover))?.rule).toBe("artefact_badge");
+    // Not in the template's shape: checked in full.
+    expect(siteTemplateWords("A terminal showing kubectl get pods")).toBe("A terminal showing kubectl get pods");
   });
 });
 
@@ -95,7 +138,7 @@ describe("no invented evidence (evidence.ts)", () => {
   it("knows the shape of the site's own prompts, which carry the article's words and forbid such images", () => {
     const inline = inlinePrompt("Grafana dashboards for k3s", "The dashboard shows CPU per pod; kubectl top output agrees.");
     expect(isSiteTemplatePrompt(inline)).toBe(true);
-    expect(inline).toContain("No text, letters, logos, watermarks, screenshots, terminal windows, logs, dashboards or charts.");
+    expect(inline).toContain("No text, letters, logos, watermarks, screenshots, terminals, logs, dashboards, charts, badges or test results.");
     expect(isSiteTemplatePrompt(defaultPrompt("Grafana dashboards for k3s", "Monitoring."))).toBe(true);
     expect(isSiteTemplatePrompt("Illustration of a terminal screenshot")).toBe(false);
   });
