@@ -21,7 +21,8 @@
 - **What changed.** Migration `0118_lab_runner.sql` (table `lab_runner`) and its rollback; `src/lib/lab-runner/`;
   routes under `/api/v1/lab/runners/register` and `/api/v1/lab/runner/{heartbeat,self,unregister}`; scope
   `lab:runner-enroll` (admin only) in `src/lib/api-keys.ts` and the API key form; `lab-runner/` with its tests; a step
-  in the `seo-agent` CI job; `lab-runner/` is part of no image (`scripts/changed-images.mjs`, `.dockerignore`). No job
+  in the `seo-agent` CI job; `lab-runner/` is part of no image (`scripts/changed-images.mjs`, `.dockerignore`); backups leave `lab_runner` out
+  (`src/lib/backup/catalog.ts`, credential hashes). No job
   runs on the runner yet (Phase 18).
 - **Rollback.** Unregister the runner (workflow action `unregister`), then revert the pull request and apply
   `src/db/rollback/0118_lab_runner.down.sql`. Nothing else reads the table yet.

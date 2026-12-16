@@ -39,6 +39,7 @@ export const POLICIES: Record<string, Policy> = {
   session: { mode: "exclude", reason: "sign-in sessions (credentials): everyone signs in again after a restore" },
   verification: { mode: "exclude", reason: "email verification and password reset tokens (credentials)" },
   api_key: { mode: "exclude", reason: "API key hashes (credentials): issue new keys after a restore on a new deployment" },
+  lab_runner: { mode: "exclude", reason: "Lab runner credential hashes (D-404): the runner registers again after a restore" },
   preview: { mode: "exclude", reason: "draft preview links (bearer tokens that expire)" },
   // D-186: connected calendars hold sealed OAuth tokens or CalDAV app passwords; links and imports point at events of
   // those accounts. After a restore the admin connects the calendar again and the next sync relinks its events.
