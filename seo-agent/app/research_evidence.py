@@ -35,7 +35,7 @@ from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlsplit
 
-from .quantities import compare_quantities, match_quantities, quantities_of, strip_quantities
+from .quantities import Quantity, compare_quantities, match_quantities, quantities_of, restated, strip_quantities
 
 # --- retrieval ledger ---------------------------------------------------------------------------------------------------
 
@@ -312,6 +312,33 @@ def compare_polarity(claim: _Markers, evidence: _Markers) -> PolarityConflict | 
     return PolarityConflict("negation", cw, ew)
 
 
+def _other_figures(claim: str, evidence: str) -> bool:
+    """Whether two clauses state figures of the same kind and none of them agree (KAN-164): "after the migration it is
+    45 ms" and "before the migration it was 120 ms" are two states, not one statement read both ways. The figures decide
+    those (match_quantities). Mirrors otherFigures in polarity.ts."""
+    a, b = quantities_of(claim), quantities_of(evidence)
+    shared = {q.family for q in a} & {q.family for q in b}
+    if not shared:
+        return False
+    return not any(x.family in shared and any(y.family == x.family and compare_quantities(x, y) != "different" for y in b) for x in a)
+
+
+def _both_states(clause: str, cm: _Markers, best: str, ev: list[tuple[str, _Markers]]) -> bool:
+    """Whether a passage gives a figure for both sides of a change, so "before" in one clause and "after" in another are
+    two states, not the claim read the other way round (KAN-175, Case 2): "query latency dropped from 120 ms to 45 ms
+    after the migration" against "before the migration it was 120 ms; after the migration it is 45 ms". The claim clause
+    and the clause compared with it state figures of one family, and another clause of the passage, with the claim's
+    order word, states a figure of that family too; the figures then decide (match_quantities, with the change facet).
+    Mirrors bothStates in polarity.ts."""
+    side = _single(cm.axes.get("order"))
+    if side is None:
+        return False
+    families = {q.family for q in quantities_of(clause)} & {q.family for q in quantities_of(best)}
+    return bool(families) and any(
+        c != best and _single(m.axes.get("order")) == side and any(q.family in families for q in quantities_of(c)) for c, m in ev
+    )
+
+
 def polarity_contradiction(claim: str, passage: str) -> PolarityConflict | None:
     """The first contradiction between a claim and a passage: for each claim clause (two content words or more), the
     passage clause that carries most of its content words is compared when it carries at least POLARITY_OVERLAP."""
@@ -330,7 +357,11 @@ def polarity_contradiction(claim: str, passage: str) -> PolarityConflict | None:
                 best, best_share = e, share
         if best is None or best_share < POLARITY_OVERLAP:
             continue
+        if _other_figures(clause, best[0]):
+            continue
         got = compare_polarity(cm, best[1])
+        if got and got.kind == "order" and _both_states(clause, cm, best[0], ev):
+            continue
         if got:
             got.overlap, got.claim_clause, got.evidence_clause = round(best_share, 2), clause, best[0]
             return got
@@ -427,12 +458,52 @@ class Support:
     quantity: tuple[str, str] | None = None  # (claim figure, evidence figure) of the same thing that differ (KAN-164)
 
 
+def quantity_conflicts(claim: str, passage: str) -> tuple[list[tuple[Quantity, Quantity]], list[tuple[Quantity, Quantity]]]:
+    """The claim's figures the passage states of the same thing with another value (KAN-164), split in two: those the
+    passage contradicts, and those it restates in another arrangement or form (it states the claim's figure too, and the
+    claim states its other value, or it writes "on day 60" for "60 days"), which only a person can settle (KAN-175
+    follow-up, D11: a rewording with the same numbers is no contradiction)."""
+    cq, pq = quantities_of(claim), quantities_of(passage)
+    read: list[tuple[Quantity, Quantity]] = []
+    unread: list[tuple[Quantity, Quantity]] = []
+    for c, e in match_quantities(cq, pq).conflicts:
+        (unread if restated((c, e), cq, passage, pq) else read).append((c, e))
+    return read, unread
+
+
 def quantity_conflict(claim: str, passage: str) -> tuple[str, str] | None:
     """A figure the passage states of the same thing as the claim with another value (KAN-164): "16 GB of memory" for
     "8 GB of memory", "the server timeout is 60 seconds" for "the server timeout is 30 seconds". A figure of something
-    else (8 GB of storage, the client timeout) neither supports nor contradicts it."""
-    m = match_quantities(quantities_of(claim), quantities_of(passage))
-    return (m.conflicts[0][0].raw, m.conflicts[0][1].raw) if m.conflicts else None
+    else (8 GB of storage, the client timeout) neither supports nor contradicts it, and neither does one whose number the
+    passage also writes in another form (see quantity_conflicts)."""
+    read, _ = quantity_conflicts(claim, passage)
+    return (read[0][0].raw, read[0][1].raw) if read else None
+
+
+def _with_neighbours(text: str, passage: str) -> str:
+    """The passage with the sentence before and after it in `text` (the passage itself when it cannot be placed)."""
+    sents = [s.strip() for s in _sentences(text)]
+    first = _sentences(passage)
+    if not first:
+        return passage
+    count = len(first)
+    for i, s in enumerate(sents):
+        if s == first[0].strip() and " ".join(sents[i : i + count]).startswith(passage[: max(1, len(passage) - 1)].strip()[:200]):
+            return " ".join(sents[max(0, i - 1) : i + count + 1])
+    return passage
+
+
+def _figures_anchored(claim: str, passage: str) -> bool:
+    """Whether the claim states figures and the passage states each of them of the same thing (KAN-164)."""
+    cq = quantities_of(claim)
+    if not cq:
+        return False
+    m = match_quantities(cq, quantities_of(passage))
+    if not m.ok or not m.anchored:
+        return False
+    # several distinct figures all stated, one of them of the same named thing: the same statement in other words
+    distinct = len({(q.family, q.base) for q in cq}) == len(cq)
+    return len(m.anchored) == len(cq) or (len(cq) >= 2 and distinct)
 
 
 def check_support(claim: str, quote: str, text: str) -> Support:
@@ -460,11 +531,19 @@ def check_support(claim: str, quote: str, text: str) -> Support:
         conflict = polarity_contradiction(claim, passage)
         if conflict:
             return Support(CONTRADICTED, passage, round(share, 3), "match", missing_figures(claim, passage), conflict=conflict)
-        qc = quantity_conflict(claim, passage)
-        if qc:
+        # the figures are read with the sentences around the passage: "was 30 seconds before the update. It is now 60."
+        read, unread = quantity_conflicts(claim, _with_neighbours(text, passage))
+        if read:
+            qc = (read[0][0].raw, read[0][1].raw)
             return Support(CONTRADICTED, passage, round(share, 3), "match", missing_figures(claim, passage), quantity=qc)
+        if unread:  # another value of the figure, and its number in a form not read: a person checks, it is not support
+            return Support(PARTIAL, passage, round(share, 3), "match", [c.raw for c, _ in unread])
     need = 1.0 if len(topic_words(claim)) <= SHORT_CLAIM_WORDS else MATCH_SUPPORTED
     if passage and share >= need and has_nums and not polarity_conflict(claim, _densest(claim, passage)):
+        return Support(SUPPORTED, passage, round(share, 3), "match")
+    if passage and share >= MATCH_PARTIAL and has_nums and _figures_anchored(claim, passage) and not polarity_conflict(claim, _densest(claim, passage)):
+        # KAN-164: the claim in other words ("requires 8 GB of RAM" for "needs 8 GB of memory"), every figure stated of
+        # the same thing; as quantities.ts and claims.ts read it
         return Support(SUPPORTED, passage, round(share, 3), "match")
     if passage and share >= MATCH_PARTIAL:
         return Support(PARTIAL, passage, round(share, 3), "match", missing_figures(claim, passage))
@@ -773,6 +852,8 @@ def _quantity_difference(a: str, b: str) -> str:
     through `match_quantities`, so what makes two figures one quantity for a claim (KAN-164) makes them one here too."""
     qa, qb = quantities_of(a), quantities_of(b)
     for x, y in match_quantities(qa, qb).conflicts:
+        if restated((x, y), qa, b, qb):
+            continue  # the same figures in another arrangement or form ("day 60", "a 90-day certificate"): a rewording
         same = [z for z in qb if compare_quantities(x, z) != "incomparable"]
         if any(compare_quantities(z, w) == "equal" for z in same for w in qa):
             continue  # b states a's other value too: a list, not a disagreement

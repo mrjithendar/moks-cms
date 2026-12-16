@@ -590,6 +590,101 @@ describe("quantities with units (KAN-164)", () => {
       ];
       for (const [claim, evidence] of cases) expect([claim, judged(claim, evidence).verdict]).toEqual([claim, "supported"]);
     });
+
+    it("review round 2 (KAN-164): an equal figure of another entity, role, metric or time never supports", () => {
+      // the four reported cases, verbatim
+      expect(judged("The API uses 8 GB of memory.", "The worker uses 8 GB of memory.")).toMatchObject({ verdict: "unsupported", blocking: true });
+      expect(judged("The server timeout is 30 seconds.", "The server timeout was 30 seconds before the update. The server timeout is now 60 seconds.")).toMatchObject({
+        verdict: "contradicted",
+        method: "quantity_compare",
+        blocking: true,
+      });
+      expect(judged("The primary database needs 8 GB of memory.", "The replica database needs 8 GB of memory.")).toMatchObject({ verdict: "unsupported", blocking: true });
+      expect(judged("The API latency decreased by 20%.", "The API error rate decreased by 20%.")).toMatchObject({ verdict: "unsupported", blocking: true });
+      // the listed variations, in other words than the reported sentences
+      const blocked: [string, string, string][] = [
+        ["The production cluster runs 12 nodes.", "The staging cluster runs 12 nodes.", "unsupported"],
+        ["Background workers time out after 15 minutes.", "The API gateway times out after 15 minutes.", "unsupported"],
+        ["The destination bucket stores 2 TB of data.", "The source bucket stores 2 TB of data.", "unsupported"],
+        ["Each pod requests 2 CPU cores.", "Each pod requests 2 GB of memory.", "unsupported"],
+        ["The p99 latency of the checkout service is 300 ms.", "The checkout service has an average latency of 300 ms.", "unsupported"],
+        ["The p95 latency is 120 ms.", "The p99 latency is 120 ms.", "unsupported"],
+        ["The error rate dropped by 15%.", "Latency dropped by 15%.", "unsupported"],
+        ["The cache TTL is 10 minutes.", "The cache TTL was 10 minutes. It is now 5 minutes.", "contradicted"],
+        ["The job takes 40 minutes.", "Before the migration the job took 40 minutes; after the migration it takes 12 minutes.", "contradicted"],
+        ["Each node has 64 GB of memory.", "The cluster has 64 GB of memory in total.", "unsupported"],
+        ["The plan costs $20 per month.", "The plan costs $20 per year.", "unsupported"],
+        ["The container memory limit is 2 GiB.", "The container requests 2 GiB of memory.", "unsupported"],
+        ["PostgreSQL 16 supports 100 connections by default.", "PostgreSQL 15 supports 100 connections by default.", "unsupported"],
+      ];
+      for (const [claim, evidence, verdict] of blocked) {
+        const c = judged(claim, evidence);
+        expect([claim, c.verdict, c.blocking]).toEqual([claim, verdict, true]);
+      }
+      // ambiguous evidence goes to a person
+      for (const [claim, evidence] of [
+        ["The database needs 8 GB of memory.", "The primary database needs 16 GB of memory and the replica needs 8 GB."],
+        ["The latency is 200 ms.", "The p50 latency is 200 ms and the p99 latency is 900 ms."],
+      ]) expect([claim, judged(claim!, evidence!)]).toMatchObject([claim, { verdict: "needs_review", method: "quantity_context", blocking: true }]);
+      // the right thing's figure, in other words, still supports
+      for (const [claim, evidence] of [
+        ["The worker uses 8 GB of memory.", "Each worker consumes 8 GB of memory."],
+        ["The server timeout is 60 seconds.", "The server timeout was 30 seconds before the update. The server timeout is now 60 seconds."],
+        ["The API error rate decreased by 20%.", "After the release, the API's error rate fell by 20%."],
+        ["The cluster has 64 GB of memory in total.", "Across the cluster there is 64 GB of memory in total."],
+        ["The plan costs $240 per year.", "The plan is billed at $240 per year."],
+      ]) expect([claim, judged(claim!, evidence!).verdict]).toEqual([claim, "supported"]);
+    });
+
+    it("KAN-175: a rewording that keeps the same numbers is not a contradiction; another number still is", () => {
+      const claim = "Rotating every 90 days, with renewal at 60 days, leaves 30 days to notice a failure.";
+      // "90-day" and "30-day" are read as quantities, so the same figures support
+      expect(quantities.quantitiesOf("a 90-day lifetime and a 512-MiB limit").map((q) => q.raw)).toEqual(["90-day", "512-MiB"]);
+      expect(judged(claim, "Renewing 60 days into a 90-day lifetime leaves a 30-day window to notice a failure.")).toMatchObject({ verdict: "supported", blocking: false });
+      // the same number in another form ("on day 60", "the 60th day") needs a person, never a contradiction
+      for (const evidence of ["Certificates rotate every 90 days, with renewal on day 60, which leaves 30 days to notice a failure.", "Certificates rotate every 90 days and renew at the 60th day, which leaves 30 days to notice a failure."]) {
+        const c = judged(claim, evidence);
+        expect([evidence, c.verdict, c.method, c.blocking]).toEqual([evidence, "needs_review", "quantity_context", true]);
+        expect(c.reason).toContain("figures in another arrangement or form");
+      }
+      expect(quantities.unreadFigure(quantities.quantitiesOf("renewal at 60 days")[0]!, "renewal on day 60")).toBe(true);
+      expect(quantities.unreadFigure(quantities.quantitiesOf("renewal at 60 days")[0]!, "renewal on day 45")).toBe(false);
+      // a figure attached to another part of the sentence ("a 90-day certificate ... renewal at 60 days") is no contradiction
+      expect(judged(claim, "Rotating a 90-day certificate with renewal at 60 days leaves a 30-day window to notice a failure.").verdict).not.toBe("contradicted");
+      // real contradictions keep their verdict
+      for (const [evidence, other] of [
+        ["Renewing 60 days into a 90-day lifetime leaves a 20-day window to notice a failure.", "20-day"],
+        ["Certificates rotate every 90 days, with renewal at 45 days, which leaves 45 days to notice a failure.", "45 days"],
+      ]) {
+        const c = judged(claim, evidence!);
+        expect([evidence, c.verdict, c.method, c.blocking]).toEqual([evidence, "contradicted", "quantity_compare", true]);
+        expect(c.reason).toContain(`states ${other}`);
+      }
+    });
+
+    it("KAN-175 Case 2: an old value is never support; the current one supports; before and after are two states, not a reversal", () => {
+      const was = "The server timeout was 30 seconds before the update. The server timeout is now 60 seconds.";
+      // the old value stated as the current one is contradicted, however the change is written
+      for (const evidence of [
+        was,
+        "The server timeout was previously 30 seconds and is currently 60 seconds.",
+        "The server timeout used to be 30 seconds, but it is 60 seconds since the 2.0 release.",
+        "Before the update, the server timeout was 30 seconds. After the update, the server timeout is 60 seconds.",
+      ]) {
+        const c = judged("The server timeout is 30 seconds.", evidence);
+        expect([evidence, c.verdict, c.method, c.blocking]).toEqual([evidence, "contradicted", "quantity_compare", true]);
+      }
+      expect(judged("The database needs 8 GB of memory.", "The database needed 8 GB of memory before the upgrade and needs 16 GB of memory since the upgrade.").verdict).toBe("contradicted");
+      // an old value alone, with no current one, is never support
+      expect(judged("The server timeout is 30 seconds.", "The server timeout was 30 seconds before the update.").verdict).not.toBe("supported");
+      // the current value supports
+      expect(judged("The server timeout is 60 seconds.", was)).toMatchObject({ verdict: "supported", blocking: false });
+      expect(judged("The database needs 16 GB of memory.", "The database needed 8 GB of memory before the upgrade and needs 16 GB of memory since the upgrade.").verdict).toBe("supported");
+      // a change from the old to the new value is the two states, not the order read the other way round
+      expect(judged("Query latency dropped from 120 ms to 45 ms after the migration.", "Before the migration, query latency was 120 ms; after the migration it is 45 ms.")).toMatchObject({ verdict: "supported", blocking: false });
+      // without figures, before against after is still an order contradiction
+      expect(judged("Run the schema check after the migration.", "Run the schema check before the migration. After the migration, restart the pods.")).toMatchObject({ verdict: "contradicted", method: "polarity_order" });
+    });
   });
 
   it("judges an article with mixed quantities claim by claim, and counts claims by kind", () => {

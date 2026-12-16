@@ -108,6 +108,197 @@
       "fail": 0,
       "unexpectedPass": 0,
       "notPassing": []
+    },
+    {
+      "commit": "c6fe74487bba3d5f8bf69fe17a263dd603a22fcd",
+      "dirty": true,
+      "ranAt": "2026-12-16T12:51:08.357Z",
+      "total": 153,
+      "pass": 153,
+      "expectedFail": 0,
+      "fail": 0,
+      "unexpectedPass": 0,
+      "notPassing": []
+    },
+    {
+      "commit": "c6fe74487bba3d5f8bf69fe17a263dd603a22fcd",
+      "dirty": true,
+      "ranAt": "2026-12-16T12:51:18.542Z",
+      "total": 153,
+      "pass": 153,
+      "expectedFail": 0,
+      "fail": 0,
+      "unexpectedPass": 0,
+      "notPassing": []
+    },
+    {
+      "commit": "c6fe74487bba3d5f8bf69fe17a263dd603a22fcd",
+      "dirty": true,
+      "ranAt": "2026-12-16T12:58:06.396Z",
+      "total": 192,
+      "pass": 176,
+      "expectedFail": 0,
+      "fail": 16,
+      "unexpectedPass": 0,
+      "notPassing": [
+        {
+          "id": "association-01",
+          "result": "fail",
+          "ticket": "KAN-164"
+        },
+        {
+          "id": "association-02",
+          "result": "fail",
+          "ticket": "KAN-164"
+        },
+        {
+          "id": "association-03",
+          "result": "fail",
+          "ticket": "KAN-164"
+        },
+        {
+          "id": "association-04",
+          "result": "fail",
+          "ticket": "KAN-164"
+        },
+        {
+          "id": "association-05",
+          "result": "fail",
+          "ticket": "KAN-164"
+        },
+        {
+          "id": "association-08",
+          "result": "fail",
+          "ticket": "KAN-164"
+        },
+        {
+          "id": "association-10",
+          "result": "fail",
+          "ticket": "KAN-164"
+        },
+        {
+          "id": "association-19",
+          "result": "fail",
+          "ticket": "KAN-164"
+        },
+        {
+          "id": "association-21",
+          "result": "fail",
+          "ticket": "KAN-164"
+        },
+        {
+          "id": "association-23",
+          "result": "fail",
+          "ticket": "KAN-164"
+        },
+        {
+          "id": "association-24",
+          "result": "fail",
+          "ticket": "KAN-164"
+        },
+        {
+          "id": "association-25",
+          "result": "fail",
+          "ticket": "KAN-164"
+        },
+        {
+          "id": "association-34",
+          "result": "fail",
+          "ticket": "KAN-164"
+        },
+        {
+          "id": "association-36",
+          "result": "fail",
+          "ticket": "KAN-164"
+        },
+        {
+          "id": "association-37",
+          "result": "fail",
+          "ticket": "KAN-164"
+        },
+        {
+          "id": "association-39",
+          "result": "fail",
+          "ticket": "KAN-175"
+        }
+      ]
+    },
+    {
+      "commit": "c6fe74487bba3d5f8bf69fe17a263dd603a22fcd",
+      "dirty": true,
+      "ranAt": "2026-12-16T13:00:04.037Z",
+      "total": 153,
+      "pass": 153,
+      "expectedFail": 0,
+      "fail": 0,
+      "unexpectedPass": 0,
+      "notPassing": []
+    },
+    {
+      "commit": "c6fe74487bba3d5f8bf69fe17a263dd603a22fcd",
+      "dirty": true,
+      "ranAt": "2026-12-16T13:00:23.394Z",
+      "total": 154,
+      "pass": 154,
+      "expectedFail": 0,
+      "fail": 0,
+      "unexpectedPass": 0,
+      "notPassing": []
+    },
+    {
+      "commit": "c6fe74487bba3d5f8bf69fe17a263dd603a22fcd",
+      "dirty": true,
+      "ranAt": "2026-12-16T13:00:39.019Z",
+      "total": 154,
+      "pass": 154,
+      "expectedFail": 0,
+      "fail": 0,
+      "unexpectedPass": 0,
+      "notPassing": []
+    },
+    {
+      "commit": "82f4bbcc5dd98720bc7873819a24619d19b81549",
+      "dirty": false,
+      "ranAt": "2026-12-16T13:12:52.949Z",
+      "total": 154,
+      "pass": 154,
+      "expectedFail": 0,
+      "fail": 0,
+      "unexpectedPass": 0,
+      "notPassing": []
+    },
+    {
+      "commit": "d259cb76b40b34db91a2231a3bbdc854dee877a6",
+      "dirty": true,
+      "ranAt": "2026-12-16T13:36:17.260Z",
+      "total": 154,
+      "pass": 154,
+      "expectedFail": 0,
+      "fail": 0,
+      "unexpectedPass": 0,
+      "notPassing": []
+    },
+    {
+      "commit": "8819b2fbaa59f9563b3e0bf531fbb595a3f8c47b",
+      "dirty": true,
+      "ranAt": "2026-12-16T13:51:42.186Z",
+      "total": 159,
+      "pass": 159,
+      "expectedFail": 0,
+      "fail": 0,
+      "unexpectedPass": 0,
+      "notPassing": []
+    },
+    {
+      "commit": "e543c517e98d863b7ac6bcabebad35e18991e25c",
+      "dirty": false,
+      "ranAt": "2026-12-16T14:01:53.727Z",
+      "total": 198,
+      "pass": 198,
+      "expectedFail": 0,
+      "fail": 0,
+      "unexpectedPass": 0,
+      "notPassing": []
     }
   ]
 }

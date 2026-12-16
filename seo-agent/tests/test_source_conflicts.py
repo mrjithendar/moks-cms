@@ -188,3 +188,57 @@ def test_a_disputed_claim_corroborates_no_source_kan_172() -> None:
     by_url = {s["url"]: s for s in disputed["sources"]}
     assert disputed["claims"][0]["support"] == "conflicting_sources"
     assert by_url[DOCS]["credibility"]["corroboratingHosts"] == []  # the blog disagrees: the mirror backs nothing yet
+
+
+# --- KAN-175 follow-up: a rewording that keeps the same numbers is no conflict ---------------------------------------------
+
+CERTS = "https://cert-manager.io/docs/usage/certificate/"
+CERTS_BLOG = "https://ops-notes.example.org/cert-renewal"
+RENEWAL = "Certificates rotate every 90 days, with renewal at 60 days, which leaves 30 days to notice a failure"
+
+
+def renewal(blog: str) -> dict:
+    pages = {CERTS: RENEWAL + ".", CERTS_BLOG: blog}
+    return assess([ClaimInput(1, RENEWAL, [(CERTS, ""), (CERTS_BLOG, "")])], ledger(pages), official_hosts=OFFICIAL)
+
+
+def test_the_same_numbers_written_another_way_are_no_conflict() -> None:
+    for blog in (
+        "Renewing 60 days into a 90-day lifetime leaves a 30-day window to notice a failure.",  # "90-day" is 90 days
+        "Certificates rotate every 90 days, with renewal on day 60, which leaves 30 days to notice a failure.",  # "day 60"
+        "Certificates rotate every 90 days and renew at the 60th day, which leaves 30 days to notice a failure.",
+    ):
+        ev = renewal(blog)
+        assert (blog, ev["conflicts"]) == (blog, [])
+        assert ev["claims"][0]["support"] == "supported"
+
+
+def test_the_same_rewording_with_another_number_is_still_a_conflict() -> None:
+    ev = renewal("Renewing 60 days into a 90-day lifetime leaves a 20-day window to notice a failure.")
+    assert ev["claims"][0]["support"] == "conflicting_sources" and len(ev["conflicts"]) == 1
+    ev = renewal("Certificates rotate every 90 days, with renewal at 45 days, which leaves 45 days to notice a failure.")
+    assert ev["claims"][0]["support"] == "conflicting_sources" and len(ev["conflicts"]) == 1
+
+
+# --- KAN-175 Case 2: a source with an old and a current value -------------------------------------------------------------
+
+TIMEOUT_DOCS = "https://docs.example-proxy.dev/server/timeouts"
+TIMEOUT_OLD_BLOG = "https://proxy-notes.example.org/timeouts"
+TIMEOUT_NEW_BLOG = "https://proxy-weekly.example.net/timeouts"
+
+
+def test_a_claim_of_the_old_value_corroborates_no_source() -> None:
+    pages = {
+        TIMEOUT_DOCS: "The server timeout was 30 seconds before the update. The server timeout is now 60 seconds.",
+        TIMEOUT_OLD_BLOG: "The server timeout is 30 seconds.",
+        TIMEOUT_NEW_BLOG: "The server timeout is now 60 seconds.",
+    }
+
+    def run(claim: str, *urls: str) -> dict:
+        return assess([ClaimInput(1, claim, [(u, "") for u in urls])], ledger(pages), official_hosts=())
+
+    old = run("The server timeout is 30 seconds", TIMEOUT_DOCS, TIMEOUT_OLD_BLOG)
+    assert old["claims"][0]["support"] == "conflicting_sources" and old["claims"][0]["supportingUrls"] == []
+    new = run("The server timeout is 60 seconds", TIMEOUT_DOCS, TIMEOUT_NEW_BLOG)
+    assert new["claims"][0]["support"] == "supported" and new["conflicts"] == []
+    assert set(new["claims"][0]["supportingUrls"]) == {TIMEOUT_DOCS, TIMEOUT_NEW_BLOG}

@@ -97,7 +97,7 @@ const ALIASES: Record<string, string> = {
 };
 
 /** Products, platforms and named technologies: the entities a title is about. */
-const PRODUCTS = new Set(
+export const PRODUCTS = new Set(
   (
     "kubernetes eks aks gke ecs fargate karpenter cluster-autoscaler hpa keda argocd flux terraform opentofu pulumi ansible helm kustomize istio linkerd " +
     "cilium calico prometheus grafana loki tempo jaeger opentelemetry datadog docker podman containerd aws gcp azure lambda s3 ec2 iam dynamodb cloudflare " +

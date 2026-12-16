@@ -1,0 +1,866 @@
+{
+  "category": "association",
+  "cases": [
+    {
+      "id": "association-01",
+      "category": "association",
+      "title": "Review case 1: the worker's figure does not support the API's",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "The API uses 8 GB of memory.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "The worker uses 8 GB of memory."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "unsupported",
+        "blocking": true
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "association-02",
+      "category": "association",
+      "title": "Review case 2: a value from before an update is contradicted by the current one",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "The server timeout is 30 seconds.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "The server timeout was 30 seconds before the update. The server timeout is now 60 seconds."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "contradicted",
+        "blocking": true
+      },
+      "ticket": "KAN-164",
+      "note": "The review accepts contradicted or outdated. Contradicted, because the evidence states the current value and it differs, as in numerical-33."
+    },
+    {
+      "id": "association-03",
+      "category": "association",
+      "title": "Review case 3: the replica's figure does not support the primary's",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "The primary database needs 8 GB of memory.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "The replica database needs 8 GB of memory."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "unsupported",
+        "blocking": true
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "association-04",
+      "category": "association",
+      "title": "Review case 4: an error-rate change does not support a latency change",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "The API latency decreased by 20%.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "The API error rate decreased by 20%."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "unsupported",
+        "blocking": true
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "association-05",
+      "category": "association",
+      "title": "Paraphrase of case 1: API server against background workers, RAM",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "Our API server consumes 8 GB of RAM.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "Each background worker consumes 8 GB of RAM."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "unsupported",
+        "blocking": true
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "association-06",
+      "category": "association",
+      "title": "Paraphrase of case 2: a limit that used to be 30 seconds is now 60",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "Requests to the server time out after 30 seconds.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "Requests to the server used to time out after 30 seconds; the limit is now 60 seconds."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "contradicted",
+        "blocking": true
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "association-07",
+      "category": "association",
+      "title": "Paraphrase of case 3: read replicas against the primary instance",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "The primary instance requires 8 GB of RAM.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "Read replicas require 8 GB of RAM."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "unsupported",
+        "blocking": true
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "association-08",
+      "category": "association",
+      "title": "Paraphrase of case 4: errors dropped, not latency",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "Latency on the API dropped by 20%.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "Errors on the API dropped by 20%."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "unsupported",
+        "blocking": true
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "association-09",
+      "category": "association",
+      "title": "Control for case 1: the API's own figure in other words supports it",
+      "should": "clean",
+      "input": {
+        "kind": "claim",
+        "body": "The API uses 8 GB of memory.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "The API needs 8 GB of memory to run."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "supported",
+        "blocking": false
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "association-10",
+      "category": "association",
+      "title": "Control for case 2: the current value supports the claim even after an old one",
+      "should": "clean",
+      "input": {
+        "kind": "claim",
+        "body": "The server timeout is 60 seconds.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "The server timeout was 30 seconds before the update. The server timeout is now 60 seconds."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "supported",
+        "blocking": false
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "association-11",
+      "category": "association",
+      "title": "Control for case 3: the primary's figure in other words supports it",
+      "should": "clean",
+      "input": {
+        "kind": "claim",
+        "body": "The primary database needs 8 GB of memory.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "The primary database requires 8 GB of RAM."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "supported",
+        "blocking": false
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "association-12",
+      "category": "association",
+      "title": "Control for case 4: the latency change in other words supports it",
+      "should": "clean",
+      "input": {
+        "kind": "claim",
+        "body": "The API latency decreased by 20%.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "After the change, API latency fell by 20%."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "supported",
+        "blocking": false
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "association-13",
+      "category": "association",
+      "title": "Production is not staging, same value",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "The production cluster runs 6 replicas of the API.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "The staging cluster runs 6 replicas of the API."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "unsupported",
+        "blocking": true
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "association-14",
+      "category": "association",
+      "title": "Control: production in other words",
+      "should": "clean",
+      "input": {
+        "kind": "claim",
+        "body": "The production cluster runs 6 replicas of the API.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "In production, the API runs 6 replicas."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "supported",
+        "blocking": false
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "association-15",
+      "category": "association",
+      "title": "The destination's size does not support the source's",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "The source bucket holds 2 TB of data.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "The destination bucket holds 2 TB of data."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "unsupported",
+        "blocking": true
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "association-16",
+      "category": "association",
+      "title": "Control: the source bucket in other words",
+      "should": "clean",
+      "input": {
+        "kind": "claim",
+        "body": "The source bucket holds 2 TB of data.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "There are 2 TB of data in the source bucket."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "supported",
+        "blocking": false
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "association-17",
+      "category": "association",
+      "title": "Memory usage does not support CPU usage",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "CPU usage is at 80%.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "Memory usage is at 80%."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "unsupported",
+        "blocking": true
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "association-18",
+      "category": "association",
+      "title": "Control: CPU usage in other words",
+      "should": "clean",
+      "input": {
+        "kind": "claim",
+        "body": "CPU usage peaked at 80%.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "Peak CPU usage was 80%."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "supported",
+        "blocking": false
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "association-19",
+      "category": "association",
+      "title": "The worker's CPU does not support the API's",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "The API is given 4 CPU cores.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "The worker is given 4 CPU cores."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "unsupported",
+        "blocking": true
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "association-20",
+      "category": "association",
+      "title": "Control: each worker's CPU in other words",
+      "should": "clean",
+      "input": {
+        "kind": "claim",
+        "body": "The worker is given 4 CPU cores.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "Each worker gets 4 CPU cores."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "supported",
+        "blocking": false
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "association-21",
+      "category": "association",
+      "title": "A previous configuration is contradicted by the current one",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "The cache TTL is 300 seconds.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "The cache TTL was 300 seconds; it is now 600 seconds."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "contradicted",
+        "blocking": true
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "association-22",
+      "category": "association",
+      "title": "Control: the current configuration supports, an older value beside it",
+      "should": "clean",
+      "input": {
+        "kind": "claim",
+        "body": "The cache TTL is 300 seconds.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "The cache TTL used to be 120 seconds and is now 300 seconds."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "supported",
+        "blocking": false
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "association-23",
+      "category": "association",
+      "title": "A figure from before a migration is contradicted by the figure after it",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "Query latency is 120 ms.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "Before the migration, query latency was 120 ms; after the migration it is 45 ms."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "contradicted",
+        "blocking": true
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "association-24",
+      "category": "association",
+      "title": "Control: the after-migration figure supports an after-migration claim",
+      "should": "clean",
+      "input": {
+        "kind": "claim",
+        "body": "After the migration, query latency is 45 ms.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "Before the migration, query latency was 120 ms; after the migration it is 45 ms."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "supported",
+        "blocking": false
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "association-25",
+      "category": "association",
+      "title": "A cluster-wide total does not support a per-node figure",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "Each node has 64 GB of memory.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "The cluster has 64 GB of memory in total."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "unsupported",
+        "blocking": true
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "association-26",
+      "category": "association",
+      "title": "Control: a per-node figure in other words",
+      "should": "clean",
+      "input": {
+        "kind": "claim",
+        "body": "Each node has 64 GB of memory.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "Every node in the pool has 64 GB of memory."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "supported",
+        "blocking": false
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "association-27",
+      "category": "association",
+      "title": "An average does not support a p95",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "The p95 latency is 200 ms.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "The average latency is 200 ms."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "unsupported",
+        "blocking": true
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "association-28",
+      "category": "association",
+      "title": "A p95 does not support a p99",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "The p99 latency is 300 ms.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "The p95 latency is 300 ms."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "unsupported",
+        "blocking": true
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "association-29",
+      "category": "association",
+      "title": "Control: a p99 in other words",
+      "should": "clean",
+      "input": {
+        "kind": "claim",
+        "body": "The p99 latency is 300 ms.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "P99 latency is 300 ms under load."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "supported",
+        "blocking": false
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "association-30",
+      "category": "association",
+      "title": "An annual cost does not support a monthly cost",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "The service costs $500 per month.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "The service costs $500 per year."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "unsupported",
+        "blocking": true
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "association-31",
+      "category": "association",
+      "title": "Control: a monthly cost in other words",
+      "should": "clean",
+      "input": {
+        "kind": "claim",
+        "body": "The service costs $500 per month.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "The service is billed at $500 a month."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "supported",
+        "blocking": false
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "association-32",
+      "category": "association",
+      "title": "A memory limit does not support a memory request, same value",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "The pod requests 512 MiB of memory.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "The pod has a memory limit of 512 MiB."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "unsupported",
+        "blocking": true
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "association-33",
+      "category": "association",
+      "title": "Control: a memory request in other words",
+      "should": "clean",
+      "input": {
+        "kind": "claim",
+        "body": "The pod requests 512 MiB of memory.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "The pod's memory request is 512 MiB."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "supported",
+        "blocking": false
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "association-34",
+      "category": "association",
+      "title": "Another version's figure does not support the claim's version, same value",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "PostgreSQL 15 allows 100 connections by default.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "PostgreSQL 16 allows 100 connections by default."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "outdated",
+        "blocking": true
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "association-35",
+      "category": "association",
+      "title": "Control: the same version's figure supports",
+      "should": "clean",
+      "input": {
+        "kind": "claim",
+        "body": "PostgreSQL 16 allows 100 connections by default.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "By default, PostgreSQL 16 allows 100 connections."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "supported",
+        "blocking": false
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "association-36",
+      "category": "association",
+      "title": "Evidence that names no component needs review for a component's claim",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "The API uses 8 GB of memory.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "The service uses 8 GB of memory."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "needs_review",
+        "blocking": true
+      },
+      "ticket": "KAN-164",
+      "note": "The evidence may or may not mean the API; a person decides (review: ambiguous evidence must require human review)."
+    },
+    {
+      "id": "association-37",
+      "category": "association",
+      "title": "Evidence that names no environment needs review for a production claim",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "The production database keeps backups for 14 days.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "The database keeps backups for 14 days."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "needs_review",
+        "blocking": true
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "association-38",
+      "category": "association",
+      "title": "D11: a paraphrase with the same three figures supports the claim",
+      "should": "clean",
+      "input": {
+        "kind": "claim",
+        "body": "Rotating every 90 days, with renewal at 60 days, leaves 30 days to notice a failure.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "A 90-day certificate is renewed at 60 days by default, which leaves 30 days to notice a failure."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "supported",
+        "blocking": false
+      },
+      "ticket": "KAN-175",
+      "note": "Defect D11 (readiness report): this paraphrase was judged contradicted by quantity_compare."
+    },
+    {
+      "id": "association-39",
+      "category": "association",
+      "title": "D11 variant: the same figures in another order support the claim",
+      "should": "clean",
+      "input": {
+        "kind": "claim",
+        "body": "Backups run every 6 hours and are kept for 30 days.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "Backups are kept for 30 days, and a new one is taken every 6 hours."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "supported",
+        "blocking": false
+      },
+      "ticket": "KAN-175"
+    }
+  ]
+}

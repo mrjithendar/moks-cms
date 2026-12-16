@@ -38,6 +38,7 @@ export const REGRESSION_CATEGORIES = [
   "writing_quality",
   "fabricated_image",
   "governance",
+  "association",
 ] as const;
 export type RegressionCategory = (typeof REGRESSION_CATEGORIES)[number];
 
@@ -53,6 +54,7 @@ export const MINIMUM_CASES: Record<RegressionCategory, number> = {
   writing_quality: 10,
   fabricated_image: 5,
   governance: 5,
+  association: 30,
 };
 
 type EvidenceInput = Partial<EvidenceItem> & Pick<EvidenceItem, "kind" | "text">;

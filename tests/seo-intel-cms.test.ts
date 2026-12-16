@@ -169,6 +169,31 @@ describe("editorial calendar", () => {
     expect(await item(live)).toMatchObject({ phase: "published", overdue: false });
   });
 
+  it("flags an item once its planned slot today has passed, not only from the next day (KAN-170)", async () => {
+    // Production 2026-12-16: items planned for 09:00, 12:00, 15:00 and 18:00 IST were still waiting for review at
+    // 18:25 IST but not flagged, because only the date was compared.
+    const now = { date: "2026-12-16", time: "18:25" };
+    expect(cal.pastPlannedSlot("2026-12-16", "09:00", "ready", now)).toBe(true);
+    expect(cal.pastPlannedSlot("2026-12-16", "18:25", "ready", now)).toBe(true);
+    expect(cal.pastPlannedSlot("2026-12-16", "21:00", "ready", now)).toBe(false);
+    expect(cal.pastPlannedSlot("2026-12-16", null, "ready", now)).toBe(false); // no time: overdue from tomorrow, as before
+    expect(cal.pastPlannedSlot("2026-12-15", null, "none", now)).toBe(true);
+    expect(cal.pastPlannedSlot("2026-12-15", "23:00", "ready", now)).toBe(true);
+    expect(cal.pastPlannedSlot("2026-12-17", "00:00", "ready", now)).toBe(false);
+    expect(cal.pastPlannedSlot("2026-12-16", "09:00", "scheduled", now)).toBe(false);
+    expect(cal.pastPlannedSlot("2026-12-16", "09:00", "published", now)).toBe(false);
+    expect(cal.pastPlannedSlot(null, "09:00", "ready", now)).toBe(false);
+    // The wall clock is read in the editorial time zone: 2026-12-16 12:55 UTC is 18:25 IST.
+    expect(cal.istNow(new Date("2026-12-16T12:55:00Z"))).toEqual(now);
+    expect(cal.istNow(new Date("2026-11-30T19:00:00Z"))).toEqual({ date: "2026-12-01", time: "00:30" });
+    // Through the stored item: a slot at 00:00 today has always passed, today with no time has not.
+    const today = cal.istToday();
+    const early = await cal.createItem({ title: "Pod disruption budgets in practice", targetDate: today, targetTime: "00:00" });
+    expect(await item(early)).toMatchObject({ targetDate: today, targetTime: "00:00", overdue: true });
+    const undated = await cal.createItem({ title: "Node affinity without surprises", targetDate: today });
+    expect(await item(undated)).toMatchObject({ targetDate: today, overdue: false });
+  });
+
   it("opens on this month and this week in the editorial time zone", () => {
     // 2026-11-30 19:00 UTC is 2026-12-01 00:30 IST: the calendar opens on December, not November.
     expect(cal.istToday(new Date("2026-11-30T19:00:00Z"))).toBe("2026-12-01");

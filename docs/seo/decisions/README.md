@@ -222,6 +222,12 @@ Numbers D-125, D-129, D-133, D-135–D-137, D-186 and D-187 have no entry (taken
 - `tests/quality-regression.test.ts` (new), `scripts/quality-regression.ts` (new, `npm run quality:regression`),
   report `docs/quality/regression/report.md` and `history.json`.
 
+## Final acceptance steps are prepared as runbooks and run only by the owner (D-401, 2026-12-16)
+
+- `docs/engineering/final-acceptance-runbook.md` (new): seven owner-run steps with runbook, needs, pass, abort, record.
+- `docs/engineering/72h-validation-plan.md` (new, KAN-178): the plan the owner approves before the window starts.
+- `tests/final-acceptance-runbook.test.ts` (new). Jira subtasks KAN-186 and KAN-187 under KAN-181.
+
 ## An evidence-based enterprise readiness report decides when epic KAN-158 is done (D-402, 2026-12-16)
 
 - `docs/engineering/enterprise-readiness-report.md` (new): verdict, final acceptance criteria with state and
@@ -229,6 +235,13 @@ Numbers D-125, D-129, D-133, D-135–D-137, D-186 and D-187 have no entry (taken
 - `tests/enterprise-readiness-report.test.ts` (new): no Pass without linked evidence, no ready verdict while a final
   acceptance criterion is open, every ticket of the epic listed once.
 - `docs/engineering/enterprise-hardening-progress.md`: KAN-181 row and section.
+
+## One Lab Manager and one outbound Linux runner on the existing linux-lab VPS (D-403, 2026-12-16)
+
+- `docs/engineering/lab-architecture.md` (new): current Lab, findings, `linux-lab` defects and baseline, target,
+  migration matrix. `docs/engineering/lab-transformation-progress.md` (new): Phases 16 to 25 (epic KAN-188).
+- `tests/lab-transformation-progress.test.ts` (new): known statuses, one row and section per phase, evidence before a
+  phase is called Deployed or Production verified.
 
 ## Originality score, and copying a research source blocks approval (D-389, 2026-12-16)
 

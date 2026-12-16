@@ -514,6 +514,210 @@
         "blocking": false
       },
       "ticket": "KAN-175"
+    },
+    {
+      "id": "contradiction-23",
+      "category": "contradiction",
+      "title": "A rewording that keeps the same numbers (a 30-day window) is not a contradiction",
+      "should": "clean",
+      "input": {
+        "kind": "claim",
+        "body": "Rotating every 90 days, with renewal at 60 days, leaves 30 days to notice a failure.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "Rotating every 90 days, with renewal at 60 days, leaves a 30-day window to notice a failure."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "supported",
+        "blocking": false
+      },
+      "ticket": "KAN-175"
+    },
+    {
+      "id": "contradiction-24",
+      "category": "contradiction",
+      "title": "The same number written another way (renewal on day 60) needs review, not a contradiction",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "Rotating every 90 days, with renewal at 60 days, leaves 30 days to notice a failure.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "Certificates rotate every 90 days, with renewal on day 60, which leaves 30 days to notice a failure."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "needs_review",
+        "method": "quantity_context",
+        "blocking": true
+      },
+      "ticket": "KAN-175"
+    },
+    {
+      "id": "contradiction-25",
+      "category": "contradiction",
+      "title": "The same rewording with another number (a 20-day window) is still a contradiction",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "Rotating every 90 days, with renewal at 60 days, leaves 30 days to notice a failure.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "Renewing 60 days into a 90-day lifetime leaves a 20-day window to notice a failure."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "contradicted",
+        "method": "quantity_compare",
+        "blocking": true
+      },
+      "ticket": "KAN-175"
+    },
+    {
+      "id": "contradiction-26",
+      "category": "contradiction",
+      "title": "The same figures attached to other words (a 90-day certificate renewed at 60 days) need review, not a contradiction",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "Rotating every 90 days, with renewal at 60 days, leaves 30 days to notice a failure.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "Rotating a 90-day certificate with renewal at 60 days leaves a 30-day window to notice a failure."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "needs_review",
+        "method": "quantity_context",
+        "blocking": true
+      },
+      "ticket": "KAN-175"
+    },
+    {
+      "id": "contradiction-27",
+      "category": "contradiction",
+      "title": "An old value is not support: the source says it changed with a release (used to be 30 s, 60 s since 2.0)",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "The server timeout is 30 seconds.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "The server timeout used to be 30 seconds, but it is 60 seconds since the 2.0 release."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "contradicted",
+        "method": "quantity_compare",
+        "blocking": true
+      },
+      "ticket": "KAN-175"
+    },
+    {
+      "id": "contradiction-28",
+      "category": "contradiction",
+      "title": "A claim stating the old value as the current one, against before and after the upgrade, is contradicted",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "The database needs 8 GB of memory.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "The database needed 8 GB of memory before the upgrade and needs 16 GB of memory since the upgrade."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "contradicted",
+        "method": "quantity_compare",
+        "blocking": true
+      },
+      "ticket": "KAN-175"
+    },
+    {
+      "id": "contradiction-29",
+      "category": "contradiction",
+      "title": "Control: the value since the upgrade supports the claim",
+      "should": "clean",
+      "input": {
+        "kind": "claim",
+        "body": "The database needs 16 GB of memory.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "The database needed 8 GB of memory before the upgrade and needs 16 GB of memory since the upgrade."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "supported",
+        "blocking": false
+      },
+      "ticket": "KAN-175"
+    },
+    {
+      "id": "contradiction-30",
+      "category": "contradiction",
+      "title": "A change from the old to the new value after a migration is not an order contradiction",
+      "should": "clean",
+      "input": {
+        "kind": "claim",
+        "body": "Query latency dropped from 120 ms to 45 ms after the migration.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "Before the migration, query latency was 120 ms; after the migration it is 45 ms."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "supported",
+        "blocking": false
+      },
+      "ticket": "KAN-175"
+    },
+    {
+      "id": "contradiction-31",
+      "category": "contradiction",
+      "title": "A step placed after the migration, against a source that runs it before, is still an order contradiction",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "Run the schema check after the migration.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "Run the schema check before the migration. After the migration, restart the pods."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "contradicted",
+        "method": "polarity_order",
+        "blocking": true
+      },
+      "ticket": "KAN-175"
     }
   ]
 }

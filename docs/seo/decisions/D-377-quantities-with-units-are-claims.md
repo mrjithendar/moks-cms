@@ -61,6 +61,22 @@
   regression dataset has 22 more numerical cases (numerical-16 to numerical-37), including the three reported cases
   word for word. Not read: who the subject is when only a pronoun names it, figures stated in words, two different
   subjects written with the same words.
+- **Second follow-up: entity, role, metric, scope and time (2026-12-16, second review).** Four claims were still
+  *Supported* at high confidence by an equal figure of something else: "The API uses 8 GB of memory" by the worker's
+  8 GB, "The primary database needs 8 GB of memory" by the replica's, "The API latency decreased by 20%" by the error
+  rate's 20%, and "The server timeout is 30 seconds" by "was 30 seconds before the update ... is now 60 seconds". The
+  same association (no parallel matcher) now also reads the component (API, worker, a vague "service"), the role
+  (primary or replica), the metric (latency, error rate, throughput, availability) and the scope (per node or
+  cluster-wide); "before" and "after" an update, upgrade or migration as old and new values; a figure in the past tense
+  as the old value when the same or next sentence gives the current one; the products and other names a part states
+  (two different names are a mismatch), and the nouns after "the", "each" or "our" (two different ones need a person).
+  A newer major version of the same product (PostgreSQL 15 against 16) gives *Outdated*. Python accepts an equal
+  figure under a paraphrase only when it is tied to the claim's own words (a shared subject word, name, noun or facet),
+  so it agrees with TypeScript. Two guards keep D11 (KAN-175): when the evidence ties the claim figure's own words to
+  another value it gives for another figure, it is the same figures in another arrangement and goes to a person; a
+  sentence that names its subject only through the one before or after it ("It is now 5 minutes.") is read with them
+  in TypeScript, as Python already did. Tests: the four cases word for word and the listed variations in
+  `tests/quality-claims.test.ts` and `seo-agent/tests/test_quantities.py`.
 - **Known limits.** English only. The association reads words, not grammar: a sentence that names several things for one figure may need review. "Ports 80 and 443" reads the first port only; Mb/Gb (bits) are not read as sizes;
   days are not compared with months; an instruction sentence that sets a value is not checked; a quantity stated with
   words ("eight gigabytes") is not read.
