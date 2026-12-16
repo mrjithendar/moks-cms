@@ -1,6 +1,6 @@
 # Lab production readiness (Phase 25, KAN-198)
 
-Last updated: 2026-12-16 19:00 UTC. Decision: **NO-GO** for production Lab execution, today.
+Last updated: 2026-12-16 19:30 UTC. Decision: **NO-GO** for production Lab execution, today.
 
 This report follows epic KAN-188 and decisions D-405 to D-409. It keeps five levels apart, as the epic asks:
 implemented, tested, merged, deployed and production verified. A level is claimed only with the evidence named.
@@ -12,7 +12,7 @@ implemented, tested, merged, deployed and production verified. A level is claime
    mode change, then `join` and `verify`. Until then every Lab run queues and does not start, by design (D-406).
 2. The Phase 18 protections (jithendar.com `kubernetes/lab-*.yaml`) are merged but not applied, and their on-cluster
    checks (`scripts/lab-isolation-verify.sh`, then `--live`) have not run. No Lab Job may be admitted before they pass.
-3. moks-cms #735 (Phases 19 to 24) is not deployed: no CMS release has run since #733, so migrations 0118, 0119 and
+3. moks-cms #735 (Phases 19 to 24) is merged (9050715) but not deployed: no CMS release has run since #733, so migrations 0118, 0119 and
    0120 are not in production.
 4. Not built yet: capture redaction (captures stay staff-only), admin pause, resume and cancel for Lab runs, the native
    GNOME helper, the check that personal RDP stays responsive while a GUI job runs, a live Claude Code run through the
@@ -28,12 +28,12 @@ implemented, tested, merged, deployed and production verified. A level is claime
 | 16 Audit and reconciliation | KAN-189 | yes | yes (CI) | moks-cms #732, #734 | no | no |
 | 17 / 17.1 Runner reconciled, linux-lab worker mode | KAN-190 | yes | yes (CI, terraform test) | moks-cms #733, #734; k8s-deployments #154, #155 | no: not joined | no |
 | 18 Isolation and RBAC | KAN-191 | yes | unit tests only | jithendar.com #119 | no: not applied | no |
-| 19 Execution targets | KAN-192 | yes | yes (local, CI) | pending #735 | no | no |
-| 20 Routing to linux-lab | KAN-193 | yes | yes (local, CI) | pending #735 | no | no |
-| 21 Recipes, Playwright, Claude Code | KAN-194 | yes, gaps above | partly (GUI image run locally) | pending #735 | no | no |
-| 22 Signed evidence | KAN-195 | yes, redaction missing | yes (local, CI) | pending #735 | no | no |
-| 23 CrewAI integration | KAN-196 | yes | yes (local, CI) | pending #735 | no | no |
-| 24 Lab page and monitoring | KAN-197 | yes, actions missing | yes (local, CI) | pending #735 | no | no |
+| 19 Execution targets | KAN-192 | yes | yes (local, CI) | yes (9050715) | no | no |
+| 20 Routing to linux-lab | KAN-193 | yes | yes (local, CI) | yes (9050715) | no | no |
+| 21 Recipes, Playwright, Claude Code | KAN-194 | yes, gaps above | yes (GUI image built, probed and run in CI) | yes (9050715) | no | no |
+| 22 Signed evidence | KAN-195 | yes, redaction missing | yes (local, CI) | yes (9050715) | no | no |
+| 23 CrewAI integration | KAN-196 | yes | yes (local, CI) | yes (9050715) | no | no |
+| 24 Lab page and monitoring | KAN-197 | yes, actions missing | yes (local, CI) | yes (9050715) | no | no |
 
 ## What must be true for GO
 
