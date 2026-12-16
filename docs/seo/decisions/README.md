@@ -87,6 +87,19 @@ Numbers D-125, D-129, D-133, D-135–D-137, D-186 and D-187 have no entry (taken
 - `docs/BACKUPS.md`, `docs/seo/MCP.md`, user guide, the `cms:write` scope's description.
 - Tests: `tests/drain.test.ts`, `tests/mcp-backups-callbacks.test.ts`, `seo-agent/tests/test_mcp.py`.
 
+## One content decision for every topic and article: create, update, merge, expand, refresh or retire (D-386, 2026-12-16)
+
+- `src/lib/editorial/decision.ts` (new, pure rules and the mapping from the five existing vocabularies),
+  `decision-store.ts` (new: storage, the maintenance scan's article decisions, propose / confirm / dismiss),
+  `seo-agent/app/topic_ranking.py` (`CONTENT_DECISION_OF_STRATEGY`, `decision_of`).
+- `src/lib/editorial/topic-flows.ts` (`validationResultCallback` stores the topic's decision), `maintenance.ts`
+  (`runContentMaintenance` refreshes article decisions), `src/lib/metrics.ts`, `src/lib/seo-agent/callbacks-calendar.ts`
+  and `seo-agent/app/mcp/calendar_tools.py` (`list_calendar`).
+- `src/app/api/admin/editorial/items/[id]/decision/route.ts` (new), `src/components/editorial/workspace/DecisionPart.tsx`
+  (new), `RecordDetails.tsx`, user guide.
+- Migration `0112_content_decisions.sql`, rollback `src/db/rollback/0112_content_decisions.down.sql`.
+- Tests: `tests/editorial-decision.test.ts`, `seo-agent/tests/test_topic_ranking.py`.
+
 ## A topic that asks the same as an existing article, topic or calendar entry is not written twice (D-385, 2026-12-16)
 
 - `src/lib/editorial/intent.ts` (new) and `seo-agent/app/intent.py` (new): intent signature and overlap rules, version

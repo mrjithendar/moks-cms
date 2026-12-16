@@ -275,6 +275,24 @@ def strategy_of(t: Mapping[str, Any], existing_titles: Sequence[str] = ()) -> st
     return "evergreen"
 
 
+# KAN-163 (D-386): each strategy as one content decision (create, update, merge, expand, refresh, retire). The web
+# app's src/lib/editorial/decision.ts FROM_STRATEGY holds the same table; a test checks the two agree.
+CONTENT_DECISION_OF_STRATEGY: dict[str, str] = {
+    "breaking_news": "create",
+    "content_refresh": "update",
+    "product_announcement": "create",
+    "technical_tutorial": "create",
+    "cluster_completion": "create",
+    "evergreen": "create",
+}
+
+
+def decision_of(strategy: str) -> str:
+    """The content decision a ranked topic's strategy stands for: a topic an article already covers updates it; any
+    other becomes a new article (create)."""
+    return CONTENT_DECISION_OF_STRATEGY.get(strategy, "create")
+
+
 # --- Ranking --------------------------------------------------------------------------------------------------------
 
 

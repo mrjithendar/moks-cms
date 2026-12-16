@@ -90,11 +90,18 @@ export async function mcpCalendarList(q: URLSearchParams) {
   // With a status the caller asked for exactly those; otherwise the dated items in the range, then the unscheduled ones.
   const items: Item[] = status ? listed.all : [...listed.scheduled, ...listed.unscheduled.filter((u) => !listed.scheduled.some((s) => s.id === u.id))];
   const origin = siteOrigin().origin;
+  const page = items.slice(0, limit);
+  // KAN-163 (D-386): each item's content decision (its own, else its topic's), reason and proposal state.
+  const { decisionsFor } = await import("@/lib/editorial/decision-store");
+  const decisions = await decisionsFor(page.map((i) => i.id)).catch(() => new Map<string, { decision: string; reason: string; proposal: string | null }>());
   return {
     total: items.length,
     scheduled: listed.scheduled.length,
     unscheduled: listed.unscheduled.length,
-    items: items.slice(0, limit).map((i) => slim(i, origin)),
+    items: page.map((i) => {
+      const d = decisions.get(i.id);
+      return { ...slim(i, origin), content_decision: d?.decision ?? null, content_decision_reason: d?.reason ?? null, content_decision_proposal: d?.proposal ?? null };
+    }),
     truncated: listed.truncated || items.length > limit,
     calendar_url: `${origin}/admin/calendar`,
   };

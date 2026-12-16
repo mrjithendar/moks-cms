@@ -29,7 +29,7 @@ Several agents share master, so migration and decision numbers are reserved per 
 | 08  | [KAN-184](https://jithendardharmapuri.atlassian.net/browse/KAN-184) | P0       | 12 (KAN-154); 02 (KAN-144)               | KAN-161 for contradicted blockers.                                                        | Deployed | claude/project-thread-fduyr2 | [#675](https://github.com/mrjithendar/moks-cms/pull/675) | 88fa371 | Green | 2026-12-16 09:51 UTC (release a63893b) | Pending: the next Calendar approval shows its audit entry and approval record (no test content created) |
 | 09  | [KAN-185](https://jithendardharmapuri.atlassian.net/browse/KAN-185) | P0       | 15 (KAN-157)                             | Owner step: key access and namespace creation.                                            | Implemented | claude/project-thread-iiopud | [#667](https://github.com/mrjithendar/moks-cms/pull/667) |           |     |          | Blocked: owner restores the real archive (cluster key) |
 | 10  | [KAN-160](https://jithendardharmapuri.atlassian.net/browse/KAN-160) | P1       | 05 (KAN-147); 14 (KAN-156)               | KAN-163 for decision outcomes.                                                            | Deployed | KAN-160-intent-overlap | [#685](https://github.com/mrjithendar/moks-cms/pull/685) | 5eb5a0e | Green | 2026-12-16 09:51 UTC (release a63893b) | Pending: next validation run of a manual topic (finder paused by owner) |
-| 11  | [KAN-163](https://jithendardharmapuri.atlassian.net/browse/KAN-163) | P1       | 05 (KAN-147); 13 (KAN-155); 14 (KAN-156) | KAN-160.                                                                                  | To Do  |        |     |           |     |          |                     |
+| 11  | [KAN-163](https://jithendardharmapuri.atlassian.net/browse/KAN-163) | P1       | 05 (KAN-147); 13 (KAN-155); 14 (KAN-156) | KAN-160.                                                                                  | Implemented | claude/project-thread-1jg6lj |     |           | Pending |          |                     |
 | 12  | [KAN-166](https://jithendardharmapuri.atlassian.net/browse/KAN-166) | P1       | 06 (KAN-148)                             | KAN-159 (cost estimate per article).                                                      | Deployed | KAN-166-capacity-aware-scheduling | [#690](https://github.com/mrjithendar/moks-cms/pull/690) | 124e06b | Green on 8b11fe9 | 2026-12-16 10:26 UTC (release b4fb357) | Pending: owner OK to read the next scheduling run's capacity summary |
 | 13  | [KAN-168](https://jithendardharmapuri.atlassian.net/browse/KAN-168) | P1       | 08 (KAN-150)                             | KAN-161 for judge changes.                                                                | In Review | KAN-168-author-experiences | [#682](https://github.com/mrjithendar/moks-cms/pull/682) | c88763b | Green | 2026-12-16 09:37 UTC | Pending: owner adds an experience |
 | 14  | [KAN-171](https://jithendardharmapuri.atlassian.net/browse/KAN-171) | P1       | 08 (KAN-150); 11 (KAN-153)               | None.                                                                                     | To Do  |        |     |           |     |          |                     |
@@ -247,7 +247,19 @@ Merged from branch KAN-160-intent-overlap, PR [#685](https://github.com/mrjithen
 
 ### KAN-163 (11) Intelligent content decisions: create, update, merge, expand, refresh and retire
 
-Not started.
+- Decision D-386, migration 0112 (`content_decision`, `_reason`, `_inputs`, `_at` on `seo_editorial_calendar` and
+  `seo_topic_candidates`; `content_decision_proposal` on the calendar item), rollback
+  `src/db/rollback/0112_content_decisions.down.sql`. Branch claude/project-thread-1jg6lj, built after KAN-160 (#685)
+  merged. Shared files touched narrowly: `topic-flows.ts` (two lines in `validationResultCallback`), `topic_ranking.py`
+  (a table and `decision_of` after `strategy_of`), `metrics.ts` (own counters).
+- Rules in `src/lib/editorial/decision.ts`; topics decided at validation, published articles by the daily maintenance
+  scan. Merge and retire only propose; Confirm records an admin's confirmation and changes nothing else.
+- Per-article backlinks are not measured, so no article is proposed for retirement yet (refresh instead).
+- Tests: `tests/editorial-decision.test.ts` (rules tables, mapping coverage, validation → stored decision,
+  propose / confirm / dismiss, MCP list, migration up / down / up), `seo-agent/tests/test_topic_ranking.py` (parity).
+  The e2e Calendar click-through is not run here: Playwright browsers cannot be downloaded in this sandbox.
+- Production check (written step, not run): read decisions with MCP `list_calendar` after the next daily maintenance
+  scan; proposing on a production item creates a review-queue suggestion, so it waits for the owner's OK.
 
 ### KAN-166 (12) Capacity-aware scheduling based on queue depth, resources, publishing limits and budget signals
 
