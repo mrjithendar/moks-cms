@@ -298,6 +298,16 @@ describe("conflicting research sources (KAN-175, D-380)", () => {
     expect(reported.method).not.toBe("conflicting_sources");
   });
 
+  it("checks a plain statement (no figure or marker) only when the evidence states the opposite or the sources disagree on it", () => {
+    const body = "Caching makes queries slower on large tables.";
+    expect(claims.evaluateClaims(body, ctx())).toEqual([]);
+    expect(claims.evaluateClaims(body, ctx({ evidence: [ev({ text: "Read replicas spread the load across nodes." })] }))).toEqual([]);
+    const got = one(body, ctx({ evidence: [ev({ text: "Caching makes queries faster on large tables." })] }));
+    expect(got).toMatchObject({ verdict: "contradicted", kinds: [], blocking: true });
+    const side = one("Graceful shutdown is enabled by default for every pod.", ctx({ sourceConflicts: [{ claim: "Graceful shutdown is enabled by default for every pod.", kind: "direction", sides: [{ text: "Graceful shutdown is enabled by default for every pod.", url: K8S }, { text: "Graceful shutdown is disabled by default for every pod.", url: BLOG }], note: "" }] }));
+    expect(side).toMatchObject({ verdict: "needs_review", method: "conflicting_sources" });
+  });
+
   it("reads a version mismatch the research stored as a note (not a boolean) as a mismatch", () => {
     const got = evidenceOf({ research: { claims: [], sources: [], details: { evidence: [{ id: "e1", status: "partial", excerpt: "Terraform stores state in terraform.tfstate.", url: "https://developer.hashicorp.com/terraform/language/v1.5.x/state", versionMismatch: "the claim names 1.9, the page documents 1.5" }] } }, document: null, brief: null });
     expect(got.evidence.map((e) => e.versionMismatch)).toEqual([true]);

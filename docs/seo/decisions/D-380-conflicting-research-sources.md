@@ -33,7 +33,12 @@
      the sentence changes or a person accepts it (the existing claim decisions); in a person's own article it is listed
      and does not hold. Fixed alongside: a version mismatch the research stored as a note (a string) was never read as
      a mismatch by `evidenceOf`.
-  6. *Calendar.* Editorial Calendar → Details → Research shows the claim as *Sources disagree* (filterable) and lists
+  6. *Plain statements.* A sentence with no figure, quantity, version, date, production or first-hand marker was never
+     a claim, so "Caching makes queries slower" passed when the evidence said "faster" (KAN-176 regression case
+     contradiction-08). Such a sentence is now a claim (with no kind) when an evidence item states its opposite
+     (KAN-161 polarity rule) or it takes a side where the research sources disagree; every other plain sentence is
+     still left out, so articles do not grow a claim per sentence. The regression case's expected-fail marker is off.
+  7. *Calendar.* Editorial Calendar → Details → Research shows the claim as *Sources disagree* (filterable) and lists
      each conflict with its origin, both statements and the reason.
 - **Behaviour change.** A claim with one supporting and one contradicting excerpt was `contradicted`; it is now
   `conflicting_sources` (both are unverified; the new status says why).

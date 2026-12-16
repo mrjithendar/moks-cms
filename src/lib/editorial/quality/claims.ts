@@ -190,13 +190,15 @@ export function proseOf(body: string): { text: string; section: string | null; l
 }
 
 /** The material claims (and opinions) of an article, in reading order. A sentence that states nothing checkable is left out. */
-export function extractClaims(body: string): ExtractedClaim[] {
+export function extractClaims(body: string, disputed?: (sentence: string) => boolean): ExtractedClaim[] {
   const out: ExtractedClaim[] = [];
   const seen = new Set<string>();
   for (const para of proseOf(body)) {
     for (const s of sentencesOf(para.text)) {
       const kinds = claimKinds(s);
-      if (!kinds.length) continue;
+      // KAN-175: a plain statement (no figure, version, date or marker) is a claim only when the evidence on record
+      // states the opposite or the research sources disagree on it; otherwise it is left out as before.
+      if (!kinds.length && !disputed?.(s)) continue;
       const key = claimKeyOf(s);
       if (seen.has(key)) continue;
       seen.add(key);
@@ -498,8 +500,16 @@ export function claimBlocks(c: Pick<EvaluatedClaim, "material" | "verdict" | "re
   return aiDrafted && c.material && PROBLEM_VERDICTS.has(c.verdict);
 }
 
+/** KAN-175: a sentence the evidence contradicts (polarity) or that takes a side where the research sources disagree. */
+function disputedBy(ctx: ClaimContext): (sentence: string) => boolean {
+  const conflicts = ctx.sourceConflicts ?? [];
+  const texts = ctx.evidence.map((e) => e.text).filter(Boolean);
+  if (!conflicts.length && !texts.length) return () => false;
+  return (s) => sourceConflictOf(s, conflicts) !== null || texts.some((t) => polarityContradiction(s, t) !== null);
+}
+
 export function evaluateClaims(body: string, ctx: ClaimContext): EvaluatedClaim[] {
-  return extractClaims(body).map((c) => {
+  return extractClaims(body, disputedBy(ctx)).map((c) => {
     const v = judge(c, ctx);
     const review = ctx.reviews[c.key] ?? null;
     const e = v.evidence;

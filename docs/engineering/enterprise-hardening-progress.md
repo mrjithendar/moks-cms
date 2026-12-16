@@ -173,6 +173,8 @@ Branch KAN-172-source-credibility. Decision D-379. No migration.
   writer gets a *Must resolve* note; the quality judge gives a crew-draft claim on either side `needs_review`
   (method `conflicting_sources`, blocking until fixed or accepted) with both sources in the reason. The run summary
   counts `sourceConflicts`. Calendar research section shows *Sources disagree* and each conflict's origin.
+  A plain statement (no figure or marker) is now a claim when the evidence states its opposite or the sources
+  disagree on it, so KAN-176 case contradiction-08 passes (expected-fail marker off).
 - Regression tests written first: docs 30 s against blog 60 s, v1 against v2 docs, paraphrases (no conflict),
   another product, model-reported only; KAN-161's supported-plus-contradicted case now reads `conflicting_sources`.
 - Local results (2026-12-16): pytest 2098 passed, 28 skipped; ruff and mypy clean; lint (no new warnings) and
