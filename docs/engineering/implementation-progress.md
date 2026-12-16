@@ -414,7 +414,7 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   evidence expiry and second sanitization (D-349); Job cleanup and image digest in lab results; reader "How we tested
   this" section without an article-wide claim unless every runnable example passed; PostgreSQL backup and recovery
   flagship fixture, local demo and CI regression tests (#595). Re-verify starts no pod when nothing is due: peek on
-  `/editorial/reverify/next`, slot recorded `skipped`, migration 0103 (G-PERF-3, D-349 addendum, #602).
+  `/editorial/reverify/next`, slot recorded `skipped`, migration 0103 (G-PERF-3, D-349 addendum, #602, renumbered from 0102).
 - **Outstanding requirements:** Owner decisions below.
 - **Related PR numbers:** #595 (merged), #602 (G-PERF-3)
 - **Commit SHA:** 08dc8030bdf8a3905968c80cbe0709ab1ea48496 (#595)
