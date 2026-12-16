@@ -211,6 +211,19 @@ describe("admin: overrides, review, labels, weight proposals", () => {
     expect(audit.map((a) => a.action)).toEqual(["seo.ml.override", "seo.ml.review"]);
   });
 
+  it("a sign-off names the version the person looked at: a newer retrain in between is not signed off (D-368)", async () => {
+    const route = await import("@/app/api/admin/seo/models/[kind]/route");
+    const p = { params: Promise.resolve({ kind: "query_clusters" }) };
+    await model("query_clusters", "v1", { beats: true, status: "needs_review" });
+    await model("query_clusters", "v2", { beats: true, status: "needs_review" });
+    const stale = await route.PUT(req("models/query_clusters", "PUT", { approveReview: true, version: "v1" }), p);
+    expect(stale.status).toBe(409);
+    expect(rowsOf<{ n: number }>(await db.execute(sql`select count(*)::int as n from seo_ml_models where active or reviewed_by is not null`))[0]!.n).toBe(0);
+    const ok = await route.PUT(req("models/query_clusters", "PUT", { approveReview: true, version: "v2" }), p);
+    expect(await ok.json()).toMatchObject({ review: { reviewed: true, activated: true, version: "v2" } });
+    expect(rowsOf<{ version: string }>(await db.execute(sql`select version from seo_ml_models where kind = 'query_clusters' and active`))).toEqual([{ version: "v2" }]);
+  });
+
   it("labels: confirm stores the suggestion, change stores the owner's answer", async () => {
     const route = await import("@/app/api/admin/seo/models/labels/route");
     await db.execute(sql`insert into seo_ml_labels (task, item, suggestion) values ('cluster', 'istio mtls', '{"group":"istio security"}'), ('intent_check', 'helm vs kustomize', '{"haiku":"comparison","model":"informational","confidence":0.6}')`);

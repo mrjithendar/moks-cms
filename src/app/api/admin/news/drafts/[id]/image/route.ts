@@ -4,24 +4,21 @@ import { sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { audit } from "@/lib/audit";
-import { regenerateImage } from "@/lib/news/agent";
 import { newsArticleForDraft } from "@/lib/news/service";
 
 export const dynamic = "force-dynamic";
-const body = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("regenerate"), prompt: z.string().max(400).default(""), provider: z.enum(["litellm"]).nullable().default(null) }),
-  z.object({ action: z.literal("template") }),
-  z.object({ action: z.literal("choose"), imageId: z.string().regex(UUID) }),
-]);
+// D-367: "regenerate" and "template" are gone. They started a media job for the linked post, but nothing writes that
+// image back to the news draft since the News Desk crew's callbacks were removed (D-365), so the review page never
+// showed it. A news draft's own cover comes from the Editorial Calendar pipeline's image flows; here a person can only
+// pick one of the covers already stored for the article.
+const body = z.object({ action: z.literal("choose"), imageId: z.string().regex(UUID) });
 
-/** POST — regenerate the cover (optional prompt tweak), switch to the template cover, or pick an earlier stored cover. */
+/** POST — pick one of the article's stored covers. */
 export const POST = seoRoute<{ id: string }>("news-draft-image", { mutating: true, rate: { max: 10, windowSeconds: 300 } }, async (_req, ctx, p) => {
   if (!UUID.test(p.id)) throw new SeoApiError("Draft not found.", 404, "not_found");
   const b = parse(body, ctx.body ?? {});
   const a = await newsArticleForDraft(p.id);
   if (!a) throw new SeoApiError("Not a news draft.", 404, "not_found");
-  if (b.action === "regenerate") return json(await regenerateImage(String(a.id), ctx.actor.label, { prompt: b.prompt, provider: b.provider }), 202);
-  if (b.action === "template") return json(await regenerateImage(String(a.id), ctx.actor.label, { provider: "template" }), 202);
   const img = a.images.find((i) => i.id === b.imageId && i.src);
   if (!img) throw new SeoApiError("That cover is not stored.", 404, "not_found");
   const db = await getDb();

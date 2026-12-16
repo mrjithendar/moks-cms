@@ -77,12 +77,12 @@ describe("every calendar item has a topic (D-217)", () => {
     expect(t.signals.calendar).toMatchObject({ itemId: idea, primaryKeyword: "terraform iac" });
     expect(ts.find((x) => x.title === "Planning a lab sandbox")!.sources).toEqual([{ kind: "calendar", ref: "git" }]);
 
-    const list = await lifecycle.listTopics({}, db);
+    const list = await lifecycle.readTopics({}, db);
     const stage = (title: string) => list.rows.find((r) => r.title === title)?.stage;
     expect(stage("Terraform & IaC: a practical guide")).toBe("approved");
     expect(stage("Planning a lab sandbox")).toBe("drafting");
     expect(stage("Argo CD sync waves")).toBe("planned");
-    expect(list.counts.scheduled).toBe(3);
+    expect(list.rows.filter((r) => r.filter === "scheduled")).toHaveLength(3);
     // The items are not changed, and publication still sees the topic as not validated.
     expect((await item(idea)).status).toBe("approved");
     const lc = await import("@/lib/editorial/lifecycle");
@@ -93,10 +93,10 @@ describe("every calendar item has a topic (D-217)", () => {
     const id = await leftover("Serving models with vLLM", { source: "editorial" });
     await db.execute(sql`update seo_editorial_calendar set target_date = '2027-06-01', status = 'published', pipeline_state = 'published' where id = ${id}`);
     expect(await link()).toBe(1);
-    let list = await lifecycle.listTopics({}, db);
+    let list = await lifecycle.readTopics({}, db);
     expect(list.rows[0]!.stage).toBe("published");
     await db.execute(sql`update seo_editorial_calendar set status = 'dropped', pipeline_state = 'cancelled' where id = ${id}`);
-    list = await lifecycle.listTopics({}, db);
+    list = await lifecycle.readTopics({}, db);
     expect(list.rows[0]!.stage).toBe("removed");
   });
 

@@ -104,7 +104,7 @@ Column "jithendar.com": `CM <value>` = ConfigMap literal; `Secret <name>/<key>`;
 | RAG_IDENTIFIER_BOOST | Boost per exact identifier match | 1/61 (clamp 0-1) | score | none | env | restart | `retrieval.py:55` | not set |
 | RAG_MAX_PER_ARTICLE | Diversification: chunks per article | 3 (0 = off; clamp 0-20) | chunks | none | env | restart | `retrieval.py:56` | CM "3" (= default) |
 | RAG_CANNIBALIZATION_MIN_SIMILARITY | moks-rag cannibalization check: an article at least this similar to a new article's keyword is flagged | empty = not used (valid 0 < v <= 1) | cosine (admin 0.05-1) | group "Shared knowledge base" is registered (`groups/__init__.py:14`) but **no web page renders it**; README:256 points to a page that does not exist | admin > env > none | live | `config.py:323,335-341`; `main.py:720`; `flows/new_article.py:60` | not set → only keyword checks |
-| Calibration constants (code) | Per-model cosine cutoffs: cluster_join, cluster_entity, dedupe_semantic, paragraph | bge-small / bge-m3 sets | cosine | none | code (news quality `max_paragraph_cosine` mapped when equal to bge-small's, `calibration.py:65`) | — | `calibration.py:33,44,58-65`; `news/desk.py:256-257` | — |
+| Calibration constants (code) | Per-model cosine cutoffs: cluster_join, cluster_entity, dedupe_semantic (the paragraph cutoff went with the news quality gates, D-367) | bge-small / bge-m3 sets | cosine | none | code | — | `calibration.py:33,44,58-65`; `news/desk.py:256-257` | — |
 | RAG_EVAL_BLOG_DIR | Corpus folder of the rag_eval CLI | tests/fixtures/rag_corpus | path | none | env | per CLI run | `rag_eval.py:51` | not set (dev only) |
 
 ## 5. Embeddings
@@ -198,9 +198,9 @@ Fields defined at `news/config.py:190-225`, web field map `src/lib/news/settings
 | paywalled_hosts | Never fetched (web fetcher enforces too) | [] | hosts | Content sources → Fetching | row | live | `news/desk.py:625` | DB |
 | primary_source_hosts | Extra hosts the researcher may fetch | [] | hosts | Content sources → Fetching | row | live | `news/desk.py:624` | DB |
 | image_prices | Price per generated image by provider | template 0, gemini 0.04, openai 0.04 | USD/image | none | row | live | `news/desk.py:763,799` | DB |
-| quality.ngram | n of the n-gram overlap gate | 8 (5-15) | words | none | row; job quality overrides | live | `news/config.py:176`; `news/quality.py` | DB |
-| quality.max_ngram_overlap, max_shared_run_words, max_paragraph_cosine, max_quote_words, min_analysis_share, readability_min, readability_max, title_max, max_internal_links | Quality gates (9 fields) | 0.12, 25, 0.93, 25, 0.25, 25, 75, 60, 3 | share / words / cosine / Flesch / chars / links | S → AI & drafts → Quality gates | row; job `quality` overrides per field | live | `news/config.py:172-187`; `news/quality.py:362-391` | DB |
-| quality.meta_min, quality.meta_max | Meta description length gate | 110, 160 | chars | none | row; job overrides | live | `news/quality.py:391` | DB |
+| quality.ngram | **Dead (D-367)**: the removed News Desk crew's quality gate. Stored values still parse; nothing reads or edits them. Was: n of the n-gram overlap gate | 8 (5-15) | words | none | row; job quality overrides | live | `news/config.py:176`; `news/quality.py` | DB |
+| quality.max_ngram_overlap, max_shared_run_words, max_paragraph_cosine, max_quote_words, min_analysis_share, readability_min, readability_max, title_max, max_internal_links | **Dead (D-367)**: the removed News Desk crew's quality gate. Stored values still parse; nothing reads or edits them. Was: Quality gates (9 fields) | 0.12, 25, 0.93, 25, 0.25, 25, 75, 60, 3 | share / words / cosine / Flesch / chars / links | S → AI & drafts → Quality gates | row; job `quality` overrides per field | live | `news/config.py:172-187`; `news/quality.py:362-391` | DB |
+| quality.meta_min, quality.meta_max | **Dead (D-367)**: the removed News Desk crew's quality gate. Stored values still parse; nothing reads or edits them. Was: Meta description length gate | 110, 160 | chars | none | row; job overrides | live | `news/quality.py:391` | DB |
 
 Per content flow (`news_jobs` row; edited at Console → Flows → Content flows `/admin/crewai/flows/content/<id>`; model
 `news/config.py:57-169`; data rather than global settings, listed because each holds knobs):
@@ -226,7 +226,7 @@ Per content flow (`news_jobs` row; edited at Console → Flows → Content flows
 | config.recency_half_life_hours / max_age_hours | 36 / 96 | **hours** | |
 | config.weights | {} over DEFAULT_WEIGHTS | 9 features, 0-1 | `news/config.py:19-29` |
 | config.expiry_days, publishing_slots, notify | none, [], true | days, HH:MM | |
-| config.output, intake, quality | news, [sources], {} | — | |
+| config.output, intake, quality | news, [sources], {} | — | `quality` is **dead (D-367)**: still accepted for stored jobs, not edited or read |
 
 ## 9. Reports
 
@@ -447,8 +447,8 @@ knobs live in Retrieval (ASK_BLOG_TOP_K, MIN_SCORE, RETENTION_DAYS) and in Ask t
 SEO_CREW_MODELS, SEO_CREW_MAX_ITERS, CREW_LONG_OUTPUT_MAX_TOKENS (all duplicate per-agent console fields; candidates
 to drop from the CM); RAG_MODE and the fusion knobs; PUBLIC_MCP_DAILY_CALLS_PER_IP (its siblings are in the MCP
 group); SEO_LLM_PRICES_JSON (vs model prices in Providers); the knowledge-base group (F3); news row fields
-claude_topic_p, explore_rate, cve_roundup_max, near_dup_min_tokens, image_prices, quality.ngram, quality.meta_min,
-quality.meta_max; hard-coded 300 s model-call wait, 60 s tool wait, 60 s callback timeout.
+claude_topic_p, explore_rate, cve_roundup_max, near_dup_min_tokens, image_prices (the quality.* fields are dead, D-367);
+hard-coded 300 s model-call wait, 60 s tool wait, 60 s callback timeout.
 
 ### F13. Wrong "default" shown for Lowest similarity
 The UI's default is the dataclass value 0.66 (`store.py:186-190,222`), while the effective default with bge-m3 is the

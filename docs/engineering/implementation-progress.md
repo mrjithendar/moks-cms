@@ -22,7 +22,7 @@ Blocked.
 builds images, publishes and rolls out to the k3s cluster (jobs `publish` and `rollout`). Production checks: the
 read-only MCP tools (`list_flow_runs`, `get_flow_run`, `get_llm_usage`, `get_settings`).
 
-Last updated: 2026-12-16 03:50 UTC.
+Last updated: 2026-12-16 04:05 UTC.
 
 ## Summary
 
@@ -436,29 +436,43 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   provenance, AI label, cost, attempts and duration recorded per draft image; review images carry width and height.
   Already in place before this phase and not counted here: LiteLLM image jobs, the Visual crew, the draft image plan
   and placement, draw.io diagrams (D-209), infographics, alt text from the image, the AI label, media storage and
-  format optimization, and Lab captures.
+  format optimization, and Lab captures. Follow-ups to the Phase 15 review's guard finding: #632 refuses plain
+  requests (a terminal, prompt or monitor within 60 characters of commands, logs or metrics) and no longer lets a
+  style word such as "stylized" exempt them; #641 lets only server-built prompts skip the guard (server flag
+  `JobDeps.sitePrompt`, never matched from the text) and refuses other wordings (screengrab, print screen,
+  written-out commands, a chart of a measure) and the same requests in ten more languages.
 - **Outstanding requirements:** The image planner does not yet use the writer's image requirements from Phase 08;
   Mermaid only for draw.io diagrams and architecture specs (no Mermaid for other infographic layouts); the
-  duplicate check reads the newest 5000 draft images and skips SVG; the fake-evidence guard reads English prompts;
+  duplicate check reads the newest 5000 draft images and skips SVG; the fake-evidence guard uses fixed word lists in
+  English and ten more languages, so other phrasings or languages can still get through;
   layout-shift protection is added on the review page only (published pages unchanged); no live generation run since
   the merge.
-- **Related PR numbers:** #586
-- **Commit SHA:** 08cbbeaaf8d07b0e11761aead9b5be77721187b9 (squash merge of e9b08e52)
+- **Related PR numbers:** #586, #632, #641
+- **Commit SHA:** 08cbbeaaf8d07b0e11761aead9b5be77721187b9 (#586, squash of e9b08e52); 344425df (#632, head 099ea909);
+  da3e45c8 (#641, head 30847bcb)
 - **Tests executed:** Web typecheck, eslint on the changed folders, `scripts/check-doc-ids.mjs`, build; vitest full
   suite 3178 passed / 1 skipped / 0 failed (after rebasing on Phase 03), and 144 passed in the seven affected files
   after the final rebase. New: `tests/content-aware-visuals.test.ts` (12) and a D-348 block in
   `tests/editorial-research-drafting.test.ts` (10: regenerate, concurrent regenerate, superseded job, provider
   failure then retry, a person's cover kept, reviewer hold, duplicate across articles, cost and duration, approved
-  draft refused, fake-evidence prompt refused). No migration.
-- **CI status:** Every required job passed on the PR head e9b08e52 (test shards 1 to 4, check, seo-agent, hygiene, image website amd64 and arm64); the merged-change run 49644106515 passed scope, release website, publish and rollout.
-- **Deployment status:** Released: the moks-cms workflow run 49644106515 on the merge built and published the website image (publish passed 20:54 UTC) and the rollout job passed at 20:58 UTC on the k3s cluster.
-- **Production verification:** None. No image was generated after the merge, so no run record shows the new
-  behaviour yet.
+  draft refused, fake-evidence prompt refused). No migration. #632: three new guard tests (fail on the old guard), full
+  suite 3354 passed / 1 skipped / 0 failed. #641: four new guard tests (two fail on the #632 guard), `createJob`
+  refuses a typed template-like prompt, full suite 3374 passed / 1 skipped / 0 failed; after the merge the three
+  changed test files pass on master da3e45c8.
+- **CI status:** #586: every required job passed on head e9b08e52. #632: every job passed on head 099ea909. #641: on
+  head 30847bcb, test shards 2 and 4 failed on two master tests left by #639 (`editorial-git-import`,
+  `seo-v2-drafts`), red on master too and outside this PR's files; every other job passed. Another session merged
+  #641 at 03:59 UTC before those were fixed; master was fixed by #643 and #644.
+- **Deployment status:** #586 released by run 49644106515 (publish 20:54, rollout 20:58 UTC, 2026-12-15). #632 and
+  #641's own release runs were cancelled because newer master commits replace them (D-362); #632 went out with run
+  49710325564 and #641 with run 49714564699 (release commit 666e96f1, publish 04:07, rollout passed 04:11 UTC,
+  2026-12-16).
+- **Production verification:** None. No image was generated after the merges, so no run record shows the new
+  behaviour yet; the owner chose to wait for the next scheduled draft (2026-12-16) rather than spend budget.
 - **Remaining risks:** Sections that are short now get no illustration (by design), so some drafts carry fewer
   images than before; the duplicate check could hold a draft whose diagram legitimately matches one in another
   article.
-- **Owner decisions required:** Whether to spend a few cents of LiteLLM budget on one Regenerate in production to
-  verify it, or wait for the next scheduled draft.
+- **Owner decisions required:** None now. The owner chose to wait for the next scheduled draft for the live check.
 
 ## Phase 10: Engineering Lab verification
 
@@ -561,18 +575,20 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   and the approval and a `rolled_back` record commit with it. D-354.
 - **Outstanding requirements:** governance statuses are shown by the API only; separate timezone, provider-failure,
   duplicate-callback and interruption tests beyond the existing concurrency and refusal tests.
-- **Related PR numbers:** #605 (merged), #630 (merged), #648 (checks after publication), governed rollback (open, draft)
-- **Commit SHA:** #605 b2e09699; #630 f2886342 (squash of head 171f66b7)
+- **Related PR numbers:** #605 (merged), #630 (merged), #648 (merged, checks after publication), governed rollback (open, draft)
+- **Commit SHA:** #605 b2e09699; #630 f2886342 (squash of head 171f66b7); #648 98166cb5 (squash of head c949c87a)
 - **Tests executed:** #605: full local run 274 files, 3242 passed, 1 skipped; typecheck clean; lint 0 errors;
-  `npm run build` passes. #630: full local run 3373 passed, 1 skipped, typecheck, lint, build. Checks after
-  publication: see its PR.
+  `npm run build` passes. #630: full local run 3373 passed, 1 skipped, typecheck, lint, build. #648: editorial
+  publication tests 49 passed; full local run 3425 passed, 1 skipped, 2 failed in files it does not touch (the same
+  two failed on master then); typecheck, lint, `npm run build` pass. Governed rollback: see its PR.
 - **CI status:** #605 green (both workflows) before merge; release run 49704869304 passed. #630 was merged at
   171f66b7 while `test (4/4)` was red: the 0107 rollback keeps its archive table, which
   `tests/seo-v2-drafts.test.ts` ("migration 0012 … touching only its own tables") does not expect; the Phase 15
-  thread owns that test fix.
+  thread owns that test fix. #648 green (both workflows, run 49716278754: test 1-4, check, seo-agent) before merge.
 - **Deployment status:** #605 deployed (release run 49704869304: `publish` and `rollout` succeeded, 03:02 UTC).
   #630: its release run 49711627884 was cancelled (D-362: only the newest master commit is released), so it rolls out
-  with the next master release; not confirmed yet.
+  with the next master release; not confirmed yet. #648's release run 49716689326 was cancelled the same way. The
+  release run for master be8a54b1 (#651, which carries #630 and #648) is 49717965934; not confirmed yet.
 - **Production verification:** None
 - **Remaining risks:** Existing Git items without a confirmable `posts:write` push now need one approval; scheduled
   ones wait at their time instead of publishing. A queued publish request publishes images that finished while it
@@ -595,7 +611,8 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   (D-356, migration 0105).
 - **Outstanding requirements:** Row 26 (five RAG indexing paths) is done in D-363: the change queue plus one full
   rebuild. Row 27: the dead news crew and its admin skills are removed in D-365 (#637);
-  `listTopics`/`queryTopics` used only in tests stay open. Refresh of search-decline and best-practice findings is recommended only;
+  `listTopics`/`queryTopics` used only in tests, the news cover regenerate path and the news quality gates are removed
+  in D-367. Refresh of search-decline and best-practice findings is recommended only;
   no model writes it.
 - **Related PR numbers:** #613 (merged 2026-12-16 02:49 UTC)
 - **Commit SHA:** 2dac5b05 (squash of head cfdfb704)
@@ -633,12 +650,16 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
     for each one another site holds; shown on Tracked keywords and given to research.
   - D-359 (#622): topic cluster coverage in the Calendar's Results, with planned items and an Add topic action.
   - D-360 (#627): AI citations per article in Results (cited answers, providers, last cited, lost citations).
-  - D-364 (this PR): every keyword-metric and rank reader reads one market only, with no fallback (Phase 15 review
+  - D-364 (#631): every keyword-metric and rank reader reads one market only, with no fallback (Phase 15 review
     finding 3).
+  - D-368 (#647): learned changes wait for a person's sign-off. Query clusters and intent no longer switch
+    themselves on; ML models opens with "Waiting for your approval" (models to review, a pending weights proposal);
+    a sign-off names the version reviewed; the topic model needs 50 measured articles.
+  - D-370 (this PR): a Calendar item shows its article's report (7, 28, 56 and 90-day windows and the suggested next
+    step, with a link to where to act), and the Results suggestion opens that Calendar item.
 - **Outstanding requirements:** Competitor keyword gap and competitor backlinks (need a billed DataForSEO source;
-  owner's decision on cost). Human approval of strategy changes and referring domains per article (Phase 15 review).
-  Calendar action links still open the post editor, not the Calendar item. Extra markets are the owner's call.
-- **Related PR numbers:** moks-cms #601, #609, #614, #618, #622, #627, and this PR
+  owner's decision on cost). Referring domains per article (Phase 15 review). Extra markets are the owner's call.
+- **Related PR numbers:** moks-cms #601, #609, #614, #618, #622, #627, #631, #647, and this PR
 - **Commit SHA:** #601 54c5a6eec7a4e9e60b7cf457f07344e547ea17ff; #614 680e8de8; #618
   bfd210970085414aa67c6ddf579e6994b0705ca0; #622 8a257c70d23912a91430ba039f7ec4063291794a; #627
   35a10e1741e02b7727ca162243242699dab82419
@@ -656,7 +677,8 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 - **Remaining risks:** Mobile ranks off until ticked. Suggested actions need 28 days of data before most rules fire.
   SERP owned features fill in from the next weekly rank check. A market change now shows no keyword figures until
   the jobs buy them for the new market.
-- **Owner decisions required:** Whether to tick Mobile rank tracking (doubles rank-check cost); whether to pay for
+- **Owner decisions required:** Signing off a query-cluster or intent model on ML models once one beats its rule
+  (D-368; until then the site uses the rules). Whether to tick Mobile rank tracking (doubles rank-check cost); whether to pay for
   competitor keyword gap and backlink data; whether to track extra markets.
 
 ## Phase 15: Enterprise production readiness
@@ -675,7 +697,7 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 - **Outstanding requirements:** Prometheus rules applied in the cluster and Alertmanager (G-OBS-1, owner's call);
   settings, pause and resume audits in the same transaction (G-EV-4, rest); configuration drift (rows 32 to 34, report only); Playwright and the
   recovery rehearsal (blocked, see the report); recheck of the four High findings once fixed.
-- **Related PR numbers:** #615, #621, #626, #633
+- **Related PR numbers:** #615, #621, #626, #633, #640
 - **Commit SHA:** 3232ebd3 (#615), 817b115b (#621), 97ec3d4e (#626), 350d4b32 (#633)
 - **Tests executed:** CI on #621: web 3,317 passed, 1 skipped; seo-agent 1,985 passed, 4 skipped; ruff, mypy,
   pip-audit, lint, typecheck, images built. New tests: backup health 9, dispatcher alert 7, editorial metrics 2,
@@ -686,7 +708,7 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   merges, as D-362 intends; #633 goes live with the release of #638 (pending at 03:41 UTC).
 - **Production verification:** #615: the backup stuck "running" since 2026-12-15 20:49 UTC was marked failed at
   2026-12-16 02:49:09 UTC with "Interrupted… start a backup again" (`get_backup_status`).
-- **Remaining risks:** See the report: all four High fixes merged; Phase 12 (#630) and Phase 09 (#632) only partly close their findings; no browser checks; no recovery rehearsal;
+- **Remaining risks:** See the report: all four High fixes merged; Phase 12 (#630) only partly closes its finding; no browser checks; no recovery rehearsal;
   Prometheus rules not applied; no branch protection on master.
 - **Owner decisions required:** Start a backup before the overdue email (36 h, 2026-12-16 08:45 UTC); a ruleset on
   master and hygiene in the release gate; Prometheus rules and Alertmanager or email only.

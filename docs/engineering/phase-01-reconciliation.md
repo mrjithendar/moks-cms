@@ -85,7 +85,7 @@ Statuses: Fixed · Partly fixed · Verified open · Open · Owner decision.
 | G-DUP-6 Six admin skills target the dead news crew | Fixed | D-365 | 13 |
 | G-DUP-7 News runs recorded twice | Open | — | 04 |
 | G-DUP-8 Two admin API trees for calendar items | Open | — | 03 |
-| G-DUP-9 Dead code and redirect-only calendar pages | Open | — | 03, 13 |
+| G-DUP-9 Dead code and redirect-only calendar pages | Partly fixed: test-only `listTopics`/`queryTopics` removed (D-367); redirect pages and reindex inputs open | D-367 | 03, 13 |
 
 ## Configuration and deployment
 

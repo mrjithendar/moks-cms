@@ -103,16 +103,16 @@ describe("content calendar gaps (KAN-104)", () => {
     // While its item is on the calendar it cannot be restored.
     await expect(ranking.decideTopic(t!.id, "restore", "", { id: "admin", label: "admin@example.com" })).rejects.toMatchObject({ status: 409 });
     await cal.deleteItem(calId, "admin@example.com");
-    expect((await lifecycle.listTopics({}, db)).rows[0]!.stage).toBe("removed");
+    expect((await lifecycle.readTopics({}, db)).rows[0]!.stage).toBe("removed");
     await ranking.decideTopic(t!.id, "restore", "", { id: "admin", label: "admin@example.com" });
     const [r] = rowsOf<{ status: string; validation_status: string; calendar_id: string | null }>(await db.execute(sql`select status, validation_status, calendar_id from seo_topic_candidates where id = ${t!.id}`));
     expect(r).toEqual({ status: "new", validation_status: "new", calendar_id: null });
-    expect((await lifecycle.listTopics({}, db)).rows[0]!.stage).toBe("not_validated");
+    expect((await lifecycle.readTopics({}, db)).rows[0]!.stage).toBe("not_validated");
   });
 
-  it("filters Topics by the editorial time zone's day", async () => {
+  it("gives each topic the editorial time zone's day", async () => {
     await db.execute(sql`insert into seo_topic_candidates (fingerprint, title, first_seen_at) values ('early', 'Seen at 02:00 IST', '2026-12-12T20:30:00Z')`);
-    const list = await lifecycle.listTopics({ from: "2026-12-13", to: "2026-12-13" }, db);
-    expect(list.rows.map((r) => r.title)).toEqual(["Seen at 02:00 IST"]);
+    const { rows } = await lifecycle.readTopics({}, db);
+    expect(rows.find((r) => r.title === "Seen at 02:00 IST")!.firstSeenDay).toBe("2026-12-13");
   });
 });

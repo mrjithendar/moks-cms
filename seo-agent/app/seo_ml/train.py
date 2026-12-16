@@ -248,6 +248,8 @@ async def run_clusters(store: MlStore, embed: Embed, model_name: str, *, llm: An
         model_metrics={**ev.get("model", {}), "labelled": ev.get("n", 0), "clusters_total": len({v[0] for v in model.values()})},
         rule_metrics={**ev.get("rule", {}), "clusters_total": len({v[0] for v in rule.values()})},
         beats=beats,
+        needs_review=True,  # D-368: a learned change takes effect only after a person's sign-off on the Models page
+        review_key={"method": "hdbscan", "embedding": model_name},
         status=status,
         notes=None if status is None else f"{ev.get('n', 0)}/{cl.MIN_LABELLED} labelled queries confirmed",
         flat=flat,
@@ -289,6 +291,8 @@ async def run_intent(store: MlStore, embed: Embed, model_name: str) -> dict[str,
         model_metrics={**m, "spot_checked": spot_checked, "disagreements": len(disagreements), "activation": why},
         rule_metrics={"macro_f1": rule_f1, "what": "keywords.ts intentByRules on every labelled query (the model's score is out-of-fold on the same queries)"},
         beats=beats and ok,
+        needs_review=True,  # D-368: spot-checks counted, then a person's sign-off on the Models page
+        review_key={"prompt": it.INTENT_PROMPT_VERSION, "embedding": model_name},
         status=None if ok or not beats else "needs_review",
         notes=why,
         artifact=model.to_bytes(),

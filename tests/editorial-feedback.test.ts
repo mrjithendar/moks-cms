@@ -213,6 +213,8 @@ describe("feedback callbacks for editorial_feedback_flow", () => {
     expect(await activeTopicModel()).toBeNull();
     await expect(feedback.feedbackModelCallback({ ...body, passed: true, metrics: { ci_low: -0.01 }, note: "x" })).rejects.toMatchObject({ status: 400 });
     await expect(feedback.feedbackModelCallback({ ...body, coefficients: { notAFactor: 1 }, passed: false, metrics: {}, note: "x" })).rejects.toMatchObject({ status: 400 });
+    // D-368: too few measured articles to learn from: a "pass" is refused and nothing changes.
+    await expect(feedback.feedbackModelCallback({ ...body, nSamples: feedback.MIN_TOPIC_OUTCOMES - 1, passed: true, metrics: { ci_low: 0.2 }, note: "x" })).rejects.toMatchObject({ status: 400 });
     const audit = rowsOf<{ action: string }>(await db.execute(sql`select action from audit_log where action like 'editorial.topic_model.%' order by created_at`));
     expect(audit.map((x) => x.action)).toEqual(["editorial.topic_model.activated", "editorial.topic_model.stored"]);
   });
@@ -323,6 +325,38 @@ describe("90-day results, ranking queries, cost and suggested actions (D-351)", 
     expect(html).toContain("First 90 days");
     expect(html).toContain("Suggested: Consolidate");
     expect(html).toContain("AI cost $0.42 to write, $0.10 on refreshes");
+    // D-370: the suggestion opens the article's Calendar item, not a page outside the Calendar.
+    expect(html).toContain(`href="/admin/calendar?open=c:${a.id}">Act on it in the Calendar item`);
+    expect(html).not.toContain(`href="/admin/keywords?view=cannibalization"`);
+  });
+
+  it("the Calendar item shows the same report as its Results row, and links on to where to act (D-370)", async () => {
+    const a = await published("Kubernetes 1.36 removes in-tree volume plugins", "2027-03-01T09:00:00Z");
+    const b = await published("Migrating off in-tree volume plugins", "2027-03-01T09:00:00Z", null);
+    await gsc([a.url, b.url], "2027-03-01", "2027-06-01");
+    for (const q of ["in-tree volume plugins", "csi migration", "kubernetes 1.36 storage"]) {
+      for (const url of [a.url, b.url]) await db.execute(sql`insert into seo_gsc_query_daily (date, query, page, search_type, device, country, clicks, impressions, ctr, position) values ('2027-05-01', ${q}, ${url}, 'web', 'DESKTOP', 'ind', 1, 10, 0.1, 8)`);
+    }
+    await feedback.captureTopicOutcomes(new Date("2027-06-02T00:00:00Z"));
+    const v = await feedback.resultsView(feedback.parseResultsQuery({}), new Date("2027-06-02T00:00:00Z"));
+
+    const item = (await feedback.outcomeForItem(a.id))!;
+    expect(item.row).toEqual(v.rows.find((r) => r.calendarId === a.id));
+    expect(item.action).toEqual(v.actions[a.id]);
+    expect(item.action).toMatchObject({ action: "consolidate" });
+    // An item with no measured outcome has no report.
+    expect(await feedback.outcomeForItem("00000000-0000-0000-0000-000000000000")).toBeNull();
+
+    const { ItemResults } = await import("@/components/editorial/workspace/RecordDetails");
+    const html = renderToStaticMarkup(ItemResults({ outcome: item, today: "2027-06-02" }));
+    expect(html).toContain("First 7 days:");
+    expect(html).toContain("First 90 days:");
+    expect(html).toContain("Suggested next step: Consolidate.");
+    expect(html).toContain(`href="/admin/keywords?view=cannibalization">Open the overlapping queries`);
+
+    // An article with too little data says so instead of suggesting anything.
+    const quiet = renderToStaticMarkup(ItemResults({ outcome: { ...item, action: null }, today: "2027-06-02" }));
+    expect(quiet).toContain("No suggested next step");
   });
 });
 
@@ -352,6 +386,14 @@ describe("suggested editorial actions (pure, D-351)", () => {
     expect(suggest({ ...base, d28: w({ impressions: 12, position: 40 }) })).toMatchObject({ action: "review_intent", reason: expect.stringContaining("Only 12 impressions") });
     // The 90-day window, once measured, is what the position rules read.
     expect(suggest({ ...base, d28: w({ clicks: 3, impressions: 300, ctr: 0.01, position: 13 }), d90: w({ clicks: 80, impressions: 2000, ctr: 0.04, position: 6 }) })).toBeNull();
+  });
+
+  it("says where each action is taken, and the Calendar item is the first stop (D-370)", async () => {
+    const m = await import("@/lib/editorial/outcome-actions");
+    expect(m.calendarItemHref("abc")).toBe("/admin/calendar?open=c:abc");
+    expect([m.actionHref("refresh", "p1"), m.actionPlace("refresh")]).toEqual(["/admin/posts/p1", "Open in the editor"]);
+    expect([m.actionHref("consolidate", "p1"), m.actionPlace("consolidate")]).toEqual(["/admin/keywords?view=cannibalization", "Open the overlapping queries"]);
+    expect([m.actionHref("add_internal_links", "p1"), m.actionPlace("add_internal_links")]).toEqual(["/admin/links/suggestions", "Open link suggestions"]);
   });
 });
 

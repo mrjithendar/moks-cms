@@ -59,10 +59,9 @@ describe("topics and articles share the trash (D-220)", () => {
     // Topics: under Trash, not under All. Reading the calendar keeps the link to the trashed post.
     await cal.listCalendar();
     expect((await itemRow(id)).post_id).toBe(postId);
-    const list = await lifecycle.listTopics({}, db);
-    expect(list.counts).toMatchObject({ all: 0, trash: 1 });
-    expect(list.rows).toEqual([]);
-    expect((await lifecycle.listTopics({ status: "trash" }, db)).rows[0]).toMatchObject({ id: topicId, stage: "trashed" });
+    const list = await lifecycle.readTopics({}, db);
+    expect(list.rows).toHaveLength(1);
+    expect(list.rows[0]).toMatchObject({ id: topicId, stage: "trashed", filter: "trash" });
 
     await posts.restorePost(ADMIN, postId);
     expect(await itemRow(id)).toEqual({ ...before, trashed: false });
@@ -76,7 +75,7 @@ describe("topics and articles share the trash (D-220)", () => {
     expect(await postRow(postId)).toBeUndefined();
     expect(await topic(topicId)).toEqual({ status: "deleted", trashed_status: null });
     expect(await itemRow(id)).toMatchObject({ status: "dropped", trashed: false });
-    expect((await lifecycle.listTopics({ status: "trash" }, db)).rows).toEqual([]);
+    expect((await lifecycle.readTopics({}, db)).rows.filter((r) => r.filter === "trash")).toEqual([]);
   });
 
   it("Topics → Delete moves a published topic and its live article to the trash; Restore and Delete forever follow", async () => {
