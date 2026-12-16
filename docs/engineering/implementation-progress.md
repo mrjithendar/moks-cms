@@ -39,7 +39,7 @@ Last updated: 2026-12-16 04:05 UTC.
 | 09 | Content-aware visual generation | In progress | #586 |
 | 10 | Engineering Lab verification | Deployed | #595, #602, #607, #629, #638 |
 | 11 | Content quality and factual accuracy | In progress | #598 |
-| 12 | Enterprise publishing governance | In progress | #605, follow-up pending |
+| 12 | Enterprise publishing governance | In progress | #605, #630, checks after publication (PR below) |
 | 13 | Self-maintaining technical content | Not started | None |
 | 14 | SEO intelligence and continuous improvement | Not started | None |
 | 15 | Enterprise production readiness | In progress | #615, #621 |
@@ -566,17 +566,25 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   the same append-only records (`draft_id`, migration 0107): approved, published and rolled back inside the post's
   update transaction, verified after; approving and rolling back a draft take a person. The audit trigger now allows
   only an erasure that replaces who acted.
-- **Outstanding requirements:** Sitemap, internal-link and promotion checks after publication; one governed rollback
-  action for calendar posts (today: restore a revision in the editor, approve, publish); governance statuses are
-  shown by the API only; separate timezone, provider-failure, duplicate-callback and interruption tests beyond the
-  existing concurrency and refusal tests.
-- **Related PR numbers:** #605 (merged), follow-up pending
-- **Commit SHA:** #605 b2e09699
+- **Checks after publication (follow-up PR, no migration):** the live check adds the published revision, the
+  follow-up (caches, article index, search engine submission; retried without publishing again), sitemap inclusion
+  (left out on purpose by the sitemaps' own rule passes with the reason), internal links in the article to
+  unpublished posts, and the promotion hand-off (reported). D-354.
+- **Outstanding requirements:** one governed rollback action for calendar posts (today: restore a revision in the
+  editor, approve, publish); governance statuses are shown by the API only; separate timezone, provider-failure,
+  duplicate-callback and interruption tests beyond the existing concurrency and refusal tests.
+- **Related PR numbers:** #605 (merged), #630 (merged), checks after publication (open, draft)
+- **Commit SHA:** #605 b2e09699; #630 f2886342 (squash of head 171f66b7)
 - **Tests executed:** #605: full local run 274 files, 3242 passed, 1 skipped; typecheck clean; lint 0 errors;
-  `npm run build` passes. Follow-up: see its PR.
-- **CI status:** #605 green (both workflows) before merge; release run 49704869304 passed
+  `npm run build` passes. #630: full local run 3373 passed, 1 skipped, typecheck, lint, build. Checks after
+  publication: see its PR.
+- **CI status:** #605 green (both workflows) before merge; release run 49704869304 passed. #630 was merged at
+  171f66b7 while `test (4/4)` was red: the 0107 rollback keeps its archive table, which
+  `tests/seo-v2-drafts.test.ts` ("migration 0012 … touching only its own tables") does not expect; the Phase 15
+  thread owns that test fix.
 - **Deployment status:** #605 deployed (release run 49704869304: `publish` and `rollout` succeeded, 03:02 UTC).
-  Follow-up: pending
+  #630: its release run 49711627884 was cancelled (D-362: only the newest master commit is released), so it rolls out
+  with the next master release; not confirmed yet.
 - **Production verification:** None
 - **Remaining risks:** Existing Git items without a confirmable `posts:write` push now need one approval; scheduled
   ones wait at their time instead of publishing. A queued publish request publishes images that finished while it
