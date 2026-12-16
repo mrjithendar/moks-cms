@@ -6,12 +6,14 @@ import { audit } from "../audit";
 import { log } from "../log";
 import { recordEditorialTopicValidation, recordSeoRecommendations } from "../metrics";
 import { CallbackError } from "../seo-agent/callbacks";
-import { themeOf } from "../seo-intel/editorial";
+import { isNearDuplicateTitle, themeOf } from "../seo-intel/editorial";
 import { siteOrigin } from "../seo-intel/urls";
 import { calendarOriginOf } from "./calendar-leftovers";
-import { ALL_VALID_TOPICS, TOPIC_FACTORS, TOPIC_WEIGHTS } from "./ranking-policy";
+import { factorsOf, isEmerging, MIN_SOURCE_AVAILABILITY, OPPORTUNITY_VERSION, opportunityFactors, scoreOpportunity, topicOutcome, validationChecks, type JudgedScores, type OpportunityInput } from "./opportunity";
+import { ALL_VALID_TOPICS, opportunityWeightsOf, TOPIC_FACTORS, TOPIC_WEIGHTS } from "./ranking-policy";
 import { fitTitle, personsTopic, TITLE_MAX, titleTooLong } from "./titles";
-import { judge, loadArticleUrls, loadSearchConsole, queryKey, recommendationFor, researchRecommendation, storedVerdict, topicQueries, type ArticleRef, type Verdict } from "./validation";
+import { judge, loadArticleUrls, loadSearchConsole, pageHits, queryKey, recommendationFor, researchRecommendation, storedVerdict, topicQueries, type ArticleRef, type QueryRow, type SearchConsoleIndex, type Verdict } from "./validation";
+import { TOP_POSITIONS } from "../seo-intel/rules";
 
 /**
  * The web side of the editorial topic flows (D-178). Topics live in seo_topic_candidates; the flows in the SEO agent
@@ -283,6 +285,16 @@ const resultItem = z.object({
   evidence: z.array(z.object({ url: z.string().url().max(2000), title: z.string().max(300).default(""), note: z.string().max(600).default("") })).max(20).default([]),
   /** An existing article that already covers the topic ("/blog/slug"). */
   overlapPath: z.string().trim().max(300).default(""),
+  /** D-343: the strategist's category for the topic (a category slug, kept only when it is one) and the search intent. */
+  suggestedCategory: z.string().trim().max(60).default(""),
+  searchIntent: z.string().trim().max(40).default(""),
+  /**
+   * D-343: the strategist's further judgements (0–1). Apart from `scores`, so an older web app (whose `scores` takes
+   * only its eight keys) ignores them instead of refusing the whole result.
+   */
+  assessment: z
+    .object({ technical_relevance: score01.optional(), practical_value: score01.optional(), source_availability: score01.optional(), evidence_potential: score01.optional() })
+    .default({}),
   checks: z.array(z.object({ key: z.string().trim().min(1).max(40), result: z.enum(["pass", "fail", "warning", "skipped"]), detail: z.string().trim().max(600) })).max(12).default([]),
   /** Who decided: crew, agent, model alias and model, execution id, duration, tokens, cost, skill versions. */
   model: z.record(z.string().max(60), z.unknown()).default({}),
@@ -290,6 +302,70 @@ const resultItem = z.object({
 });
 const resultBody = z.object({ runId: z.string().min(1).max(100), results: z.array(resultItem).min(1).max(20) });
 export type ValidationResult = z.output<typeof resultItem>;
+
+type Measured = { queries: string[]; rows: QueryRow[]; searchVolume: number | null; keywordDifficulty: number | null; searchConsole: OpportunityInput["searchConsole"] };
+
+/** A topic's measurements (D-343): the largest search volume of its queries with that keyword's difficulty, and its Search Console pages. */
+async function measure(db: Db, t: TopicRow, keywords: string[], sc: SearchConsoleIndex, articles: Map<string, ArticleRef>): Promise<Measured> {
+  const queries = topicQueries({ title: t.title, keywords, signals: withoutHistory(t.signals) });
+  const keys = [...new Set(queries.map(queryKey).filter(Boolean))];
+  const rows = keys.flatMap((k) => sc.byKey.get(k) ?? []);
+  const metrics = [...(await keywordMetrics(db, queriesOf(t.title, keywords))).values()];
+  const withVolume = metrics.filter((m) => typeof m.searchVolume === "number").sort((a, b) => b.searchVolume! - a.searchVolume! || a.query.localeCompare(b.query));
+  const top = withVolume[0] ?? null;
+  const kd = top?.keywordDifficulty ?? metrics.find((m) => typeof m.keywordDifficulty === "number")?.keywordDifficulty ?? null;
+  const hits = pageHits(rows, articles);
+  const positions = hits.map((h) => h.position).filter((p): p is number => p !== null);
+  return {
+    queries,
+    rows,
+    searchVolume: top?.searchVolume ?? null,
+    keywordDifficulty: typeof kd === "number" ? kd : null,
+    searchConsole: {
+      synced: sc.window !== null,
+      impressions: hits.reduce((n, h) => n + h.impressions, 0),
+      bestPosition: positions.length ? Math.min(...positions) : null,
+      ranking: hits.filter((h) => h.articleId && h.position !== null && h.position <= TOP_POSITIONS).length,
+    },
+  };
+}
+
+type OpenTopic = { id: string; title: string; original: string; firstSeenAt: string; status: string; validationStatus: string };
+
+/**
+ * Open topics that passed validation (scheduled, or new and valid or held): what a newer topic may repeat. One not yet
+ * judged is not one: if it were rejected later, the topic merged into it would be lost.
+ */
+async function openTopics(db: Db): Promise<OpenTopic[]> {
+  return rowsOf<{ id: string; title: string; improved_title: string | null; first_seen_at: string; status: string; validation_status: string }>(
+    await db.execute(sql`select id, title, improved_title, first_seen_at, status, validation_status from seo_topic_candidates
+      where status = 'scheduled' or (status = 'new' and validation_status in ('valid', 'held')) order by first_seen_at, id limit 2000`),
+  ).map((r) => ({ id: String(r.id), title: r.improved_title || r.title, original: r.title, firstSeenAt: iso(r.first_seen_at) ?? "", status: r.status, validationStatus: r.validation_status }));
+}
+
+/** The older open topic this one repeats (near-duplicate title, original or improved), or null. Deterministic: the oldest first. */
+export function duplicateIn(open: OpenTopic[], t: { id: string; title: string; first_seen_at: string }, improvedTitle: string): OpenTopic | null {
+  const mine = new Date(t.first_seen_at).getTime();
+  const titles = [t.title, improvedTitle].filter(Boolean);
+  for (const o of open) {
+    if (o.id === t.id) continue;
+    const theirs = new Date(o.firstSeenAt).getTime();
+    // Only an older topic (or, seen at the same moment, the one with the smaller id) is kept.
+    if (!(theirs < mine || (theirs === mine && o.id < t.id))) continue;
+    if (titles.some((x) => isNearDuplicateTitle(x, [o.title, o.original]))) return o;
+  }
+  return null;
+}
+
+/** Add a merged topic's sources to the topic it repeats (each source once, by kind and address). */
+async function mergeSources(db: Db, into: string, add: ReturnType<typeof sourcesOf>): Promise<void> {
+  if (!add.length) return;
+  const [row] = rowsOf<{ sources: unknown }>(await db.execute(sql`select sources from seo_topic_candidates where id = ${into}`));
+  const have = sourcesOf(row?.sources);
+  const seen = new Set(have.map((x) => `${x.kind ?? ""} ${x.url ?? x.ref ?? x.title ?? ""}`));
+  const fresh = add.filter((x) => !seen.has(`${x.kind ?? ""} ${x.url ?? x.ref ?? x.title ?? ""}`));
+  if (fresh.length) await db.execute(sql`update seo_topic_candidates set sources = coalesce(sources, '[]'::jsonb) || ${JSON.stringify(fresh)}::jsonb, updated_at = now() where id = ${into}`);
+}
 
 /** A published article by its site path ("/blog/slug"), or null. */
 async function articleAt(db: Db, path: string | undefined): Promise<(ArticleRef & { url: string }) | null> {
@@ -319,6 +395,11 @@ export async function validationResultCallback(raw: unknown, now = new Date(), d
   const settings = await getValidationSettings(db);
   let sc: Awaited<ReturnType<typeof loadSearchConsole>> | null = null;
   let articles: Map<string, ArticleRef> | null = null;
+  // D-343: what the opportunity score and the twelve checks need, read once per call and only when a result needs it.
+  let ranking: Awaited<ReturnType<typeof import("./ranking").getRankingSettings>> | null = null;
+  let categories: Set<string> | null = null;
+  let newsCats: Map<string, string> | null = null;
+  let open: OpenTopic[] | null = null;
   const out: { candidateId: string; stored: boolean; outcome: string; status: string | null; recommendationId: string | null; reason: string }[] = [];
   /** Valid topics a person added or edited: scheduled (and drafted) at once, D-196. */
   const mine: string[] = [];
@@ -336,15 +417,19 @@ export async function validationResultCallback(raw: unknown, now = new Date(), d
     let verdict: Verdict | null = null;
     let target: (ArticleRef & { url: string }) | null = null;
     const checks = [...b.checks];
-    // The owner's Search Console check (D-161 rules) can turn a valid verdict into a recommendation on an existing article.
-    if (outcome === "valid" && settings.enabled && !t.time_sensitive) {
+    const scores: JudgedScores = { ...b.scores, ...b.assessment };
+    const emerging = isEmerging({ firstSeenAt: t.first_seen_at, sources: sourcesOf(t.sources), signals: t.signals }, now);
+    // D-343: the measurements behind the opportunity score (search volume, keyword difficulty, Search Console), read for
+    // every judged topic; a failed one has nothing to score.
+    let measured: Measured | null = null;
+    if (outcome !== "failed") {
       sc ??= await loadSearchConsole(db);
       articles ??= await loadArticleUrls(db);
-      const queries = topicQueries({ title: t.title, keywords, signals: withoutHistory(t.signals) });
-      const keys = [...new Set(queries.map(queryKey).filter(Boolean))];
-      const metrics = await keywordMetrics(db, queriesOf(t.title, keywords));
-      const volumes = [...metrics.values()].map((m) => m.searchVolume).filter((v): v is number => typeof v === "number");
-      verdict = judge({ timeSensitive: false, queries, rows: keys.flatMap((k) => sc!.byKey.get(k) ?? []), articles, searchVolume: volumes.length ? Math.max(...volumes) : null, window: sc.window }, settings);
+      measured = await measure(db, t, keywords, sc, articles);
+    }
+    // The owner's Search Console check (D-161 rules) can turn a valid verdict into a recommendation on an existing article.
+    if (outcome === "valid" && settings.enabled && !t.time_sensitive && measured && sc && articles) {
+      verdict = judge({ timeSensitive: false, queries: measured.queries, rows: measured.rows, articles, searchVolume: measured.searchVolume, window: sc.window, emerging }, settings);
       checks.push(...verdict.checks.map((c) => ({ key: c.key, result: c.result, detail: c.detail })));
       recordEditorialTopicValidation(verdict.outcome);
       if (verdict.outcome !== "valid") {
@@ -352,7 +437,25 @@ export async function validationResultCallback(raw: unknown, now = new Date(), d
         reason = verdict.reason;
       }
     }
-    if (outcome === "invalid") {
+    // D-343: a valid topic that repeats an older open one is merged into it (a person's own topic never is: it is theirs).
+    let duplicateOf: OpenTopic | null = null;
+    let merged = false;
+    if (outcome !== "failed") {
+      open ??= await openTopics(db);
+      duplicateOf = duplicateIn(open, t, b.improvedTitle);
+      if (duplicateOf && outcome === "valid" && !personsTopic(t)) {
+        outcome = "invalid";
+        merged = true;
+        reason = `Merged with the open topic “${duplicateOf.title}”: it covers the same subject, so its sources were added there.`;
+      }
+    }
+    // D-343: a valid verdict with too few trustworthy sources waits for a person; nothing is written from thin sources.
+    const sources = scores.source_availability ?? null;
+    if (outcome === "valid" && sources !== null && sources < MIN_SOURCE_AVAILABILITY) {
+      outcome = "held";
+      reason = `Held for review: the strategist found too few trustworthy sources to write it from (${Math.round(sources * 100)}%). A person can add it anyway with a reason.`;
+    }
+    if (outcome === "invalid" && !merged) {
       if (verdict && verdict.outcome !== "valid" && verdict.target && (verdict.outcome === "update_existing" || verdict.outcome === "technical")) {
         const [{ getSeoSettings }, { storeCandidate }] = await Promise.all([import("../seo-intel/settings"), import("../seo-intel/recommendations")]);
         const c = recommendationFor({ id: t.id, title: t.title, summary: t.summary }, verdict, sc?.maxImpressions ?? 0);
@@ -368,6 +471,56 @@ export async function validationResultCallback(raw: unknown, now = new Date(), d
       }
       status = recommendationId ? "routed" : "rejected";
     }
+    if (merged) status = "rejected";
+    // D-343: the score breakdown, the topic record and the twelve checks, kept on the topic's validation.
+    let opportunity: Record<string, unknown> | null = null;
+    let topicChecks: ReturnType<typeof validationChecks> | null = null;
+    let category: string | null = null;
+    if (measured) {
+      ranking ??= await (await import("./ranking")).getRankingSettings();
+      categories ??= new Set(rowsOf<{ slug: string }>(await db.execute(sql`select slug from category`)).map((c) => c.slug));
+      newsCats ??= await newsTopicCategories(db);
+      const suggested = categories.has(b.suggestedCategory) ? b.suggestedCategory : null;
+      category = categoryOf({ category: t.category ?? suggested, title: t.title, keywords, signals: t.signals ?? {} }, newsCats);
+      const priority = category ? ranking.categories.priorities[category] : undefined;
+      const input: OpportunityInput = {
+        searchVolume: measured.searchVolume,
+        keywordDifficulty: measured.keywordDifficulty,
+        searchConsole: measured.searchConsole,
+        scores,
+        signals: withoutHistory(t.signals),
+        overlapPath: b.overlapPath,
+        categoryPriority: typeof priority === "number" ? priority : null,
+      };
+      const factors = opportunityFactors(input);
+      const weights = opportunityWeightsOf(ranking);
+      const o = scoreOpportunity(factors, weights);
+      opportunity = { version: OPPORTUNITY_VERSION, factors, weightsAtValidation: weights, scoreAtValidation: o.score, coverage: o.coverage, explanation: o.explanation };
+      topicChecks = validationChecks({
+        scores,
+        searchIntent: b.searchIntent,
+        overlapPath: b.overlapPath,
+        duplicateOf: duplicateOf ? { id: duplicateOf.id, title: duplicateOf.title } : null,
+        searchConsole: measured.searchConsole,
+        demand: factors.search_demand,
+        emerging,
+        timeSensitive: t.time_sensitive,
+        evidenceCount: b.evidence.length,
+      });
+    }
+    const primaryKeyword = b.targetKeyword || b.keywords[0] || keywords[0] || null;
+    const record = {
+      originalTitle: t.title,
+      improvedTitle: b.improvedTitle || null,
+      primaryKeyword,
+      secondaryKeywords: [...new Set(b.keywords.filter((k) => k.toLowerCase() !== primaryKeyword?.toLowerCase()))].slice(0, 10),
+      suggestedCategory: category ?? (b.suggestedCategory || null),
+      searchIntent: b.searchIntent || null,
+      targetAudience: b.audience || null,
+      articleAngle: b.angle || null,
+      recommendedContentType: b.format || null,
+    };
+    const decision = topicOutcome({ status, validationStatus: outcome, validation: merged ? { decision: "merged" } : null });
     const old = (t.validation ?? {}) as { override?: unknown };
     const detail = {
       outcome,
@@ -384,6 +537,12 @@ export async function validationResultCallback(raw: unknown, now = new Date(), d
       ...(verdict ? { searchConsole: storedVerdict(verdict) } : {}),
       ...(target ? { target: { path: target.path, articleId: target.id, title: target.title } } : verdict?.target ? { target: { path: verdict.target.path, articleId: verdict.target.articleId } } : {}),
       ...(old.override ? { override: old.override } : {}),
+      decision,
+      ...(merged && duplicateOf ? { mergedInto: { id: duplicateOf.id, title: duplicateOf.title } } : {}),
+      emerging,
+      record,
+      ...(opportunity ? { opportunity } : {}),
+      ...(topicChecks ? { topicChecks } : {}),
       runId,
       at: now.toISOString(),
     };
@@ -404,7 +563,12 @@ export async function validationResultCallback(raw: unknown, now = new Date(), d
       const ideas = sourcesOf(t.sources).filter((s) => s.kind === "content_idea" && typeof s.ref === "string" && UUID_RE.test(s.ref)).map((s) => s.ref!);
       if (ideas.length) await db.execute(sql`update seo_content_ideas set status = 'dismissed', updated_at = now() where id = any(${uuidArray(ideas)}::uuid[]) and status in ('new', 'saved')`);
       if (status === "routed") await audit({ label: "editorial-automation" }, "editorial.topic.routed", t.id, { recommendationId, article: target?.path ?? verdict?.target?.path ?? null, runId });
+      if (merged && duplicateOf) {
+        await mergeSources(db, duplicateOf.id, sourcesOf(t.sources));
+        await audit({ label: "editorial-automation" }, "editorial.topic.merged", t.id, { into: duplicateOf.id, runId });
+      }
     }
+    if (done.length && (outcome === "valid" || outcome === "held") && status === "new") open?.push({ id: t.id, title: b.improvedTitle || t.title, original: t.title, firstSeenAt: t.first_seen_at, status, validationStatus: outcome });
     if (done.length) recordEditorialTopicValidation(outcome);
     if (done.length && outcome === "valid" && status === "new" && personsTopic(t)) mine.push(t.id);
     out.push({ candidateId: t.id, stored: done.length > 0, outcome, status: done.length ? status : t.status, recommendationId, reason });
@@ -438,15 +602,20 @@ async function scheduleNow(candidateIds: string[], start?: (flow: "schedule_topi
 export async function vouchForTopic(id: string, reason: string, actor: { id: string | null; label: string }, db?: Db, now = new Date()): Promise<void> {
   db ??= await getDb();
   const override = { by: actor.label, at: now.toISOString(), reason };
+  const [before] = rowsOf<{ status: string; validation_status: ValidationStatus; validation: Record<string, unknown> | null }>(await db.execute(sql`select status, validation_status, validation from seo_topic_candidates where id = ${id}`));
+  // D-343: what validation had decided before the person overrode it, kept with their reason.
+  const from = before ? { status: before.status, validationStatus: before.validation_status, outcome: topicOutcome({ status: before.status, validationStatus: before.validation_status, validation: before.validation }) } : null;
+  const decision = { action: "override", ...override, from };
   const done = rowsOf<{ id: string }>(
     await db.execute(sql`
       update seo_topic_candidates set status = 'new', validation_status = 'valid', decided_at = null, validation_claimed_by = null, validation_claimed_at = null,
         validation_explanation = ${`Added anyway by ${actor.label}${reason ? `: ${reason}` : "."}`},
-        validation = jsonb_set(coalesce(validation, '{}'::jsonb), '{override}', ${JSON.stringify(override)}::jsonb), validated_at = ${now.toISOString()}::timestamptz, updated_at = now()
+        validation = jsonb_set(jsonb_set(coalesce(validation, '{}'::jsonb), '{override}', ${JSON.stringify(override)}::jsonb), '{editorDecision}', ${JSON.stringify(decision)}::jsonb),
+        validated_at = ${now.toISOString()}::timestamptz, updated_at = now()
       where id = ${id} and status in ('new', 'rejected', 'routed') returning id`),
   );
   if (!done.length) throw new CallbackError("That topic cannot be added now.", 409, "conflict");
-  await audit({ id: actor.id, label: actor.label }, "editorial.topic.override", id, { reason: reason || null });
+  await audit({ id: actor.id, label: actor.label }, "editorial.topic.override", id, { reason: reason || null, before: from, after: { status: "new", validationStatus: "valid", outcome: "valid" } });
 }
 
 // --- Topics a person adds or edits (D-196) ---------------------------------------------------------------------------
@@ -630,6 +799,7 @@ export async function scheduleCandidatesCallback(raw: unknown, now = new Date())
   const { getRankingSettings } = await import("./ranking");
   const [settings, titles, cats] = await Promise.all([getRankingSettings(), takenTitles(db), newsTopicCategories(db)]);
   const metrics = await keywordMetrics(db, rows.flatMap((t) => queriesOf(t.improved_title ?? t.title, [...asList(t.keywords), ...asList(t.improved_keywords)])));
+  const opportunityWeights = opportunityWeightsOf(settings);
   return {
     now: now.toISOString(),
     topics: rows.map((t) => {
@@ -656,13 +826,25 @@ export async function scheduleCandidatesCallback(raw: unknown, now = new Date())
         overlapPath: v.overlapPath ?? null,
         vouched: chosenByPerson(t),
         keywordMetrics: queriesOf(t.improved_title ?? t.title, keywords).map((q) => metrics.get(q)).filter((m): m is KeywordMetricRow => Boolean(m)).slice(0, 8),
+        // D-343: the explainable opportunity score under the owner's current weights (null: validated before Phase 05).
+        // Carried for the scheduler (Phase 06); schedule_topic_flow's own ranking does not use it yet.
+        opportunity: opportunityOf(t.validation, opportunityWeights),
       };
     }),
     existingTitles: titles.slice(0, 500),
     priorities: settings.categories.priorities,
     maxPerRun: perRunCap(settings.selection.maxPerRun),
     weights: TOPIC_WEIGHTS,
+    opportunityWeights,
   };
+}
+
+/** A topic's opportunity score from its stored factors (D-343), or null when it has none. */
+function opportunityOf(validation: unknown, weights: ReturnType<typeof opportunityWeightsOf>) {
+  const f = factorsOf((validation as { opportunity?: unknown } | null)?.opportunity);
+  if (!f) return null;
+  const o = scoreOpportunity(f, weights);
+  return { score: o.score, coverage: o.coverage, unavailable: o.unavailable, explanation: o.explanation };
 }
 
 /** What schedule_topic_flow may select in one run: the owner's cap (at most five; empty: five), or "all". */

@@ -171,3 +171,47 @@ export function TopicDelete({ id, onCalendar, published = false }: { id: string;
     </span>
   );
 }
+
+const DECISION_COPY = {
+  reject: { label: "Reject", prompt: "Why is it rejected?", button: "Reject topic", placeholder: "For example: off topic for this site", done: "Rejected." },
+  override: { label: "Add anyway", prompt: "Why add it anyway?", button: "Add and schedule", placeholder: "For example: I can test this first-hand", done: "Added: it is being scheduled." },
+} as const;
+
+/**
+ * Topics → Reject / Add anyway with a reason (D-343): a person overrides validation, and the reason is kept on the topic
+ * with what validation had decided, and in the audit log. The route refuses a decision without one.
+ */
+export function TopicDecision({ id, action, variant = "ghost" }: { id: string; action: "reject" | "override"; variant?: "ghost" | "secondary" }) {
+  const router = useRouter();
+  const copy = DECISION_COPY[action];
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<Msg>(null);
+  const run = async () => {
+    setBusy(true);
+    setMsg(null);
+    const r = await call(`/api/admin/editorial/topics/${id}`, "POST", { action, reason: reason.trim() });
+    setBusy(false);
+    if (!r.ok) return setMsg({ ok: false, text: errorText(r.data, "Not changed.") });
+    setMsg({ ok: true, text: copy.done, href: r.data.href });
+    setReason("");
+    router.refresh();
+  };
+  return (
+    <details className="text-sm">
+      <summary className={`cursor-pointer underline ${variant === "secondary" ? "text-fg" : "text-fg-muted"}`}>{copy.label}</summary>
+      <div className="mt-2 grid gap-2">
+        <label className="grid gap-1 text-xs text-fg-subtle">
+          {copy.prompt} (kept with the topic and in the audit log)
+          <input className={`${input} w-full`} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} placeholder={copy.placeholder} />
+        </label>
+        <span className="flex flex-wrap items-center gap-2">
+          <Button type="button" size="sm" variant={action === "reject" ? "secondary" : "primary"} loading={busy} disabled={reason.trim().length < 5} onClick={run}>
+            {copy.button}
+          </Button>
+          <Message msg={msg} />
+        </span>
+      </div>
+    </details>
+  );
+}

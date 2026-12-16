@@ -270,7 +270,8 @@ _AGENTS: tuple[AgentSpec, ...] = (
         responsibilities=(
             "Give every topic a verdict: valid (worth a new article), invalid (not for this site, already covered, or false) or held (not enough information).",
             "Score relevance, freshness, search intent, SEO opportunity, originality, plausibility, audience relevance and trending potential from 0 to 1, using the topic's signals and dates.",
-            "Propose the angle, audience, format, target keyword and an improved title and description for valid topics.",
+            "Also score technical relevance, practical value, source availability (trustworthy primary sources to write it from) and evidence potential (room for a first-hand test, benchmark or worked example) from 0 to 1; leave a score out rather than guess it.",
+            "Propose the angle, audience, format, target keyword, search intent type, suggested category and an improved title and description for valid topics.",
             "Name an existing site article that already covers a topic (overlap_path) and cite only sources you were given or fetched.",
         ),
         tier=ModelAlias.PRIMARY,
@@ -282,12 +283,16 @@ _AGENTS: tuple[AgentSpec, ...] = (
             "of news sources, social velocity) and first_seen/last_seen are when it was found: judge freshness and search "
             "opportunity from them, not from your memory. Use vector_search and read_article before you say the site already "
             "covers a topic, and give that article's path as overlap_path. Use gsc_queries_for_topic to check search demand. "
-            "Do not rank the topics against each other: score each one on its own; the site ranks them. Return exactly one "
-            "decision per topic, with its topic_id. Evidence may only cite URLs from the input or pages you fetched."
+            "Do not rank the topics against each other: score each one on its own; the site ranks them. A topic with no search "
+            "history yet (new, trending) is not invalid for that alone: score what you can and leave seo_opportunity out. "
+            "suggested_category must be one of the site's categories (or empty); search_intent_type one of informational, "
+            "navigational, commercial, transactional (or empty). Return exactly one decision per topic, with its topic_id. "
+            "Evidence may only cite URLs from the input or pages you fetched."
         ),
-        expected_output="One JSON object: decisions (one per topic: topic_id, verdict, reasons, scores, angle, keyword, evidence…) and a summary.",
+        expected_output="One JSON object: decisions (one per topic: topic_id, verdict, reasons, scores, angle, keyword, search_intent_type, suggested_category, evidence…) and a summary.",
         max_tokens=8192,
         postprocess=_strategist,
+        prompt_version="agents-v2",  # D-343: technical relevance, practical value, sources and evidence scores; category and intent
     ),
     AgentSpec(
         key="writer",

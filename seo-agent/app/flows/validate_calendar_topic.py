@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from functools import partial
@@ -47,6 +48,9 @@ CLAIM_LIMIT = 10  # topics one run takes; the rest wait for the next run (the qu
 PER_CALL = 5  # topics per strategist call, so one answer stays short enough to finish
 SITE_ARTICLES = 4
 SCORE_KEYS = ("relevance", "freshness", "search_intent", "seo_opportunity", "originality", "plausibility", "audience_relevance", "trending_potential")
+# D-343: further judgements, sent apart from `scores` (an older web app takes only the eight keys above in `scores`).
+ASSESSMENT_KEYS = ("technical_relevance", "practical_value", "source_availability", "evidence_potential")
+SEARCH_INTENTS = ("informational", "navigational", "commercial", "transactional")
 VERDICTS = ("valid", "invalid", "held")
 AGENT = "strategist"  # editorial_intelligence.strategist (app/agents/catalogue.py)
 SKILL_TAGS: tuple[str, ...] = ()  # no task: tags, so the strategist gets every assigned skill (content-research, seo-content-optimization)
@@ -136,6 +140,9 @@ def decide(topic: dict[str, Any], decision: dict[str, Any] | None, run: Strategi
         explanation = {"valid": "The Editorial Strategist found it worth an article.", "invalid": "The Editorial Strategist found it not worth an article.", "held": "The Editorial Strategist could not decide with what it had."}[verdict]
     scores_in = decision.get("scores") or {}
     scores = {k: _unit(scores_in.get(k)) for k in SCORE_KEYS if _unit(scores_in.get(k)) is not None}
+    assessment = {k: _unit(scores_in.get(k)) for k in ASSESSMENT_KEYS if _unit(scores_in.get(k)) is not None}
+    intent = str(decision.get("search_intent_type") or "").strip().lower()
+    category = _clip(decision.get("suggested_category"), 60).lower()
     evidence: list[dict[str, str]] = []
     for e in decision.get("evidence") or []:
         url = str((e or {}).get("url") or "").strip()
@@ -165,6 +172,9 @@ def decide(topic: dict[str, Any], decision: dict[str, Any] | None, run: Strategi
         "evidence": evidence[:20],
         "overlapPath": _clip(decision.get("overlap_path"), 300),
         "checks": checks,
+        "suggestedCategory": category if re.fullmatch(r"[a-z0-9][a-z0-9-]{0,59}", category) else "",
+        "searchIntent": intent if intent in SEARCH_INTENTS else "",
+        "assessment": assessment,
     }
 
 
