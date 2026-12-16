@@ -45,7 +45,11 @@
     {"text": "Python 3.12 is 25% faster.", "quantities": [{"raw": "25%", "family": "percent", "dimension": "percentage", "base": "25", "binary": null}]},
     {"text": "The ports 80 and 443 are open.", "quantities": [{"raw": "ports 80", "family": "port", "dimension": "port", "base": "80", "binary": null}]},
     {"text": "Port 70000 is not a port.", "quantities": []},
-    {"text": "Retention is 1 year for audit logs.", "quantities": [{"raw": "1 year", "family": "months", "dimension": "retention", "base": "12", "binary": null}]}
+    {"text": "Retention is 1 year for audit logs.", "quantities": [{"raw": "1 year", "family": "months", "dimension": "retention", "base": "12", "binary": null}]},
+    {"text": "The origin returned Cloudflare 520s and 502s for 28 minutes.", "quantities": [{"raw": "28 minutes", "family": "duration", "dimension": "duration", "base": "1680000000000", "binary": null}]},
+    {"text": "Client A gets 429s after its limit.", "quantities": []},
+    {"text": "kubectl rollout status --timeout=300s waits five minutes.", "quantities": [{"raw": "300s", "family": "duration", "dimension": "duration", "base": "300000000000", "binary": null}]},
+    {"text": "The probe gives up after 120s.", "quantities": [{"raw": "120s", "family": "duration", "dimension": "duration", "base": "120000000000", "binary": null}]}
   ],
   "compare": [
     {"a": "8 GB", "b": "8192 MB", "result": "equal"},
