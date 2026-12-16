@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { getDb, type Db } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { sourceStates } from "./discovery";
+import { ledgerOf, type DiscoveryLedger } from "./discovery-ledger";
 import {
   discoveryFunnelSchema,
   groupReasons,
@@ -31,6 +32,8 @@ export type FunnelRun = {
   error: string | null;
   /** Null for a run from before D-304 (no funnel recorded): only its totals are known. */
   funnel: DiscoveryFunnel | null;
+  /** The run's ledger (Phase 04; decisions, accounting and zero-result reasons since KAN-169), or null before. */
+  ledger: DiscoveryLedger | null;
   totals: { topics: number | null; created: number | null; updated: number | null };
   sources: Record<string, { status: string; found: number }>;
   /** Where the run's new topics are now. */
@@ -103,6 +106,7 @@ export function runOf(j: JobRow, topics: FunnelTopic[]): FunnelRun {
     trigger: j.trigger,
     error: j.error,
     funnel,
+    ledger: ledgerOf(d),
     totals: { topics: typeof d.topics === "number" ? d.topics : null, created: typeof d.created === "number" ? d.created : null, updated: typeof d.updated === "number" ? d.updated : null },
     sources,
     outcomes,

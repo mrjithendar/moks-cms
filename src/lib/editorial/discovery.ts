@@ -7,6 +7,8 @@ import { log } from "../log";
 import { CallbackError } from "../seo-agent/callbacks";
 import type { ContentGapRow } from "../seo-intel/keywords";
 import { monthRequests, parseTopic, spikeOf, fetchDailyCounts, XApiError, xToken } from "../seo-intel/x-topics";
+import { decisionCounts, decisionsFor, recordDecisions } from "./discovery-decisions";
+import { discoveryDecisionSchema, SOURCE_OF_KIND, type DiscoveryDecision, type DiscoveryDecisionInput } from "./discovery-decisions-policy";
 import { discoveryFunnelSchema } from "./discovery-funnel-policy";
 import { discoveryLedgerSchema } from "./discovery-ledger";
 import { DEFAULT_DISCOVERY_SETTINGS, DISCOVERY_SOURCES, discoverySettingsSchema, usable, type DiscoverySettings, type DiscoverySource, type XCapabilities, type XEndpoint } from "./discovery-policy";
@@ -394,6 +396,8 @@ const sourceSchema = z.object({
   at: z.string().max(40).optional(),
 });
 const candidateSchema = z.object({
+  /** KAN-169: the flow's key for this raw candidate in its run; the candidate's decision is recorded under it. */
+  candidateKey: z.string().trim().min(1).max(600).optional(),
   /** An open candidate this topic is the same story as (the flow's semantic merge). */
   mergeInto: z.string().uuid().optional(),
   title: z.string().trim().min(3).max(300),
@@ -463,12 +467,18 @@ type Dropped = { published: number; covered: number; known: number };
  *   dropped (counted, their items recorded so they are not looked at again).
  * A rejected or expired topic seen again stays as it was decided; only its last_seen moves.
  * D-196: a dropped topic (repeat or covered) is kept too, as rejected / invalid with the reason (Topics → Invalid).
+ * KAN-169 (D-378): one transaction, and every candidate that carries a candidateKey gets exactly one decision
+ * (seo_discovery_decisions, idempotent on run and key), returned as `decisions`: the first one recorded, so a replayed
+ * request returns what the first one decided.
  */
 export async function saveCandidates(raw: unknown) {
   const r = candidatesBody.safeParse(raw ?? {});
   if (!r.success) throw new CallbackError(`Invalid request: ${r.error.issues.map((i) => `${i.path.join(".")} ${i.message}`).slice(0, 5).join("; ")}`, 400, "invalid");
-  const { runId, candidates } = r.data;
-  const db = await getDb();
+  const root = await getDb();
+  return root.transaction(async (tx) => storeCandidates(tx as unknown as Db, r.data.runId, r.data.candidates));
+}
+
+async function storeCandidates(db: Db, runId: string, candidates: z.output<typeof candidateSchema>[]) {
   const { takenTitles } = await import("./topic-flows");
   const { isNearDuplicateTitle } = await import("../seo-intel/editorial");
   const taken = await takenTitles(db);
@@ -480,6 +490,12 @@ export async function saveCandidates(raw: unknown) {
   /** Topics dropped before validation and kept as invalid (D-196). */
   const invalidIds: string[] = [];
   const drops: { title: string; reason: string }[] = [];
+  const decided: DiscoveryDecisionInput[] = [];
+  const decide = (c: z.output<typeof candidateSchema>, decision: DiscoveryDecision, rule: string, target: string | null = null, detail: Record<string, unknown> = {}) => {
+    if (!c.candidateKey) return; // an older agent sends no key: nothing to record the decision under
+    const kind = c.sources[0]?.kind ?? "";
+    decided.push({ candidateKey: c.candidateKey, title: c.title, source: SOURCE_OF_KIND[kind] ?? kind, decision, rule, target, detail });
+  };
   const recordItems = async (sources: Source[], candidateId: string | null) => {
     for (const s of sources) {
       const key = itemKey(s);
@@ -510,6 +526,7 @@ export async function saveCandidates(raw: unknown) {
       await recordItems(c.sources, existing.id);
       if (existing.last_run_id === runId) {
         repeated++; // this run already updated it (a retried request, or two stories merged into one topic)
+        decide(c, "seen_before", "repeated_in_run", existing.id);
         continue;
       }
       const old = (Array.isArray(existing.sources) ? existing.sources : []) as Source[];
@@ -528,12 +545,15 @@ export async function saveCandidates(raw: unknown) {
           category = coalesce(category, ${c.category ?? null}), seen_count = seen_count + 1, last_seen_at = now(), last_run_id = ${runId}, updated_at = now()
         where id = ${existing.id}`);
       updated++;
+      if (c.mergeInto) decide(c, "merged_into", "same_story_as_open_topic", existing.id);
+      else decide(c, "seen_before", "found_in_earlier_run", existing.id, { by: knownTopic === existing.id ? "source_item" : "fingerprint" });
       continue;
     }
     // Every item already seen and dropped before: nothing new.
     if (keys.length && known.length === keys.length) {
       dropped.known++;
       await recordItems(c.sources, null);
+      decide(c, "seen_before", "items_seen_before", null, { items: keys.length });
       continue;
     }
     // A new version of something already published is a new topic (Phase 04), not a repeat.
@@ -558,6 +578,8 @@ export async function saveCandidates(raw: unknown) {
           on conflict (fingerprint) do nothing returning id`),
       );
       if (kept.length) invalidIds.push(kept[0]!.id);
+      if (dup) decide(c, "already_covered", "published_or_scheduled", dup);
+      else decide(c, "already_covered", "site_covers", c.siteMatch?.path ?? null, c.siteMatch ? { score: c.siteMatch.score } : {});
       await recordItems(c.sources, kept[0]?.id ?? null);
       continue;
     }
@@ -573,9 +595,17 @@ export async function saveCandidates(raw: unknown) {
       createdIds.push(inserted[0]!.id);
       taken.push(c.title);
       await recordItems(c.sources, inserted[0]!.id);
-    } else repeated++;
+      decide(c, "created", "new_topic", inserted[0]!.id);
+    } else {
+      repeated++;
+      decide(c, "seen_before", "same_fingerprint");
+    }
   }
-  return { created, updated, repeated, dropped, drops: drops.slice(0, 20), createdIds, invalidIds };
+  await recordDecisions(db, runId, decided);
+  // The first decision recorded for each candidate stands: a replayed request returns what the first one decided.
+  const stored = await decisionsFor(db, runId, decided.map((d) => d.candidateKey));
+  const decisions = decided.map((d) => ({ ...d, ...(stored.get(d.candidateKey) ?? {}) }));
+  return { created, updated, repeated, dropped, drops: drops.slice(0, 20), createdIds, invalidIds, decisions };
 }
 
 const sourceOutcome = z.object({
@@ -615,6 +645,12 @@ const finishBody = z.object({
   /** Phase 04: the run's ledger (seo-agent ledger_of): sources on, due, asked, skipped; content sources; costs; failures. */
   // A ledger this version cannot read never fails the run's finish: it is left off the record.
   ledger: discoveryLedgerSchema.optional().catch(undefined),
+  /**
+   * KAN-169: the decisions the flow took itself (no usable title, no demand, a duplicate of another candidate); the
+   * web app recorded the stored candidates' decisions as it stored them. With the funnel, the run's decisions must add
+   * up to its raw candidates, or the run is an accounting error.
+   */
+  decisions: z.array(discoveryDecisionSchema).max(5000).optional(),
 });
 
 const FLOW_RUN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -654,6 +690,7 @@ export async function discoveryFinish(raw: unknown, now = new Date()) {
   const settings = await getDiscoverySettings();
   const states = await sourceStates(db);
   await db.transaction(async (tx) => {
+    if (b.decisions?.length) await recordDecisions(tx as unknown as Db, b.runId, b.decisions);
     for (const [k, o] of Object.entries(b.sources) as [DiscoverySource, z.output<typeof sourceOutcome>][]) {
       const next = nextSourceState(states.get(k), o, settings.intervals[k], now);
       // Do not advance news.last_success_at on an empty run (e.g., no news_sources due): discoveryPlan uses it as `since`,
@@ -675,13 +712,24 @@ export async function discoveryFinish(raw: unknown, now = new Date()) {
         where key = ${DISCOVERY_SETTINGS_KEY} and value ->> 'seedRefreshId' = ${b.seedRefreshId}`);
     }
   });
-  await recordRequests(db, X_DISCOVERY_JOB, b.runId, 0, b.status === "skipped" ? "skipped" : b.status).catch(() => {});
+  // KAN-169: a run that sent its decisions must have recorded exactly one per raw candidate (the flow checks too).
+  let status = b.status;
+  let error = b.error ?? null;
+  if (b.decisions && b.funnel && b.status !== "skipped") {
+    const { total } = await decisionCounts(b.runId, db);
+    if (total !== b.funnel.raw) {
+      status = "failed";
+      error = `Accounting error: ${total} decisions recorded for ${b.funnel.raw} raw candidates.${error ? ` ${error}` : ""}`.slice(0, 500);
+      log.error("discovery accounting error", { operation: "editorial_discovery", runId: b.runId, decisions: total, raw: b.funnel.raw });
+    }
+  }
+  await recordRequests(db, X_DISCOVERY_JOB, b.runId, 0, status === "skipped" ? "skipped" : status).catch(() => {});
   const asked = Object.values(b.sources).some((o) => o && o.status !== "skipped");
-  if (asked || b.status === "failed") {
+  if (asked || status === "failed") {
     const origin = await runOrigin(db, b.runId).catch(() => ({ trigger: "manual" as const, actor: "seo-agent" }));
     await db.execute(sql`
       insert into seo_sync_jobs (job_type, trigger, status, started_at, finished_at, rows_written, api_requests, error, correlation_id, actor, detail)
-      values ('editorial_discovery', ${origin.trigger}, ${b.status}, ${now.toISOString()}::timestamptz, ${now.toISOString()}::timestamptz, ${b.created + b.updated}, 0, ${b.error ?? null}, ${b.runId}, ${origin.actor},
+      values ('editorial_discovery', ${origin.trigger}, ${status}, ${now.toISOString()}::timestamptz, ${now.toISOString()}::timestamptz, ${b.created + b.updated}, 0, ${error}, ${b.runId}, ${origin.actor},
         ${JSON.stringify({ via: "find_content_topics_flow", topics: b.topics, created: b.created, updated: b.updated, counts: b.counts, sources: b.sources, ...(Object.keys(b.notes).length ? { notes: b.notes } : {}), ...(b.funnel ? { funnel: b.funnel } : {}), ...(b.ledger ? { ledger: b.ledger } : {}) })}::jsonb)`);
   }
   const { handedOnTitles, pendingValidation, scheduleWaiting } = await import("./topic-flows");
@@ -689,7 +737,7 @@ export async function discoveryFinish(raw: unknown, now = new Date()) {
   // Phase 5: with nothing to validate, valid topics still waiting for a date start schedule_topic_flow after this run.
   const validWaiting = pending > 0 ? 0 : await scheduleWaiting(db, now);
   // D-322: the names of the topics this run hands on, on its sync record, for "Handed on" in Discovery's run details.
-  if ((pending > 0 || validWaiting > 0) && (asked || b.status === "failed")) {
+  if ((pending > 0 || validWaiting > 0) && (asked || status === "failed")) {
     const titles = await handedOnTitles(pending > 0 ? "validation" : "scheduling", db, now).catch(() => []);
     if (titles.length) {
       await db
@@ -698,7 +746,7 @@ export async function discoveryFinish(raw: unknown, now = new Date()) {
         .catch(() => {});
     }
   }
-  return { ok: true, usedThisMonth: await monthRequests(db, now), pendingValidation: pending, validWaiting };
+  return { ok: true, usedThisMonth: await monthRequests(db, now), pendingValidation: pending, validWaiting, ...(status !== b.status ? { accountingError: error } : {}) };
 }
 
 const dfsBody = z.object({ runId: z.string().min(1).max(100) });
