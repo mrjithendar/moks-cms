@@ -396,7 +396,7 @@ def research_argv(prompt: str, mcp_config: str, max_turns: int, model: str) -> l
 def run_research(prompt: str, timeout_s: int, scratch_root: str = SCRATCH_ROOT, runner=subprocess.run) -> dict[str, object]:
     """Run the Claude Code CLI on one research question (D-232). Its only tools are the research MCP server (this run's
     token) and reading its scratch folder; models through LiteLLM (ANTHROPIC_BASE_URL + the lab key from the Job's
-    Secret). Returns the callback payload: exit_code, result_text (the CLI's answer), cli (turns, cost), stderr."""
+    Secret). Returns the callback payload: exit_code, result_text (the CLI's answer), cli (turns, cost, token usage), stderr."""
     mcp_url = os.environ.get("LAB_RESEARCH_MCP_URL", "").strip()
     token = os.environ.get("LAB_CALLBACK_TOKEN", "").strip()
     max_turns = int(os.environ.get("LAB_RESEARCH_MAX_TURNS") or 0)
@@ -428,7 +428,7 @@ def run_research(prompt: str, timeout_s: int, scratch_root: str = SCRATCH_ROOT, 
     return {
         "exit_code": proc.returncode,
         "result_text": redact_terminal_output(str(cli.get("result") or ""))[:60_000],
-        "cli": {k: cli.get(k) for k in ("subtype", "is_error", "num_turns", "total_cost_usd", "duration_ms")},
+        "cli": {k: cli.get(k) for k in ("subtype", "is_error", "num_turns", "total_cost_usd", "duration_ms", "usage")},
         "stderr": err,
     }
 

@@ -364,7 +364,7 @@ class Settings:
         return DEFAULT_DOCS_ALLOWLIST + tuple(h for h in self.docs_extra_hosts if h not in DEFAULT_DOCS_ALLOWLIST)
 
     def lab_research_missing(self) -> list[str]:
-        """The research mode's settings still unset (D-232): it runs only when this is empty."""
+        """The research mode's settings still unset or wrong (D-232): it runs only when this is empty."""
         need = {
             "SEO_LAB_RESEARCH_JOB_TEMPLATE": self.lab_research_job_template,
             "SEO_LAB_RESEARCH_LLM_BASE_URL": self.lab_research_llm_base_url,
@@ -372,7 +372,12 @@ class Settings:
             "SEO_LAB_RESEARCH_MAX_TURNS": self.lab_research_max_turns,
             "SEO_LAB_RESEARCH_TIMEOUT_SECONDS": self.lab_research_timeout_s,
         }
-        return [k for k, v in need.items() if not v]
+        missing = [k for k, v in need.items() if not v]
+        # Phase 07, G-AI-2: the research CLI's model calls go through the same LiteLLM as every other call. A base URL
+        # on another host would send them past LiteLLM's keys, budgets and spend logs, so the mode stays off.
+        if self.lab_research_llm_base_url and self.litellm_base_url and _origin(self.lab_research_llm_base_url) != _origin(self.litellm_base_url):
+            missing.append("SEO_LAB_RESEARCH_LLM_BASE_URL (on the LITELLM_BASE_URL host)")
+        return missing
 
     @property
     def rag_enabled(self) -> bool:
@@ -382,6 +387,14 @@ class Settings:
     def admin_mcp_resource(self) -> str:
         """RFC 8707 resource indicator / token audience of the admin MCP server."""
         return f"{self.site_url.rstrip('/')}/mcp/admin"
+
+
+def _origin(url: str) -> tuple[str, str]:
+    """A URL's scheme and host:port, lower-case: where its requests go, whatever the path (/v1 or none)."""
+    from urllib.parse import urlsplit
+
+    u = urlsplit(url.strip().lower())
+    return (u.scheme, u.netloc)
 
 
 def _names(raw: str) -> tuple[str, ...]:

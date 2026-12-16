@@ -43,9 +43,9 @@ Statuses: Fixed · Partly fixed · Verified open · Open · Owner decision.
 
 | Finding | Status | Evidence | Owner phase |
 | --- | --- | --- | --- |
-| G-AI-2 Two paths can bypass LiteLLM | Open | — | 07 |
-| G-AI-3 Lab research cost not in run cost or token cap | Open | — | 07 |
-| G-AI-4 Prompt review, vision and auditor calls bypass the token cap | Open | — | 07 |
+| G-AI-2 Two paths can bypass LiteLLM | Partly fixed | #PRNUM (D-352): Lab research refuses a model URL off the LiteLLM host; production already used LiteLLM. Embeddings mode `api` (off; production uses in-cluster Ollama) unchanged | 07 |
+| G-AI-3 Lab research cost not in run cost or token cap | Fixed | #PRNUM (D-352) | 07 |
+| G-AI-4 Prompt review, vision and auditor calls bypass the token cap | Fixed | #PRNUM (D-352): image review, alt text and visual audit calls stop at the cap; prompt review already counted (`run.add`) | 07 |
 | G-AI-5 Performance audit deep-analyses every flagged article | Open | — | 14 |
 | G-AI-6 A retried discovery run can buy news labels again | Open | — | 04 |
 | G-AI-7 Per-run token cap doubled in production | Open | — | 15 |

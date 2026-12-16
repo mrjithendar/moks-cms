@@ -197,6 +197,7 @@ class VisualAuditorFlow(SeoFlow[QualityState]):
             return
         async with self.step("audit") as rec:
             deps = agent_deps(self)
+            cap = int(getattr(self.deps.settings, "crew_max_tokens_per_run", 0) or 0)
             failures: list[str] = []
             for img in self._images:
                 key = str(img["key"])
@@ -204,6 +205,9 @@ class VisualAuditorFlow(SeoFlow[QualityState]):
                     continue
                 if self._error and self._error.startswith("budget"):
                     self._unreadable[key] = self._error
+                    continue
+                if cap and st.tokens >= cap:  # G-AI-4 (D-352): one vision call per image, all under the run's token cap
+                    self._unreadable[key] = "not judged: this run reached its token cap (CREW_MAX_TOKENS_PER_RUN)"
                     continue
                 media, data = self._files[key]
                 infographic = bool(img.get("infographic")) or purpose_of(img) in ("infographic", "diagram")
