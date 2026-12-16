@@ -39,7 +39,7 @@ Last updated: 2026-12-16 03:50 UTC.
 | 09 | Content-aware visual generation | In progress | #586 |
 | 10 | Engineering Lab verification | Deployed | #595, #602, #607, #629, #638 |
 | 11 | Content quality and factual accuracy | In progress | #598 |
-| 12 | Enterprise publishing governance | In progress | #605, #630, checks after publication (PR below) |
+| 12 | Enterprise publishing governance | In progress | #605, #630, #648 |
 | 13 | Self-maintaining technical content | Not started | None |
 | 14 | SEO intelligence and continuous improvement | Not started | None |
 | 15 | Enterprise production readiness | In progress | #615, #621 |
@@ -559,7 +559,7 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 - **Outstanding requirements:** one governed rollback action for calendar posts (today: restore a revision in the
   editor, approve, publish); governance statuses are shown by the API only; separate timezone, provider-failure,
   duplicate-callback and interruption tests beyond the existing concurrency and refusal tests.
-- **Related PR numbers:** #605 (merged), #630 (merged), checks after publication (open, draft)
+- **Related PR numbers:** #605 (merged), #630 (merged), #648 (checks after publication, open, draft)
 - **Commit SHA:** #605 b2e09699; #630 f2886342 (squash of head 171f66b7)
 - **Tests executed:** #605: full local run 274 files, 3242 passed, 1 skipped; typecheck clean; lint 0 errors;
   `npm run build` passes. #630: full local run 3373 passed, 1 skipped, typecheck, lint, build. Checks after
