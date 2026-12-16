@@ -228,9 +228,10 @@ function group(rows: OutcomeRow[], keysOf: (r: OutcomeRow) => string[]): Group[]
     .sort((a, b) => b.articles - a.articles || a.key.localeCompare(b.key));
 }
 
-export async function feedbackSummary(db?: Db): Promise<FeedbackSummary> {
-  db ??= await getDb();
-  const rows = rowsOf<Record<string, unknown>>(
+/** The measured published articles (newest first, at most 500), or just one Calendar item's when `calendarId` is given. */
+async function readOutcomeRows(db: Db, calendarId?: string): Promise<OutcomeRow[]> {
+  const only = calendarId ? sql`and o.calendar_id = ${calendarId}` : sql``;
+  return rowsOf<Record<string, unknown>>(
     await db.execute(sql`
       select o.*, c.title, p.collection, case when p.id is not null then '/' || p.collection || '/' || p.slug end as path,
         fr.generation_usd, fr.refresh_usd, fr.cost_runs
@@ -241,7 +242,7 @@ export async function feedbackSummary(db?: Db): Promise<FeedbackSummary> {
         from seo_flow_runs r where r.calendar_ids @> array[o.calendar_id::text] or r.article_ids @> array[o.post_id::text]) fr on true
       -- D-283: a deleted or trashed item, or a deleted post, is no longer counted (its row stays, so a restore brings it back).
       -- D-295: nor an unpublished one, until it is published again.
-      where c.status <> 'dropped' and p.id is not null and p.status = 'published'
+      where c.status <> 'dropped' and p.id is not null and p.status = 'published' ${only}
       order by o.published_at desc limit 500`),
   ).map(
     (r): OutcomeRow => ({
@@ -264,6 +265,11 @@ export async function feedbackSummary(db?: Db): Promise<FeedbackSummary> {
       cost: { generationUsd: Number(r.generation_usd ?? 0), refreshUsd: Number(r.refresh_usd ?? 0), runs: Number(r.cost_runs ?? 0) },
     }),
   );
+}
+
+export async function feedbackSummary(db?: Db): Promise<FeedbackSummary> {
+  db ??= await getDb();
+  const rows = await readOutcomeRows(db);
   const pairs = rows.filter((r) => r.predicted !== null && r.d28);
   const models = rowsOf<{ version: number; active: boolean; n_samples: number; metrics: Record<string, number | null>; note: string | null; created_at: string }>(
     await db.execute(sql`select version, active, n_samples, metrics, note, created_at from seo_topic_models order by version desc limit 20`),
@@ -513,6 +519,23 @@ export async function resultsView(q: ResultsQuery, now = new Date(), db?: Db): P
     syncedThrough: s.syncedThrough,
     models: s.models,
   };
+}
+
+/** One Calendar item's measured results and its suggested next step (the Calendar item's report, D-370). */
+export type ItemOutcome = { row: OutcomeRow; action: OutcomeAction | null; syncedThrough: FeedbackSummary["syncedThrough"] };
+
+/**
+ * The Results page's report for one published Calendar item, worked out exactly as `resultsView` does for its row
+ * (same windows, same overlap rule, same suggestion), so the item and the Results page never disagree. Null when the
+ * item has no measured outcome yet (not published, deleted or unpublished, or captured before its first window).
+ */
+export async function outcomeForItem(calendarId: string, db?: Db): Promise<ItemOutcome | null> {
+  db ??= await getDb();
+  const [row] = await readOutcomeRows(db, calendarId);
+  if (!row) return null;
+  const through = await syncedThrough(db);
+  const overlaps = row.postId ? await articleOverlaps([row.postId], through.gsc, db) : new Map<string, Overlap>();
+  return { row, action: suggestOutcomeAction(row, row.postId ? overlaps.get(row.postId) : null), syncedThrough: through };
 }
 
 // --- Callbacks for editorial_feedback_flow (src/lib/seo-agent/internal-server.ts) -----------------------------------
