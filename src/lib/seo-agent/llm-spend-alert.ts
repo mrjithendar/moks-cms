@@ -4,6 +4,7 @@ import { rowsOf } from "@/db/rows";
 import { siteUrl } from "@/config/site";
 import { log } from "../log";
 import { settingsHref } from "../settings-areas";
+import { claimRound } from "../tick-claim";
 import type { AgentLlmStatus } from "./client";
 
 /**
@@ -98,26 +99,15 @@ type Deps = {
   env?: Record<string, string | undefined>;
 };
 
-/** Claim this round: the row is created on the first check, and later only a replica past the interval gets it. */
-async function claimRound(db: Db, everyMinutes: number): Promise<LlmSpendState | null> {
-  const rows = rowsOf<{ value: LlmSpendState }>(
-    await db.execute(sql`
-      insert into setting (key, value, updated_at) values (${LLM_SPEND_ALERT_KEY}, '{}'::jsonb, now())
-      on conflict (key) do update set updated_at = now()
-      where setting.updated_at < now() - make_interval(mins => ${everyMinutes})
-      returning value`),
-  );
-  return rows[0] ? (rows[0].value ?? {}) : null;
-}
-
 /**
  * One round of the spend check (from the worker's editorial tick). Returns null when another replica checked within
  * the interval; otherwise what it read and sent.
  */
 export async function llmSpendAlertTick(now = new Date(), deps: Deps = {}): Promise<{ budgets: LlmBudgetReading[]; sent: string[] } | null> {
   const db = deps.db ?? (await getDb());
-  const state = await claimRound(db, LLM_SPEND_CHECK_MINUTES);
-  if (!state) return null;
+  const claimed = await claimRound(db, LLM_SPEND_ALERT_KEY, LLM_SPEND_CHECK_MINUTES * 60);
+  if (claimed === null) return null;
+  const state = claimed as LlmSpendState;
   let status: AgentLlmStatus;
   try {
     status = await (deps.load ?? (async () => (await import("./client")).getLlmStatus()))();

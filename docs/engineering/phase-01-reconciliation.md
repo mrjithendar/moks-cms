@@ -30,9 +30,9 @@ Statuses: Fixed · Partly fixed · Verified open · Open · Owner decision.
 | G-RUN-1 Almost no automatic retry, no notice | Verified open | `catalogue.py`: only `find_content_topics_flow` and `schedule_topic_flow` are retryable; `FLOW_RETRY_ATTEMPTS` defaults to 0 | 02 |
 | G-RUN-2 Isolated runs stuck in `queued` never swept | Fixed | #578: `recover` fails a pod run still queued after `FLOW_QUEUE_MAX_WAIT_SECONDS` (default 3 h) and frees its target; a run a pod claimed meanwhile is never touched | 02 |
 | G-RUN-3 Stuck items notified, never recovered | Open | — | 02 |
-| G-RUN-4 State changes not transactional | Fixed | Phase 02 PR (row 6): `moveTo` and the lifecycle `writeChanges` write the move and its history row in one statement; `scheduleAutomatically` writes the planned time only while the item is open and puts the post back to a draft when the item closed meanwhile. The publication path itself is transactional since #574 | 02 |
+| G-RUN-4 State changes not transactional | Fixed | #588: `moveTo` and the lifecycle `writeChanges` write the move and its history row in one statement; `scheduleAutomatically` writes the planned time only while the item is open and puts the post back to a draft when the item closed meanwhile. The publication path itself is transactional since #574 | 02 |
 | G-RUN-5 Long waits inside pods | Open | — | 02 (not in backlog rows) |
-| G-RUN-6 Web loops guarded per process only | Partly fixed | #574: publish claims carry the run id, approval, eligibility and publish run in one transaction over the locked row, concurrent publish callbacks publish once. `stuckAlertTick` and `startDueDrafts` still have no cross-pod claim | 02 |
+| G-RUN-6 Web loops guarded per process only | Fixed | #574: publish claims carry the run id, approval, eligibility and publish run in one transaction over the locked row, concurrent publish callbacks publish once. Row 7 PR: `stuckAlertTick` and `startDueDrafts` claim one round per replica (`claimRound`) | 02 |
 | G-RUN-7 Agent outage switches to legacy path with no alert | Open | — | 02 |
 | G-RUN-8 Job relay retries without idempotency key | Open | — | 02 |
 | G-RUN-9 No idempotency key on news dispatch, fan-out, custom children | Open | — | 02 |

@@ -637,6 +637,10 @@ async function actOnGit(db: Db, item: ReadyRow, settings: EditorialSettings, now
   return "scheduled";
 }
 
+const DUE_DRAFTS_ROUND_KEY = "editorial_due_drafts_round";
+/** Seconds between two rounds of preparation-time drafts across replicas (the worker loop runs every 30 s). */
+const DUE_DRAFTS_ROUND_SECONDS = 25;
+
 /** Draft-writing for items whose preparation time has come (only when a preparation lead is set). */
 async function startDueDrafts(db: Db, settings: EditorialSettings, now: Date): Promise<number> {
   // D-184: paused with "also stop writing and images": nothing starts; deferred items wait for Resume.
@@ -645,6 +649,9 @@ async function startDueDrafts(db: Db, settings: EditorialSettings, now: Date): P
   // Without the SEO agent nothing writes the draft: the outline post would be made again on every tick.
   const { orchestrator } = await import("../seo-agent/endpoint");
   if ((await orchestrator()) === "legacy") return 0;
+  // Phase 02 (G-RUN-6): one replica per round, so two worker pods never start writing the same item at once.
+  const { claimRound } = await import("../tick-claim");
+  if ((await claimRound(db, DUE_DRAFTS_ROUND_KEY, DUE_DRAFTS_ROUND_SECONDS)) === null) return 0;
   const rows = rowsOf<{ id: string; target_date: string | null; target_time: string | null; owner_id: string | null; deferred: boolean }>(
     await db.execute(sql`
       select c.id, c.target_date::text as target_date, c.target_time::text as target_time, c.owner_id, coalesce((c.brief ->> 'writingDeferred')::boolean, false) as deferred

@@ -22,14 +22,14 @@ Blocked.
 builds images, publishes and rolls out to the k3s cluster (jobs `publish` and `rollout`). Production checks: the
 read-only MCP tools (`list_flow_runs`, `get_flow_run`, `get_llm_usage`, `get_settings`).
 
-Last updated: 2026-12-15 21:00 UTC.
+Last updated: 2026-12-15 21:25 UTC.
 
 ## Summary
 
 | Phase | Name | Status | PRs |
 | --- | --- | --- | --- |
 | 01 | Editorial architecture audit | CI verified | #570 |
-| 02 | Editorial workflow reliability | In progress | #574, #577, #578, #581, #585 |
+| 02 | Editorial workflow reliability | In progress | #574, #577, #578, #581, #585, #588 |
 | 03 | Unified editorial calendar | In progress | #580 |
 | 04 | Intelligent topic discovery | In progress | #575, #579 |
 | 05 | Topic validation and ranking | In progress | None yet |
@@ -89,26 +89,27 @@ Last updated: 2026-12-15 21:00 UTC.
   - LiteLLM spend alert, read only (#585, D-345): every 15 minutes the worker reads the budgets and emails the
     editorial alert recipients at 80, 90, 95 and 100% of a maximum; `moks_llm_budget_*` gauges and three rules.
   - Backlog row 6 (G-RUN-4): a state move and its history row, and each lifecycle change and its event row, commit
-    together; an item closed while the automation schedules it gets its post put back to a draft (this PR).
+    together; an item closed while the automation schedules it gets its post put back to a draft (#588).
+  - Backlog row 7 (G-RUN-6): the stuck-item alert and the preparation-time drafts run on one replica per round
+    (`claimRound`), so two pods never send the same alert or start the same draft twice (this PR).
 - **Outstanding requirements:**
   - Backlog row 5 (G-RUN-1, G-OBS-3): verified still present on 2026-12-15: only discovery and scheduling are
     retryable and `FLOW_RETRY_ATTEMPTS` defaults to 0; no notice on a final failure.
-  - Row 7 (G-RUN-6): partly fixed by #574 (publication claims carry the run id; approval, eligibility and publish run
-    in one transaction); `stuckAlertTick` and `startDueDrafts` still have no claim across worker pods.
   - Row 8 (G-RUN-7, G-RUN-3): no alert when the agent is unreachable; stuck items are notified, never recovered.
   - Row 9 (G-RUN-8, G-RUN-9): no idempotency keys on the job relay, news dispatch, fan-out or custom-flow children.
   - Row 10 (G-RUN-11): the Dec 14 database pool exhaustion is not investigated yet.
-- **Related PR numbers:** #574, #577, #578, #581, #585
-- **Commit SHA:** 043be1b7 (#574), 320d92bc (#577), a0d3d47a (#578), 3c691039 (#581), 4ffec5ef (#585)
+- **Related PR numbers:** #574, #577, #578, #581, #585, #588
+- **Commit SHA:** 043be1b7 (#574), 320d92bc (#577), a0d3d47a (#578), 3c691039 (#581), 4ffec5ef (#585), 03a0ff2d (#588)
 - **Tests executed:** #574: vitest full suite (3120 passed; 2 failures in `tests/admin-nav.test.tsx` that failed on
   master too and passed after rebase), `tsc`, eslint, `docs:check`, `next build`; seo-agent ruff, mypy, pytest (1809
   passed, 25 skipped, 1 failed: the Lab tool-cache test, fixed in #577). #577: the Lab test file, 52 passed with and
   without a proxy set. #578: seo-agent ruff and mypy clean, pytest 1824 passed, 25 skipped; the 7 new or changed
   tests fail on the old code. #585: `tests/llm-spend-alert.test.ts` 13 passed, `tsc`, eslint, `docs:check`,
-  `build-alerts.py --check`.
+  `build-alerts.py --check`. #588: three new tests that fail on the old code; 367 passed in the 26 files that touch
+  moves and lifecycles.
   Postgres-backed tests run only in CI (no pgvector locally).
 - **CI status:** #574 passed (run 49580757308). #577 passed (run 49632900316). #578 passed (runs 49632975858 and
-  49632975987 on the PR). #581 passed. #585 passed (runs 49639936989, 49639936979 on the PR).
+  49632975987 on the PR). #581 passed. #585 passed (runs 49639936989, 49639936979 on the PR). #588 passed on the PR.
 - **Deployment status:** #574 deployed (run 49580757308: `publish` and `rollout` succeeded). #577 changed only a
   test: nothing to deploy. #578 deployed (run 49634604797: `publish` and `rollout` succeeded, rollout finished
   20:14 UTC). #585 deployed (run 49640966612: `publish` and `rollout` succeeded, rollout finished 20:42 UTC).
