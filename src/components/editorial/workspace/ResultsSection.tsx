@@ -100,7 +100,7 @@ function RoiCohorts({ roi, q }: { roi: RoiView; q: ResultsQuery }) {
   const label = (kind: keyof typeof COHORT_TITLES, k: string) => (kind === "bySource" ? sourceLabel(k) : kind === "byCategory" ? categoryLabel(k) : k);
   const row = (kind: keyof typeof COHORT_TITLES, c: CohortRoi) => (
     <tr key={`${kind}-${c.key}`}>
-      <td className={`${td} [overflow-wrap:anywhere]`}>{label(kind, c.key)}</td>
+      <td className={`${td} min-w-32 [overflow-wrap:anywhere]`}>{label(kind, c.key)}</td>
       <td className={`${td} tabular-nums`}>{n(c.articles)}</td>
       <td className={`${td} tabular-nums`}>{usd4(c.costUsd)}</td>
       <td className={`${td} tabular-nums`}>{n(c.clicks28)} <span className="block text-xs text-fg-subtle">per click: {costPerClickLabel(c.costPerClick28)}</span></td>
