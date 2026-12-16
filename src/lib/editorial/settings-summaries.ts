@@ -58,7 +58,7 @@ const SUMMARIES: Record<string, () => Promise<string>> = {
   },
   "draft-images": async () => {
     const s = await getImagesSettings();
-    return `Article images: ${s.articleImages ?? "none"} · infographics: ${s.infographics ?? "none"}`;
+    return `Article images: ${s.articleImages ?? "none"} · infographics: ${s.infographics ?? "none"} · site visual style ${s.styleProfile ? "set" : "none"}`;
   },
   "quality-review": async () => {
     const s = await getQualitySettings();

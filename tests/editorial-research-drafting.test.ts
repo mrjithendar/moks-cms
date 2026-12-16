@@ -966,6 +966,120 @@ describe("content-aware visuals: regenerate, stale jobs, a person's choice, revi
   });
 });
 
+describe("the writer's image requirements, reuse, the site visual style and a rejected-all review (KAN-174, D-390)", () => {
+  const REQS = [
+    { purpose: "cover", section: "", description: "A renewal timeline with the renewal point marked", alt_text: "A certificate timeline" },
+    { purpose: "diagram", section: "Verify", description: "The Ready condition and notAfter before and after a renewal", alt_text: "Certificate status before and after renewal" },
+    { purpose: "diagram", section: "Rollback", description: "How to roll back a renewal", alt_text: "Rollback steps" },
+  ];
+  const jobPrompt = async (jobId: string) => rowsOf<{ prompt: string }>(await db.execute(sql`select prompt from media_generation_job where id = ${jobId}`))[0]!.prompt;
+
+  /** Like drafted(), with the writer's image requirements in the document. */
+  async function draftedWith(reqs: Record<string, unknown>[]) {
+    const { id, postId, draftId } = await itemWithDraft();
+    await db.execute(sql`update post set tags = '{}' where id = ${postId}`);
+    const { researchId } = await briefs.saveResearch(brief(id));
+    await callbacks.saveDraft(draftId, { kind: "new_article", document: topicDoc(researchId, { image_requirements: reqs }), changes: [], threadId: draftId, researchId });
+    return { id, postId, draftId, researchId };
+  }
+
+  it("plans from the requirements first, records the one it cannot make with why, and never asks for it again", async () => {
+    await images.saveImagesSettings({ articleImages: null, infographics: 1 }, "admin");
+    const { id, draftId } = await draftedWith(REQS);
+    const planned = await draftImages.planDraftImages(id, { draftId, runId: "run-images-req" });
+    expect(planned.images.map((i) => [i.position, i.assetType, i.status, i.section?.heading ?? null, Boolean(i.jobId)])).toEqual([
+      [0, "featured_image", "requested", null, true],
+      // The writer asked for the diagram in "Verify"; without requirements it went to "Why rotate", the data-richest section.
+      [1, "technical_diagram", "requested", "Verify", true],
+      [2, "technical_diagram", "failed", null, false],
+    ]);
+    const [cover, diagram, unmet] = planned.images;
+    expect(cover!.generation.plan).toMatchObject({ source: "requirement", requirement: { index: 0, purpose: "cover" }, reason: "The writer asked for a cover: A renewal timeline with the renewal point marked." });
+    expect(await jobPrompt(cover!.jobId!)).toContain("A renewal timeline with the renewal point marked");
+    expect(diagram!.generation.plan).toMatchObject({ source: "requirement", requirement: { index: 1, section: "Verify" } });
+    expect(unmet!.note).toBe('Not planned: Its section "Rollback" is no longer in the article.');
+    expect(unmet!.generation.plan).toMatchObject({ source: "requirement", requirement: { index: 2 }, unmet: 'Its section "Rollback" is no longer in the article.' });
+    // Retry images asks again only for images that were planned and failed, never for a requirement that cannot be made.
+    expect((await draftImages.retryDraftImages(id, { draftId, actor: ADMIN })).requested).toBe(0);
+    expect(rowsOf<{ status: string; job_id: string | null }>(await db.execute(sql`select status, job_id from seo_draft_images where id = ${unmet!.id}`))[0]).toEqual({ status: "failed", job_id: null });
+    // The diagram's request leads with the writer's description.
+    const [job] = rowsOf<{ brief: Record<string, unknown> | null; prompt: string }>(await db.execute(sql`select brief, prompt from media_generation_job where id = ${diagram!.jobId}`));
+    expect(JSON.stringify(job)).toContain("Verify: The Ready condition and notAfter before and after a renewal");
+    // Observability: planned from requirements against the heading fallback.
+    const { renderMetrics } = await import("@/lib/metrics");
+    const metrics = await renderMetrics();
+    expect(metrics).toMatch(/moks_editorial_image_plan_total\{[^}]*source="requirement"[^}]*outcome="unmet"[^}]*\} \d/);
+    expect(metrics).toMatch(/moks_editorial_image_plan_total\{[^}]*source="requirement"[^}]*outcome="planned"[^}]*\} \d/);
+  });
+
+  it("adds the site visual style to the cover's prompt, and an older form that sends no style keeps it", async () => {
+    await images.saveImagesSettings({ articleImages: null, infographics: null, styleProfile: "Flat line art, muted blues and greys" }, "admin");
+    await images.saveImagesSettings({ articleImages: null, infographics: null }, "admin");
+    expect((await images.getImagesSettings()).styleProfile).toBe("Flat line art, muted blues and greys");
+    const { id, draftId } = await drafted();
+    const [cover] = (await draftImages.planDraftImages(id, { draftId, runId: "run-images-style" })).images;
+    expect(await jobPrompt(cover!.jobId!)).toContain("Site visual style: Flat line art, muted blues and greys.");
+    await images.saveImagesSettings({ articleImages: null, infographics: null, styleProfile: "" }, "admin");
+    expect((await images.getImagesSettings()).styleProfile).toBeNull();
+  });
+
+  it("reuses the image an earlier draft of the same article put in the same section: no new job, put in place", async () => {
+    await images.saveImagesSettings({ articleImages: 1, infographics: null }, "admin");
+    const { id, postId, draftId, researchId } = await drafted();
+    const [own] = await db.insert(schema.media).values({ filename: "own.png", contentType: "image/png", storageKey: `test/${crypto.randomUUID()}.png`, storageBackend: "r2", sizeBytes: 1000, width: 1600, height: 900, alt: "The author's own cover" }).returning();
+    await db.execute(sql`update post set featured_image = ${JSON.stringify({ src: `/media/${own!.id}/own.png`, alt: "The author's own cover", width: 1600, height: 900 })}::jsonb where id = ${postId}`);
+    await draftImages.planDraftImages(id, { draftId, runId: "run-images-first" });
+    await draftImages.settleDraftImages(id, { draftId });
+    await waited(draftId);
+    const first = (await draftImages.settleDraftImages(id, { draftId })).images.find((i) => i.assetType === "supporting_illustration")!;
+    const made = await finish(first.jobId!, "Controller replacing a Secret's certificate while pods keep running");
+    expect((await draftImages.settleDraftImages(id, { draftId })).images.find((i) => i.id === first.id)!.status).toBe("inserted");
+    const jobsBefore = rowsOf<{ n: number }>(await db.execute(sql`select count(*)::int as n from media_generation_job`))[0]!.n;
+
+    // A second draft of the same article (the first was rejected); its body no longer has the image.
+    await db.execute(sql`update seo_drafts set status = 'rejected' where id = ${draftId}`);
+    const [p] = rowsOf<{ version: number }>(await db.execute(sql`select version from post where id = ${postId}`));
+    const [d2] = rowsOf<{ id: string }>(
+      await db.execute(sql`
+        insert into seo_drafts (article_id, collection, kind, trigger, status, base_version, calendar_id, base_snapshot)
+        values (${postId}, 'blog', 'new_article', 'calendar', 'generating', ${p!.version}, ${id}, ${JSON.stringify({ body: BODY })}::jsonb) returning id`),
+    );
+    await db.execute(sql`update seo_drafts set thread_id = id where id = ${d2!.id}`);
+    await callbacks.saveDraft(d2!.id, { kind: "new_article", document: topicDoc(researchId), changes: [], threadId: d2!.id, researchId });
+    await db.execute(sql`update post set body = ${BODY} where id = ${postId}`); // the rewrite dropped the image
+
+    const planned = await draftImages.planDraftImages(id, { draftId: d2!.id, runId: "run-images-second" });
+    const again = planned.images.find((i) => i.assetType === "supporting_illustration")!;
+    expect(again).toMatchObject({ status: "generated", mediaId: made.id, jobId: null, note: expect.stringMatching(/^Reused from an earlier draft/) });
+    expect(again.generation).toMatchObject({ reusedFrom: { imageId: first.id, draftId }, mediaId: made.id });
+    expect(rowsOf<{ n: number }>(await db.execute(sql`select count(*)::int as n from media_generation_job`))[0]!.n).toBe(jobsBefore); // nothing regenerated
+    const settled = await draftImages.settleDraftImages(id, { draftId: d2!.id });
+    expect(settled.images.find((i) => i.id === again.id)!.status).toBe("inserted");
+    expect(String((await postRow(postId)).body)).toContain(`/media/${made.id}/`);
+  });
+
+  it("a job whose reviewer accepted none of the images: no image in the draft, the reviewer's note and a flag (G-QC-3)", async () => {
+    await images.saveImagesSettings({ articleImages: 1, infographics: null }, "admin");
+    const { id, postId, draftId } = await drafted();
+    const [own] = await db.insert(schema.media).values({ filename: "own.png", contentType: "image/png", storageKey: `test/${crypto.randomUUID()}.png`, storageBackend: "r2", sizeBytes: 1000, width: 1600, height: 900, alt: "The author's own cover" }).returning();
+    await db.execute(sql`update post set featured_image = ${JSON.stringify({ src: `/media/${own!.id}/own.png`, alt: "The author's own cover", width: 1600, height: 900 })}::jsonb where id = ${postId}`);
+    await draftImages.planDraftImages(id, { draftId, runId: "run-images-rej" });
+    await draftImages.settleDraftImages(id, { draftId });
+    await waited(draftId);
+    const illustration = (await draftImages.settleDraftImages(id, { draftId })).images.find((i) => i.assetType === "supporting_illustration")!;
+    const note = "The image reviewer accepted none of the 2 images after 2 attempts, so none was kept. Reviewer's advice: Show the Secret. Change the request and generate again.";
+    await db.execute(sql`update media_generation_job set status = 'failed', error_code = 'review_rejected', error_message = ${note}, completed_at = now() where id = ${illustration.jobId}`);
+    const bodyBefore = String((await postRow(postId)).body);
+    const settled = await draftImages.settleDraftImages(id, { draftId });
+    expect(settled.images.find((i) => i.id === illustration.id)).toMatchObject({ status: "failed", note, mediaId: null });
+    expect(String((await postRow(postId)).body)).toBe(bodyBefore);
+    const [d] = rowsOf<{ flags: { code: string; message: string }[] }>(await db.execute(sql`select flags from seo_drafts where id = ${draftId}`));
+    expect(d!.flags.find((f) => f.code === "visual_review_rejected")?.message).toBe(`Image for "How cert-manager renews": ${note}`);
+    const { errorCategory } = await import("@/lib/media-gen/job-types");
+    expect(errorCategory("review_rejected")).toBe("review_rejected");
+  });
+});
+
 describe("0076 rollback", () => {
   it("drops the research briefs, the draft images and seo_drafts.research_id; drafts and posts stay", async () => {
     const { draftId, postId } = await drafted();

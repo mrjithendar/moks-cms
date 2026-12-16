@@ -400,8 +400,8 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   untouched, no image run); eval of the checks on the 136 published articles (1 flagged, $0). The focus keyword and
   source-reference pre-save checks already existed in `draft_topic_flow` before this phase and are not counted here.
 - **Outstanding requirements:** Human-reviewed scoring of AI-written drafts (needs live runs that spend LiteLLM
-  budget; checklist in `docs/engineering/content-writing.md`); the image planner does not yet use the writer's image
-  requirements.
+  budget; checklist in `docs/engineering/content-writing.md`). The image planner uses the writer's image requirements
+  since KAN-174 (D-390).
 - **Related PR numbers:** #584
 - **Commit SHA:** 9eeb7f589aee6945873a9d15787755c0ae66f462 (#584, squash-merged 2026-12-15 20:39 UTC)
 - **Tests executed:** seo-agent ruff, mypy (184 files), pytest 1864 passed / 25 skipped, skill registry validate
@@ -443,7 +443,7 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   style word such as "stylized" exempt them; #641 lets only server-built prompts skip the guard (server flag
   `JobDeps.sitePrompt`, never matched from the text) and refuses other wordings (screengrab, print screen,
   written-out commands, a chart of a measure) and the same requests in ten more languages.
-- **Outstanding requirements:** The image planner does not yet use the writer's image requirements from Phase 08;
+- **Outstanding requirements:** (The image planner uses the writer's image requirements since KAN-174, D-390.)
   Mermaid only for draw.io diagrams and architecture specs (no Mermaid for other infographic layouts); the
   duplicate check reads the newest 5000 draft images and skips SVG; the fake-evidence guard uses fixed word lists in
   English and ten more languages, so other phrasings or languages can still get through;

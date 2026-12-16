@@ -63,8 +63,14 @@ class Stopped(Exception):
     """The job was cancelled, or another run took it over: stop without writing anything."""
 
 
+class ReviewRejected(Exception):
+    """The reviewer accepted none of the images (KAN-174 / D-390, G-QC-3): nothing is kept, and the job fails with why."""
+
+
 def problem(e: BaseException) -> tuple[str, str]:
     """(code, message) for the job's error, from what stopped the flow."""
+    if isinstance(e, ReviewRejected):
+        return "review_rejected", str(e)[:900]
     if isinstance(e, BudgetExceeded):
         return "budget", f"LiteLLM refused the call: a budget is used up ({e.detail})"[:900]
     if isinstance(e, WebAppError):
@@ -237,13 +243,17 @@ class _MediaFlow(SeoFlow[MediaState]):
 
         note: str | None = None
         if not accepted:
-            safe = [(i, c) for i, c in candidates.items() if (c.get("review") or {}).get("safe", True) is not False]
+            # G-QC-3 (KAN-174, D-390): an image the reviewer turned down is never kept, not even the closest one; the job
+            # fails with why, so a person (or the draft's image plan) sees no image and the reviewer's advice.
+            safe = [c for c in candidates.values() if (c.get("review") or {}).get("safe", True) is not False]
+            fb = feedback or {}
+            advice = str(fb.get("advice") or "; ".join(str(x) for x in list(fb.get("issues") or [])[:3])).strip().rstrip(".")
             if not safe:
-                raise RuntimeError("The reviewer turned every image down as unsafe (a real person, a logo or worse). Change the request and try again.")
-            best = max(safe, key=lambda ic: float((ic[1].get("review") or {}).get("score") or 0))
-            accepted = [best[0]]
-            note = "The reviewer did not accept any image; the closest one is kept with its notes."
-            log.warning(note, extra={"event": "media_best_effort"})
+                reason = "The reviewer turned every image down as unsafe (a real person, a logo or worse), so none was kept. Change the request and try again."
+            else:
+                reason = f"The image reviewer accepted none of the {count(len(candidates), 'image')} after {count(attempt, 'attempt')}, so none was kept." + (f" Reviewer's advice: {advice[:300]}." if advice else "") + " Change the request and generate again."
+            log.warning(reason, extra={"event": "media_review_rejected", "candidates": len(candidates), "unsafe": len(candidates) - len(safe)})
+            raise ReviewRejected(reason)
 
         async with self.step("metadata") as rec:
             metadata: dict[str, dict[str, Any]] = {}

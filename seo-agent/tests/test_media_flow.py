@@ -410,17 +410,21 @@ async def test_brief_prompt_generate_review_metadata_store(llm: Any) -> None:
     assert "glowing blocks" not in llm.calls[-1].user
 
 
-async def test_nothing_accepted_retries_with_the_reviewers_advice_then_keeps_the_closest(llm: Any) -> None:
+async def test_nothing_accepted_retries_with_the_reviewers_advice_then_keeps_nothing(llm: Any) -> None:
+    # G-QC-3 (KAN-174, D-390): before, the closest image the reviewer turned down was kept with a note. Now no image is
+    # kept: the job fails with code review_rejected and the reviewer's advice, and nothing is described or stored.
     web = MediaWeb(job_row=job(count=1, maxAttempts=2))
-    queue(llm, attempts=2, reviews=[BAD, {**BAD, "score": 0.5}], metadata=1)
+    queue(llm, attempts=2, reviews=[BAD, {**BAD, "score": 0.5}])
     r = await run(web, llm)
-    assert r["status"] == "succeeded", r
+    assert r["status"] == "failed", r
     assert [g["attempt"] for g in web.of("generate")] == [1, 2]
     assert "Show exactly three nodes." in llm.calls[3].user  # the second brief sees the review
-    [done] = web.of("complete")
-    assert [o["keep"] for o in done["outputs"]] == [False, True]  # the better score
-    assert "did not accept" in done["note"]
-    assert "did not accept" in r["outputs"]["result"]["note"]
+    assert web.of("complete") == []
+    assert not any(c.purpose == "crew.visual.metadata" for c in llm.calls)
+    [failure] = web.of("fail")
+    assert failure["code"] == "review_rejected"
+    assert "accepted none of the 2 images after 2 attempts" in failure["message"]
+    assert "Show exactly three nodes" in failure["message"]
 
 
 async def test_unsafe_images_are_never_kept(llm: Any) -> None:
@@ -430,7 +434,7 @@ async def test_unsafe_images_are_never_kept(llm: Any) -> None:
     assert r["status"] == "failed"
     assert web.of("complete") == []
     [failure] = web.of("fail")
-    assert "unsafe" in failure["message"]
+    assert "unsafe" in failure["message"] and failure["code"] == "review_rejected"
 
 
 async def test_no_review_keeps_everything(llm: Any) -> None:

@@ -353,7 +353,7 @@ const X_STATES = ["available", "rate_limited", "not_permitted", "needs_user_cont
 const TOPIC_SOURCES = new Set(["x_trend", "x_search", "news", "gsc_gap", "content_idea", "manual", "discovery", "calendar", "dataforseo", "git", "ml", "analytics", "x", "ai", "measured", "editorial"]);
 const oneOf = (v: string, allowed: readonly string[] | Set<string>) => ((Array.isArray(allowed) ? allowed.includes(v) : (allowed as Set<string>).has(v)) ? v : "other");
 
-type EditorialRegistry = { transitions: Counter; tick: Histogram; tickItems: Counter; held: Counter; images: Counter; xRequests: Counter; outcomes: Counter; validation: Counter; publications: Counter; outOfOrder: Counter; refused: Counter; intentOverlap?: Counter };
+type EditorialRegistry = { transitions: Counter; tick: Histogram; tickItems: Counter; held: Counter; images: Counter; xRequests: Counter; outcomes: Counter; validation: Counter; publications: Counter; outOfOrder: Counter; refused: Counter; intentOverlap?: Counter; imagePlan?: Counter };
 /** D-181: what one publication attempt of a calendar post ended as (lib/editorial/publication.ts). */
 export const PUBLICATION_OUTCOMES = ["published", "verified", "verification_failed", "waiting", "held", "ineligible", "duplicate", "failed", "retrying", "lost", "cancelled", "rolled_back"] as const;
 const LIFECYCLE_FIELDS = ["topic", "validation", "draft", "asset", "publication"];
@@ -384,6 +384,11 @@ function editorialRegistry(): EditorialRegistry {
   ged.__editorialMetrics.intentOverlap ??= new Counter(
     "moks_editorial_topic_intent_overlap_total",
     "Topics validation found asking the same as an existing item, by outcome (update_existing = routed to update a published article, merge = merged into an open topic or calendar entry, kept = a person's own topic, only flagged).",
+  );
+  // KAN-174 (D-390): added after the registry, like intentOverlap.
+  ged.__editorialMetrics.imagePlan ??= new Counter(
+    "moks_editorial_image_plan_total",
+    "Entries of draft image plans, by source (requirement: the writer's image requirements, heading: chosen from the headings, body: already in the article) and outcome (planned, reused, unmet).",
   );
   return ged.__editorialMetrics;
 }
@@ -428,6 +433,11 @@ export function recordEditorialImage(kind: string, status: "requested" | "insert
   if (n > 0) editorialRegistry().images.inc({ kind: oneOf(kind, ["article", "infographic"]), status }, n);
 }
 
+/** KAN-174 (D-390): images planned from the writer's requirements against the heading fallback, and the ones reused or not made. */
+export function recordEditorialImagePlan(source: string, outcome: "planned" | "reused" | "unmet", n = 1) {
+  if (n > 0) editorialRegistry().imagePlan!.inc({ source: oneOf(source, ["requirement", "heading", "body"]), outcome }, n);
+}
+
 /** outcome: ok, or the XApiError code (auth, quota, rate_limited, bad_query, api, network). */
 export function recordXRequest(endpoint: string, outcome: string) {
   editorialRegistry().xRequests.inc({ endpoint: oneOf(endpoint, X_ENDPOINT_IDS), outcome: oneOf(outcome, ["ok", "auth", "quota", "rate_limited", "bad_query", "api", "network"]) });
@@ -440,7 +450,7 @@ export function recordEditorialOutcomeWindow(window: string, n = 1) {
 function renderEditorial(): string[] {
   const r = editorialRegistry();
   // G-EV-3: validation was counted but never rendered.
-  return [r.transitions, r.tick, r.tickItems, r.held, r.images, r.xRequests, r.outcomes, r.validation, r.publications, r.outOfOrder, r.refused, r.intentOverlap!].map((m) => m.render());
+  return [r.transitions, r.tick, r.tickItems, r.held, r.images, r.xRequests, r.outcomes, r.validation, r.publications, r.outOfOrder, r.refused, r.intentOverlap!, r.imagePlan!].map((m) => m.render());
 }
 
 /**
