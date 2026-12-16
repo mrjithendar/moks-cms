@@ -77,6 +77,29 @@ export const istDateOf = (iso: string) => zonedParts(new Date(iso), zone()).date
 /** Time (HH:MM, 24-hour) in the editorial time zone for a UTC ISO timestamp. */
 export const istTimeOf = (iso: string) => zonedParts(new Date(iso), zone()).time;
 
+/** Date (YYYY-MM-DD) and time (HH:MM) now in the editorial time zone. */
+export const istNow = (now = new Date()) => {
+  const p = zonedParts(now, zone());
+  return { date: p.date, time: p.time };
+};
+
+/**
+ * KAN-170: an item is overdue once its planned slot has passed and its post is neither scheduled nor published. The
+ * slot is the planned date and, when one is set, its time: an item planned for 09:00 today is overdue at 18:25 today
+ * (production 2026-12-16: four of the day's slots had passed unflagged). An item with no time is overdue from the
+ * next day, as before. Both sides are wall-clock values in the editorial time zone, so plain string comparison holds.
+ */
+export function pastPlannedSlot(
+  targetDate: string | null,
+  targetTime: string | null,
+  draft: string,
+  now: { date: string; time: string },
+): boolean {
+  if (!targetDate || draft === "scheduled" || draft === "published") return false;
+  if (targetDate < now.date) return true;
+  return targetDate === now.date && !!targetTime && targetTime <= now.time;
+}
+
 /** Monday of the week that holds `day` (YYYY-MM-DD), as YYYY-MM-DD. */
 export const weekStartOf = (day: string) => addDays(day, -((new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7));
 
@@ -172,7 +195,7 @@ const parseFlags = (raw: unknown): AgentFlag[] => {
   return uniqueNotes(normalized);
 };
 
-const shape = (r: Row, today = istToday()) => {
+const shape = (r: Row, now = istNow()) => {
   const draft = draftStateOf(r);
   const targetDate = r.target_date ? String(r.target_date).slice(0, 10) : null;
   const targetTime = r.target_time ? String(r.target_time).slice(0, 5) : null;
@@ -191,8 +214,8 @@ const shape = (r: Row, today = istToday()) => {
       : draft === "published" && publishedAt
         ? (targetTime ?? istTimeOf(publishedAt))
         : targetTime;
-  /** Its date has passed and its post is neither scheduled nor published: it needs a new date, a draft or a decision. */
-  const overdue = !!targetDate && targetDate < today && draft !== "scheduled" && draft !== "published";
+  /** Its planned slot has passed and its post is neither scheduled nor published: it needs a new date, a draft or a decision. */
+  const overdue = pastPlannedSlot(targetDate, targetTime, draft, now);
   const rawFlags = Array.isArray(r.agent_flags) ? (r.agent_flags as { severity?: string }[]) : [];
   const flagDetails = parseFlags(r.agent_flags);
   return {
@@ -332,7 +355,7 @@ const PUBLISHED_LIMIT = 500;
  */
 export async function listCalendar(opts: { from?: string; to?: string; status?: string } = {}) {
   const db = await getDb();
-  const today = istToday();
+  const now = istNow();
   let rows: Row[];
   let truncated = false;
   if (opts.status && (STATUSES as readonly string[]).includes(opts.status)) {
@@ -363,7 +386,7 @@ export async function listCalendar(opts: { from?: string; to?: string; status?: 
     if (active.length > ACTIVE_LIMIT || pub.length > PUBLISHED_LIMIT) truncated = true;
     rows = [...active.slice(0, ACTIVE_LIMIT), ...pub.slice(0, PUBLISHED_LIMIT)];
   }
-  const items = rows.map((r) => shape(r, today));
+  const items = rows.map((r) => shape(r, now));
   const inRange = (d: string | null) => d !== null && (!opts.from || d >= opts.from) && (!opts.to || d <= opts.to);
   return {
     scheduled: items.filter((i) => inRange(i.calendarDate)),
@@ -381,7 +404,7 @@ export async function getItem(id: string): Promise<CalendarItem | undefined> {
       ${SELECT_ITEM_SQL}
       where c.id = ${id} and c.status <> 'dropped' limit 1`),
   );
-  return row ? shape(row, istToday()) : undefined;
+  return row ? shape(row, istNow()) : undefined;
 }
 
 export type CreateItemMeta = {
