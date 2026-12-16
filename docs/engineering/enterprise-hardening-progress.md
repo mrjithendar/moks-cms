@@ -20,7 +20,7 @@ Several agents share master, so migration and decision numbers are reserved per 
 | Req | Key                                                                 | Priority | Original phase                           | Depends on                                                                                | Status | Branch | PR  | Merge SHA | CI  | Deployed | Production verified |
 | --- | ------------------------------------------------------------------- | -------- | ---------------------------------------- | ----------------------------------------------------------------------------------------- | ------ | ------ | --- | --------- | --- | -------- | ------------------- |
 | 01  | [KAN-161](https://jithendardharmapuri.atlassian.net/browse/KAN-161) | P0       | 11 (KAN-153); 07 (KAN-149)               | None. Unblocks KAN-164, KAN-175 and KAN-176.                                              | Deployed | KAN-161-polarity-contradictions | [#670](https://github.com/mrjithendar/moks-cms/pull/670) | 695fcdc | Green | 2026-12-16 08:19 UTC | Pending: needs a new crew draft whose evidence contradicts a claim |
-| 02  | [KAN-164](https://jithendardharmapuri.atlassian.net/browse/KAN-164) | P0       | 11 (KAN-153); 08 (KAN-150)               | KAN-161 (shares judge())                                                                  | CI verified | KAN-164-quantity-claims | [#679](https://github.com/mrjithendar/moks-cms/pull/679) |           |     |          |                     |
+| 02  | [KAN-164](https://jithendardharmapuri.atlassian.net/browse/KAN-164) | P0       | 11 (KAN-153); 08 (KAN-150)               | KAN-161 (shares judge())                                                                  | Deployed | KAN-164-quantity-claims | [#679](https://github.com/mrjithendar/moks-cms/pull/679) | edd4e6d | Green | 2026-12-16 09:17 UTC | Yes: quality baseline over the site repository, 737 quantity claims (was 0) |
 | 03  | [KAN-169](https://jithendardharmapuri.atlassian.net/browse/KAN-169) | P0       | 04 (KAN-146)                             | None. Finder stays paused; verification uses the manual refresh only with owner approval. | Deployed | KAN-169-discovery-decision-accounting | [#674](https://github.com/mrjithendar/moks-cms/pull/674) | ed2d846 | Green | Yes (2026-12-16 08:35 UTC) | Blocked: finder paused by owner |
 | 04  | [KAN-172](https://jithendardharmapuri.atlassian.net/browse/KAN-172) | P0       | 07 (KAN-149)                             | KAN-161 (contradicted verdicts feed corroboration).                                       | To Do  |        |     |           |     |          |                     |
 | 05  | [KAN-175](https://jithendardharmapuri.atlassian.net/browse/KAN-175) | P0       | 07 (KAN-149); 11 (KAN-153)               | KAN-161 and KAN-164.                                                                      | To Do  |        |     |           |     |          |                     |
@@ -121,6 +121,11 @@ Each ticket adds its evidence here under its own heading: what changed, tests ru
   contradicted at medium confidence by another value of the same subject). Writer and research checks compare by value.
 - Local results (2026-12-16): vitest quality-claims 38 passed; pytest 1983 passed, 28 skipped; ruff, mypy, lint and
   typecheck clean. Browser tests not run locally (no browser in the sandbox).
+- Merged as edd4e6d (#679); release run 49759458001 (master cdf921f) rolled out 2026-12-16 09:17 UTC. Jira In Review.
+- Production verification (the ticket's procedure, `scripts/quality-baseline.ts` read-only over the site repository,
+  136 revisions, 2026-12-16): claims 877 before (d054a6b) and 1256 after (88fa371); quantity 737 after, 0 before;
+  number 436, version 271, date 93 and first_hand 107 unchanged. A sample of the new claims showed HTTP status codes
+  ("502s") read as seconds; fixed in a follow-up PR on branch KAN-164-status-codes.
 - Risk: a figures-only percent contradiction is now medium confidence (it was low); as before it blocks a crew draft, like any
   contradicted claim; an instruction sentence that only sets a value is not checked.
 

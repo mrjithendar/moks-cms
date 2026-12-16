@@ -81,6 +81,9 @@ for _code, _cur in (("USD", ["usd", "dollar", "dollars"]), ("EUR", ["eur", "euro
 for _one, _many in (("replica", "replicas"), ("node", "nodes"), ("pod", "pods"), ("instance", "instances"), ("shard", "shards"), ("partition", "partitions"), ("broker", "brokers"), ("retry", "retries"), ("attempt", "attempts"), ("connection", "connections")):
     _add([_one, _many], _Unit(f"count:{_one}", 1, "exact", dim="count"))
 
+# HTTP status codes: "502s" written straight after the number is a plural of codes, not 502 seconds (300 is left out:
+# "300s" is more often a timeout).
+_HTTP_STATUS = re.compile(r"10[0-3]|20[0-8]|226|30[1-8]|4(?:0\d|1[0-8]|2[1-9]|31|51)|5(?:0\d|1[01]|2[0-7])")
 _ATTACHED = {"h", "d", "m"}
 _SYMBOL = {"$": "USD", "€": "EUR", "£": "GBP", "₹": "INR"}
 _MONEY_SCALE = {"k": _K, "thousand": _K, "m": _K**2, "million": _K**2, "bn": _K**3, "billion": _K**3}
@@ -157,6 +160,8 @@ def quantities_of(text: str) -> list[Quantity]:
             continue
         if key == "s" and re.fullmatch(r"(1[89]|20)\d\d", num):
             continue
+        if key == "s" and not space and _HTTP_STATUS.fullmatch(num) and not src[: m.start()].endswith(("=", ":")):
+            continue  # "returned 502s" are status codes; "--timeout=300s" stays a duration
         value = _dec(num)
         push(
             Quantity(
