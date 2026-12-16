@@ -152,6 +152,7 @@
         ]
       },
       "expected": {
+        "verdict": "unsupported",
         "blocking": true
       },
       "ticket": "KAN-164"
