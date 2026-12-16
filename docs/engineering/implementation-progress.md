@@ -709,23 +709,46 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   the final report: [production-readiness-report.md](production-readiness-report.md) (#626). Settings saves under a
   lock (G-CFG-8); editorial audit severities and transactional calendar audits (G-EV-4, partly; #633). Alertmanager
   webhook receiver that emails each notification through `sendSeoAlert`, off until `ALERTMANAGER_WEBHOOK_TOKEN` is set
-  (D-374, G-OBS-1 web side).
-- **Outstanding requirements:** Prometheus rules applied in the cluster and Alertmanager (G-OBS-1: the web app's
-  receiver, `POST /api/alerts/alertmanager`, is in D-374; Alertmanager itself needs the cluster change applied by the owner);
+  (D-374, G-OBS-1 web side; #655). Alertmanager in the existing Prometheus chart, routing critical and warning alerts
+  to that webhook, with `AlertmanagerNotificationsFailing` and `AlertmanagerDown` (mrjithendar/k8s-deployments#132);
+  the site's token env and a NetworkPolicy rule admitting it (mrjithendar/jithendar.com#116).
+- **Outstanding requirements:** Alertmanager live (G-OBS-1: code merged in all three repositories; the owner creates
+  one token in two Secrets and applies the Prometheus chart with Terraform, k8s-deployments Prometheus README,
+  "Alertmanager"); the 29 generated editorial rules (`docs/seo/alerts-for-minikube-repo.yaml`) are still not in the
+  cluster's `alerts.yml`; a required-checks ruleset on master (approved, not applied: see Owner decisions);
   settings, pause and resume audits in the same transaction (G-EV-4, rest); configuration drift (rows 32 to 34, report only); Playwright and the
   recovery rehearsal (blocked, see the report); recheck of the four High findings once fixed.
-- **Related PR numbers:** #615, #621, #626, #633, #640
-- **Commit SHA:** 3232ebd3 (#615), 817b115b (#621), 97ec3d4e (#626), 350d4b32 (#633)
+- **Related PR numbers:** #615, #621, #626, #633, #640, #655; k8s-deployments #132, #133; jithendar.com #116, #117
+- **Commit SHA:** 3232ebd3 (#615), 817b115b (#621), 97ec3d4e (#626), 350d4b32 (#633), e9300ffa (#655);
+  k8s-deployments b0471d27 (#132); jithendar.com 0fc6df5b (#116)
 - **Tests executed:** CI on #621: web 3,317 passed, 1 skipped; seo-agent 1,985 passed, 4 skipped; ruff, mypy,
   pip-audit, lint, typecheck, images built. New tests: backup health 9, dispatcher alert 7, editorial metrics 2,
-  metric labels and MCP 41. promtool 3.5.0: 29 rules SUCCESS.
+  metric labels and MCP 41. promtool 3.5.0: 29 rules SUCCESS. Alertmanager: webhook tests 13 (#655, CI green);
+  k8s-deployments pytest 257 passed with helm 3.19.0, `amtool check-config` 0.35.1 SUCCESS on the rendered config,
+  `promtool check rules` 49 rules SUCCESS (#132, CI green); jithendar.com `scripts/tests` 150 passed (#116, CI green).
 - **CI status:** Passed on #615, #621, #626 and #633 (#621 and #633 were merged by another session shortly before their last check finished; those checks then passed).
 - **Deployment status:** #615 deployed with the #618 release (rollout 2026-12-16 about 02:50 UTC; #615's own
   release was cancelled while waiting behind another). #621 and #633: their own release runs were cancelled by newer
-  merges, as D-362 intends; #633 goes live with the release of #638 (pending at 03:41 UTC).
+  merges, as D-362 intends; #633 went live with the release of #644 (rollout 2026-12-16 04:11 UTC). #655 ships with
+  its own or the next website release. jithendar.com #116 was applied by its CI on 2026-12-16 (deploy run for 0fc6df5b
+  succeeded); the env is optional and the Secret does not exist yet, so the route answers 404 until the owner sets it.
+  k8s-deployments #132 is not live until the owner's `terraform apply`.
 - **Production verification:** #615: the backup stuck "running" since 2026-12-15 20:49 UTC was marked failed at
   2026-12-16 02:49:09 UTC with "Interrupted… start a backup again" (`get_backup_status`).
 - **Remaining risks:** See the report: all four High fixes merged; Phase 12 (#630) only partly closes its finding; no browser checks; no recovery rehearsal;
-  Prometheus rules not applied; no branch protection on master.
-- **Owner decisions required:** Start a backup before the overdue email (36 h, 2026-12-16 08:45 UTC); a ruleset on
-  master and hygiene in the release gate; Prometheus rules and Alertmanager or email only.
+  Prometheus rules not applied; no branch protection on master. Alertmanager keeps silences and its notification log
+  on an emptyDir (lost on restart; the site drops a repeat within 10 minutes).
+- **Owner decisions taken:** Alertmanager over email only (2026-12-16 04:25 UTC). Backup started through the site's
+  MCP by another task, not here (04:28 UTC). "Proceed with your recommendations" (05:17 UTC) covers the master
+  ruleset: required checks `hygiene`, `pr-changes`, `check`, `test (1/4)` to `test (4/4)`, `seo-agent`; pull requests
+  only, no reviewers, no force pushes or deletion. GitHub refused the change from this environment ("Write access to
+  this GitHub API path is not permitted"), so it is written out in [master-ruleset.json](master-ruleset.json) for the
+  owner to import (Settings → Rules → Rulesets → New ruleset → Import a ruleset). No pull request in the last 21 days
+  touched only `sites/`, `.claude/` or `.github/` (paths `ci-moks-cms.yml` skips), so none would have waited on a check
+  that never runs.
+- **Defaults taken (no change, no spend; owner may revisit):** the ruleset does not require branches to be up to date
+  before merging (each thread already merges master in first); Alertmanager sends critical and warning alerts, keeps
+  info alerts in Prometheus only, groups by alert name and severity (30 s, 5 min, 12 h repeat); a critical alert hides
+  the warning of the same name; one replica, no persistent volume.
+- **Owner steps still open:** import the ruleset; create the Alertmanager token Secrets and apply the Prometheus chart;
+  hygiene in the release gate (asked, no answer).
