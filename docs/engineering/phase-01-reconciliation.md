@@ -68,7 +68,7 @@ Statuses: Fixed · Partly fixed · Verified open · Open · Owner decision.
 | --- | --- | --- | --- |
 | G-EV-2 Triggers misattributed | Open | — | 15 |
 | G-EV-3 Validation counter not exported; topics gauge incomplete | Fixed | #621: `moks_editorial_topic_validation_total` exported; deleted, archived and trashed topics counted | 15 |
-| G-EV-4 Audit severities all info; audits outside the transaction | Fixed (KAN-184, pending merge) | Editorial warnings and notices mapped (test); the 13 calendar publication audits commit with the caller's transaction (test). KAN-184 (D-383): settings, pause and resume audits commit in the settings transaction, with severities for `editorial.*` (test) | 15 |
+| G-EV-4 Audit severities all info; audits outside the transaction | Fixed (KAN-184, merged 88fa371) | Editorial warnings and notices mapped (test); the 13 calendar publication audits commit with the caller's transaction (test). KAN-184 (D-383): settings, pause and resume audits commit in the settings transaction, with severities for `editorial.*` (test) | 15 |
 | G-EV-5 Agent metric names collapsed; crew_test gaps | Partly fixed | #621: every agent of every crew has its own label (test). crew_test gaps not changed | 15 |
 | G-OBS-2 Two rules point at things that do not exist | Fixed | #615 removed the two `seo_llm_budget_used_ratio` rules (LiteLLM budgets are covered by #585) and pointed SeoFlowStale at the schedule settings and the dispatcher | 15 |
 | G-OBS-3 No notice after a final failure | Fixed: one email as soon as items enter a failed step (on by default, can be turned off under Stuck items) | #612 | 02 |
