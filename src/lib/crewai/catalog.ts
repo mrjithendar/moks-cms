@@ -533,13 +533,18 @@ export async function servedSpecs(kind: CatalogKind) {
   };
 }
 
-/** GET /flow-switches: the agent's flows switched off or deleted here, which it refuses to start. */
+/**
+ * GET /flow-switches: the agent's flows switched off or deleted here, which it refuses to start, and the editorial
+ * emergency control's mode (KAN-162, D-395: drain and stop refuse new runs; stop also ends running ones at their next
+ * step) with when it was set (the agent's seo_editorial_mode metrics).
+ */
 export async function flowSwitches() {
   const d = await getDb();
   const rows = rowsOf<{ flow_name: string; reason: string | null; deleted: boolean }>(
     await d.execute(sql`select flow_name, disabled_reason as reason, deleted_at is not null as deleted from crewai_flows where definition = 'code' and (not enabled or deleted_at is not null) order by flow_name`),
   );
-  return { disabled: rows.map((r) => ({ flow: r.flow_name, reason: r.deleted ? "deleted in the admin" : (r.reason ?? "") })) };
+  const editorial = await (await import("../editorial/settings")).getStoredEditorialSettings();
+  return { disabled: rows.map((r) => ({ flow: r.flow_name, reason: r.deleted ? "deleted in the admin" : (r.reason ?? "") })), mode: editorial.mode, modeChangedAt: editorial.modeChangedAt };
 }
 
 /**

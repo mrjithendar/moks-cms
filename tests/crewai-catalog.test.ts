@@ -136,11 +136,12 @@ describe("one lifecycle for every crew and flow", () => {
     await catalog.deleteItem("flow", admin, "tech_audit_flow");
     const r = await cb("GET", "/flow-switches");
     expect(r.status).toBe(200);
-    expect(r.body).toEqual({ disabled: [{ flow: "gsc_sync_flow", reason: "quota exhausted" }, { flow: "tech_audit_flow", reason: "deleted in the admin" }] });
+    // KAN-162 (D-395): the editorial emergency control's mode comes with the switches.
+    expect(r.body).toEqual({ disabled: [{ flow: "gsc_sync_flow", reason: "quota exhausted" }, { flow: "tech_audit_flow", reason: "deleted in the admin" }], mode: "normal", modeChangedAt: null });
     await catalog.restoreItem("flow", admin, "tech_audit_flow");
     await catalog.setEnabled("flow", admin, "tech_audit_flow", true);
     await catalog.setEnabled("flow", admin, "gsc_sync_flow", true);
-    expect((await cb("GET", "/flow-switches")).body).toEqual({ disabled: [] });
+    expect((await cb("GET", "/flow-switches")).body).toEqual({ disabled: [], mode: "normal", modeChangedAt: null });
   });
 
   it("refuses to switch off or delete a crew a flow runs, and to switch on a flow whose crew is off", async () => {

@@ -423,7 +423,7 @@ export async function mcpGetBackup(id: string, h: CallbackHeaders) {
 type SettingsGroup = { title: string; read: () => Promise<unknown> };
 /** The site's settings groups an assistant may read. Each is the stored document the admin page edits. */
 export const SETTINGS_GROUPS: Record<string, SettingsGroup> = {
-  editorial: { title: "Editorial automation (publishing policy, limits, times)", read: async () => (await import("../editorial/settings")).getEditorialSettings() },
+  editorial: { title: "Editorial automation (publishing policy, limits, times)", read: async () => (await import("../editorial/settings")).getStoredEditorialSettings() },
   ranking: { title: "Topic ranking", read: async () => (await import("../editorial/ranking")).getRankingSettings() },
   discovery: { title: "Topic discovery", read: async () => (await import("../editorial/discovery")).getDiscoverySettings() },
   validation: { title: "Topic validation", read: async () => (await import("../editorial/validation")).getValidationSettings() },

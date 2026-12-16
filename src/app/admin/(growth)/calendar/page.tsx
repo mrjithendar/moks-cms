@@ -32,7 +32,11 @@ import { brokenLivePosts, driftLivePosts } from "@/lib/editorial/reverify";
 import { editorialTimeZone } from "@/lib/editorial/pipeline";
 import { planDashboard } from "@/lib/editorial/plan-dashboard";
 import { plannerRange } from "@/lib/editorial/planner-range";
-import { getEditorialSettings } from "@/lib/editorial/settings";
+import { getStoredEditorialSettings } from "@/lib/editorial/settings";
+import { EmergencyControl } from "@/components/editorial/workspace/EmergencyControl";
+import { listRuns } from "@/lib/crewai/runs";
+import { flowLabel } from "@/lib/crewai/flows";
+import { effectiveEditorialSettings, MODE_LABELS } from "@/lib/editorial/policy";
 import { getRankingSettings } from "@/lib/editorial/ranking";
 import { perRunCap, runCapacity } from "@/lib/editorial/topic-flows";
 import { getDb } from "@/db";
@@ -98,6 +102,9 @@ const validationLabel = (v: string | null) => (v ? (VALIDATIONS[v as ValidationF
  * planner alone by default); a closed panel loads none of its data. The menu has one Calendar entry with no sub-items,
  * and the old sub-pages redirect here with their query (D-342).
  */
+/** KAN-162: the Emergency control panel's queue shows this many runs; the rest are on the Runs page. */
+const QUEUE_SHOWN = 25;
+
 export default async function CalendarPage({ searchParams }: { searchParams: Promise<Raw> }) {
   const input = await searchParams;
   // Discovery's keys from before D-315 (the funnel's `days`/`run`, Discovery activity's `activity…`).
@@ -121,12 +128,12 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
   const discoveryPeriod = isOpen("discovery") ? discoveryPeriodOf(raw, now, tz) : null;
 
   const stuckSettings = await getStuckSettings();
-  const [page, counts, options, categories, settings, stuck, pastDue, gitUndated, reverifyBroken, reverifyDrift, maintenance, openRow, reviewWaiting, planner, connection, review, discovery, results, promotion] = await Promise.all([
+  const [page, counts, options, categories, settings, stuck, pastDue, gitUndated, reverifyBroken, reverifyDrift, maintenance, openRow, reviewWaiting, planner, connection, review, discovery, results, promotion, queue] = await Promise.all([
     queryWorkspace(f),
     workspaceCounts(f),
     filterOptions(),
     getCategories().then((cs) => cs.map((c) => ({ slug: c.slug, label: c.label }))),
-    getEditorialSettings(),
+    getStoredEditorialSettings(),
     stuckItems(stuckSettings, now),
     queryWorkspace({ status: "scheduled", to: addLocalDays(today, -1), pageSize: 1 }).then((p) => p.total),
     queryWorkspace({ status: "validated", source: "git", sort: "newest", pageSize: 20 }).then((p) => p.rows),
@@ -148,6 +155,8 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
       : Promise.resolve(null),
     isOpen("results") ? loadResults(raw) : Promise.resolve(null),
     isOpen("promotion") ? loadPromotion(raw) : Promise.resolve(null),
+    // KAN-162: the queued and running flow runs, one more than shown to know whether there are more.
+    isOpen("control") ? listRuns({ status: "active", limit: QUEUE_SHOWN + 1 }).catch(() => []) : Promise.resolve(null),
   ]);
 
   // The open row's details: loaded only for that one row.
@@ -220,7 +229,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
     ].filter(Boolean);
     // KAN-166 (D-387): what the next scheduling run could take now, and which limit sets it (read only).
     const capacityReason = await getRankingSettings()
-      .then(async (ranking) => (await runCapacity(await getDb(), null, perRunCap(ranking.selection.maxPerRun), ranking, now, { slots: true, editorial: settings })).reason)
+      .then(async (ranking) => (await runCapacity(await getDb(), null, perRunCap(ranking.selection.maxPerRun), ranking, now, { slots: true, editorial: effectiveEditorialSettings(settings) })).reason)
       .catch(() => null);
     const rulesText = `${rules.length ? `${rules.join(", ")}.` : "No publication limits are set."}${settings.requireApproval ? " A person approves each post before it is scheduled." : ""}${capacityReason ? ` ${capacityReason}` : ""}`;
     const items: PlannerItem[] = planner
@@ -312,6 +321,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
         reverifyDrift={reverifyDrift}
         maintenance={maintenance}
         policyHref={calendarSettingsHref("editorial-publishing")}
+        modeHref={panelToggleHref(raw, "control", true)}
         stuckHref={calendarSettingsHref("stuck-alerts")}
       />
 
@@ -635,6 +645,26 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
 
       {/* Promotion: where published articles are worth sharing (contextual promotion actions). */}
       {panel("promotion", "Promotion", "Where each published article is worth sharing. Nothing is posted automatically.", promotion && <PromotionSection data={promotion} raw={raw} />)}
+
+      {/* KAN-162 (D-395): the emergency control (Normal, Drain, Stop, Human approval only) and the queue, admins only. */}
+      {panel(
+        "control",
+        "Emergency control",
+        settings.mode === "normal" ? "Normal. Drain, stop or require a person's approval for all automation, and cancel queued or running work." : `${MODE_LABELS[settings.mode]} is on. Open to change it or cancel queued work.`,
+        queue && (
+          <EmergencyControl
+            mode={settings.mode}
+            version={settings.modeVersion}
+            changedBy={settings.modeChangedBy}
+            changedAt={settings.modeChangedAt}
+            reason={settings.modeReason}
+            queue={queue.slice(0, QUEUE_SHOWN).map((r) => ({ runId: r.runId, number: r.number, flowLabel: flowLabel(r.flow), status: r.status, currentStep: r.currentStep, triggeredBy: r.triggeredBy, startedAt: r.startedAt }))}
+            more={queue.length > QUEUE_SHOWN}
+            runsHref="/admin/crewai/runs?status=active"
+            timeZone={tz}
+          />
+        ),
+      )}
 
       <details id="add-item" open={!!raw.keyword} className="mb-8 rounded-xl border border-line bg-surface p-4 shadow-sm">
         <summary className="cursor-pointer text-base font-semibold text-fg">Add Topic</summary>

@@ -1,11 +1,11 @@
 import { revalidatePath } from "next/cache";
-import { DEFAULT_EDITORIAL_SETTINGS, getEditorialSettings, saveEditorialSettings } from "@/lib/editorial/settings";
+import { DEFAULT_EDITORIAL_SETTINGS, getStoredEditorialSettings, saveEditorialSettings } from "@/lib/editorial/settings";
 import { json, seoRoute } from "@/lib/seo-intel/http";
 
 export const dynamic = "force-dynamic";
 
 /** GET /api/admin/editorial/settings — the publishing policy, emergency pause, limits, publishing times and preparation lead (D-148). */
-export const GET = seoRoute("editorial-settings", { auditPrefix: "editorial" }, async () => json({ settings: await getEditorialSettings(), defaults: DEFAULT_EDITORIAL_SETTINGS }));
+export const GET = seoRoute("editorial-settings", { auditPrefix: "editorial" }, async () => json({ settings: await getStoredEditorialSettings(), defaults: DEFAULT_EDITORIAL_SETTINGS }));
 
 /**
  * PUT /api/admin/editorial/settings — validate and save the whole document (admins only), audit-logged with before and

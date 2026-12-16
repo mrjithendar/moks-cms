@@ -2,7 +2,7 @@ import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, schema } from "@/db";
 import { audit } from "../audit";
-import { DEFAULT_EDITORIAL_SETTINGS, editorialSettingsSchema, type EditorialSettings } from "./policy";
+import { DEFAULT_EDITORIAL_SETTINGS, EDITORIAL_MODES, editorialSettingsSchema, effectiveEditorialSettings, type EditorialMode, type EditorialSettings } from "./policy";
 
 /**
  * Editorial automation settings (D-148; Editorial → Editorial Settings → Publishing → Publishing → Publishing policy and approval (the slots and limits are in Ranking and Scheduling → Publication slots and limits)): one JSON document
@@ -20,7 +20,7 @@ import { DEFAULT_EDITORIAL_SETTINGS, editorialSettingsSchema, type EditorialSett
  */
 export const EDITORIAL_SETTINGS_KEY = "editorial_automation";
 
-export { DEFAULT_EDITORIAL_SETTINGS, editorialSettingsSchema, POLICY_LABELS, PUBLISHING_POLICIES, type EditorialSettings, type PublishingPolicy } from "./policy";
+export { DEFAULT_EDITORIAL_SETTINGS, EDITORIAL_MODES, editorialSettingsSchema, effectiveEditorialSettings, MODE_LABELS, type EditorialMode, POLICY_LABELS, PUBLISHING_POLICIES, type EditorialSettings, type PublishingPolicy } from "./policy";
 function merge(raw: unknown): EditorialSettings {
   const v = (raw && typeof raw === "object" ? raw : {}) as Partial<EditorialSettings>;
   const merged = {
@@ -32,20 +32,33 @@ function merge(raw: unknown): EditorialSettings {
   const parsed = editorialSettingsSchema.safeParse(merged);
   // A stored document that no longer validates (hand edit, older shape) falls back field by field to "off": never to
   // a policy that publishes.
-  return parsed.success ? parsed.data : { ...DEFAULT_EDITORIAL_SETTINGS, paused: merged.paused === true };
+  // The emergency control's mode survives the fallback too (KAN-162): a broken document never lifts a Drain or Stop.
+  if (parsed.success) return parsed.data;
+  const mode = (EDITORIAL_MODES as readonly unknown[]).includes(merged.mode) ? (merged.mode as EditorialMode) : "normal";
+  const modeVersion = Number.isInteger(merged.modeVersion) && (merged.modeVersion as number) >= 0 ? (merged.modeVersion as number) : 0;
+  return { ...DEFAULT_EDITORIAL_SETTINGS, paused: merged.paused === true, mode, modeVersion };
 }
 
-export async function getEditorialSettings(): Promise<EditorialSettings> {
+/** The document as stored: what the settings forms show and save (the emergency control's mode is not applied). */
+export async function getStoredEditorialSettings(): Promise<EditorialSettings> {
   const db = await getDb();
   const [row] = await db.select().from(schema.setting).where(eq(schema.setting.key, EDITORIAL_SETTINGS_KEY));
   return merge(row?.value);
 }
 
 /**
+ * The settings the automation acts on: the stored document with the emergency control's mode applied (KAN-162, D-395;
+ * policy.ts effectiveEditorialSettings). Every automatic step reads this; the settings forms read the stored one.
+ */
+export async function getEditorialSettings(): Promise<EditorialSettings> {
+  return effectiveEditorialSettings(await getStoredEditorialSettings());
+}
+
+/**
  * What an admin may save (pause bookkeeping is set by the server). `requireApproval` may be left out: the stored value
  * is kept, so a client that does not know the setting (D-181) never switches it off.
  */
-export const editorialSettingsInput = editorialSettingsSchema.omit({ pausedAt: true, pausedBy: true }).extend({ requireApproval: z.boolean().optional() });
+export const editorialSettingsInput = editorialSettingsSchema.omit({ pausedAt: true, pausedBy: true, mode: true, modeVersion: true, modeChangedAt: true, modeChangedBy: true, modeReason: true }).extend({ requireApproval: z.boolean().optional() });
 
 /** A document that does not validate: 400 with readable issues (seoRoute passes `status` and `issues` on). */
 export class EditorialSettingsError extends Error {
@@ -102,6 +115,12 @@ export async function saveEditorialSettings(raw: unknown, actor: SettingsActor, 
         pausedAt: input.paused ? (pauseChanged ? now.toISOString() : before.pausedAt) : null,
         pausedBy: input.paused ? (pauseChanged ? actor.label : before.pausedBy) : null,
         pauseReason: input.paused ? input.pauseReason : "",
+        // The emergency control's mode is changed only by setMode (KAN-162): a settings save keeps it as it is.
+        mode: before.mode,
+        modeVersion: before.modeVersion,
+        modeChangedAt: before.modeChangedAt,
+        modeChangedBy: before.modeChangedBy,
+        modeReason: before.modeReason,
       };
     },
     actor,
@@ -122,4 +141,36 @@ export async function setPaused(paused: boolean, reason: string, actor: Settings
     actor,
     pauseEntries,
   );
+}
+
+/** A mode change whose expected version is no longer the stored one: someone changed it first (409 with the current mode). */
+export class EditorialModeConflict extends Error {
+  readonly status = 409;
+  readonly issues: string[];
+  constructor(readonly current: { mode: EditorialMode; version: number; changedBy: string | null; changedAt: string | null }) {
+    super(`The emergency control was changed by ${current.changedBy ?? "someone else"} while you were looking (it is now ${current.mode}). Look again and choose once more.`);
+    this.issues = [`current mode: ${current.mode}, version ${current.version}`];
+  }
+}
+
+/**
+ * KAN-162 (D-395): set the emergency control's mode, compare-and-set on `expectedVersion` under the settings lock, with
+ * its audit entry (editorial.mode) in the same transaction. Two admins choosing at once: the first wins, the second
+ * gets EditorialModeConflict and nothing is written for them. Choosing the mode that is already set changes nothing
+ * and writes no audit entry.
+ */
+export async function setMode(mode: EditorialMode, expectedVersion: number, reason: string, actor: SettingsActor, now = new Date()) {
+  let changed = false;
+  const result = await update(
+    (before) => {
+      // Thrown inside the transaction: it rolls back and nothing is written for the loser.
+      if (before.modeVersion !== expectedVersion) throw new EditorialModeConflict({ mode: before.mode, version: before.modeVersion, changedBy: before.modeChangedBy, changedAt: before.modeChangedAt });
+      if (before.mode === mode) return before;
+      changed = true;
+      return { ...before, mode, modeVersion: before.modeVersion + 1, modeChangedAt: now.toISOString(), modeChangedBy: actor.label, modeReason: mode === "normal" ? "" : reason.trim().slice(0, 300) };
+    },
+    actor,
+    (before, after) => (before.mode === after.mode ? [] : [{ action: "editorial.mode", detail: { from: before.mode, to: after.mode, reason: after.modeReason || null, version: after.modeVersion } }]),
+  );
+  return { ...result, changed };
 }

@@ -104,6 +104,20 @@ CREW_RUNS = Counter("seo_crew_runs_total", "Crew runs by result.", ["crew", "sta
 SKILL_EXECUTIONS = Counter("seo_crew_skill_executions_total", "Skills considered for crew agents, by result (loaded, skipped, failed).", ["skill", "status"], registry=REGISTRY)
 LLM_TOKENS = Counter("seo_llm_tokens_total", "LLM tokens (input + output + cache).", ["model", "purpose"], registry=REGISTRY)
 LLM_COST = Counter("seo_llm_cost_usd_total", "Estimated LLM cost in USD.", ["purpose"], registry=REGISTRY)
+# KAN-162 (D-395): the editorial emergency mode (Calendar → Emergency control) as the agent last read it: 1 for the mode
+# in force, 0 for the others; and when it was set (the web app's modeChangedAt), for the "not Normal for a day" alert.
+EDITORIAL_MODES = ("normal", "drain", "stop", "approval_only")
+EDITORIAL_MODE = Gauge("seo_editorial_mode", "1 for the editorial emergency mode in force (normal, drain, stop, approval_only).", ["mode"], registry=REGISTRY)
+EDITORIAL_MODE_SINCE = Gauge("seo_editorial_mode_changed_timestamp_seconds", "When the editorial emergency mode was last changed (0: never).", registry=REGISTRY)
+
+
+def set_editorial_mode(mode: str, since: float | None = None) -> None:
+    for m in EDITORIAL_MODES:
+        EDITORIAL_MODE.labels(mode=m).set(1 if m == mode else 0)
+    if since is not None:
+        EDITORIAL_MODE_SINCE.set(since)
+
+
 DRAFTS_AWAITING = Gauge("seo_drafts_awaiting_review", "Drafts in ready_for_review (from the web app).", registry=REGISTRY)
 ASK_REQUESTS = Counter("seo_ask_requests_total", "Ask-the-Blog requests by outcome.", ["outcome"], registry=REGISTRY)
 REINDEX_CHUNKS = Counter("seo_embeddings_reindex_chunks_total", "Chunks (re)embedded.", registry=REGISTRY)

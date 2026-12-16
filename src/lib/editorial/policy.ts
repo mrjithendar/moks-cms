@@ -13,6 +13,33 @@ export const POLICY_LABELS: Record<PublishingPolicy, string> = {
   drafts: "Generate drafts only",
 };
 
+/**
+ * KAN-162 (D-395): the editorial emergency control, one mode for the whole automation, set from Editorial → Calendar →
+ * Emergency control.
+ *   normal         everything runs as configured;
+ *   drain          no new flow run starts (the SEO agent refuses kickoffs and holds queued runs); running runs finish;
+ *                  automatic publishing, writing and images wait as under a pause with "also stop writing and images";
+ *   stop           as drain, and running flow runs are cancelled at their next stage boundary;
+ *   approval_only  every post needs a person's approval and a person's Schedule (policy "auto" acts as "approval").
+ * Stored in the same document as the other settings (no migration), with a version for compare-and-set.
+ */
+export const EDITORIAL_MODES = ["normal", "drain", "stop", "approval_only"] as const;
+export type EditorialMode = (typeof EDITORIAL_MODES)[number];
+
+export const MODE_LABELS: Record<EditorialMode, string> = {
+  normal: "Normal",
+  drain: "Drain",
+  stop: "Stop",
+  approval_only: "Human approval only",
+};
+
+export const MODE_HELP: Record<EditorialMode, string> = {
+  normal: "Everything runs as configured.",
+  drain: "No new run starts. Runs already going finish. Automatic publishing, writing and images wait.",
+  stop: "No new run starts, and running runs are cancelled at their next step. Automatic publishing, writing and images wait.",
+  approval_only: "Runs go on, but nothing is published without a person's approval and a person pressing Schedule.",
+};
+
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const optionalInt = (min: number, max: number) => z.union([z.number().int().min(min).max(max), z.null()]);
 
@@ -35,6 +62,13 @@ export const editorialSettingsSchema = z.object({
    * Resume. "Generate draft" and the other buttons a person presses still work.
    */
   pauseStopsWork: z.boolean().default(false),
+  /** KAN-162 (D-395): the emergency control's mode and its bookkeeping (set only through setMode, never by a settings save). */
+  mode: z.enum(EDITORIAL_MODES).default("normal"),
+  /** Raised by one on every mode change; a change names the version it saw (compare-and-set). */
+  modeVersion: z.number().int().min(0).default(0),
+  modeChangedAt: z.union([z.string().max(40), z.null()]).default(null),
+  modeChangedBy: z.union([z.string().max(200), z.null()]).default(null),
+  modeReason: z.string().trim().max(300).default(""),
   limits: z.object({
     /** Publications on one local day (scheduled + published, people's included). */
     perDay: optionalInt(1, 200),
@@ -72,8 +106,28 @@ export const DEFAULT_EDITORIAL_SETTINGS: EditorialSettings = {
   pausedAt: null,
   pausedBy: null,
   pauseStopsWork: false,
+  mode: "normal",
+  modeVersion: 0,
+  modeChangedAt: null,
+  modeChangedBy: null,
+  modeReason: "",
   limits: { perDay: null, perWeek: null, minGapMinutes: null },
   times: [],
   preparation: { leadHours: null },
 };
 
+
+/**
+ * KAN-162 (D-395): the settings the automation acts on under the emergency control's mode. Drain and Stop hold
+ * automatic publishing, writing and images like a pause with "also stop writing and images" (the SEO agent itself
+ * refuses new runs); Human approval only makes every post wait for a person's approval and Schedule. The stored
+ * document is never changed by the mode, so Normal brings back exactly what was configured.
+ */
+export function effectiveEditorialSettings(s: EditorialSettings): EditorialSettings {
+  if (s.mode === "drain" || s.mode === "stop") {
+    const why = `Emergency control is set to ${MODE_LABELS[s.mode]}${s.modeReason ? ` (${s.modeReason})` : ""}`;
+    return { ...s, paused: true, pauseStopsWork: true, pauseReason: (s.paused && s.pauseReason ? s.pauseReason : why).slice(0, 300) };
+  }
+  if (s.mode === "approval_only") return { ...s, requireApproval: true, policy: s.policy === "auto" ? "approval" : s.policy };
+  return s;
+}

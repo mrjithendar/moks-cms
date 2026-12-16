@@ -48,6 +48,11 @@ GONE_ERROR = "its pod is gone (deleted, or lost with its node) before it recorde
 EVENTS_EVERY_S = 10.0
 
 
+def holds(mode: str, attempt: int) -> bool:
+    """KAN-162: whether a queued run that is not a child waits under this emergency mode."""
+    return mode == "stop" or (mode == "drain" and attempt <= 1)
+
+
 class ExecutionManager:
     def __init__(self, runner: FlowRunner, kube: Kube, settings: Settings, *, now: Callable[[], datetime] = lambda: datetime.now(UTC)):
         self.runner = runner
@@ -140,6 +145,12 @@ class ExecutionManager:
                 'run pods have no limit (FLOW_MAX_CONCURRENT 0): a burst of runs can use up the database\'s connections; set "Flow pods at once" in Agent limits',
                 extra={"event": "flow_pods_unlimited"},
             )
+        # KAN-162 (D-395): the editorial emergency mode. Drain holds queued runs that have not started yet (a retry's next
+        # attempt of a run already going still gets its pod); Stop holds every queued run that is not a child. A child
+        # always gets its pod: its parent waits for it, and under Stop the child ends itself at its first step. Held
+        # runs stay queued (nothing is cancelled or purged) and start once the mode is back to Normal.
+        mode = await self._mode()
+        held = 0
         # Pods held by runs that are not children (only these count against the limit).
         running = [run_id for run_id, job in jobs.items() if job_state(job)[0] == "active" and run_id in active]
         busy = sum(1 for run_id in running if not active[run_id].get("parent_run_id"))
@@ -150,6 +161,9 @@ class ExecutionManager:
         for row in queued:
             root = not row.get("parent_run_id")
             run_id, flow = str(row["run_id"]), str(row["flow_name"])
+            if root and holds(mode, int(row.get("attempt") or 1)):
+                held += 1
+                continue
             if root and limit and busy >= limit:
                 continue
             own = self.runner.workflows.get(flow).max_concurrent
@@ -174,6 +188,17 @@ class ExecutionManager:
             per_flow[flow] += 1
             if root:
                 busy += 1
+        if held:
+            log.info(f"{held} queued run(s) wait: editorial automation is set to {mode}", extra={"event": "flow_runs_held", "mode": mode, "held": held})
+
+    async def _mode(self) -> str:
+        switches = getattr(self.runner, "switches", None)
+        if switches is None or not hasattr(switches, "mode"):
+            return "normal"
+        try:
+            return str(await switches.mode())
+        except Exception:
+            return "normal"
 
     async def _create(self, row: dict[str, Any]) -> None:
         s = self.settings

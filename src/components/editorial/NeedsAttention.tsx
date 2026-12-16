@@ -1,6 +1,6 @@
 import Link from "@/components/admin/AdminLink";
 import type { ReactNode } from "react";
-import type { EditorialSettings } from "@/lib/editorial/policy";
+import { MODE_HELP, MODE_LABELS, type EditorialSettings } from "@/lib/editorial/policy";
 import type { MaintenanceAttention } from "@/lib/editorial/maintenance";
 import type { BrokenPost, DriftPost } from "@/lib/editorial/reverify";
 import type { StuckItem } from "@/lib/editorial/stuck-alerts";
@@ -32,6 +32,8 @@ export type AttentionInput = {
   maintenance?: MaintenanceAttention[];
   policyHref: string;
   stuckHref: string;
+  /** KAN-162: where the emergency control is (the Calendar's Emergency control panel). */
+  modeHref?: string;
   /** Where the failed items and the drafts waiting for review are listed (the Calendar's own filters since D-306). */
   failedHref?: string;
   reviewHref?: string;
@@ -43,6 +45,19 @@ type Row = { id: string; tone: "danger" | "warning" | "info"; text: ReactNode; a
 export function attentionRows(a: AttentionInput): Row[] {
   const rows: Row[] = [];
   const s = (n: number, one: string, many: string) => (n === 1 ? one : many);
+  // KAN-162 (D-395): the emergency control is not Normal. First, since it overrides everything below.
+  if (a.settings.mode !== "normal")
+    rows.push({
+      id: "mode",
+      tone: "danger",
+      text: (
+        <>
+          <strong className="font-semibold">Emergency control: {MODE_LABELS[a.settings.mode]}</strong>
+          {a.settings.modeReason ? ` (${a.settings.modeReason})` : ""}. {MODE_HELP[a.settings.mode]}
+        </>
+      ),
+      action: <Link className="font-medium underline" href={a.modeHref ?? "/admin/calendar?panels=planner,control#emergency-control"}>Change it</Link>,
+    });
   if (a.settings.paused)
     rows.push({
       id: "paused",

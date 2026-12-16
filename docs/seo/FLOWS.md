@@ -471,9 +471,12 @@ review UI is unchanged (it reads the latest `seo_flow_runs` row for a draft).
   ("interrupted by a restart", once its advisory lock is free); rerun it. A cancel that reaches another pod stops the
   run where it runs within 5 s (app/runs.py).
 - **Cancel:** the review page's run strip or `POST /api/admin/seo/agent/runs/{draftId}/cancel`.
+- **Emergency control (D-395):** Editorial → Calendar → Emergency control sets Normal, Drain (no new root run; queued
+  ones held; running ones finish), Stop (no new run at all; running ones cancelled at their next step) or Human
+  approval only. The agent reads it from `GET /flow-switches` every 30 s; its queue panel cancels single runs.
 - **Metrics:** `seo_flow_runs_total{flow,status}`, `seo_flow_duration_seconds{flow}`, `seo_flow_step_duration_seconds{flow,step}`,
   `seo_crew_runs_total{crew,status}`, `seo_llm_tokens_total{model,purpose}`, `seo_llm_cost_usd_total{purpose}`,
-  `seo_drafts_awaiting_review`, `seo_flow_last_success_timestamp_seconds{flow}`, `seo_ask_requests_total{outcome}`,
+  `seo_drafts_awaiting_review`, `seo_editorial_mode{mode}`, `seo_editorial_mode_changed_timestamp_seconds`, `seo_flow_last_success_timestamp_seconds{flow}`, `seo_ask_requests_total{outcome}`,
   `seo_embeddings_reindex_chunks_total`, `seo_mcp_requests_total{server,tool,status}`, `seo_mcp_auth_failures_total{server}`,
   `seo_mcp_request_duration_seconds{server,tool}`, budget ratios. All labels come from fixed sets.
 - **Tracing:** OTel spans `flow.<flow>.<step>` and `crew.<name>` to the existing collector → Jaeger. CrewAI's own
