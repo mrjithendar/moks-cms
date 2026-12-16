@@ -37,7 +37,7 @@ Several agents share master, so migration and decision numbers are reserved per 
 | 16  | [KAN-177](https://jithendardharmapuri.atlassian.net/browse/KAN-177) | P1       | 02 (KAN-144)                             | KAN-180 (timeline shows stages).                                                          | Implemented | claude/project-thread-8s3opl | [#668](https://github.com/mrjithendar/moks-cms/pull/668) |           | Green |          |                     |
 | 17  | [KAN-180](https://jithendardharmapuri.atlassian.net/browse/KAN-180) | P1       | 03 (KAN-145)                             | KAN-159.                                                                                  | To Do  |        |     |           |     |          |                     |
 | 18  | [KAN-183](https://jithendardharmapuri.atlassian.net/browse/KAN-183) | P1       | 08 (KAN-150)                             | None.                                                                                     | CI verified | claude/project-thread-m5z0e5 | [#669](https://github.com/mrjithendar/moks-cms/pull/669) |           | Green on 379a313 |          | Pending: read skills over MCP after release |
-| 19  | [KAN-159](https://jithendardharmapuri.atlassian.net/browse/KAN-159) | P1       | 15 (KAN-157)                             | None.                                                                                     | In Progress | KAN-159-cost-attribution | [#673](https://github.com/mrjithendar/moks-cms/pull/673) |           | Pending |          |                     |
+| 19  | [KAN-159](https://jithendardharmapuri.atlassian.net/browse/KAN-159) | P1       | 15 (KAN-157)                             | None.                                                                                     | Deployed | KAN-159-cost-attribution | [#673](https://github.com/mrjithendar/moks-cms/pull/673) | 94ad09c | Green | 2026-12-16 09:04 UTC | Blocked: per-article view needs admin sign-in; MCP gives totals only |
 | 20  | [KAN-162](https://jithendardharmapuri.atlassian.net/browse/KAN-162) | P1       | 02 (KAN-144); 12 (KAN-154)               | KAN-184 (audit tx).                                                                       | To Do  |        |     |           |     |          |                     |
 | 21 | [KAN-165](https://jithendardharmapuri.atlassian.net/browse/KAN-165) | P1 | 15 (KAN-157) | Owner steps. | Implemented | claude/project-thread-voetkr | moks-cms#671; k8s-deployments#136 |  |  |  |  |
 | 22  | [KAN-167](https://jithendardharmapuri.atlassian.net/browse/KAN-167) | P1       | 03 (KAN-145); 15 (KAN-157)               | None.                                                                                     | CI verified | KAN-167-responsive-e2e | [#666](https://github.com/mrjithendar/moks-cms/pull/666) |           | [run 49747981900](https://github.com/mrjithendar/moks-cms/actions/runs/49747981900): e2e 18 of 18 passed |          |                     |
@@ -273,8 +273,10 @@ Not started.
 
 ### KAN-159 (19) Read-only AI cost attribution per article, topic, crew, flow, model and failed execution
 
-In Progress: implemented, draft PR [#673](https://github.com/mrjithendar/moks-cms/pull/673) on branch
-`KAN-159-cost-attribution`, CI pending. Not merged, not deployed, not production verified.
+Deployed: PR [#673](https://github.com/mrjithendar/moks-cms/pull/673) merged as `94ad09c` on 2026-12-16 08:37
+UTC after CI went green on `4e735d7` (tests, check, seo-agent, hygiene, Calendar browser test at six widths). Its
+own release run waited behind later merges and was replaced; the release of `d054a6b` (which contains it) built
+the website and crews images and rolled out at 09:04 UTC. Not production verified.
 
 - Decision D-394, migration 0117 (two partial indexes, rollback in `src/db/rollback/`).
 - `src/lib/editorial/costs.ts`: a run's cost is max(own record incl. earlier attempts, booked calls); an article's
@@ -282,7 +284,11 @@ In Progress: implemented, draft PR [#673](https://github.com/mrjithendar/moks-cm
   each gain an expandable "AI cost" section. Lab research is booked in `seo_llm_usage`. Daily read-only drift
   against LiteLLM spend (`moks_llm_cost_drift_*`). No budget changes.
 - Local: full vitest 3503 passed; seo-agent pytest 1957 passed; typecheck, lint, ruff, mypy, docs:check pass.
-- Production verification (read-only, after deploy): one article's AI cost against MCP `get_llm_usage`.
+- Production verification: blocked. MCP `get_llm_usage` reports tokens and cost by purpose and model only, not
+  per article, and the per-article "AI cost" section needs an admin sign-in. Read on 2026-12-16 09:05 UTC for
+  the day: crew $3.61 (116 calls), prompt review $0.10, visual metadata $0.05, news classify $0.001. The first
+  drift point is comparable after the second daily reading. Owner step: open one published article's Calendar
+  item, note its AI cost, and compare it with Results > AI cost by model for the same day.
 
 ### KAN-162 (20) Centralized editorial emergency controls: pause, resume, queue management, graceful draining and human-approval-only mode
 
