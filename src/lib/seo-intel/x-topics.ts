@@ -192,11 +192,13 @@ export async function runXTopicCounts(ctx: RunContext): Promise<RunOutcome> {
 export type XTopicRow = { topic: string; query: string; day: string; posts: number; baseline: number | null; ratio: number | null; spike: boolean; checkedAt: string };
 
 /** The latest stored day of each topic checked in the last 14 days, spikes first. */
-export async function latestXCounts(db: Db): Promise<XTopicRow[]> {
+export async function latestXCounts(db: Db, now: Date = new Date()): Promise<XTopicRow[]> {
+  // The last 14 days before `now` (UTC), so a caller with its own clock (the job, tests) sees the same window.
+  const today = now.toISOString().slice(0, 10);
   const rows = rowsOf<{ topic: string; query: string; day: string; posts: number; baseline: number | null; ratio: number | null; spike: boolean; checked_at: string }>(
     await db.execute(sql`
       select distinct on (topic) topic, query, day::text, posts, baseline, ratio, spike, checked_at::text
-      from seo_x_topic_counts where day > current_date - 14 order by topic, day desc`),
+      from seo_x_topic_counts where day > ${today}::date - 14 order by topic, day desc`),
   );
   return rows
     .map((r) => ({ topic: r.topic, query: r.query, day: r.day, posts: Number(r.posts), baseline: r.baseline === null ? null : Number(r.baseline), ratio: r.ratio === null ? null : Number(r.ratio), spike: Boolean(r.spike), checkedAt: r.checked_at }))

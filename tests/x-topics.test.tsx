@@ -154,7 +154,7 @@ describe("X topic spikes job and UI", () => {
     expect(calls).toHaveLength(2);
     expect(await monthRequests(db, NOW)).toBe(2);
 
-    const stored = await latestXCounts(db);
+    const stored = await latestXCounts(db, NOW);
     expect(stored).toHaveLength(2);
     expect(stored[0]).toMatchObject({ topic: "Kubernetes", day: "2026-12-02", posts: 50, baseline: 10, ratio: 5, spike: true });
     expect(stored[1]).toMatchObject({ topic: "Rust", spike: false });
@@ -184,7 +184,7 @@ describe("X topic spikes job and UI", () => {
     expect(res.status).toBe("partial");
     expect(res.errorCode).toBe("bad_query");
     expect(badOne.calls).toHaveLength(2);
-    expect(await latestXCounts(db)).toHaveLength(1);
+    expect(await latestXCounts(db, NOW)).toHaveLength(1);
 
     const denied = fakeX(() => Response.json({ detail: "Unauthorized" }, { status: 401 }));
     const fail = await runSeoJob({ type: "x_topic_counts", trigger: "manual" }, { env: ENV, fetchImpl: denied.fetchImpl, now: () => NOW });
