@@ -130,7 +130,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
     // D-291 / D-299: live posts whose lab-verified commands broke or drifted at the weekly re-verification.
     brokenLivePosts().catch(() => []),
     driftLivePosts().catch(() => []),
-    // D-353: live articles content maintenance found needing a person.
+    // D-356: live articles content maintenance found needing a person.
     maintenanceAttention().catch(() => []),
     open ? workspaceRow(open) : Promise.resolve(null),
     adminBadges().then((b) => b.review).catch(() => null),

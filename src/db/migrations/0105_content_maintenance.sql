@@ -1,4 +1,4 @@
--- Phase 13 "Self-maintaining technical content" (docs/seo/decisions/D-353-self-maintaining-technical-content.md).
+-- Phase 13 "Self-maintaining technical content" (docs/seo/decisions/D-356-self-maintaining-technical-content.md).
 -- Additive only: three new tables, nothing existing is rewritten. Live posts are never changed by any of them.
 --
 -- seo_content_dependencies: the content dependency inventory, what each published article depends on (pinned
@@ -11,7 +11,7 @@
 --   correction while it is regression-tested in the lab and then reviewed as an ordinary optimisation draft.
 -- seo_post_maintenance_events: minimal audit records (no command output: the golden-output policy, D-299, keeps one
 --   output per command on seo_post_reverify) of scans, dependency changes, verification runs and corrections.
--- Rollback: src/db/rollback/0103_content_maintenance.down.sql (manual).
+-- Rollback: src/db/rollback/0105_content_maintenance.down.sql (manual).
 CREATE TABLE IF NOT EXISTS "seo_content_dependencies" (
 	"post_id" uuid NOT NULL REFERENCES "post"("id") ON DELETE CASCADE,
 	"key" text NOT NULL CHECK (char_length("key") BETWEEN 1 AND 700),

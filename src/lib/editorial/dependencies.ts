@@ -2,7 +2,7 @@ import { OUTDATED_PATTERNS } from "../seo-intel/article-rules";
 import { blocksOf } from "../seo-intel/changeset";
 
 /**
- * Content dependency inventory (Phase 13, D-353): what a published article depends on, read from its own text with
+ * Content dependency inventory (Phase 13, D-356): what a published article depends on, read from its own text with
  * deterministic rules, never a model. Pure functions; lib/editorial/maintenance.ts stores and acts on them.
  *
  * - `package`: a pinned package (`pip install x==1.2.3`, `npm install x@1.2.3`, a Terraform provider's `source` and

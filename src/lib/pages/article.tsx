@@ -140,10 +140,10 @@ export async function ArticleView({
   // Phase 10 (D-349): "How we tested this", from the lab's verification records; none on a preview or a members-gated
   // page (the section would describe code the reader cannot see), and never an error: the section is optional.
   const tested = article.id && !article.preview && !gated ? await (await import("@/lib/editorial/verification-summary")).verificationForPost(article.id, article.body) : null;
-  // D-353: the latest lab verification of the article's commands and the versions they were tested with (none when the
+  // D-356: the latest lab verification of the article's commands and the versions they were tested with (none when the
   // article was never verified or a command is broken now).
   const verified = article.id && !article.preview ? await (await import("@/lib/editorial/maintenance")).readerVerification(article.id).catch(() => null) : null;
-  // D-353: the versions content maintenance tested go into that section's Software line; the short line under the title
+  // D-356: the versions content maintenance tested go into that section's Software line; the short line under the title
   // ("Commands verified …") is only for an article the section does not cover.
   if (tested && verified) {
     const have = new Set(tested.toolVersions.map((t) => t.name.toLowerCase()));

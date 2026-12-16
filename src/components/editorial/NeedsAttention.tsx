@@ -28,7 +28,7 @@ export type AttentionInput = {
   reverifyBroken?: BrokenPost[];
   /** D-299: live posts whose commands still pass but printed something else than their golden output (a warning). */
   reverifyDrift?: DriftPost[];
-  /** D-353: live articles content maintenance found outdated, with a moved or broken reference, or a correction waiting. */
+  /** D-356: live articles content maintenance found outdated, with a moved or broken reference, or a correction waiting. */
   maintenance?: MaintenanceAttention[];
   policyHref: string;
   stuckHref: string;

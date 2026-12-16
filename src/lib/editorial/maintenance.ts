@@ -16,7 +16,7 @@ import {
 import { REVERIFY_WEEK_MS, reverifyCommandsFor, shownLine, type ReverifyCommand, type ReverifyResult } from "./reverify";
 
 /**
- * Self-maintaining technical content (Phase 13, D-353). Builds on the weekly lab re-verification (D-291), its golden
+ * Self-maintaining technical content (Phase 13, D-356). Builds on the weekly lab re-verification (D-291), its golden
  * outputs (D-299) and its session blocks (D-301), the optimisation drafts and review queue (D-21), the broken-link
  * checker, the release feeds and the registries (D-214), and the decay signals; it adds no service and calls no model.
  *

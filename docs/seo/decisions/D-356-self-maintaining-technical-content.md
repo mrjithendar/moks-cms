@@ -1,4 +1,4 @@
-## D-353 Self-maintaining technical content (Phase 13, 2026-12-16)
+## D-356 Self-maintaining technical content (Phase 13, 2026-12-16)
 
 - **Why.** Published technical articles go stale without anyone noticing: a package moves a major version, a
   Kubernetes API is removed, a documentation page moves, a GitHub project releases, a command's output changes. The
@@ -11,7 +11,7 @@
   `applyChanges`) and the review page and `approveDraft`. No new review path, no new crew, no model call.
 - **Dependency inventory.** `src/lib/editorial/dependencies.ts` (pure) reads a published article's text and verified
   commands: technologies and pinned versions (`pip install x==1.2`, `npm i x@1.2`, images, Helm charts), documentation
-  links, commands, Kubernetes `apiVersion`s. Stored in `seo_content_dependencies` (migration 0103), rebuilt when the
+  links, commands, Kubernetes `apiVersion`s. Stored in `seo_content_dependencies` (migration 0105), rebuilt when the
   post's version changes.
 - **Signals and statuses.** `src/lib/editorial/maintenance.ts` `signalsFor` (pure) turns the inventory and the
   readings into signals: version behind (major or minor; a patch is not relevant), deprecated or removed API, obsolete
@@ -42,5 +42,5 @@
 - **Not done here.** The tracker's other Phase 13 items (consolidating the five RAG indexing paths; removing the dead
   news crew, Phase 01 rows 26 and 27) are left outstanding. Search decline and best-practice signals only recommend a
   refresh; no model writes a refresh.
-- **Rollback.** Revert the code; `src/db/rollback/0103_content_maintenance.down.sql` drops the three tables. The
+- **Rollback.** Revert the code; `src/db/rollback/0105_content_maintenance.down.sql` drops the three tables. The
   migration is additive, so the old code runs on the new schema.

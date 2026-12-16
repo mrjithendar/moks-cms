@@ -5,7 +5,7 @@ import { json, SeoApiError, seoRoute, UUID } from "@/lib/seo-intel/http";
 export const dynamic = "force-dynamic";
 
 /**
- * POST /api/admin/posts/{id}/maintenance — Check now (D-353): the published article's dependency inventory, the
+ * POST /api/admin/posts/{id}/maintenance — Check now (D-356): the published article's dependency inventory, the
  * registries' latest releases of its pinned packages (at most 10 lookups), its signals, correction and status, as the
  * daily content maintenance does. Nothing in the article changes; a correction only ever becomes a draft for review.
  * Admins only, audited.

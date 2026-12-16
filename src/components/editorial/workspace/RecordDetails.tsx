@@ -30,7 +30,7 @@ import { rowDetailRecords, summarizeStages, type StageSummary, type WorkspaceRow
 /**
  * Calendar → a row's details (D-306), loaded only for the row a person opened (`?open=`). Since Phase 03 (D-342) the
  * parts follow the owner's order and names, each shown only when it has something to show: Discovery evidence,
- * validation and ranking (the topic), Research, Brief and SEO, Drafts and images (the pipeline), Content maintenance (D-353), Lab verification,
+ * validation and ranking (the topic), Research, Brief and SEO, Drafts and images (the pipeline), Content maintenance (D-356), Lab verification,
  * Quality checks and approval, Publishing and performance, and Execution history (the recorded flow runs and pipeline
  * states). Every action is the one the item already had (CalendarActions, the topic's own buttons), so approval,
  * quality and concurrency checks stay where they were.
@@ -400,7 +400,7 @@ export async function loadRecordDetails(row: WorkspaceRow): Promise<RecordDetail
         : null;
     // Lab verification (D-291): a published post's weekly re-run of its lab-verified commands, where it has any.
     const reverify = item.postId && item.phase === "published" ? await reverifyForPost(item.postId, db).catch(() => null) : null;
-    // Content maintenance (D-353): the published article's dependencies, signals and tested corrections.
+    // Content maintenance (D-356): the published article's dependencies, signals and tested corrections.
     const maintenance = item.postId && item.phase === "published" ? await maintenanceForPost(item.postId, db).catch(() => null) : null;
     calendar = { item, pipeline, quality, reverify, maintenance, categories, owners, linkablePosts, published };
   }

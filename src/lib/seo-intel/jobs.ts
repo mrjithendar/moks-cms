@@ -385,7 +385,7 @@ export function dueSlots(s: SeoSettings, now: Date): { type: JobType; slot: stri
   // X topic spikes: daily, only once the owner has set the hour (empty = "Run now" only).
   const x = s.x;
   if (x.enabled && x.topics.length && x.hourUtc !== null && h >= x.hourUtc) out.push({ type: "x_topic_counts", slot: day });
-  // D-353: daily content maintenance (inventories, registry releases, signals, tested corrections). No model is called.
+  // D-356: daily content maintenance (inventories, registry releases, signals, tested corrections). No model is called.
   if (h >= 5) out.push({ type: "content_maintenance", slot: day });
   if (h >= 2) out.push({ type: "retention", slot: day });
   if (h >= 9) out.push({ type: "outcomes", slot: day });

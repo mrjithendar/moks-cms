@@ -230,7 +230,7 @@ const acceptedOf = (raw: unknown): AcceptedOutputs => {
   return v && typeof v === "object" && !Array.isArray(v) ? (v as AcceptedOutputs) : {};
 };
 /**
- * D-353: the recordings with the substitutions of corrections an editor approved (content maintenance). A recording is
+ * D-356: the recordings with the substitutions of corrections an editor approved (content maintenance). A recording is
  * rewritten only while the corrected text is in the article (a rolled-back correction leaves the original); it then has
  * no golden output or expected-output marker (its output may differ by design) and is re-verified as before. Pure.
  */
@@ -305,7 +305,7 @@ export async function reverifyNextCallback(body: unknown, now = new Date()) {
   );
   if (!claimed.length) return { post: null, reason: "another run took this post at the same moment", posts: withCommands.length };
   const r = chosen.r;
-  // D-353: while a content-maintenance correction of this post is being tested, the run gets its corrected commands.
+  // D-356: while a content-maintenance correction of this post is being tested, the run gets its corrected commands.
   const { commandsForClaim } = await import("./maintenance");
   const handed = await commandsForClaim(db, r.id, runId, chosen.commands).catch((err: unknown) => {
     log.warn("content maintenance claim hook failed", { operation: "reverify", postId: r.id, err });
@@ -386,7 +386,7 @@ export async function reverifyReportCallback(body: unknown) {
     await db.execute(sql`select run_id, verdict, broken_since from seo_post_reverify where post_id = ${b.postId}`),
   );
   if (!row || row.run_id !== b.runId) return { ok: true, ignored: true };
-  // D-353: a run that tested a proposed correction decides the correction; the live post's verdict and outputs stay.
+  // D-356: a run that tested a proposed correction decides the correction; the live post's verdict and outputs stay.
   const maintenance = await import("./maintenance");
   const corrected = await maintenance.reportForCorrection(db, b.postId, b.runId, b.results).catch((err: unknown) => {
     log.warn("content maintenance report hook failed", { operation: "reverify", postId: b.postId, err });
@@ -412,7 +412,7 @@ export async function reverifyReportCallback(body: unknown) {
       note = ${b.note}, broken_since = ${brokenSince}, updated_at = now()
     where post_id = ${b.postId}`);
   log.info("re-verification reported", { operation: "reverify", postId: b.postId, runId: b.runId, verdict, passed: n("passed"), broken: n("broken"), unchecked: n("unchecked"), drift: drifted });
-  // D-353: a minimal audit record of the run (counts only), then the post's maintenance status from the new verdict.
+  // D-356: a minimal audit record of the run (counts only), then the post's maintenance status from the new verdict.
   try {
     await maintenance.recordVerificationRun(db, b.postId, b.runId, { verdict, passed: n("passed"), broken: n("broken"), unchecked: n("unchecked"), drift: drifted });
     await maintenance.scanPost(db, b.postId);

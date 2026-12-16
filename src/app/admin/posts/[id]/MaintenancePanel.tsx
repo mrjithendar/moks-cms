@@ -43,7 +43,7 @@ const TONE: Record<MaintenanceView["status"], string> = {
 };
 
 /**
- * Content maintenance of a published article (D-353): its status, the reasons, the tested versions, the correction and
+ * Content maintenance of a published article (D-356): its status, the reasons, the tested versions, the correction and
  * Check now. A correction never changes the article here: it is a draft in the review queue. Admins only.
  */
 export function MaintenancePanel({ postId, view }: { postId: string; view: MaintenanceView | null }) {

@@ -47,7 +47,7 @@ export default async function EditPostPage({ params }: { params: Promise<{ id: s
     row.status === "published" && user.role === "admin" ? reverifyForPost(id) : null,
     // Phase 11 (D-355): the latest quality check, its critical failures and blocking claims; not for live posts.
     row.status === "published" ? null : qualitySummaryForPost(id).catch(() => null),
-    // D-353: a live article's content maintenance (dependencies, signals, tested corrections); admins only.
+    // D-356: a live article's content maintenance (dependencies, signals, tested corrections); admins only.
     row.status === "published" && user.role === "admin" ? maintenanceForPost(id) : null,
   ]);
   const showMaintenance = row.status === "published" && user.role === "admin";

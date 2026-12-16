@@ -9,7 +9,7 @@ import { rowsOf } from "@/db/rows";
 import { migrateDb, migrationsDir } from "@/db/migrate";
 
 /**
- * Migration 0103 (D-353): the content maintenance tables. It applies twice without error
+ * Migration 0105 (D-356): the content maintenance tables. It applies twice without error
  * and its rollback removes exactly what it added.
  */
 const statements = (file: string) =>
@@ -18,10 +18,10 @@ const statements = (file: string) =>
     .split("--> statement-breakpoint")
     .map((x) => x.trim())
     .filter(Boolean);
-const UP = path.resolve(migrationsDir(), "0103_content_maintenance.sql");
-const DOWN = path.resolve(migrationsDir(), "..", "rollback", "0103_content_maintenance.down.sql");
+const UP = path.resolve(migrationsDir(), "0105_content_maintenance.sql");
+const DOWN = path.resolve(migrationsDir(), "..", "rollback", "0105_content_maintenance.down.sql");
 
-describe("migration 0103", () => {
+describe("migration 0105", () => {
   let pg: PGlite;
   let db: Db;
   const run = async (file: string) => {
@@ -45,7 +45,7 @@ describe("migration 0103", () => {
     await run(DOWN);
     for (const t of ["seo_content_dependencies", "seo_post_maintenance", "seo_post_maintenance_events"]) expect(await hasTable(t)).toBe(false);
     expect(await hasTable("seo_post_reverify")).toBe(true); // what existed before stays
-    expect(rowsOf(await db.execute(sql`select 1 from schema_migrations where name = '0103_content_maintenance.sql'`))).toHaveLength(0);
+    expect(rowsOf(await db.execute(sql`select 1 from schema_migrations where name = '0105_content_maintenance.sql'`))).toHaveLength(0);
     await run(UP); // forward again after a rollback
     expect(await hasTable("seo_post_maintenance")).toBe(true);
   });

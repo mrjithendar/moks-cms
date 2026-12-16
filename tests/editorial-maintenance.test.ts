@@ -1,5 +1,5 @@
 /**
- * Self-maintaining technical content (Phase 13, D-353): the dependency inventory, the signals and statuses, the
+ * Self-maintaining technical content (Phase 13, D-356): the dependency inventory, the signals and statuses, the
  * mechanical corrections, and the whole lifecycle of a published article whose dependency changes.
  *
  * - REAL: PostgreSQL (PGlite), lib/editorial/dependencies.ts, maintenance.ts, reverify.ts (its callbacks, as the
