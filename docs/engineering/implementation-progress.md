@@ -369,13 +369,13 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   flagship fixture, local demo and CI regression tests.
 - **Outstanding requirements:** Reverify only when a post is due (G-PERF-3, next PR of this phase). Owner decisions
   below.
-- **Related PR numbers:** Pending
+- **Related PR numbers:** #595
 - **Commit SHA:** Pending
 - **Tests executed:** seo-agent: ruff, mypy, `tests/test_verification_records.py` 39 passed,
   `tests/test_lab_flagship.py` 6 passed as a non-root user with PostgreSQL 16.15 (3 skip as root), lab suites 608
   passed. Web: typecheck pass, eslint on changed files clean, `tests/verification-summary.test.tsx` 15 passed,
   `tests/article-route.test.tsx` passed.
-- **CI status:** Pending
+- **CI status:** Running on #595
 - **Deployment status:** Not deployed
 - **Production verification:** None
 - **Remaining risks:** The production lab image has no PostgreSQL programs, so the flagship runs in CI, not in the
