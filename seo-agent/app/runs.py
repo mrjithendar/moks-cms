@@ -165,6 +165,12 @@ class RunError(Exception):
         self.status = status
 
 
+class EmergencyStop(BaseException):
+    """KAN-162 (D-395): editorial automation was set to Stop. Raised by SeoFlow.step at the next stage boundary and
+    recorded as the run's cancellation with this message. A BaseException, like asyncio.CancelledError, so a step's own
+    `except Exception` (retries, fallbacks) never swallows it."""
+
+
 # --- Store --------------------------------------------------------------------------------------------------------
 
 # The five after "actor" came with web migration 0048 (isolated execution); a run that needs none of them never names
@@ -800,7 +806,9 @@ class FlowRunner:
         if triggered_by == "event" and not self.workflows.event_started(name):
             raise RunError(403, f"{name} has no event trigger; nothing may start it as an event")
         if self.switches is not None:
-            await self.switches.check(name)  # switched off in the admin: refused, whoever starts it
+            # Switched off in the admin, or the editorial emergency mode is drain or stop (KAN-162): refused, whoever
+            # starts it. A child of a running run still starts in drain, so the running run can finish.
+            await self.switches.check(name, child=triggered_by == "flow" and bool(CURRENT_RUN_ID.get()))
         try:
             clean = spec.input_model.model_validate(inputs or {}).model_dump(exclude_none=True)
         except ValueError as e:
@@ -1381,6 +1389,11 @@ class FlowRunner:
                 await self._finish(run_id, spec.name, "cancelled", flow.state if flow else None, error="cancelled", error_type="cancelled", inputs=inputs)
                 await self._draft_failed(spec.name, spec.draft_of(inputs), "The run was cancelled; regenerate to try again.")
             raise
+        except EmergencyStop as e:
+            # KAN-162: Stop reached this run at a stage boundary. A cancellation with its reason, never retried.
+            log.warning(f"{spec.name} stopped at a stage boundary: editorial automation is set to Stop", extra={"event": "flow_emergency_stop", "flow": spec.name, "run_id": run_id})
+            await self._finish(run_id, spec.name, "cancelled", flow.state if flow else None, error=str(e)[:1000] or "stopped", error_type="cancelled", inputs=inputs)
+            await self._draft_failed(spec.name, spec.draft_of(inputs), "The run was stopped by the editorial emergency control; regenerate once it is back to Normal.")
         except TimeoutError:
             # wait_for cancelled the flow task first (same path as above inside the step), then raised TimeoutError here.
             what = f"waited {limit:.0f}s for a slot ({narrate.count(int(wf.max_concurrent or 0), 'run')} of {spec.name} at once)" if waiting else f"flow time limit {limit:.0f}s reached"

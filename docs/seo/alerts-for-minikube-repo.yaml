@@ -58,6 +58,20 @@ groups:
     annotations:
       summary: 'The seo-agent service is down or not scraped: no CrewAI flow runs, MCP is unavailable, and the web app switches to the legacy path within a minute'
       runbook_url: https://github.com/moks-tech/moks-cms/blob/master/docs/seo/FLOWS.md#operations
+  - alert: EditorialEmergencyModeNotNormal
+    expr: '(max(seo_editorial_mode{job="seo-agent", mode!="normal"}) == 1)
+
+      and on ()
+
+      (time() - max(seo_editorial_mode_changed_timestamp_seconds{job="seo-agent"}) > 86400)
+
+      '
+    for: 15m
+    labels:
+      severity: warning
+    annotations:
+      summary: The editorial emergency control has not been Normal for more than 24 hours (Editorial → Calendar → Emergency control)
+      runbook_url: https://github.com/moks-tech/moks-cms/blob/master/docs/seo/decisions/D-395-editorial-emergency-control.md
   - alert: SeoFlowRepeatedFailures
     expr: sum by (flow) (increase(seo_flow_runs_total{job="seo-agent", status=~"failed|timed_out"}[6h])) >= 3
     labels:

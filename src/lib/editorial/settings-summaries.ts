@@ -9,7 +9,7 @@ import { getQualitySettings } from "./quality/settings";
 import { ALL_VALID_TOPICS } from "./ranking-policy";
 import { getRankingSettings } from "./ranking";
 import { getResearchSettings } from "./research";
-import { getEditorialSettings } from "./settings";
+import { getStoredEditorialSettings } from "./settings";
 import { getStuckSettings } from "./stuck-alerts";
 import { getValidationSettings } from "./validation";
 
@@ -24,11 +24,12 @@ const onOff = (b: boolean) => (b ? "on" : "off");
 
 const SUMMARIES: Record<string, () => Promise<string>> = {
   "editorial-publishing": async () => {
-    const s = await getEditorialSettings();
+    const s = await getStoredEditorialSettings();
     return [
       `Policy: ${s.policy ? POLICY_LABELS[s.policy] : "not chosen (drafts only)"}`,
       `approval ${s.requireApproval ? "required" : "not required"}`,
       s.paused ? "PAUSED" : "running",
+      s.mode !== "normal" ? `emergency control: ${s.mode}` : "",
       `${s.times.length ? s.times.length : "any"} publishing time${s.times.length === 1 ? "" : "s"}`,
       s.limits.perDay ? `at most ${s.limits.perDay} a day` : "",
     ]

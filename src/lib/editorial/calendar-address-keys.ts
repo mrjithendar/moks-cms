@@ -75,7 +75,7 @@ export function keepOf(raw: RawQuery, own: readonly string[]): Record<string, st
  * holds one of its own keys (a selected run, a review filter…), so every link into a section opens it.
  */
 export const PANELS_KEY = "panels";
-export const CALENDAR_PANELS = ["planner", "review", "discovery", "results", "promotion"] as const;
+export const CALENDAR_PANELS = ["planner", "review", "discovery", "results", "promotion", "control"] as const;
 export type CalendarPanel = (typeof CALENDAR_PANELS)[number];
 /** Panels open when the address names none. */
 export const DEFAULT_PANELS: readonly CalendarPanel[] = ["planner"];
@@ -86,9 +86,11 @@ export const PANEL_KEYS: Record<CalendarPanel, readonly string[]> = {
   discovery: Object.values(DISCOVERY_KEYS),
   results: [...Object.values(RESULTS_KEYS), COVERAGE_PAGE_KEY],
   promotion: Object.values(PROMOTION_KEYS),
+  // KAN-162: the emergency control and the queue (no keys of its own: the queue's full list is the Runs page's).
+  control: [],
 };
 /** Each panel's anchor on the page (the section's own id). */
-export const PANEL_ANCHOR: Record<CalendarPanel, string> = { planner: "planner", review: "review-queue", discovery: "discovery-activity", results: "results", promotion: "promotion" };
+export const PANEL_ANCHOR: Record<CalendarPanel, string> = { planner: "planner", review: "review-queue", discovery: "discovery-activity", results: "results", promotion: "promotion", control: "emergency-control" };
 
 const isPanel = (v: string): v is CalendarPanel => (CALENDAR_PANELS as readonly string[]).includes(v);
 
@@ -144,6 +146,7 @@ export const PANEL_OF_ANCHOR: Record<string, CalendarPanel> = {
   "review-queue": "review",
   promotion: "promotion",
   results: "results",
+  "emergency-control": "control",
 };
 
 /**

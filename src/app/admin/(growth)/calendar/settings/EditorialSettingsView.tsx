@@ -27,7 +27,7 @@ import {
   type EditorialSettingsPageId,
 } from "@/lib/editorial-settings";
 import { editorialTimeZone } from "@/lib/editorial/pipeline";
-import { getEditorialSettings, POLICY_LABELS, type EditorialSettings } from "@/lib/editorial/settings";
+import { getStoredEditorialSettings, POLICY_LABELS, type EditorialSettings } from "@/lib/editorial/settings";
 import { lastChangeOf, sectionSummaries } from "@/lib/editorial/settings-summaries";
 import { log } from "@/lib/log";
 import { moduleState } from "@/lib/modules";
@@ -86,7 +86,7 @@ export async function EditorialSettingsView({ page, searchParams }: { page: Edit
       log.warn("editorial settings: calendar connections failed", { err });
       return null;
     }),
-    getEditorialSettings(),
+    getStoredEditorialSettings(),
     sectionSummaries(ownRegistry.filter((id) => listed.has(id))),
     lastChangeOf({ audit: allAudit() }),
   ]);

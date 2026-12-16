@@ -31,7 +31,7 @@ from ..config import Settings
 from ..llm import BudgetExceeded, Llm
 from ..logs import RUN_ONLY
 from ..run_history import CURRENT_STEP
-from ..runs import CURRENT_RUN_ID
+from ..runs import CURRENT_RUN_ID, EmergencyStop
 from ..tracing import span
 from ..webapp import IDEMPOTENCY_KEY, WebApp, WebAppError
 
@@ -101,8 +101,24 @@ class SeoFlow(Flow[S]):
     def deps(self) -> Deps:
         return self._deps
 
+    async def stage_boundary(self, name: str) -> None:
+        """KAN-162 (D-395): before each step of a recorded run, the editorial emergency mode (one cached read, shared
+        with the flow switches): Stop ends the run here, as cancelled with the reason. Any other mode, no switches, or a
+        flow outside a run: nothing happens. A failed read never stops a run (FlowSwitches keeps the last answer)."""
+        runner = getattr(self.deps, "runner", None)
+        switches = getattr(runner, "switches", None)
+        if switches is None or not hasattr(switches, "mode") or not getattr(self.state, "id", None):
+            return
+        try:
+            mode = await switches.mode()
+        except Exception:
+            return
+        if mode == "stop":
+            raise EmergencyStop(f"stopped before step {name}: editorial automation was set to Stop (Editorial → Calendar → Emergency control)")
+
     @asynccontextmanager
     async def step(self, name: str) -> AsyncIterator[StepRecord]:
+        await self.stage_boundary(name)
         started = time.monotonic()
         store = self.deps.store
         run_id = getattr(self.state, "id", None)
@@ -132,19 +148,19 @@ class SeoFlow(Flow[S]):
                     said = narrate.facts(record.detail, skip=("input", "output", "answer", "attempts", "when", "condition", "label", "kind", "id"))
                     if failed is None:
                         msg = f"{name} succeeded" + (f": {said}" if said else "")
-                    elif failed == "CancelledError":
+                    elif failed in ("CancelledError", "EmergencyStop"):
                         msg = f"{name} cancelled"
                     else:
                         msg = f"{name} failed: {detail}"
                     log.log(
-                        logging.WARNING if failed and failed != "CancelledError" else logging.INFO,
+                        logging.WARNING if failed and failed not in ("CancelledError", "EmergencyStop") else logging.INFO,
                         msg,
                         extra={"event": "flow_step", "flow": self.FLOW, "step": name, "seconds": round(seconds, 3), "status": "error" if failed else "ok", "error": failed},
                     )
                     if history is not None:
                         if record.detail:
                             await history.step_detail(step_id, record.detail)
-                        status = "succeeded" if failed is None else ("cancelled" if failed == "CancelledError" else "failed")
+                        status = "succeeded" if failed is None else ("cancelled" if failed in ("CancelledError", "EmergencyStop") else "failed")
                         await history.step_finished(str(run_id), step_id, name, status, detail, seconds)
         finally:
             CURRENT_STEP.reset(step_token)
