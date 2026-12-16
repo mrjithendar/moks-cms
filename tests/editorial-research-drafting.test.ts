@@ -917,6 +917,10 @@ describe("content-aware visuals: regenerate, stale jobs, a person's choice, revi
     const { createJob } = await import("@/lib/media-gen/jobs");
     const { simpleRequest, inlinePrompt } = await import("@/lib/media-gen/simple");
     await expect(createJob({ kind: "person", actor: ADMIN }, simpleRequest("A screenshot of kubectl get pods output in a terminal window", null, { purpose: "illustration" }))).rejects.toMatchObject({ status: 400, message: expect.stringMatching(/Lab/) });
+    // Phase 15 review: a plain "terminal showing" request and a "stylized" one are refused too.
+    for (const prompt of ["A terminal showing kubectl get pods", "A stylized monitor displaying p99 latency spikes"]) {
+      await expect(createJob({ kind: "person", actor: ADMIN }, simpleRequest(prompt, null, { purpose: "illustration" }))).rejects.toMatchObject({ status: 400, message: expect.stringMatching(/Lab/) });
+    }
     const ok = await createJob({ kind: "person", actor: ADMIN }, simpleRequest(inlinePrompt("Rotating certificates", "How cert-manager renews a certificate before it expires."), null, { purpose: "illustration" }));
     expect(ok.job.id).toBeTruthy();
   });
