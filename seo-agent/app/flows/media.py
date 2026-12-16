@@ -41,8 +41,10 @@ from crewai.flow import listen, persist, start
 from pydantic import PrivateAttr
 
 from ..crews.visual import VisualCrew, decode
+from ..fake_evidence import check_prompt, without_avoid
 from ..llm import BudgetExceeded
 from ..llm_gateway import GatewayError
+from ..metrics import record_fake_evidence_refusal
 from ..narrate import count
 from ..runs import INSTANCE_ONLY
 from ..state import MediaState
@@ -197,6 +199,14 @@ class _MediaFlow(SeoFlow[MediaState]):
                     brief, prompt = plan.brief, plan.prompt
                     rec.detail.update(attempt=attempt, brief=bool(brief))
                     log.info(f"Prompt (attempt {attempt} of {max_attempts}): {prompt[:300]}", extra={"event": "media_prompt", "attempt": attempt})
+                # KAN-179 (D-381): the last check before the image call, on every path. The trailing "Avoid: …" clause
+                # is the composed list of things to leave out, not something asked for, so it is not checked.
+                fake = check_prompt(without_avoid(prompt), as_written=bool(as_written))
+                if fake is not None:
+                    source = "as_written" if as_written else "crew"
+                    record_fake_evidence_refusal(fake.rule, source)
+                    log.warning(f"Prompt refused before the image call: {fake.rule}", extra={"event": "media_fake_evidence_refused", "rule": fake.rule, "source": source, "prompt": prompt[:200]})
+                    raise RuntimeError(fake.reason)
                 await self._progress(step="generate", progress=30, brief=brief or {}, finalPrompt=prompt, attempt=attempt)
 
             async with self.step("generate") as rec:

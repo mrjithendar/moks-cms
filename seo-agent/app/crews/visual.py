@@ -44,8 +44,10 @@ from xml.etree import ElementTree
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..config import Settings
+from ..fake_evidence import fake_evidence
 from ..llm import CallSpec, InvalidOutput, Llm, Refused
 from ..llm_gateway import GatewayError
+from ..metrics import record_fake_evidence_refusal
 from ..runs import CURRENT_RUN_ID
 from ..tools import ToolContext, data_block
 from . import config as crew_config
@@ -514,7 +516,18 @@ def prompt_problems(prompt: str, words: bool, labels: list[str] | None = None) -
         stray = stray_labels(prompt, labels)
         if stray:
             problems.append(f"it quotes only these labels, exactly: {json.dumps(labels, ensure_ascii=False)} (remove {', '.join(stray)})")
+    fake = fake_evidence(prompt)
+    if fake is not None:
+        problems.append(f"{FAKE_EVIDENCE_PROBLEM} (it asks for \"{fake.shown[:80]}\")")
     return problems
+
+
+# KAN-179 (D-381): a prompt that asks the image model to draw tool output or a verification artefact goes back to the
+# prompt writer with this, and is refused before the image call if the rewrite still asks for it (VisualCrew.plan).
+FAKE_EVIDENCE_PROBLEM = (
+    "it draws no screenshot, terminal or console output, log, dashboard, metric chart, CI or coverage badge, test count or "
+    "benchmark figure: an image model would invent them, so show the idea as an illustration instead"
+)
 
 
 _QUOTED = re.compile(r"[\"“]([^\"”\n]{1,40})[\"”]")
@@ -637,6 +650,11 @@ class VisualCrew:
         if plan is None or len(plan.prompt.strip()) < 10:
             return PlanResult(brief.model_dump() if brief else None, "", "incomplete", reason or "the prompt engineer's output did not match the schema", o.tokens, o.cost_usd)
         plan, cost, tokens = await self.tidy(cfg, plan, kind, words, brief.labels if words and isinstance(brief, LabelledBrief) else None)
+        fake = fake_evidence(plan.prompt)
+        if fake is not None:  # KAN-179: the rewrite still asks for invented evidence; no image call is made
+            record_fake_evidence_refusal(fake.rule, "crew")
+            log.warning(f"Prompt refused before the image call: {fake.rule}", extra={"event": "visual_fake_evidence_refused", "rule": fake.rule, "source": "crew", "prompt": plan.prompt[:200]})
+            return PlanResult(brief.model_dump() if brief else None, "", "incomplete", fake.reason, o.tokens + tokens, o.cost_usd + cost)
         return PlanResult(brief.model_dump() if brief else None, final_prompt(plan, job), status, reason, o.tokens + tokens, o.cost_usd + cost)
 
     async def infographic(self, job: dict[str, Any], cfg: Effective) -> InfographicResult:
@@ -699,7 +717,7 @@ class VisualCrew:
         return DrawioResult(parsed.xml, parsed.title, parsed.problems, o.status, o.reason, o.tokens, o.cost_usd)
 
     async def tidy(self, cfg: Effective, plan: PromptPlan, kind: str, words: bool, labels: list[str] | None = None) -> tuple[PromptPlan, float, int]:
-        """A prompt too long, asking for text in a look without words, or quoting a label checked_labels dropped goes
+        """A prompt too long, asking for text in a look without words, asking for invented evidence (KAN-179), or quoting a label checked_labels dropped goes
         back to the prompt writer once (a plain model call as that agent); if the rewrite still fails, cut_prompt (and
         drop_quoted for stray labels). Never fails the run."""
         text = " ".join(plan.prompt.split())
@@ -707,7 +725,7 @@ class VisualCrew:
         if not problems:
             return plan, 0.0, 0
         stray = stray_labels(text, labels) if words and labels is not None else []
-        if not stray and (words or not _ASKS_FOR_TEXT.search(text)):  # only too long: a sentence cut keeps it whole up to PROMPT_MAX
+        if not stray and (words or not _ASKS_FOR_TEXT.search(text)) and fake_evidence(text) is None:  # only too long: a sentence cut keeps it whole up to PROMPT_MAX
             cut = cut_prompt(plan.prompt, words)
             log.info(f"Prompt cut at a sentence ({'; '.join(problems)}): {len(text):,} → {len(cut):,} characters", extra={"event": "visual_prompt_cut"})
             return PromptPlan(prompt=cut, avoid=plan.avoid), 0.0, 0

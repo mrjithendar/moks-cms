@@ -357,7 +357,7 @@ export async function planDraftImages(calendarId: string, opts: { draftId?: stri
  * requested and the next settle asks again, so the images are made one after another instead of failing.
  */
 async function requestImage(db: Db, item: Item, rowId: string, assetType: AssetType, section: SectionTarget | null, actor: Actor): Promise<"requested" | "waiting" | "failed"> {
-  const [{ createJob }, { defaultPrompt, inlinePrompt, simpleRequest }, { createInfographicJob }] = await Promise.all([import("../media-gen/jobs"), import("../media-gen/simple"), import("../infographics/jobs")]);
+  const [{ createJob, FakeEvidenceError }, { defaultPrompt, inlinePrompt, simpleRequest }, { createInfographicJob }] = await Promise.all([import("../media-gen/jobs"), import("../media-gen/simple"), import("../infographics/jobs")]);
   const sectionText = (t: SectionTarget) => {
     const s = sectionsOf(item.body).find((x) => x.level === t.level && x.heading === t.heading && x.ordinal === t.ordinal) ?? sectionsOf(item.body)[t.index];
     return s ? `${s.heading}\n\n${s.text}` : "";
@@ -376,6 +376,16 @@ async function requestImage(db: Db, item: Item, rowId: string, assetType: AssetT
     return "requested";
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
+    if (err instanceof FakeEvidenceError) {
+      // KAN-179: the article's words ask for invented evidence (a badge, a test count, a screenshot of output). The image
+      // is skipped with the reason and no model call; Retry images checks the article's words again (an edited title passes).
+      await db.execute(sql`
+        update seo_draft_images set status = 'failed', note = ${`Skipped: ${message}`.slice(0, 500)},
+          generation = coalesce(generation, '{}'::jsonb) || ${JSON.stringify({ evidenceRefused: { rule: err.rule, at: new Date().toISOString() } })}::jsonb, updated_at = now()
+        where id = ${rowId}`);
+      recordEditorialImage(assetType === "technical_diagram" ? "infographic" : "article", "failed");
+      return "failed";
+    }
     if ((err as { status?: number }).status === 409) {
       await db.execute(sql`update seo_draft_images set status = 'requested', job_id = null, note = ${`Waiting to start: ${message}`.slice(0, 500)}, updated_at = now() where id = ${rowId}`);
       return "waiting";

@@ -24,7 +24,7 @@ Several agents share master, so migration and decision numbers are reserved per 
 | 03  | [KAN-169](https://jithendardharmapuri.atlassian.net/browse/KAN-169) | P0       | 04 (KAN-146)                             | None. Finder stays paused; verification uses the manual refresh only with owner approval. | Deployed | KAN-169-discovery-decision-accounting | [#674](https://github.com/mrjithendar/moks-cms/pull/674) | ed2d846 | Green | Yes (2026-12-16 08:35 UTC) | Blocked: finder paused by owner |
 | 04  | [KAN-172](https://jithendardharmapuri.atlassian.net/browse/KAN-172) | P0       | 07 (KAN-149)                             | KAN-161 (contradicted verdicts feed corroboration).                                       | To Do  |        |     |           |     |          |                     |
 | 05  | [KAN-175](https://jithendardharmapuri.atlassian.net/browse/KAN-175) | P0       | 07 (KAN-149); 11 (KAN-153)               | KAN-161 and KAN-164.                                                                      | To Do  |        |     |           |     |          |                     |
-| 06  | [KAN-179](https://jithendardharmapuri.atlassian.net/browse/KAN-179) | P0       | 09 (KAN-151)                             | None.                                                                                     | To Do  |        |     |           |     |          |                     |
+| 06  | [KAN-179](https://jithendardharmapuri.atlassian.net/browse/KAN-179) | P0       | 09 (KAN-151)                             | None.                                                                                     | Implemented | KAN-179-fake-evidence-images |     |           |     |          |                     |
 | 07  | [KAN-182](https://jithendardharmapuri.atlassian.net/browse/KAN-182) | P0       | 10 (KAN-152)                             | None. KAN-132 runtime work stays separate (Phase 16).                                     | Implemented | claude/project-thread-ofxv3s | [#676](https://github.com/mrjithendar/moks-cms/pull/676) |           |     |          |                     |
 | 08  | [KAN-184](https://jithendardharmapuri.atlassian.net/browse/KAN-184) | P0       | 12 (KAN-154); 02 (KAN-144)               | KAN-161 for contradicted blockers.                                                        | To Do  |        |     |           |     |          |                     |
 | 09  | [KAN-185](https://jithendardharmapuri.atlassian.net/browse/KAN-185) | P0       | 15 (KAN-157)                             | Owner step: key access and namespace creation.                                            | Implemented | claude/project-thread-iiopud | [#667](https://github.com/mrjithendar/moks-cms/pull/667) |           |     |          | Blocked: owner restores the real archive (cluster key) |
@@ -136,7 +136,23 @@ Not started.
 
 ### KAN-179 (06) Prevent fabricated screenshots, terminal output, charts, dashboards, CI badges and verification results in images
 
-Not started.
+- **Implemented (D-381).** Artefact rules in `src/lib/media-gen/evidence.ts` (`fakeEvidence` returns the rule and an
+  actionable reason): badges, test counts, coverage, build or checks state on a page, benchmarks, metric figures on a
+  panel, verification reports. Site-built prompts are checked on their article words (`siteTemplateWords`,
+  `fakeEvidenceInArticleWords`). `jobs.ts` throws `FakeEvidenceError`, counts
+  `moks_media_fake_evidence_refusals_total{rule,source}` and logs at most 200 characters of the prompt. The draft
+  image planner skips a refused image with a "Skipped: …" note and no job. The agent runs the same rules
+  (`seo-agent/app/fake_evidence.py`): the Visual crew rewrites or refuses, and every prompt is checked again before
+  the image call (`seo_visual_fake_evidence_refusals_total{rule,source}`).
+- **Tests.** Shared fixture `tests/fixtures/fake-evidence.json` (60 cases: 30+ refused phrasings with Test 6 and the
+  five listed failure cases, allowed diagrams), run by `tests/content-aware-visuals.test.ts` and
+  `seo-agent/tests/test_fake_evidence.py` (68, including crew rewrite, crew refusal and as-written refusal end to end
+  with no image call). `tests/editorial-research-drafting.test.ts`: a media job refused end to end and the planner
+  skipping a refused cover, then requesting it after the title is fixed. All fail on master.
+- **Factual regression Test 6.** Refused with rule `artefact_badge` and the reason "would invent the result … must
+  come from a real run".
+- **Not built.** A code-rendered SVG from a verified CI record (no CI-run record store exists).
+- **Rollback.** Revert the PR (no migration, no setting).
 
 ### KAN-182 (07) Strengthen Lab evidence integrity, authenticity, reproducibility and environment isolation
 
