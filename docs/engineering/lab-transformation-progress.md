@@ -25,7 +25,7 @@ Write "None" rather than leaving a field empty.
 below follow the new tickets. Phase 16 and the Phase 17 work merged under the old plan stay as history; what is kept,
 refactored or retired is listed under Phase 17.
 
-Last updated: 2026-12-16 19:00 UTC.
+Last updated: 2026-12-16 19:30 UTC.
 
 ## Summary
 
@@ -34,12 +34,12 @@ Last updated: 2026-12-16 19:00 UTC.
 | 16 | Audit the Lab and reconcile the consolidation plan | KAN-189 | In progress | moks-cms #732, k8s-deployments #153 (merged); reconciliation, see section |
 | 17 | Reconcile the runner and join linux-lab as a dedicated K3s worker | KAN-190 | In progress | moks-cms #733, #734; k8s-deployments #154, #155 (merged); the live join waits for the owner |
 | 18 | Isolate the GUI worker and enforce Kubernetes access controls | KAN-191 | Merged | jithendar.com #119 (merged, not applied to the cluster) |
-| 19 | Execution targets in the CMS | KAN-192 | Tested | moks-cms #735 |
-| 20 | Route every dynamic Lab Job to linux-lab | KAN-193 | Tested | moks-cms #735 |
-| 21 | Recipes, Playwright, isolated Claude Code and pinned dependencies | KAN-194 | Tested | moks-cms #735 |
-| 22 | Signed Lab evidence (attestation v2) | KAN-195 | Tested | moks-cms #735 |
-| 23 | CrewAI flow integration | KAN-196 | Tested | moks-cms #735 |
-| 24 | One Lab page and monitoring | KAN-197 | Tested | moks-cms #735 |
+| 19 | Execution targets in the CMS | KAN-192 | Merged | moks-cms #735 (9050715) |
+| 20 | Route every dynamic Lab Job to linux-lab | KAN-193 | Merged | moks-cms #735 (9050715) |
+| 21 | Recipes, Playwright, isolated Claude Code and pinned dependencies | KAN-194 | Merged | moks-cms #735 (9050715) |
+| 22 | Signed Lab evidence (attestation v2) | KAN-195 | Merged | moks-cms #735 (9050715) |
+| 23 | CrewAI flow integration | KAN-196 | Merged | moks-cms #735 (9050715) |
+| 24 | One Lab page and monitoring | KAN-197 | Merged | moks-cms #735 (9050715) |
 | 25 | Acceptance and production readiness | KAN-198 | In progress | moks-cms #735 (readiness report: NO-GO for now) |
 
 ## Phase 16: Audit the Lab and reconcile the consolidation plan
@@ -90,44 +90,44 @@ Last updated: 2026-12-16 19:00 UTC.
 ## Phase 19: Execution targets in the CMS
 
 - Jira: KAN-192.
-- Status: Tested.
-- Pull requests: moks-cms #735.
+- Status: Merged.
+- Pull requests: moks-cms #735 (merged as 9050715, not deployed).
 - Evidence: Migration 0119 `lab_target` with rollback; linux-lab is the only target that can be enabled; admin-only, audited API and Settings part; discovery from Kubernetes and a probe Job (D-406). vitest 25 new tests pass.
 
 ## Phase 20: Route every dynamic Lab Job to linux-lab
 
 - Jira: KAN-193.
-- Status: Tested.
-- Pull requests: moks-cms #735.
+- Status: Merged.
+- Pull requests: moks-cms #735 (merged as 9050715, not deployed).
 - Evidence: Every Lab object is pinned to linux-lab from code and refused unpinned; bounded queue and alerts, no fallback (D-406). seo-agent 36 new placement tests pass; full suite 2450 passed.
 
 ## Phase 21: Recipes, Playwright, isolated Claude Code and pinned dependencies
 
 - Jira: KAN-194.
-- Status: Tested.
-- Pull requests: moks-cms #735.
+- Status: Merged.
+- Pull requests: moks-cms #735 (merged as 9050715, not deployed).
 - Evidence: Recipes `moks.lab.recipe/1`, probes `moks.lab.probes/1` in the Lab images, pinned GUI image built and run locally under Pod restrictions (D-407). Not yet run: a live Claude Code call through LiteLLM, the GNOME helper, the RDP responsiveness check.
 
 ## Phase 22: Signed Lab evidence (attestation v2)
 
 - Jira: KAN-195.
-- Status: Tested.
-- Pull requests: moks-cms #735.
+- Status: Merged.
+- Pull requests: moks-cms #735 (merged as 9050715, not deployed).
 - Evidence: Signed evidence v3: per-run keys from `SEO_LAB_EVIDENCE_KEY`, CMS countersigning, migration 0120 (D-408). Capture redaction not built: captures stay staff-only.
 
 ## Phase 23: CrewAI flow integration
 
 - Jira: KAN-196.
-- Status: Tested.
-- Pull requests: moks-cms #735.
+- Status: Merged.
+- Pull requests: moks-cms #735 (merged as 9050715, not deployed).
 - Evidence: One Lab planner for the four CrewAI sources, real results back to the writer (D-409). Editorial automation stays paused.
 - Note: editorial automation stays paused and `find_content_topics_flow` stays off, as the owner set them.
 
 ## Phase 24: One Lab page and monitoring
 
 - Jira: KAN-197.
-- Status: Tested.
-- Pull requests: moks-cms #735.
+- Status: Merged.
+- Pull requests: moks-cms #735 (merged as 9050715, not deployed).
 - Evidence: `/internal/lab/status` and live Lab page sections; alert rules proposed for the cluster (D-409). Pause, resume and cancel actions not built.
 
 ## Phase 25: Acceptance and production readiness
