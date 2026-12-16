@@ -29,6 +29,8 @@ import { ReverifyPanel } from "@/app/admin/posts/[id]/ReverifyPanel";
 import { MaintenancePanel } from "@/app/admin/posts/[id]/MaintenancePanel";
 import { maintenanceForPost, type MaintenanceView } from "@/lib/editorial/maintenance";
 import { outcomeForItem, windowStatus, WINDOWS, type ItemOutcome } from "@/lib/editorial/feedback";
+import { itemCost, type ItemCost } from "@/lib/editorial/costs";
+import { ItemCostDetails, money } from "./CostParts";
 import { actionHref, actionPlace } from "@/lib/editorial/outcome-actions";
 import { rowDetailRecords, summarizeStages, type StageSummary, type WorkspaceRow } from "@/lib/editorial/workspace";
 
@@ -434,7 +436,8 @@ export function ItemResults({ outcome, today }: { outcome: ItemOutcome; today: s
   );
 }
 
-export type RecordDetailsData = { calendar: CalendarData | null; topic: TopicRow | null; categories: Option[]; stages: StageSummary[] };
+/** `cost`: the item's AI cost over its whole lineage (KAN-159, D-394); null for a topic with no Calendar item, or when it could not be read. */
+export type RecordDetailsData = { calendar: CalendarData | null; topic: TopicRow | null; categories: Option[]; stages: StageSummary[]; cost?: ItemCost | null };
 
 /** What one open row's details need: two queries for its runs and events, then its item or topic (only for that row). */
 export async function loadRecordDetails(row: WorkspaceRow): Promise<RecordDetailsData> {
@@ -476,11 +479,13 @@ export async function loadRecordDetails(row: WorkspaceRow): Promise<RecordDetail
     const outcome = item.phase === "published" ? await outcomeForItem(item.id, db).catch(() => null) : null;
     calendar = { item, pipeline, quality, research, reverify, maintenance, outcome, categories, owners, linkablePosts, published };
   }
-  return { calendar, topic, categories, stages: summarizeStages(records.runs, records.events) };
+  // KAN-159 (D-394): what the item's AI work cost, failed runs and retried attempts included. Read-only.
+  const cost = item ? await itemCost(item.id, db).catch(() => null) : null;
+  return { calendar, topic, categories, stages: summarizeStages(records.runs, records.events), cost };
 }
 
 export function RecordDetails({ data, tz, today }: { data: RecordDetailsData; tz: string; today: string }) {
-  const { calendar, topic, categories, stages } = data;
+  const { calendar, topic, categories, stages, cost } = data;
   // The topic: its discovery evidence, the validation verdict and reason, and its ranking score.
   const topicPart = topic && (
     <Part title={calendar ? "Discovery evidence, validation and ranking" : "Discovery evidence, validation, ranking and actions"} open={!calendar}>
@@ -494,6 +499,11 @@ export function RecordDetails({ data, tz, today }: { data: RecordDetailsData; tz
       <Part title={`Execution history (${stages.length})`} open={stages.some((s) => s.status === "failed" || s.status === "running")}>
         <Stages stages={stages} tz={tz} />
       </Part>
+      {cost && (
+        <Part title={cost.runs || cost.directUsd ? `AI cost: ${money(cost.totalUsd)}` : "AI cost"}>
+          <ItemCostDetails cost={cost} tz={tz} />
+        </Part>
+      )}
     </div>
   );
 }
