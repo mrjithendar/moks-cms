@@ -7,7 +7,7 @@
  *   decisions;
  * - a progress file in docs/progress/ is not named YYYY-MM-DD-NN-<slug>.md or does not start with a "## " heading;
  * - an entry was added to the old single files docs/seo/DECISIONS.md or docs/PROGRESS.md (now index files);
- * - two migrations in src/db/migrations/ share a number (0027 is an old pair, already applied, kept as it is).
+ * - two migrations in src/db/migrations/ share a number (0027 and 0102 are pairs already applied, kept as they are).
  * Plain Node, no dependencies: the hygiene job does not install packages.
  */
 import fs from "node:fs";
@@ -80,7 +80,9 @@ for (const rel of ["docs/seo/DECISIONS.md", "docs/PROGRESS.md"]) {
 
 // Migrations
 const MIG = "src/db/migrations";
-const KNOWN_PAIRS = new Set(["0027_bundled_import_and_video_generation.sql", "0027_seo_promotion.sql"]);
+// 0102: Phase 06 and Phase 14 merged a minute apart (#594, #601); both were rolled out and applied under these names,
+// so renaming either would apply it a second time under the new name.
+const KNOWN_PAIRS = new Set(["0027_bundled_import_and_video_generation.sql", "0027_seo_promotion.sql", "0102_schedule_skipped.sql", "0102_seo_markets_outcomes.sql"]);
 const migrations = new Map();
 for (const f of list(MIG)) {
   const m = /^(\d+)_.*\.sql$/.exec(f);
