@@ -28,6 +28,8 @@ import { reverifyForPost, type ReverifyStatus } from "@/lib/editorial/reverify";
 import { ReverifyPanel } from "@/app/admin/posts/[id]/ReverifyPanel";
 import { MaintenancePanel } from "@/app/admin/posts/[id]/MaintenancePanel";
 import { maintenanceForPost, type MaintenanceView } from "@/lib/editorial/maintenance";
+import { outcomeForItem, windowStatus, WINDOWS, type ItemOutcome } from "@/lib/editorial/feedback";
+import { actionHref, actionPlace } from "@/lib/editorial/outcome-actions";
 import { rowDetailRecords, summarizeStages, type StageSummary, type WorkspaceRow } from "@/lib/editorial/workspace";
 
 /**
@@ -247,7 +249,7 @@ function pendingNote(i: CalendarItem): string | null {
 }
 
 type Option = { slug: string; label: string };
-type CalendarData = { item: CalendarItem; pipeline: PipelineRow | null; quality: QualityReport | null; research: { overview: ResearchOverview; first: ClaimPage } | null; reverify: ReverifyStatus | null; maintenance: MaintenanceView | null; categories: Option[]; owners: { id: string; name: string }[]; linkablePosts: LinkablePostOption[]; published: { id: string; title: string; path: string | null }[] };
+type CalendarData = { item: CalendarItem; pipeline: PipelineRow | null; quality: QualityReport | null; research: { overview: ResearchOverview; first: ClaimPage } | null; reverify: ReverifyStatus | null; maintenance: MaintenanceView | null; outcome: ItemOutcome | null; categories: Option[]; owners: { id: string; name: string }[]; linkablePosts: LinkablePostOption[]; published: { id: string; title: string; path: string | null }[] };
 
 function CalendarRecord({ data, tz, today, topicPart }: { data: CalendarData; tz: string; today: string; topicPart: ReactNode }) {
   const { item, categories, owners, linkablePosts, published } = data;
@@ -355,7 +357,7 @@ function CalendarRecord({ data, tz, today, topicPart }: { data: CalendarData; tz
       )}
       {data.pipeline && data.quality && <QualityPart id={data.pipeline.id} report={data.quality} postId={data.pipeline.postId} open={data.pipeline.state === "ready_for_review"} />}
       {item.postId && (
-        <Part title={item.phase === "published" ? "Publishing and performance" : "Publishing"}>
+        <Part title={item.phase === "published" ? (data.outcome?.action ? `Publishing and performance: ${data.outcome.action.label}` : "Publishing and performance") : "Publishing"} open={!!data.outcome?.action}>
           <p>
             Post: <Link className="link" href={`/admin/posts/${item.postId}`}>{item.postTitle ?? item.postId}</Link> ({item.postStatus})
             {item.postScheduledFor && <> · publishes {fmt(item.postScheduledFor, tz)}</>}
@@ -374,9 +376,61 @@ function CalendarRecord({ data, tz, today, topicPart }: { data: CalendarData; tz
               {item.ga4Engaged28d !== null && <> · engaged sessions (GA4 28d): {fmtInt(item.ga4Engaged28d)}</>}
             </p>
           )}
+          {data.outcome && <ItemResults outcome={data.outcome} today={today} />}
         </Part>
       )}
     </>
+  );
+}
+
+const pos = (v: number) => v.toLocaleString("en-GB", { maximumFractionDigits: 1 });
+
+/**
+ * The article's report inside its Calendar item (D-370): each measured window as the Results page counts it, then the
+ * suggested next step with its reason and a link to where the editor acts on it. Nothing here runs or changes anything.
+ */
+export function ItemResults({ outcome, today }: { outcome: ItemOutcome; today: string }) {
+  const { row, action } = outcome;
+  const href = action ? actionHref(action.action, row.postId) : null;
+  return (
+    <div className="mt-3 space-y-2" data-testid="item-results">
+      <ul className="space-y-1 text-xs">
+        {WINDOWS.map((w) => {
+          const m = row[w.key];
+          const st = windowStatus(row, w.key, today);
+          return (
+            <li key={w.key} className="[overflow-wrap:anywhere]">
+              <span className="font-medium text-fg">{w.label}:</span>{" "}
+              {m ? (
+                <>
+                  {fmtInt(m.clicks)} clicks · {fmtInt(m.impressions)} impressions{m.position !== null && <> · position {pos(m.position)}</>}
+                  {m.sessions !== null && <> · {fmtInt(m.sessions)} sessions (GA4)</>}
+                </>
+              ) : st.state === "due" ? (
+                <span className="text-fg-subtle">measured on {st.on}</span>
+              ) : st.state === "waiting" ? (
+                <span className="text-fg-subtle">waiting for Search Console data through {st.through}</span>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+      {action ? (
+        <p className="rounded-md bg-accent-soft px-3 py-2 text-xs text-fg-muted">
+          <span className="font-medium text-accent-text">Suggested next step: {action.label}.</span> {action.reason}
+          {href && (
+            <>
+              {" "}
+              <Link className="link" href={href}>
+                {actionPlace(action.action)}
+              </Link>
+            </>
+          )}
+        </p>
+      ) : (
+        <p className="text-xs text-fg-subtle">No suggested next step: there is too little Search Console data yet, or nothing stands out.</p>
+      )}
+    </div>
   );
 }
 
@@ -418,7 +472,9 @@ export async function loadRecordDetails(row: WorkspaceRow): Promise<RecordDetail
     const research = brief ? { overview: researchOverview(brief), first: claimPage(brief, { limit: 20 }) } : null;
     // Content maintenance (D-356): the published article's dependencies, signals and tested corrections.
     const maintenance = item.postId && item.phase === "published" ? await maintenanceForPost(item.postId, db).catch(() => null) : null;
-    calendar = { item, pipeline, quality, research, reverify, maintenance, categories, owners, linkablePosts, published };
+    // The Results page's report for this article (D-370): its 7, 28, 56 and 90-day windows and the suggested next step.
+    const outcome = item.phase === "published" ? await outcomeForItem(item.id, db).catch(() => null) : null;
+    calendar = { item, pipeline, quality, research, reverify, maintenance, outcome, categories, owners, linkablePosts, published };
   }
   return { calendar, topic, categories, stages: summarizeStages(records.runs, records.events) };
 }

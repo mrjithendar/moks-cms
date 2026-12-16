@@ -24,7 +24,7 @@ import {
   type TopicModelRow,
   type WindowKey,
 } from "@/lib/editorial/feedback";
-import { actionHref } from "@/lib/editorial/outcome-actions";
+import { calendarItemHref } from "@/lib/editorial/outcome-actions";
 import { sourceLabel } from "@/lib/editorial/source-labels";
 import { calendarSectionHref, COVERAGE_PAGE_KEY, RESULTS_KEYS } from "@/lib/editorial/calendar-address-keys";
 import { topicCoveragePage, type CoveragePage } from "@/lib/seo-intel/topic-coverage";
@@ -321,18 +321,20 @@ export function ResultsSection({ data, raw, timeZone: tz }: { data: ResultsData;
                         )}
                         <span className="block text-xs text-fg-subtle">{[...(r.sourceKinds.length ? r.sourceKinds : [r.source ?? "unknown"]).map(sourceLabel), r.category, r.collection].filter(Boolean).join(" · ")}</span>
                         <span className="mt-1 flex flex-wrap gap-x-3 text-xs">
-                          <Link className="link" href={`/admin/calendar?open=c:${r.calendarId}`}>Calendar item</Link>
+                          <Link className="link" href={calendarItemHref(r.calendarId)}>Calendar item</Link>
                           {r.candidateId && <Link className="link" href={`/admin/calendar?status=all&q=${encodeURIComponent(r.title)}`}>Topic</Link>}
                           {r.postId && <Link className="link" href={`/admin/posts/${r.postId}`}>Edit</Link>}
                         </span>
                         {v.actions[r.calendarId] && (() => {
                           const a = v.actions[r.calendarId]!;
-                          const href = actionHref(a.action, r.postId);
+                          // D-370: the suggestion opens the article's Calendar item, which shows its report and links on to where to act.
                           return (
                             <span className="mt-2 block text-xs text-fg-muted">
                               <span className="mr-2 inline-block rounded-full bg-accent-soft px-2 py-0.5 font-medium text-accent-text">Suggested: {a.label}</span>
-                              {a.reason}
-                              {href && <> <Link className="link" href={href}>Open</Link></>}
+                              {a.reason}{" "}
+                              <Link className="link" href={calendarItemHref(r.calendarId)}>
+                                Act on it in the Calendar item
+                              </Link>
                             </span>
                           );
                         })()}

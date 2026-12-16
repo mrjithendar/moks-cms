@@ -69,9 +69,22 @@ export function suggestOutcomeAction(r: Pick<OutcomeRow, "collection" | "d28" | 
   return null;
 }
 
-/** Where the editor acts on a suggestion (all existing admin pages; no new flow). */
+/** Where the editor acts on a suggestion (all existing admin pages; no new flow). The Calendar item links here (D-370). */
 export function actionHref(a: OutcomeActionKind, postId: string | null): string | null {
   if (a === "consolidate") return "/admin/keywords?view=cannibalization";
   if (a === "add_internal_links") return "/admin/links/suggestions";
   return postId ? `/admin/posts/${postId}` : null;
 }
+
+/** What the place `actionHref` opens is called, for the link's words. */
+export function actionPlace(a: OutcomeActionKind): string {
+  if (a === "consolidate") return "Open the overlapping queries";
+  if (a === "add_internal_links") return "Open link suggestions";
+  return "Open in the editor";
+}
+
+/**
+ * Where a report's suggestion takes the editor first: the article's Calendar item, which shows the measured windows,
+ * the suggestion and its reason, and links on to where to act (D-370: reports and actions stay in the Calendar).
+ */
+export const calendarItemHref = (calendarId: string) => `/admin/calendar?open=c:${encodeURIComponent(calendarId)}`;

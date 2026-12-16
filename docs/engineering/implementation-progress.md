@@ -648,13 +648,14 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   - D-360 (#627): AI citations per article in Results (cited answers, providers, last cited, lost citations).
   - D-364 (#631): every keyword-metric and rank reader reads one market only, with no fallback (Phase 15 review
     finding 3).
-  - D-368 (this PR): learned changes wait for a person's sign-off. Query clusters and intent no longer switch
+  - D-368 (#647): learned changes wait for a person's sign-off. Query clusters and intent no longer switch
     themselves on; ML models opens with "Waiting for your approval" (models to review, a pending weights proposal);
     a sign-off names the version reviewed; the topic model needs 50 measured articles.
+  - D-370 (this PR): a Calendar item shows its article's report (7, 28, 56 and 90-day windows and the suggested next
+    step, with a link to where to act), and the Results suggestion opens that Calendar item.
 - **Outstanding requirements:** Competitor keyword gap and competitor backlinks (need a billed DataForSEO source;
-  owner's decision on cost). Referring domains per article (Phase 15 review).
-  Calendar action links still open the post editor, not the Calendar item. Extra markets are the owner's call.
-- **Related PR numbers:** moks-cms #601, #609, #614, #618, #622, #627, #631, and this PR
+  owner's decision on cost). Referring domains per article (Phase 15 review). Extra markets are the owner's call.
+- **Related PR numbers:** moks-cms #601, #609, #614, #618, #622, #627, #631, #647, and this PR
 - **Commit SHA:** #601 54c5a6eec7a4e9e60b7cf457f07344e547ea17ff; #614 680e8de8; #618
   bfd210970085414aa67c6ddf579e6994b0705ca0; #622 8a257c70d23912a91430ba039f7ec4063291794a; #627
   35a10e1741e02b7727ca162243242699dab82419
