@@ -38,7 +38,7 @@ Last updated: 2026-12-16 01:45 UTC.
 | 08 | Engineering-grade content writing | In progress | #584 |
 | 09 | Content-aware visual generation | In progress | #586 |
 | 10 | Engineering Lab verification | Not started | None |
-| 11 | Content quality and factual accuracy | Not started | None |
+| 11 | Content quality and factual accuracy | In progress | #598 |
 | 12 | Enterprise publishing governance | Not started | None |
 | 13 | Self-maintaining technical content | Not started | None |
 | 14 | SEO intelligence and continuous improvement | Not started | None |
@@ -436,19 +436,39 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 ## Phase 11: Content quality and factual accuracy
 
 - **Phase name:** Content quality and factual accuracy
-- **Status:** Not started
+- **Status:** In progress
 - **Original requirements:** Claim-to-evidence checks, blocking issues, a 30-revision evaluation dataset; quality
   checks on by default for automation; one approval path with the same checks (Phase 01 rows 19 and 23).
-- **Completed requirements:** None
-- **Outstanding requirements:** All.
-- **Related PR numbers:** None
-- **Commit SHA:** None
-- **Tests executed:** None
-- **CI status:** None
-- **Deployment status:** None
-- **Production verification:** None
-- **Remaining risks:** None recorded
-- **Owner decisions required:** None recorded
+- **Completed requirements:** #598 (merged 2026-12-16 01:45 UTC, 8a95ac70; D-355): every material factual claim of a
+  draft is recorded with its evidence, source, version, verdict (supported, contradicted, unsupported, outdated,
+  opinion, needs review) and a person's decision (migration 0101); verdicts come only from stored evidence (Lab
+  results, research excerpts, author notes), never from a model's opinion. Seven new rule checks: claim evidence,
+  citation validity, execution evidence, software versions, broken references, accessibility, freshness. Critical
+  blockers (unsupported or contradicted claims in an AI draft, invented citations or execution output, failed required
+  Lab checks, missing required evidence) hold approval, publishing and automation even with Quality review off; the
+  score is shown beside them and never overrides them. Both approval paths (`approvePublication`,
+  `approvalFromQualityReview`) refuse while a critical blocker stands. Calendar record: Claims and evidence card with a
+  filter, server paging, Accept, Reject (with a note), Clear and Rewrite section; post editor: one quality box.
+  Baseline over 136 real jithendar.com revisions with the rule checks only (`docs/quality/baseline/`).
+- **Outstanding requirements:** Model-based checks in the baseline (not run: LiteLLM budget at about $84.51 of $100,
+  left untouched on the owner's word). Screenshots at 375 to 1920 px (no browser in the workspace). Production
+  verification on a live draft. Turning the full quality gate on for automation (only the rule-based critical blockers
+  hold with the switch off; forcing model checks for every automated item broke 8 tests and adds spend).
+- **Related PR numbers:** #598; #607 (moved the decision record from D-350 to D-355 after a numbering clash)
+- **Commit SHA:** 8a95ac70
+- **Tests executed:** #598: web lint (0 errors), typecheck, Vitest 3253 passed and 1 skipped (19 new claim tests,
+  migration 0101 apply and rollback test), production build; seo-agent ruff, mypy and pytest on the shared claim
+  pattern fixture.
+- **CI status:** On head 0e5405d7: test (4 shards), check, seo-agent, pr-changes and both website image builds passed.
+  `hygiene` failed: D-350 was also taken by Phase 06 (#594), merged about a minute earlier. The PR was merged at 01:45:12
+  UTC, before that check finished. #607 fixed the numbering on master (D-355); the numbering check passes on 25e71b3.
+- **Deployment status:** Released on merge (run 49695499592: release website and crews, `publish` and `rollout`
+  passed; rollout finished 01:59 UTC). Migration 0101 only adds two tables, so older pods keep working.
+- **Production verification:** None yet: the rollout passed, but no quality run has been checked in production since.
+- **Remaining risks:** Drafts by the crew with claims the evidence does not cover now stop at critical blockers; the
+  baseline found 881 such claims in 122 of 136 published revisions, so expect more items to wait for review until the
+  writer attaches evidence or a person accepts the claims.
+- **Owner decisions required:** Whether to spend LiteLLM budget on the model-based baseline.
 
 ## Phase 12: Enterprise publishing governance
 
