@@ -1,4 +1,4 @@
--- Rollback of 0101_seo_markets_outcomes.sql (manual). Run only after deploying code from before it.
+-- Rollback of 0102_seo_markets_outcomes.sql (manual). Run only after deploying code from before it.
 -- The old keys allow one keyword-metrics row per query and one rank row per query, day and location, so the extra
 -- rows are removed first: for each query the newest metrics of the market in Settings → Integrations → DataForSEO are
 -- kept (the default market, 2840/en, when none is saved), every mobile rank row is removed, and the 90-day outcome
@@ -20,4 +20,4 @@ ALTER TABLE "seo_serp_ranks" ADD CONSTRAINT "seo_serp_ranks_query_day_location_k
 ALTER TABLE "seo_serp_ranks" DROP CONSTRAINT IF EXISTS "seo_serp_ranks_device_check";--> statement-breakpoint
 ALTER TABLE "seo_serp_ranks" DROP COLUMN IF EXISTS "device";--> statement-breakpoint
 ALTER TABLE "seo_topic_outcomes" DROP COLUMN IF EXISTS "d90";--> statement-breakpoint
-DELETE FROM "schema_migrations" WHERE "name" = '0101_seo_markets_outcomes.sql';
+DELETE FROM "schema_migrations" WHERE "name" = '0102_seo_markets_outcomes.sql';

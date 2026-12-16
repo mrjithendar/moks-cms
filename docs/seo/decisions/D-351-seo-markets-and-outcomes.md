@@ -18,7 +18,7 @@
   3. Outcomes stopped at day 56 and carried neither the number of ranking queries nor what the article cost.
   4. Results showed numbers but no action an editor could take.
 - **What changed.**
-  1. *Migration 0101* (rollback `src/db/rollback/0101_seo_markets_outcomes.down.sql`): primary key
+  1. *Migration 0102* (rollback `src/db/rollback/0102_seo_markets_outcomes.down.sql`): primary key
      (query, location_code, language_code); `seo_serp_ranks.device` ('desktop' default, check desktop/mobile) and the
      unique key (query, checked_on, location_code, language_code, device); `seo_topic_outcomes.d90`. No row is
      rewritten. The rollback keeps, per query, the configured market's newest metrics and the desktop ranks.

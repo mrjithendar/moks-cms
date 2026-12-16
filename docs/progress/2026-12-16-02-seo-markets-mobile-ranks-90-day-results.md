@@ -1,7 +1,7 @@
 ## Keyword metrics per market, mobile ranks, 90-day results with cost and suggested actions (D-351, Phase 14, 2026-12-16)
 
-- Migration `0101_seo_markets_outcomes.sql` (+ manual rollback): keyword metrics keyed per market, a device on rank
-  rows, the 90-day outcome window. Test `tests/migration-0101.test.ts` (apply twice, two markets and two devices
+- Migration `0102_seo_markets_outcomes.sql` (+ manual rollback): keyword metrics keyed per market, a device on rank
+  rows, the 90-day outcome window. Test `tests/migration-0102.test.ts` (apply twice, two markets and two devices
   coexist, rollback keeps the configured market and desktop, forward again).
 - `src/lib/seo-intel/keyword-metrics-sql.ts` and its readers; `dataforseo.ts` upserts and stale checks per market,
   `rankTracking.mobile` (off by default), `serpHistory` by device and market.

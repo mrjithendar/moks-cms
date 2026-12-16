@@ -5,7 +5,7 @@ import { DEFAULT_SEO_SETTINGS } from "./settings";
 export type Market = { locationCode: number; languageCode: string };
 
 /**
- * seo_keyword_metrics with one row per query (D-351), for every reader that joins on the query. Since migration 0101 a
+ * seo_keyword_metrics with one row per query (D-351), for every reader that joins on the query. Since migration 0102 a
  * keyword keeps one row per market it was bought for; a reader takes the given market's row, or by default the market
  * saved in the SEO settings (read in the same query, so it needs no settings plumbing and sees what the jobs see), and
  * falls back to the most recently fetched row of any other market. Use it where the table name stood:

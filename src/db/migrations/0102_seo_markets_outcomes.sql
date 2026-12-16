@@ -10,7 +10,7 @@
 --
 -- Rolling deploy: a keyword-metrics or rank job that a pod still on the old code starts while the new one migrates
 -- fails on its ON CONFLICT clause and runs again at its next slot. Nothing is lost.
--- Rollback: src/db/rollback/0101_seo_markets_outcomes.down.sql (manual).
+-- Rollback: src/db/rollback/0102_seo_markets_outcomes.down.sql (manual).
 ALTER TABLE "seo_keyword_metrics" DROP CONSTRAINT IF EXISTS "seo_keyword_metrics_pkey";--> statement-breakpoint
 ALTER TABLE "seo_keyword_metrics" ADD CONSTRAINT "seo_keyword_metrics_pkey" PRIMARY KEY ("query", "location_code", "language_code");--> statement-breakpoint
 ALTER TABLE "seo_serp_ranks" ADD COLUMN IF NOT EXISTS "device" text DEFAULT 'desktop' NOT NULL;--> statement-breakpoint

@@ -9,7 +9,7 @@ import { rowsOf } from "@/db/rows";
 import { migrateDb, migrationsDir } from "@/db/migrate";
 
 /**
- * Migration 0101 (D-351): keyword metrics keyed per market, a device on rank rows and the 90-day outcome window. It
+ * Migration 0102 (D-351): keyword metrics keyed per market, a device on rank rows and the 90-day outcome window. It
  * applies twice without error, lets two markets and two devices coexist, and its rollback returns to the old keys,
  * keeping the configured market's metrics and the desktop ranks.
  */
@@ -19,10 +19,10 @@ const statements = (file: string) =>
     .split("--> statement-breakpoint")
     .map((x) => x.trim())
     .filter(Boolean);
-const UP = path.resolve(migrationsDir(), "0101_seo_markets_outcomes.sql");
-const DOWN = path.resolve(migrationsDir(), "..", "rollback", "0101_seo_markets_outcomes.down.sql");
+const UP = path.resolve(migrationsDir(), "0102_seo_markets_outcomes.sql");
+const DOWN = path.resolve(migrationsDir(), "..", "rollback", "0102_seo_markets_outcomes.down.sql");
 
-describe("migration 0101", () => {
+describe("migration 0102", () => {
   let pg: PGlite;
   let db: Db;
   const run = async (file: string) => {
@@ -60,7 +60,7 @@ describe("migration 0101", () => {
     expect(await columns("seo_serp_ranks")).not.toContain("device");
     expect(await columns("seo_topic_outcomes")).not.toContain("d90");
     await expect(metric("k8s", 2840, 1, "2026-12-02T00:00:00Z")).rejects.toThrow(); // the old key: one row per query
-    expect(rowsOf(await db.execute(sql`select 1 from schema_migrations where name like '0101_%'`))).toHaveLength(0);
+    expect(rowsOf(await db.execute(sql`select 1 from schema_migrations where name like '0102_%'`))).toHaveLength(0);
 
     await run(UP); // forward again after a rollback
     await metric("k8s", 2840, 1000, "2026-12-02T00:00:00Z");
