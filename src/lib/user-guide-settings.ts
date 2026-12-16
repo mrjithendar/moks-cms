@@ -504,7 +504,7 @@ const INTEGRATIONS: SettingsGroup[] = [
     rows: [
       r("Report recipients", "The weekly and monthly briefings go to them, and they are offered when a report is emailed (on or off in Editorial Notifications → Reports).", "none"),
       r("Draft digest recipients", "The weekly digest of drafts waiting for review (on or off in Content Writing → AI & drafts).", "none"),
-      r("Alerts", "Stuck items and failed checks after publishing go to both lists."),
+      r("Alerts", "Stuck items and failed checks after publishing go to both lists, and so do the backup, spend, agent and schedule alerts. When the deployment sets ALERTMANAGER_WEBHOOK_TOKEN, each Prometheus alert notification that Alertmanager delivers to the site goes to both lists too (one email per notification)."),
     ],
   },
   {

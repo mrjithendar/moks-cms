@@ -1,7 +1,7 @@
-import { sql } from "drizzle-orm";
+import { desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { collections, type Collection } from "@/config/taxonomy";
-import { getDb } from "@/db";
+import { getDb, schema } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { auditSafe } from "../audit";
 import { redactSecrets } from "../crewai/bundle/model";
@@ -31,7 +31,8 @@ import type { CallbackHeaders } from "./internal-server";
  *   or session data;
  * - change a setting, a credential, an integration, the MCP servers or their guards: settings are read only, with
  *   every secret-looking key and value redacted;
- * - start, cancel or restore a backup; purge Cloudflare beyond the paths given (the same "purge one page" action as
+ * - cancel, restore, verify or delete a backup (a backup can be started, D-375: Back up now's own code, one operation at a
+ *   time, rate-limited, audit-logged); purge Cloudflare beyond the paths given (the same "purge one page" action as
  *   the admin bar's Cache menu, lib/cache-admin.ts).
  */
 
@@ -319,6 +320,104 @@ export async function mcpBackupStatus(h: CallbackHeaders) {
     built_in_schedule_active: ov.builtInScheduleActive,
     backups_url: `${siteOrigin().origin}/admin/backups`,
   };
+}
+
+/** How many backups one admin may start over MCP (a fixed safety cap, not a setting). A repeat while one runs is free. */
+export const BACKUP_START_RATE = { max: 3, windowSeconds: 3600 } as const;
+const startBackupSchema = z.object({ type: z.enum(["full", "database"]).default("full") }).strict();
+
+type BackupRunRow = NonNullable<Awaited<ReturnType<typeof import("../backup/service").operation>>>;
+/** One backup operation as an assistant sees it: state, progress, archive and counts; never contents or a secret. */
+async function backupRunView(r: BackupRunRow) {
+  const { backupView } = await import("../backup/callbacks");
+  const v = backupView(r);
+  return { ...v, operation: r.operation, trigger: r.trigger, error: v.error ? redact(v.error).slice(0, 500) : null };
+}
+
+/**
+ * POST /mcp-cms/backups {type?} — Admin → Backups → Back up now over MCP (D-375): the button's own startManualBackup,
+ * so the backup runs as the CrewAI flow backup_flow under the admin's name (or is queued directly when the agent does
+ * not start it), is audit-logged as backup.request by "<admin> via MCP", and goes through the one-operation-at-a-time
+ * queue. Idempotent while a backup operation is waiting or running: nothing new starts and that one is returned (no
+ * rate limit used). Otherwise BACKUP_START_RATE per admin. Restoring, deleting and cancelling stay in the admin.
+ */
+export async function mcpStartBackup(body: unknown, h: CallbackHeaders) {
+  const actor = await grantActor(h, "cms:write");
+  const { type } = parse<{ type: "full" | "database" }>(startBackupSchema, body ?? {});
+  const svc = await import("../backup/service");
+  const origin = siteOrigin().origin;
+  const busy = async (active: BackupRunRow | null, why: string) => ({
+    started: false as const,
+    reason: "busy" as const,
+    running: active ? await backupRunView(active) : null,
+    note: why,
+    backups_url: `${origin}/admin/backups`,
+  });
+  const active = await svc.activeOperation();
+  if (active) return busy(active, "A backup operation is already waiting or running, so no new one was started. Follow it with get_backup.");
+  const { hit } = await import("../rate-limit");
+  if (!(await hit(`backup:mcp-start:${actor.id}`, BACKUP_START_RATE.max, BACKUP_START_RATE.windowSeconds)))
+    throw new CallbackError(`Starting a backup is limited to ${BACKUP_START_RATE.max} per hour. Try again later.`, 429, "rate_limited");
+  const { startManualBackup } = await import("../backup/manual");
+  let r: Awaited<ReturnType<typeof startManualBackup>>;
+  try {
+    r = await startManualBackup(type, actor);
+  } catch (e) {
+    if (e instanceof svc.BackupBusy) return busy(e.active, e.message);
+    if (e instanceof PostError && e.status === 409 && /still running/.test(e.message)) return busy(await svc.activeOperation(), e.message);
+    if (e instanceof PostError) throw new CallbackError(e.message, e.status, e.status === 409 ? "backup_not_configured" : e.status === 403 ? "forbidden" : "invalid");
+    throw e;
+  }
+  if (r.via === "crewai")
+    return {
+      started: true as const,
+      via: "crewai" as const,
+      type,
+      flow_run_id: r.runId,
+      note: "The Website backup flow queues the backup within seconds and follows it; get_backup with this flow_run_id shows it once queued. A full backup takes about 15 minutes.",
+      backups_url: `${origin}/admin/backups`,
+    };
+  return { started: true as const, via: "direct" as const, type, backup: await backupRunView(r.run), flow_problem: r.flowProblem ? redact(r.flowProblem).slice(0, 300) : null, backups_url: `${origin}/admin/backups` };
+}
+
+/** GET /mcp-cms/backups?limit — the newest backup operations (backups, verifications, restores) and the archives stored. */
+export async function mcpListBackups(q: URLSearchParams, h: CallbackHeaders) {
+  await grantActor(h, "cms:read");
+  const limit = Math.min(50, Math.max(1, Number(q.get("limit")) || 10));
+  const svc = await import("../backup/service");
+  const runs = await svc.recentOperations(limit);
+  let stored: { name: string; type: string; created_at: string; size_bytes: number; verified: { at: string; ok: boolean } | null; in_use: boolean }[] | null = null;
+  let total_bytes: number | null = null;
+  let stored_error: string | null = null;
+  try {
+    const b = await svc.listBackups();
+    stored = b.items.slice(0, limit).map((i) => ({ name: i.name, type: i.type, created_at: i.createdAt, size_bytes: i.size, verified: i.verified, in_use: i.inUse }));
+    total_bytes = b.totalBytes;
+  } catch (e) {
+    stored_error = redact(String((e as Error)?.message ?? e)).slice(0, 300);
+  }
+  return {
+    operations: runs.map((r) => ({ id: r.id, operation: r.operation, label: svc.describeRun(r), type: r.backupType, status: r.status, trigger: r.trigger, filename: r.filename, size_bytes: r.sizeBytes, attempts: r.attempts, started_at: iso(r.startedAt), finished_at: iso(r.finishedAt), error: r.error ? redact(r.error).slice(0, 300) : null })),
+    stored,
+    stored_total_bytes: total_bytes,
+    stored_error,
+    backups_url: `${siteOrigin().origin}/admin/backups`,
+  };
+}
+
+/** GET /mcp-cms/backups/{id} — one backup operation by its id, or the newest one a backup_flow run (its flow_run_id) asked for. */
+export async function mcpGetBackup(id: string, h: CallbackHeaders) {
+  await grantActor(h, "cms:read");
+  if (!UUID.test(id)) throw new CallbackError("Backup not found.", 404, "not_found");
+  const svc = await import("../backup/service");
+  let r = await svc.operation(id.toLowerCase());
+  if (!r) {
+    const db = await getDb();
+    const [row] = await db.select().from(schema.backupRun).where(eq(schema.backupRun.requestedByRef, id.toLowerCase())).orderBy(desc(schema.backupRun.startedAt)).limit(1);
+    r = row ?? null;
+  }
+  if (!r) throw new CallbackError("Backup not found. A backup flow that was just started queues its backup within seconds: try again shortly.", 404, "not_found");
+  return backupRunView(r);
 }
 
 type SettingsGroup = { title: string; read: () => Promise<unknown> };

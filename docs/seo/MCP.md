@@ -98,6 +98,9 @@ site pod, Kong spreading calls over them) each limit counts per pod. The site sh
 | `mark_draft_flag_fixed(post_id, version, message? \| incomplete?)` | content:write | D-198's Mark fixed in the admin's name, same rules |
 | `improve_calendar_item(item_id, comments?)` | content:write | the Calendar → Improve button (KAN-120, D-285): `improveCalendarDraft` reserves and records the new draft exactly as the button does (comments kept on the item, a scheduled post held back, research then the writer). Refused for published and trashed items, Git articles and items without a draft. Same rate limit as the button (10 per 10 minutes per admin, shared), audit `seo.calendar.improve` with `via: "mcp"`. Never approves or publishes; answers with `draft_id`, `run_id` and `review_url` |
 | `get_backup_status()` | cms:read | backup settings without secrets, latest / last successful / running operation |
+| `list_backups(limit?)` | cms:read | the newest backup operations (backup, verify, restore: status, archive, size, attempts, error) and the archives stored in the bucket (D-375) |
+| `get_backup(backup_id)` | cms:read | one backup operation by its id, or by the `flow_run_id` `start_backup` returned: phase, progress, attempts, archive, verification, error (D-375) |
+| `start_backup(type?)` | cms:write | Admin → Backups → Back up now (D-375): `startManualBackup` in the admin's name ("… via MCP"), `full` (default) or `database`. Idempotent: while a backup operation waits or runs, nothing starts and that one is returned (`started: false, reason: "busy"`). At most 3 new backups an hour per admin (web app) and 6 calls an hour per token (agent). Audit `backup.request`. Restore, verify, cancel and delete stay in the admin |
 | `list_settings_groups()` / `get_settings(group)` | cms:read | the site's settings groups and the agent's (`agent.<id>`), read only, secrets `[redacted]` (an agent secret field says only `set`) |
 | `list_media_jobs(status?, kind?, limit?)` | cms:read | image and video generation jobs |
 | `purge_cache(paths)` | cms:write | the admin bar's "purge this page" for up to 20 public paths (site caches on every server, then Cloudflare) |
@@ -107,7 +110,7 @@ The site tools (D-210, `app/mcp/site_tools.py` → `src/lib/seo-agent/callbacks-
 client's token (`X-MCP-Grant`); the web app checks that grant's scopes, that it is not revoked and that its user is
 still an admin, on every call. Never over MCP: publish, schedule, approve, roll back, submit, trash or delete posts,
 edit a live post, create, invite, delete or ban users or change roles, change settings, credentials, integrations or
-the MCP servers, start or restore a backup, purge everything.
+the MCP servers, restore, verify, cancel or delete a backup (starting one is `start_backup`, D-375), purge everything.
 
 The calendar tools cannot set a date on purpose: in the admin, a date starts a draft (paid LLM work) and leads to a
 scheduled post, so a person does that on the calendar page (`src/lib/seo-agent/callbacks-calendar.ts`).

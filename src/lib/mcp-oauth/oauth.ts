@@ -24,8 +24,8 @@ export const SCOPES = {
   "seo:review:reject": "Reject drafts and add review notes",
   "content:read": "Read posts: the list, and one post's metadata, status, version, text and its AI draft's flags",
   "content:write": "Change the title, excerpt, SEO title and description, focus keyphrase, category and tags of posts that are not live, and mark their draft flags fixed (never publish, schedule or delete)",
-  "cms:read": "Read backup status, image and video generation jobs, and settings (secrets are never shown)",
-  "cms:write": "Purge pages from the site's caches and Cloudflare",
+  "cms:read": "Read backups and their status, image and video generation jobs, and settings (secrets are never shown)",
+  "cms:write": "Purge pages from the site's caches and Cloudflare, and start a site backup",
   "users:read": "List accounts: name, role, banned, created and last sign-in (no email addresses)",
 } as const;
 export type Scope = keyof typeof SCOPES;

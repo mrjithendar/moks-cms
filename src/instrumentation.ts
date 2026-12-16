@@ -71,6 +71,11 @@ export async function register() {
   const role = webRole();
   if (role !== "all") log.info("web role", { event: "web_role", role });
 
+  // A release stops this pod with SIGTERM. With NEXT_MANUAL_SIG_HANDLE set, the work already running (a backup of
+  // many minutes) finishes before the process exits, and nothing new is claimed (lib/drain.ts, D-375).
+  const { installShutdown } = await import("./lib/drain");
+  if (installShutdown()) log.info("graceful stop on", { event: "worker_drain_ready", role });
+
   if (runsBackgroundWork(role)) {
     // Site backups (D-108) run on the worker's own backup loop (lib/scheduler.ts), schedule included.
 

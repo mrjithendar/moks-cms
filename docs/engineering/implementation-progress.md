@@ -41,7 +41,7 @@ Last updated: 2026-12-16 04:05 UTC.
 | 11 | Content quality and factual accuracy | In progress | #598 |
 | 12 | Enterprise publishing governance | In progress | #605, #630, #648, #654, #656 |
 | 13 | Self-maintaining technical content | Not started | None |
-| 14 | SEO intelligence and continuous improvement | Not started | None |
+| 14 | SEO intelligence and continuous improvement | Deployed | #601, #609, #614, #618, #622, #627, #631, #647, #651 |
 | 15 | Enterprise production readiness | In progress | #615, #621 |
 
 ## Phase 01: Editorial architecture audit
@@ -580,11 +580,12 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   and failing follow-ups, duplicate callbacks and rollbacks, and interruptions inside a rollback or a live check.
 - **Record order (follow-up fix, no migration):** a governance record's time is the statement's clock time, at least
   1 µs after the item's or post's newest record, so an approval and a publication written in one transaction keep
-  their order (a test failed now and then on CI because of it). D-354.
+  their order (a test failed now and then on CI because of it; #660, docs only, was merged by another session while
+  that test was red on it). D-354.
 - **Outstanding requirements:** governance statuses are shown by the API only.
 - **Related PR numbers:** #605 (merged), #630 (merged), #648 (merged, checks after publication), #654 (merged,
-  governed rollback), #656 (merged, resilience tests), record order
-  and tracker (open, draft)
+  governed rollback), #656 (merged, resilience tests), #660 (merged, tracker), record order (open,
+  draft)
 - **Commit SHA:** #605 b2e09699; #630 f2886342 (squash of head 171f66b7); #648 98166cb5 (squash of head c949c87a); #654 b9d6c0eb (squash of head 58fb3d9d);
   #656 4da7a4fc (squash of head 2d8f2e4e)
 - **Tests executed:** #605: full local run 274 files, 3242 passed, 1 skipped; typecheck clean; lint 0 errors;
@@ -648,7 +649,7 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 ## Phase 14: SEO intelligence and continuous improvement
 
 - **Phase name:** SEO intelligence and continuous improvement
-- **Status:** Partially complete
+- **Status:** Deployed (paid competitor data deferred: the no-spend default is kept, owner review later)
 - **Original requirements:** SEO feedback into planning; schedule or retire `recommendations_flow`; bound the
   performance audit's deep analysis and batch internal-linking calls (Phase 01 rows 28 and 29). Phase 14 brief:
   competitor keyword gap, topic cluster coverage, content decay, multi-country keyword metrics, mobile and desktop
@@ -671,21 +672,28 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   - D-368 (#647): learned changes wait for a person's sign-off. Query clusters and intent no longer switch
     themselves on; ML models opens with "Waiting for your approval" (models to review, a pending weights proposal);
     a sign-off names the version reviewed; the topic model needs 50 measured articles.
-  - D-370 (this PR): a Calendar item shows its article's report (7, 28, 56 and 90-day windows and the suggested next
+  - D-370 (#651): a Calendar item shows its article's report (7, 28, 56 and 90-day windows and the suggested next
     step, with a link to where to act), and the Results suggestion opens that Calendar item.
-- **Outstanding requirements:** Competitor keyword gap and competitor backlinks (need a billed DataForSEO source;
-  owner's decision on cost). Referring domains per article (Phase 15 review). Extra markets are the owner's call.
-- **Related PR numbers:** moks-cms #601, #609, #614, #618, #622, #627, #631, #647, and this PR
+- **Outstanding requirements:** Deferred on the owner's 2026-12-16 instruction to take the recommended defaults and
+  review later: competitor keyword gap, competitor backlinks and referring domains per article. Each needs DataForSEO's
+  billed Backlinks or competitor APIs (Backlinks has its own monthly minimum and is off by default), so nothing is
+  bought and nothing is built on data the site does not have. Extra markets and mobile ranks stay off (2840/en only).
+- **Related PR numbers:** moks-cms #601, #609, #614, #618, #622, #627, #631, #647, #651, and this PR
 - **Commit SHA:** #601 54c5a6eec7a4e9e60b7cf457f07344e547ea17ff; #614 680e8de8; #618
   bfd210970085414aa67c6ddf579e6994b0705ca0; #622 8a257c70d23912a91430ba039f7ec4063291794a; #627
-  35a10e1741e02b7727ca162243242699dab82419
+  35a10e1741e02b7727ca162243242699dab82419; #631 7d26fe49bdad838578698a10f2f3bcf20326b6cc; #647
+  3205fba19211f5243e953c475b133debc73b68a3; #651 be8a54b1bb03a12334c86aec0c4ae62745f6ac42
 - **Tests executed:** Per PR, locally: `tsc --noEmit` clean, eslint clean, check-doc-ids OK, targeted vitest (#618 80
-  passed, #622 42 passed, #627 68 passed, D-364 125 passed); seo-agent pytest for #618. CI ran the full suite.
-- **CI status:** #614, #618, #622 and #627: test shards 1 to 4, seo-agent, check, hygiene and website images all
+  passed, #622 42 passed, #627 68 passed, D-364 125 passed, #647 42 vitest and 33 pytest, #651 77 vitest and 271 in
+  the workspace and layout files); seo-agent pytest for #618 and #647; `next build` for #647 and #651. CI ran the full
+  suite.
+- **CI status:** #614, #618, #622, #627, #631, #647 and #651: test shards 1 to 4, seo-agent, check, hygiene and website images all
   passed on the merged head. #622 first failed `tests/mobile-overflow.test.ts` (table cells without a minimum width),
-  fixed before merge.
+  fixed before merge. #647 was marked ready and merged at 04:11 UTC before its test run finished; that run (49715965412)
+  then passed at 04:14 UTC.
 - **Deployment status:** #601 rolled out 2026-12-16 01:51 UTC (migration 0102 applied). #618 rolled out 02:52 UTC
-  (migration 0106). #622 rolled out 03:12 UTC. #627's release was queued when this entry was written. Rollbacks:
+  (migration 0106). #622 rolled out 03:12 UTC. #627 rolled out 03:43 UTC. #631's own release was cancelled by a newer one; it went out with #647's
+  release, rolled out 04:21 UTC (website and crews images). #651 rolled out 04:39 UTC. Rollbacks:
   `src/db/rollback/0102_seo_markets_outcomes.down.sql`, `src/db/rollback/0106_serp_owned_features.down.sql`; the
   others are revert-only.
 - **Production verification:** Rollouts only. The live market is 2840/en (read-only settings check), so D-364 keeps
@@ -693,7 +701,7 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 - **Remaining risks:** Mobile ranks off until ticked. Suggested actions need 28 days of data before most rules fire.
   SERP owned features fill in from the next weekly rank check. A market change now shows no keyword figures until
   the jobs buy them for the new market.
-- **Owner decisions required:** Signing off a query-cluster or intent model on ML models once one beats its rule
+- **Owner decisions required:** For review later, defaults kept: signing off a query-cluster or intent model on ML models once one beats its rule
   (D-368; until then the site uses the rules). Whether to tick Mobile rank tracking (doubles rank-check cost); whether to pay for
   competitor keyword gap and backlink data; whether to track extra markets.
 
@@ -709,22 +717,48 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   nothing removed; 29 rules regenerated and checked with promtool (#615, D-357). Validation counter exported, topics
   gauge complete, every crew agent labelled, hyphenated MCP settings groups accepted (#621). End-to-end review and
   the final report: [production-readiness-report.md](production-readiness-report.md) (#626). Settings saves under a
-  lock (G-CFG-8); editorial audit severities and transactional calendar audits (G-EV-4, partly; #633).
-- **Outstanding requirements:** Prometheus rules applied in the cluster and Alertmanager (G-OBS-1, owner's call);
+  lock (G-CFG-8); editorial audit severities and transactional calendar audits (G-EV-4, partly; #633). Alertmanager
+  webhook receiver that emails each notification through `sendSeoAlert`, off until `ALERTMANAGER_WEBHOOK_TOKEN` is set
+  (D-374, G-OBS-1 web side; #655). Alertmanager in the existing Prometheus chart, routing critical and warning alerts
+  to that webhook, with `AlertmanagerNotificationsFailing` and `AlertmanagerDown` (mrjithendar/k8s-deployments#132);
+  the site's token env and a NetworkPolicy rule admitting it (mrjithendar/jithendar.com#116).
+- **Outstanding requirements:** Alertmanager live (G-OBS-1: code merged in all three repositories; the owner creates
+  one token in two Secrets and applies the Prometheus chart with Terraform, k8s-deployments Prometheus README,
+  "Alertmanager"); the 29 generated editorial rules (`docs/seo/alerts-for-minikube-repo.yaml`) are still not in the
+  cluster's `alerts.yml`; a required-checks ruleset on master (approved, not applied: see Owner decisions);
   settings, pause and resume audits in the same transaction (G-EV-4, rest); configuration drift (rows 32 to 34, report only); Playwright and the
   recovery rehearsal (blocked, see the report); recheck of the four High findings once fixed.
-- **Related PR numbers:** #615, #621, #626, #633, #640
-- **Commit SHA:** 3232ebd3 (#615), 817b115b (#621), 97ec3d4e (#626), 350d4b32 (#633)
+- **Related PR numbers:** #615, #621, #626, #633, #640, #655; k8s-deployments #132, #133; jithendar.com #116, #117
+- **Commit SHA:** 3232ebd3 (#615), 817b115b (#621), 97ec3d4e (#626), 350d4b32 (#633), e9300ffa (#655);
+  k8s-deployments b0471d27 (#132); jithendar.com 0fc6df5b (#116)
 - **Tests executed:** CI on #621: web 3,317 passed, 1 skipped; seo-agent 1,985 passed, 4 skipped; ruff, mypy,
   pip-audit, lint, typecheck, images built. New tests: backup health 9, dispatcher alert 7, editorial metrics 2,
-  metric labels and MCP 41. promtool 3.5.0: 29 rules SUCCESS.
+  metric labels and MCP 41. promtool 3.5.0: 29 rules SUCCESS. Alertmanager: webhook tests 13 (#655, CI green);
+  k8s-deployments pytest 257 passed with helm 3.19.0, `amtool check-config` 0.35.1 SUCCESS on the rendered config,
+  `promtool check rules` 49 rules SUCCESS (#132, CI green); jithendar.com `scripts/tests` 150 passed (#116, CI green).
 - **CI status:** Passed on #615, #621, #626 and #633 (#621 and #633 were merged by another session shortly before their last check finished; those checks then passed).
 - **Deployment status:** #615 deployed with the #618 release (rollout 2026-12-16 about 02:50 UTC; #615's own
   release was cancelled while waiting behind another). #621 and #633: their own release runs were cancelled by newer
-  merges, as D-362 intends; #633 goes live with the release of #638 (pending at 03:41 UTC).
+  merges, as D-362 intends; #633 went live with the release of #644 (rollout 2026-12-16 04:11 UTC). #655 ships with
+  its own or the next website release. jithendar.com #116 was applied by its CI on 2026-12-16 (deploy run for 0fc6df5b
+  succeeded); the env is optional and the Secret does not exist yet, so the route answers 404 until the owner sets it.
+  k8s-deployments #132 is not live until the owner's `terraform apply`.
 - **Production verification:** #615: the backup stuck "running" since 2026-12-15 20:49 UTC was marked failed at
   2026-12-16 02:49:09 UTC with "Interrupted… start a backup again" (`get_backup_status`).
 - **Remaining risks:** See the report: all four High fixes merged; Phase 12 (#630) only partly closes its finding; no browser checks; no recovery rehearsal;
-  Prometheus rules not applied; no branch protection on master.
-- **Owner decisions required:** Start a backup before the overdue email (36 h, 2026-12-16 08:45 UTC); a ruleset on
-  master and hygiene in the release gate; Prometheus rules and Alertmanager or email only.
+  Prometheus rules not applied; no branch protection on master. Alertmanager keeps silences and its notification log
+  on an emptyDir (lost on restart; the site drops a repeat within 10 minutes).
+- **Owner decisions taken:** Alertmanager over email only (2026-12-16 04:25 UTC). Backup started through the site's
+  MCP by another task, not here (04:28 UTC). "Proceed with your recommendations" (05:17 UTC) covers the master
+  ruleset: required checks `hygiene`, `pr-changes`, `check`, `test (1/4)` to `test (4/4)`, `seo-agent`; pull requests
+  only, no reviewers, no force pushes or deletion. GitHub refused the change from this environment ("Write access to
+  this GitHub API path is not permitted"), so it is written out in [master-ruleset.json](master-ruleset.json) for the
+  owner to import (Settings → Rules → Rulesets → New ruleset → Import a ruleset). No pull request in the last 21 days
+  touched only `sites/`, `.claude/` or `.github/` (paths `ci-moks-cms.yml` skips), so none would have waited on a check
+  that never runs.
+- **Defaults taken (no change, no spend; owner may revisit):** the ruleset does not require branches to be up to date
+  before merging (each thread already merges master in first); Alertmanager sends critical and warning alerts, keeps
+  info alerts in Prometheus only, groups by alert name and severity (30 s, 5 min, 12 h repeat); a critical alert hides
+  the warning of the same name; one replica, no persistent volume.
+- **Owner steps still open:** import the ruleset; create the Alertmanager token Secrets and apply the Prometheus chart;
+  hygiene in the release gate (asked, no answer).

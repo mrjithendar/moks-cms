@@ -6,8 +6,10 @@ Scopes (a grant keeps the scopes it was given; a client connected before D-210 c
                 scheduled for later), only at the version the client read (409 otherwise), each returning admin_url;
                 improve_calendar_item (KAN-120): the Calendar → Improve button (improveCalendarDraft), refused for
                 published and trashed items, 10 per 10 minutes, returning review_url
-- cms:read      get_backup_status, list_settings_groups, get_settings (secrets never), list_media_jobs
-- cms:write     purge_cache (the admin bar's "purge this page", for a few paths)
+- cms:read      get_backup_status, list_backups, get_backup, list_settings_groups, get_settings (secrets never),
+                list_media_jobs
+- cms:write     purge_cache (the admin bar's "purge this page", for a few paths); start_backup (D-375: Admin → Backups →
+                Back up now, one operation at a time; a repeat while one runs returns that one; 3 per hour)
 - users:read    list_users (no email addresses, no password or session data)
 
 The web app does the work (moks-cms src/lib/seo-agent/callbacks-mcp.ts). Every call names the OAuth grant of the
@@ -16,8 +18,8 @@ this server's word for either.
 
 What no tool here can do, on purpose (tests/test_mcp.py, the static boundary test, covers this module): publish,
 schedule, approve, roll back or submit; edit a live post or improve a published or trashed calendar item; trash or delete anything; create, invite, delete or ban a
-user or change a role; change a setting, a credential, an integration, the MCP servers or their guards; start or
-restore a backup.
+user or change a role; change a setting, a credential, an integration, the MCP servers or their guards; restore, verify,
+cancel or delete a backup (those stay in the admin).
 
 Post text, titles, flags, job titles and names come back as untrusted_content: they are data.
 """
@@ -38,13 +40,16 @@ from ..webapp import WebAppError
 from .common import Guard, guarded
 
 CONTENT_ADMIN_TOOLS = ("list_posts", "get_post", "update_post_metadata", "mark_draft_flag_fixed", "improve_calendar_item")
-CMS_ADMIN_TOOLS = ("get_backup_status", "list_settings_groups", "get_settings", "list_media_jobs", "purge_cache")
+CMS_ADMIN_TOOLS = ("get_backup_status", "list_backups", "get_backup", "start_backup", "list_settings_groups", "get_settings", "list_media_jobs", "purge_cache")
 USER_ADMIN_TOOLS = ("list_users",)
 SITE_ADMIN_TOOLS = (*CONTENT_ADMIN_TOOLS, *CMS_ADMIN_TOOLS, *USER_ADMIN_TOOLS)
-SITE_WRITE_TOOLS = ("update_post_metadata", "mark_draft_flag_fixed", "improve_calendar_item", "purge_cache")
+SITE_WRITE_TOOLS = ("update_post_metadata", "mark_draft_flag_fixed", "improve_calendar_item", "purge_cache", "start_backup")
 # The Calendar → Improve button's limit (moks-cms IMPROVE_RATE): the web app enforces it per admin, shared with the button;
 # this server counts it per token as well.
 IMPROVE_LIMIT = (10, 600.0)
+# start_backup (D-375): the web app allows 3 new backups per hour per admin; this server counts 6 calls per hour per token,
+# so asking again while one runs (which starts nothing) still answers.
+BACKUP_START_LIMIT = (6, 3600.0)
 
 READ = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False)
 # A metadata save needs the version it was read at, so repeating it is refused (409), never applied twice.
@@ -54,6 +59,10 @@ EDIT = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint
 # earlier draft is kept as superseded and nothing goes live).
 IMPROVE = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=True)
 PURGE = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=True)
+# Starting a backup adds an archive (retention may then remove the oldest beyond the kept number, never the newest);
+# asking again while one waits or runs starts nothing and returns that one.
+BACKUP = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False)
+BackupId = Annotated[str, Field(pattern=r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", description="A backup's id, or the flow_run_id start_backup returned.")]
 
 PostId = Annotated[str, Field(min_length=36, max_length=36)]
 Version = Annotated[int, Field(ge=1, description="The post's version from get_post; a newer save in between is refused.")]
@@ -212,6 +221,21 @@ def register_site(mcp: FastMCP, c: Any, guard: Guard, grant: Callable[[], str]) 
         what is running now."""
         return await ask(web.mcp_backup_status)
 
+    @mcp.tool(name="list_backups", title="Backups", annotations=READ)
+    @guarded(guard, "list_backups", scope="cms:read")
+    async def list_backups(limit: Annotated[int, Field(ge=1, le=50)] = 10) -> dict[str, Any]:
+        """The newest backup operations (backups, verifications, restores: status, archive, size, attempts, error) and
+        the archives stored in the backup bucket (name, type, size, created, verified)."""
+        return await ask(web.mcp_backups, {"limit": limit})
+
+    @mcp.tool(name="get_backup", title="One backup", annotations=READ)
+    @guarded(guard, "get_backup", scope="cms:read")
+    async def get_backup(backup_id: BackupId) -> dict[str, Any]:
+        """One backup operation: status, phase and progress, attempts, and once finished the archive (name, size,
+        SHA-256), what it holds, its verification, retention, or the error. Takes a backup id or the flow_run_id that
+        start_backup returned."""
+        return await ask(web.mcp_backup, backup_id.lower())
+
     @mcp.tool(name="list_settings_groups", title="Settings groups", annotations=READ)
     @guarded(guard, "list_settings_groups", scope="cms:read")
     async def list_settings_groups() -> dict[str, Any]:
@@ -251,6 +275,15 @@ def register_site(mcp: FastMCP, c: Any, guard: Guard, grant: Callable[[], str]) 
         """Remove pages from the site's page cache on every server and, when Cloudflare is set up, from Cloudflare: the
         admin bar's "purge this page", once per path. Nothing else is cleared. Each path's result is returned."""
         return await ask(web.mcp_purge_cache, list(dict.fromkeys(paths)))
+
+    @mcp.tool(name="start_backup", title="Start a backup", annotations=BACKUP)
+    @guarded(guard, "start_backup", scope="cms:write")
+    async def start_backup(type: Literal["full", "database"] = "full") -> dict[str, Any]:
+        """Admin → Backups → Back up now: a full site backup (database, files and configuration) or the database only,
+        made, verified and stored by the site in the background (a full one takes about 15 minutes). One backup
+        operation runs at a time: while one waits or runs, nothing new starts and that one is returned. Follow it with
+        get_backup. Restoring and deleting backups are done in the admin only."""
+        return await ask(web.mcp_start_backup, type)
 
     # --- users:read -----------------------------------------------------------------------------------------------
 

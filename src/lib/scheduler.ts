@@ -1,3 +1,4 @@
+import { draining, track } from "./drain";
 import { runDueJobs } from "./jobs";
 import { log } from "./log";
 import { publishDuePosts } from "./posts";
@@ -205,14 +206,17 @@ export async function contentExportTick(now = new Date()) {
   await tick(now);
 }
 
-/** A loop that runs `work` now and every `everyMs`, never twice at once (a tick that is still running is skipped). */
+/**
+ * A loop that runs `work` now and every `everyMs`, never twice at once (a tick that is still running is skipped). Once
+ * the process is draining (lib/drain.ts, D-375) no new tick starts, and a running one is waited for before it exits.
+ */
 function loop(name: string, everyMs: number, work: () => Promise<void>): NodeJS.Timeout {
   let running = false;
   const tick = async () => {
-    if (running) return;
+    if (running || draining()) return;
     running = true;
     try {
-      await work();
+      await track(work());
     } catch (error) {
       log.warn(`${name} tick failed`, { operation: name, err: error });
     } finally {

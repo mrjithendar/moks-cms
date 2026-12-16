@@ -68,3 +68,21 @@ Numbers D-125, D-129, D-133, D-135–D-137, D-186 and D-187 have no entry (taken
 - `src/lib/calendars/sync.ts`: an item recorded at Published adds no event to the connected calendar.
 - `docs/EDITOR.md`, user guide: the `exists` and `skipped` answers.
 - Tests: `tests/editorial-git-parked.test.ts`.
+
+## Alertmanager emails Prometheus alerts through the site (D-374, 2026-12-16)
+
+- `src/app/api/alerts/alertmanager/route.ts`, `src/lib/alerts/alertmanager.ts`: bearer-token webhook
+  (`ALERTMANAGER_WEBHOOK_TOKEN`, unset = 404), one email per notification through `sendSeoAlertResult`, copies within
+  10 minutes dropped, 503 on a failed send so Alertmanager retries.
+- `src/lib/metrics.ts`: `moks_alertmanager_notifications_total{outcome}`.
+- `docs/OBSERVABILITY.md`, `docs/settings/environment.md`, `.env.example`.
+- Tests: `tests/alertmanager-webhook.test.ts`.
+
+## Backups start over MCP, and a release no longer cuts a running backup (D-375, 2026-12-16)
+
+- `src/lib/drain.ts`, `src/instrumentation.ts`, `src/lib/jobs.ts`, `src/lib/scheduler.ts`: graceful stop on SIGTERM
+  with `NEXT_MANUAL_SIG_HANDLE` (worker only), capped by `WORKER_DRAIN_SECONDS`.
+- `src/lib/seo-agent/callbacks-mcp.ts`, `internal-server.ts`, `seo-agent/app/mcp/site_tools.py`: `start_backup`,
+  `list_backups`, `get_backup`.
+- `docs/BACKUPS.md`, `docs/seo/MCP.md`, user guide, the `cms:write` scope's description.
+- Tests: `tests/drain.test.ts`, `tests/mcp-backups-callbacks.test.ts`, `seo-agent/tests/test_mcp.py`.
