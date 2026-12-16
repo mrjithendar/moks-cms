@@ -22,7 +22,7 @@ Blocked.
 builds images, publishes and rolls out to the k3s cluster (jobs `publish` and `rollout`). Production checks: the
 read-only MCP tools (`list_flow_runs`, `get_flow_run`, `get_llm_usage`, `get_settings`).
 
-Last updated: 2026-12-16 02:40 UTC.
+Last updated: 2026-12-16 02:50 UTC.
 
 ## Summary
 
@@ -32,7 +32,7 @@ Last updated: 2026-12-16 02:40 UTC.
 | 02 | Editorial workflow reliability | Deployed | #574, #577, #578, #581, #585, #588, #589, #591, #593, #596, #612 |
 | 03 | Unified editorial calendar | Deployed | #580 |
 | 04 | Intelligent topic discovery | In progress | #575, #579 |
-| 05 | Topic validation and ranking | In progress | #582 |
+| 05 | Topic validation and ranking | Deployed | #582, #592, #603 |
 | 06 | Intelligent editorial scheduling | Not started | None |
 | 07 | Evidence-driven content research | In progress | #583, #597, #604; moks-rag #49 |
 | 08 | Engineering-grade content writing | In progress | #584 |
@@ -222,7 +222,7 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 ## Phase 05: Topic validation and ranking
 
 - **Phase name:** Topic validation and ranking
-- **Status:** In progress
+- **Status:** Deployed (the weight evaluation and the news path in production wait for data)
 - **Original requirements:** Weighted, explainable and configurable topic scoring; validation outcomes that decide
   (demand thresholds); owner overrides; news topics through validation and ranking or an audited fast lane with its
   own cap (Phase 01 rows 15 and 16).
@@ -235,30 +235,43 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   details; valid near-duplicates of an older open topic merged into it; too few trustworthy sources held for review;
   emerging topics not rejected for missing search history; Reject and Add anyway need a reason, stored with the
   previous decision and audited with before and after. The Editorial Strategist (`agents-v2`, LiteLLM `cms-primary`)
-  adds four judgements, search intent and a suggested category. No migration.
-- **Outstanding requirements:** News topics still skip validation, ranking and caps (G-QC-1, row 15). Schedule
-  ranking still uses `weights-v1`; the opportunity score is carried to the schedule candidates for Phase 06 but not
-  used. The weights were not fitted to outcomes: no published topic has 28 days of Search Console data yet, so the
-  evaluation is to be repeated after that window. Demand thresholds exist as settings but none is set live (G-CFG-4).
-- **Related PR numbers:** #582
-- **Commit SHA:** 26a0434ebd52f292cfa10cb822ebf68aaf79ee23 (squash merge of #582)
+  adds four judgements, search intent and a suggested category. No migration. #603 (D-353, the owner's choice "Same
+  path" on 2026-12-16): a story a news job picks becomes a topic like a discovered one
+  (`src/lib/editorial/news-topics.ts`), is validated by `validate_calendar_topic_flow`, and is ranked and dated by `schedule_topic_flow` under the same
+  per-run cap; it no longer gets a calendar entry or a draft of its own. A story matching an existing topic joins it;
+  one repeating the calendar or a recent article is kept invalid. No migration.
+- **Outstanding requirements:** The weights were not fitted to outcomes: no published topic has 28 days of Search
+  Console data yet, so the evaluation is to be repeated after that window. Demand thresholds exist as settings but none is set live (G-CFG-4).
+- **Related PR numbers:** #582, #592 (tracker), #603
+- **Commit SHA:** 26a0434ebd52f292cfa10cb822ebf68aaf79ee23 (#582); 71a5ecc9780c0d0e0adcffcb989f1e9d6db32fed (#603)
 - **Tests executed:** On the PR: `npx tsc --noEmit`, `npm run lint` (0 errors), `npx vitest run` (3154 passed, 1
   skipped, including 16 new tests in `tests/editorial-opportunity.test.ts`), `npm run build`, seo-agent `ruff check`,
   `mypy app`, `pytest` (1822 passed, 25 skipped). Before merging, the merge with master at 03a0ff2d was tested
   locally: 3218 passed; the two `tests/x-topics.test.tsx` failures there were a date-dependent test also failing on
-  master and fixed by #589.
+  master and fixed by #589. #603: locally `npx tsc --noEmit`, `npm run lint` (0 errors), `npx vitest run` (3243
+  passed, 1 skipped, including 8 new tests in `tests/news-topics.test.ts` and the rewritten end-to-end test in
+  `tests/unified-news-calendar.test.ts`), `npm run build`, seo-agent `pytest` (1887 passed, 25 skipped), `mypy app`,
+  `ruff check`.
 - **CI status:** Every required job passed on the PR head 216002a4 (test shards 1 to 4, check, seo-agent, hygiene,
   image website and crews amd64 and arm64). An earlier head had one intermittent failure in
   `tests/queue-flows.test.ts` (two jobs queued in the same millisecond are claimed in no fixed order); it is not
-  from this PR and passed on the next run.
+  from this PR and passed on the next run. #603: every job passed on head a9b025d7 (run 49694157138) and on the
+  final head 7a2557a1 (run 49695313061, only the decision number changed and master merged in). The merged-PR run
+  49695681515 failed `tests/db.test.ts` and `tests/migration-0102.test.ts` because master then held two migrations
+  numbered 0102 (#601 and #602), not because of #603; #607 fixed the numbering.
 - **Deployment status:** Deployed: run 49687795376 on the merge released website and crews images, `publish` passed
-  00:59 UTC and `rollout` passed 01:03 UTC on 2026-12-16.
-- **Production verification:** None yet: no `validate_calendar_topic_flow` run has started since the rollout (last
-  run 2026-12-15 14:02 UTC; the topic finder is switched off, so few new topics arrive).
+  00:59 UTC and `rollout` passed 01:03 UTC on 2026-12-16. #603 went out in the release of #607 (merge 25e71b3f,
+  which contains 71a5ecc9): run 49699393426, `publish` passed 02:17 UTC and `rollout` passed 02:24 UTC.
+- **Production verification:** #582: `validate_calendar_topic_flow` run 4a274964 (2026-12-16 01:33 to 01:35 UTC,
+  build 5b8f0a00, which contains #582) succeeded: 10 topics validated, 2 valid, 3 invalid, 5 held for review, 0
+  failed, $0.31. #603: none yet; no `news_job_flow` run has selected a story since 2026-11-24 (its last runs selected
+  0), so no news topic has gone through the new path in production.
 - **Remaining risks:** The queue claim's arbitrary order on equal `run_at` (see CI status) can make that test fail
   now and then. The strategist's new judgements are model estimates; the UI marks them "judged".
 - **Owner decisions required:** Whether to set demand thresholds (minimum impressions or search volume) for
-  validation; whether news topics go through validation and ranking or get an audited fast lane with its own cap.
+  validation. Settled on 2026-12-16: news topics go through validation and ranking ("Same path", #603).
+- **Follow-ups for Phase 06 (D-353):** a news topic's calendar entry is labelled `discovery`, not `news`, in the
+  Source filter; the news job's author is not used as the draft owner.
 
 ## Phase 06: Intelligent editorial scheduling
 
