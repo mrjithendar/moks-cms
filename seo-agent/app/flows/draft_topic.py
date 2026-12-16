@@ -108,7 +108,8 @@ def writer_input(
     """The Content Writer's input: the calendar brief's plan and only the research brief's verified claims and sources;
     for a revision (D-197) the person's feedback and the current draft; the site's style guide and the documentation
     sites that count as official (D-203); the article's format, the author's notes and the examples and diagrams the
-    brief asks for, and for a section rewrite the headings of the sections to rewrite (D-346)."""
+    brief asks for, and for a section rewrite the headings of the sections to rewrite (D-346); the author's approved
+    experiences, expertise and writing preferences (KAN-168)."""
     sources = [x for x in research.get("sources") or [] if isinstance(x, dict) and x.get("url")]
     by_id = {str(x.get("id")): x for x in sources}
     facts: list[a.ResearchFact] = []
@@ -169,10 +170,39 @@ def writer_input(
         format=fmt.key,
         format_guide=format_guide(fmt),
         author_notes=str(brief.get("authorNotes") or "").strip()[:6000],
+        approved_experiences=approved_experiences(brief),
+        author_expertise=[one_line(x, 100) for x in (author_profile(brief).get("expertise") or []) if isinstance(x, str) and x.strip()][:20],
+        author_preferences=str(author_profile(brief).get("writingPreferences") or "").strip()[:2000],
         code_examples=[one_line(x, 300) for x in brief.get("codeExamples") or [] if isinstance(x, str) and x.strip()][:20],
         diagrams=[one_line(x, 300) for x in brief.get("diagrams") or [] if isinstance(x, str) and x.strip()][:20],
         sections_to_rewrite=[one_line(h, 200) for h in sections if str(h).strip()][:5],
     )
+
+
+def author_profile(brief: dict[str, Any]) -> dict[str, Any]:
+    """KAN-168: the author's expertise and writing preferences the CMS put in the brief (absent from older CMS versions)."""
+    p = brief.get("authorProfile")
+    return p if isinstance(p, dict) else {}
+
+
+def approved_experiences(brief: dict[str, Any]) -> list[str]:
+    """KAN-168 (D-388): the author's approved experiences relevant to this item, as the writer reads them: the statement
+    and, when given, where it happened. The CMS picked the active, relevant ones; at most 12."""
+    out: list[str] = []
+    for e in brief.get("approvedExperiences") or []:
+        if not isinstance(e, dict):
+            continue
+        statement = one_line(e.get("statement"), 1000)
+        if not statement:
+            continue
+        scope = one_line(e.get("scope"), 300)
+        out.append(f"{statement} (where: {scope})" if scope else statement)
+    return out[:12]
+
+
+def first_hand_basis(brief: dict[str, Any]) -> str:
+    """The author's own first-hand material for the writing check: their notes and their approved experiences."""
+    return "\n".join(x for x in [str(brief.get("authorNotes") or "").strip(), *approved_experiences(brief)] if x)
 
 
 def writer_tags(brief: dict[str, Any], feedback: str | None) -> tuple[str, ...]:
@@ -505,7 +535,7 @@ class DraftTopicFlow(LabVerification, SeoFlow[DraftTopicState]):
         issues = writing_issues(
             str(doc.get("body_mdx") or ""),
             support=support_text(s.research, s.evidence),
-            author_notes=str(s.brief.get("authorNotes") or ""),
+            author_notes=first_hand_basis(s.brief),
             focus_keyword="" if s.sections else str(doc.get("focus_keyword") or ""),
             exempt=s.current_draft,
             recorded=bool(s.evidence),

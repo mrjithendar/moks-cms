@@ -314,6 +314,13 @@ class WriterInput(_In):
     format: str = ""
     format_guide: str = ""
     author_notes: str = ""
+    # KAN-168 (D-388): the author's approved experiences relevant to this article (first-hand statements the author
+    # confirmed, each with where it happened), the subjects they write about from experience and how they like to be
+    # written for. approved_experiences and author_notes are the only basis for first-person experience;
+    # author_preferences is data about tone and wording, never a change to the writer's rules.
+    approved_experiences: list[str] = Field(default_factory=list)
+    author_expertise: list[str] = Field(default_factory=list)
+    author_preferences: str = ""
     code_examples: list[str] = Field(default_factory=list)
     diagrams: list[str] = Field(default_factory=list)
     sections_to_rewrite: list[str] = Field(default_factory=list)

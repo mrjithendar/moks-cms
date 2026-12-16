@@ -125,7 +125,7 @@ export type ClaimDecision = (typeof CLAIM_DECISIONS)[number];
 /** One piece of evidence on record for an article: what a claim is matched against. */
 export type EvidenceItem = {
   kind: "research" | "excerpt" | "lab" | "author_notes";
-  /** Where it is kept: "research:<claim id>", "evidence:<id>", "lab:<block>", "notes". */
+  /** Where it is kept: "research:<claim id>", "evidence:<id>", "lab:<block>", "notes", "experience:<id>" (KAN-168). */
   ref: string;
   text: string;
   url: string | null;
@@ -133,6 +133,8 @@ export type EvidenceItem = {
   stale: boolean;
   versionMismatch: boolean;
   retrievedAt: string | null;
+  /** KAN-168: where an approved experience happened (ref "experience:<id>"); a claim naming another organisation is not supported by it. */
+  scope?: string;
 };
 
 export type EvaluatedClaim = {

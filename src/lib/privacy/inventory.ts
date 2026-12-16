@@ -67,6 +67,7 @@ export const INVENTORY: InventoryEntry[] = [
 
   // Writing (staff).
   { table: "author_profile", columns: ["user_id"], by: "account", exported: "authorProfile", erasure: "erased", note: "The public author page and byline. Deleted." },
+  { table: "author_experience", columns: ["author_id", "approved_by", "revoked_by", "created_by"], by: "account", exported: "authorExperiences", erasure: "erased", note: "Experiences the author approved for AI drafts to write about (D-388): exported and deleted with the account. Where the person only approved or revoked another author's experience, that row stays without the link to them." },
   { table: "post", columns: ["author_id"], by: "account", exported: "posts", erasure: "kept", note: "Posts are the site's content. Exported as a list (title, address, status, dates). An account that still owns posts cannot be erased: an admin reassigns or deletes them first." },
   { table: "revision", columns: ["author_id"], by: "account", exported: null, erasure: "anonymised", note: "Saved versions of posts and pages are the site's history: kept, without the link to the account." },
   { table: "autosave", columns: ["user_id"], by: "account", exported: null, erasure: "erased", note: "Unsaved editor work in progress. Deleted." },

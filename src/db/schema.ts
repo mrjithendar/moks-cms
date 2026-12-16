@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import {
   bigint,
   boolean,
+  date,
   foreignKey,
   index,
   integer,
@@ -121,8 +122,42 @@ export const authorProfile = pgTable("author_profile", {
   jobTitle: text("job_title"),
   bio: text("bio").notNull().default(""),
   sameAs: jsonb("same_as").$type<string[]>().notNull().default([]),
+  /** KAN-168: subjects the author writes about from experience (the writer reads them; never shown to readers). */
+  expertise: text("expertise").array().notNull().default(sql`'{}'::text[]`),
+  /** KAN-168: how the author likes to be written for (tone, words to avoid…), handed to the writer as data. */
+  writingPreferences: text("writing_preferences").notNull().default(""),
   updatedAt: ts("updated_at").notNull().defaultNow(),
 });
+
+/**
+ * KAN-168 (D-388): a first-hand statement the author confirmed. In a crew draft a first-person claim is supported
+ * only by a matching active experience (approved, not revoked, not expired, not about another organisation), a Lab
+ * recording or the author's notes. Rows are revoked, never deleted.
+ */
+export const authorExperience = pgTable(
+  "author_experience",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    authorId: text("author_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    statement: text("statement").notNull(),
+    /** Where it happened (company, team, environment). A claim naming another organisation is not supported by it. */
+    scope: text("scope").notNull().default(""),
+    /** The subjects it is about; an article gets the experiences whose topics or words match it. */
+    topics: text("topics").array().notNull().default(sql`'{}'::text[]`),
+    happenedOn: date("happened_on", { mode: "string" }),
+    expiresAt: ts("expires_at"),
+    approvedBy: text("approved_by").references(() => user.id, { onDelete: "set null" }),
+    approvedAt: ts("approved_at"),
+    revokedBy: text("revoked_by").references(() => user.id, { onDelete: "set null" }),
+    revokedAt: ts("revoked_at"),
+    createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [index("author_experience_author_idx").on(t.authorId, t.createdAt)],
+);
 
 /** A cited source. `publisher` is left out when the source names none (D-188); older rows may hold "". */
 export type Source = { title: string; url: string; publisher?: string };

@@ -31,7 +31,7 @@ Several agents share master, so migration and decision numbers are reserved per 
 | 10  | [KAN-160](https://jithendardharmapuri.atlassian.net/browse/KAN-160) | P1       | 05 (KAN-147); 14 (KAN-156)               | KAN-163 for decision outcomes.                                                            | To Do  |        |     |           |     |          |                     |
 | 11  | [KAN-163](https://jithendardharmapuri.atlassian.net/browse/KAN-163) | P1       | 05 (KAN-147); 13 (KAN-155); 14 (KAN-156) | KAN-160.                                                                                  | To Do  |        |     |           |     |          |                     |
 | 12  | [KAN-166](https://jithendardharmapuri.atlassian.net/browse/KAN-166) | P1       | 06 (KAN-148)                             | KAN-159 (cost estimate per article).                                                      | To Do  |        |     |           |     |          |                     |
-| 13  | [KAN-168](https://jithendardharmapuri.atlassian.net/browse/KAN-168) | P1       | 08 (KAN-150)                             | KAN-161 for judge changes.                                                                | To Do  |        |     |           |     |          |                     |
+| 13  | [KAN-168](https://jithendardharmapuri.atlassian.net/browse/KAN-168) | P1       | 08 (KAN-150)                             | KAN-161 for judge changes.                                                                | Implemented | KAN-168-author-experiences |     |           | Pending |          |                     |
 | 14  | [KAN-171](https://jithendardharmapuri.atlassian.net/browse/KAN-171) | P1       | 08 (KAN-150); 11 (KAN-153)               | None.                                                                                     | To Do  |        |     |           |     |          |                     |
 | 15  | [KAN-174](https://jithendardharmapuri.atlassian.net/browse/KAN-174) | P1       | 09 (KAN-151); 08 (KAN-150)               | KAN-179.                                                                                  | To Do  |        |     |           |     |          |                     |
 | 16  | [KAN-177](https://jithendardharmapuri.atlassian.net/browse/KAN-177) | P1       | 02 (KAN-144)                             | KAN-180 (timeline shows stages).                                                          | Implemented | claude/project-thread-8s3opl | [#668](https://github.com/mrjithendar/moks-cms/pull/668) |           | Green |          |                     |
@@ -220,7 +220,26 @@ Not started.
 
 ### KAN-168 (13) Author-specific expertise, writing preferences, approved experiences and per-website writing styles
 
-Not started.
+- Decision D-388, migration 0113 (`author_experience`; `author_profile.expertise`, `writing_preferences`), rollback
+  `src/db/rollback/0113_author_experience.down.sql`. Branch KAN-168-author-experiences. Did not change
+  `src/lib/seo-intel/calendar.ts`, so KAN-170 is not held by it.
+- An AI draft's first-hand claim ("we ran this in production") is supported only by lab results, the calendar item's
+  author notes or an approved, active experience of the article's author that fits the article; otherwise
+  unsupported and blocking (regression test failed on master: no experiences existed). An experience at another
+  organisation than the claim names does not count; revoked or expired ones stop counting. `claims.ts` changed by one
+  condition (agreed with the coordinator while KAN-164 owns it).
+- Writer `agents-v8` gets approved experiences, expertise and writing preferences as data. Style guide read from the
+  site's `config/style-guide.md` at run time, compiled constant kept as fallback; jithendar.com draft PR
+  [#118](https://github.com/mrjithendar/jithendar.com/pull/118) adds the site's file (merge after this is live: it
+  rolls two workloads).
+- Admin: Author profile gets Areas of expertise, Writing preferences and an expandable Approved experiences section
+  (author or admin, audited). Gauge `moks_editorial_first_hand_claims{support}`.
+- Local results (2026-12-16, before rebase on 2c0b941): vitest 3545 passed, 1 skipped; pytest 1980 passed, 28
+  skipped; lint, typecheck, docs:check, ruff and mypy clean. Browser tests not run locally (the sandbox cannot
+  download Playwright browsers).
+- Production check (owner step): add an experience on Author profile, then read the next crew draft's quality run
+  (claim with evidence `experience:<id>`, gauge count). Nothing in production was changed to test it.
+- Risk: relevance and the organisation check are lexical ("at <Name>" only).
 
 ### KAN-171 (14) Content originality evaluation and detection of repetitive, generic and derivative content
 

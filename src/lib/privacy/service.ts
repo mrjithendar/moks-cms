@@ -88,7 +88,8 @@ export async function collectPersonalData(subject: Subject, now = new Date()) {
     signInMethods: await mine(sql`select provider_id, account_id, scope, created_at, updated_at from account where user_id = ${id} order by created_at`),
     sessions: await mine(sql`select created_at, updated_at, expires_at, ip_address, user_agent from session where user_id = ${id} order by created_at desc`),
     activity: await mine(sql`select created_at, action, target, severity, ip, user_agent from audit_log where actor_id = ${id} order by created_at desc`),
-    authorProfile: (await mine(sql`select slug, display_name, job_title, bio, same_as, updated_at from author_profile where user_id = ${id}`))[0] ?? null,
+    authorProfile: (await mine(sql`select slug, display_name, job_title, bio, same_as, expertise, writing_preferences, updated_at from author_profile where user_id = ${id}`))[0] ?? null,
+    authorExperiences: await mine(sql`select statement, scope, topics, happened_on, expires_at, approved_at, revoked_at, created_at from author_experience where author_id = ${id} order by created_at`),
     posts: await mine(sql`select id, collection, slug, title, status, published_at, created_at from post where author_id = ${id} order by created_at`),
     comments: await mine(sql`
       select c.id, c.post_id, p.title as post_title, p.collection as post_collection, p.slug as post_slug, c.parent_id, c.body, c.status,

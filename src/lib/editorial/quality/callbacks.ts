@@ -212,7 +212,7 @@ export async function qualityArticle(runId: string) {
   for (const s of post.sources) {
     if (s.url && !facts.some((f) => f.source_url === s.url)) facts.push({ claim: s.title || s.publisher || s.url, source_url: s.url, source_title: s.title || s.publisher || "" });
   }
-  const { STYLE_GUIDE } = await import("@/lib/seo-intel/style-guide");
+  const { siteStyleGuide } = await import("@/lib/seo-intel/site-style-guide");
   return {
     runId: run.id,
     status: run.status,
@@ -220,7 +220,7 @@ export async function qualityArticle(runId: string) {
     title: post.title,
     body: post.body,
     facts: facts.slice(0, 100),
-    styleGuide: STYLE_GUIDE,
+    styleGuide: siteStyleGuide(),
     checklist: REVIEW_CHECKLIST,
     technical: isTechnical(post),
   };

@@ -21,6 +21,9 @@ afterEach(() => setDbForTests(undefined));
 /** Columns with a foreign key to "user" whose ON DELETE differs from the treatment, because the erasure handles them first. */
 const HANDLED_BEFORE_DELETE: Record<string, string> = {
   "comment.user_id": "ON DELETE CASCADE (Admin → Users → Delete still removes comments); an erasure sets user_id to null first",
+  "author_experience.approved_by": "ON DELETE SET NULL: another author's experience the person approved stays (D-388); their own rows go with author_id",
+  "author_experience.revoked_by": "ON DELETE SET NULL, as approved_by",
+  "author_experience.created_by": "ON DELETE SET NULL, as approved_by",
 };
 
 describe("the personal-data inventory", () => {
