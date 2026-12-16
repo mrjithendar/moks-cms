@@ -8,6 +8,7 @@ import json
 import pathlib
 
 from app.flows.writing import FIRST_PERSON, NUMBER_CLAIMS, PRODUCTION
+from app.quantities import quantity_claim
 
 CASES = json.loads((pathlib.Path(__file__).parent / "fixtures" / "claim_patterns.json").read_text())["cases"]
 
@@ -19,3 +20,4 @@ def test_the_shared_claim_patterns_match_the_fixture() -> None:
         assert bool(FIRST_PERSON.search(text)) is case["first_person"], text
         assert bool(PRODUCTION.search(text)) is case["production"], text
         assert bool(NUMBER_CLAIMS.search(text)) is case["number"], text
+        assert quantity_claim(text) is case["quantity"], text  # KAN-164

@@ -700,8 +700,11 @@ export function evidenceChecks(f: QualityFacts, claims: EvaluatedClaim[]): Check
     // KAN-161: contradictions found by polarity (polarity_negation, polarity_direction, …), counted by method.
     const polarity: Record<string, number> = {};
     for (const c of claims) if (c.method.startsWith("polarity_")) polarity[c.method] = (polarity[c.method] ?? 0) + 1;
-    const ev = { claims: claims.length, material: material.length, verdicts: byVerdict(claims), polarity, blocking: blocking.map((c) => c.key).slice(0, 50), aiDrafted: ai };
-    if (!material.length) out.push(r("claim_evidence", "skipped", claims.length ? `Only opinions: ${plural(claims.length, "sentence")} framed as the writer's view.` : "No material factual claim (a figure, version, date, production or first-hand claim) found.", ev));
+    // KAN-164: claims counted by kind (quantity: sizes, durations, retention, ports, … with units).
+    const kinds: Record<string, number> = {};
+    for (const c of claims) for (const k of c.kinds) kinds[k] = (kinds[k] ?? 0) + 1;
+    const ev = { claims: claims.length, material: material.length, verdicts: byVerdict(claims), kinds, polarity, blocking: blocking.map((c) => c.key).slice(0, 50), aiDrafted: ai };
+    if (!material.length) out.push(r("claim_evidence", "skipped", claims.length ? `Only opinions: ${plural(claims.length, "sentence")} framed as the writer's view.` : "No material factual claim (a figure, a quantity with a unit, a version, date, production or first-hand claim) found.", ev));
     else if (blocking.length) out.push(r("claim_evidence", "failed", `${plural(blocking.length, "claim")} of ${material.length} without evidence or a person's acceptance: ${list(blocking.map(line), 3)}`, ev));
     else if (open.length) out.push(r("claim_evidence", "warning", `Written by a person: ${plural(open.length, "claim")} with no evidence on record for the reviewer to confirm: ${list(open.map(line), 3)}`, ev));
     else out.push(r("claim_evidence", "passed", `All ${plural(material.length, "material claim")} are stated by evidence on record or accepted by a person.`, ev));

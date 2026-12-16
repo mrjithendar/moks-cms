@@ -146,3 +146,13 @@ Numbers D-125, D-129, D-133, D-135–D-137, D-186 and D-187 have no entry (taken
 - `seo-agent/app/flows/checkpoints.py`, `content_research.py`, `state.py`, `webapp.py`, `metrics.py`, `runs.py`.
 - `docs/seo/EXECUTION.md`, user guide.
 - Tests: `seo-agent/tests/test_stage_checkpoints.py`, `tests/flow-checkpoints.test.ts`, `tests/callback-idempotency.test.ts`.
+
+## Quantities with units are claims, checked by value (D-377, 2026-12-16)
+
+- `src/lib/editorial/quality/quantities.ts`, `seo-agent/app/quantities.py` (new): quantity reading, exact base values,
+  comparison.
+- `src/lib/editorial/quality/claims.ts`, `types.ts`, `checks.ts`, `src/components/editorial/ClaimEvidence.tsx`: claim
+  kind `quantity`, value match, `quantity_compare` and `quantity_unit` verdicts, kind counts.
+- `seo-agent/app/flows/writing.py`, `seo-agent/app/research_evidence.py`: unsupported quantities, `missing_figures`.
+- User guide. Tests: `tests/quality-claims.test.ts`, `seo-agent/tests/test_quantities.py`,
+  `seo-agent/tests/test_claim_patterns.py`, fixtures `quantities.json` and `claim_patterns.json`.

@@ -15,6 +15,7 @@ vi.mock("@/lib/storage", async (importOriginal) => ({ ...(await importOriginal<t
 
 const claims = await import("@/lib/editorial/quality/claims");
 const polarity = await import("@/lib/editorial/quality/polarity");
+const quantities = await import("@/lib/editorial/quality/quantities");
 const { evidenceOf } = await import("@/lib/editorial/quality/facts");
 const checks = await import("@/lib/editorial/quality/checks");
 const store = await import("@/lib/editorial/quality/store");
@@ -45,12 +46,13 @@ const one = (body: string, c: Ctx) => {
 
 describe("the claim patterns shared with the writing check", () => {
   it("match the fixture the Python tests read too", () => {
-    const fixture = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../seo-agent/tests/fixtures/claim_patterns.json"), "utf8")) as { cases: { text: string; first_person: boolean; production: boolean; number: boolean }[] };
+    const fixture = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../seo-agent/tests/fixtures/claim_patterns.json"), "utf8")) as { cases: { text: string; first_person: boolean; production: boolean; number: boolean; quantity: boolean }[] };
     expect(fixture.cases.length).toBeGreaterThanOrEqual(10);
     for (const c of fixture.cases) {
       expect([c.text, claims.FIRST_PERSON.test(c.text)]).toEqual([c.text, c.first_person]);
       expect([c.text, claims.PRODUCTION.test(c.text)]).toEqual([c.text, c.production]);
       expect([c.text, claims.NUMBER_CLAIMS.test(c.text)]).toEqual([c.text, c.number]);
+      expect([c.text, quantities.quantityClaim(c.text)]).toEqual([c.text, c.quantity]); // KAN-164
     }
   });
 });
@@ -101,7 +103,7 @@ describe("claim extraction", () => {
     ].join("\n");
     const out = claims.extractClaims(body);
     expect(out.map((c) => [c.section, c.kinds])).toEqual([
-      ["Results", ["number"]],
+      ["Results", ["number", "quantity"]],
       ["Results", ["version"]],
       ["Background", ["date", "production"]],
       ["Background", ["first_hand"]],
@@ -130,9 +132,13 @@ describe("verdicts (deterministic: evidence text, never a model's word)", () => 
     expect(one(BODY, ctx({ evidence: [ev({ kind: "excerpt", text: "cold starts dropped by 40% after enabling the cache" })] })).confidence).toBe("high");
   });
 
-  it("contradicted: the same statement with other figures (low confidence: a person confirms)", () => {
+  it("contradicted: the same statement with other figures (medium for a quantity in the same dimension, low for plain numbers: a person confirms)", () => {
     const c = one(BODY, ctx({ evidence: [ev({ text: "Cold starts dropped by 15% after enabling the cache." })] }));
-    expect(c).toMatchObject({ verdict: "contradicted", confidence: "low", blocking: true });
+    // KAN-164: 40% and 15% are both percentages: compared as values, not digits.
+    expect(c).toMatchObject({ verdict: "contradicted", confidence: "medium", method: "quantity_compare", blocking: true });
+    expect(c.reason).toContain("states 15%; the article says 40%");
+    const plain = one("The chart lists over 120 maintainers in the project.", ctx({ evidence: [ev({ text: "The chart lists over 45 maintainers in the project." })] }));
+    expect(plain).toMatchObject({ verdict: "contradicted", confidence: "low", blocking: true });
   });
 
   it("unsupported: nothing states it, or the research flagged it as not verified", () => {
@@ -203,7 +209,7 @@ describe("verdicts (deterministic: evidence text, never a model's word)", () => 
   it("a high-confidence contradiction blocks an article a person wrote too; a figures-only contradiction does not", () => {
     const human = ctx({ aiDrafted: false, evidence: [ev({ kind: "author_notes", ref: "notes", text: "The database increases memory consumption by 30%." })] });
     expect(one("The database reduces memory consumption by 30%.", human)).toMatchObject({ verdict: "contradicted", confidence: "high", blocking: true });
-    expect(one("Cold starts dropped by 40% after enabling the cache.", ctx({ aiDrafted: false, evidence: [ev({ text: "Cold starts dropped by 15% after enabling the cache." })] }))).toMatchObject({ verdict: "contradicted", confidence: "low", blocking: false });
+    expect(one("Cold starts dropped by 40% after enabling the cache.", ctx({ aiDrafted: false, evidence: [ev({ text: "Cold starts dropped by 15% after enabling the cache." })] }))).toMatchObject({ verdict: "contradicted", confidence: "medium", blocking: false });
     expect(claims.claimBlocks({ material: true, verdict: "contradicted", confidence: "high", review: { decision: "accepted", by: "a", at: "t", note: null } }, false)).toBe(false);
     expect(claims.claimBlocks({ material: true, verdict: "contradicted", review: null }, true)).toBe(true);
     expect(claims.claimBlocks({ material: false, verdict: "contradicted", confidence: "high", review: null }, false)).toBe(false);
@@ -284,6 +290,122 @@ function facts(over: Partial<import("@/lib/editorial/quality/checks").QualityFac
 }
 const status = (results: Result[], id: string) => results.find((r) => r.checkId === id)?.status;
 const stored = (results: Result[]) => results.map((r) => ({ ...r, ...checks.CHECK_BY_ID.get(r.checkId)! })) as unknown as Stored[];
+
+describe("quantities with units (KAN-164)", () => {
+  type Fixture = {
+    extract: { text: string; quantities: { raw: string; family: string; dimension: string; base: string; binary: string | null }[] }[];
+    compare: { a: string; b: string; result: string }[];
+  };
+  const fixture = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../seo-agent/tests/fixtures/quantities.json"), "utf8")) as Fixture;
+
+  it("reads every quantity of the shared fixture as the Python side does (sizes, CPU, durations, retention, rates, ports, counts, %, pp, money)", () => {
+    expect(fixture.extract.length + fixture.compare.length).toBeGreaterThanOrEqual(60);
+    for (const c of fixture.extract) {
+      const got = quantities.quantitiesOf(c.text).map((q) => ({ raw: q.raw, family: q.family, dimension: q.dimension, base: q.base, binary: q.binary }));
+      expect([c.text, got]).toEqual([c.text, c.quantities]);
+    }
+  });
+
+  it("compares quantities in base units: MB vs GB, GiB vs GB, seconds vs minutes, percent vs percentage points", () => {
+    for (const c of fixture.compare) {
+      const [a] = quantities.quantitiesOf(c.a);
+      const [b] = quantities.quantitiesOf(c.b);
+      expect([c.a, c.b, quantities.compareQuantities(a!, b!)]).toEqual([c.a, c.b, c.result]);
+      expect([c.b, c.a, quantities.compareQuantities(b!, a!)]).toEqual([c.b, c.a, c.result]);
+    }
+    // Exact arithmetic: no float rounding in 1.5 GiB, 0.1 s or 2h30m.
+    expect(quantities.quantitiesOf("1.5 GiB")[0]!.base).toBe("1610612736");
+    expect(quantities.quantitiesOf("0.1 s")[0]!.base).toBe("100000000");
+    expect(quantities.quantitiesOf("0.3 ms")[0]!.base).toBe("300000");
+  });
+
+  // Factual regression set, tests 3 to 5: on master these sentences produced no claim at all.
+  it("tests 3-5: a size, a retention and a timeout are material claims that need evidence (unsupported and blocking in a crew draft)", () => {
+    for (const s of ["The database requires 8 GB of memory.", "The system retains backups for 7 days.", "The server timeout is 30 seconds."]) {
+      const [c] = claims.extractClaims(s);
+      expect(c?.kinds).toContain("quantity");
+      expect(one(s, ctx())).toMatchObject({ verdict: "unsupported", method: "no_evidence", blocking: true, material: true });
+    }
+    expect(quantities.quantitiesOf("The system retains backups for 7 days.")[0]!.dimension).toBe("retention");
+    expect(quantities.quantitiesOf("The database requires 8 GB of memory.")[0]!.dimension).toBe("memory");
+  });
+
+  it("supports a quantity stated in another unit of the same dimension", () => {
+    const cases: [string, string][] = [
+      ["The database requires 8 GB of memory.", "The database requires 8192 MB of memory."],
+      ["The server timeout is 30 seconds.", "The server timeout is 0.5 minutes."],
+      ["The proxy timeout is 500ms by default.", "The proxy timeout is 0.5 s by default."],
+      ["Each pod requests 250m CPU.", "Each pod requests 0.25 cores of CPU."],
+      ["The nightly job runs for 2h30m.", "The nightly job runs for 150 minutes."],
+      ["The service listens on port 8080.", "The service listens on port 8080 over HTTP."],
+    ];
+    for (const [claim, evidence] of cases) expect([claim, one(claim, ctx({ evidence: [ev({ kind: "excerpt", text: evidence })] })).verdict]).toEqual([claim, "supported"]);
+  });
+
+  it("contradicts a quantity the evidence states with another value in the same dimension, naming both", () => {
+    const cases: [string, string, string, string][] = [
+      ["The database requires 8 GB of memory.", "The database requires 16 GB of memory.", "16 GB", "8 GB"],
+      ["The system retains backups for 7 days.", "Backups are retained by the system for 30 days.", "30 days", "7 days"],
+      ["The ingress listens on port 443.", "The ingress listens on port 8443.", "port 8443", "port 443"],
+      ["The server timeout is 30 seconds.", "The server timeout is 60 seconds.", "60 seconds", "30 seconds"],
+      ["The deployment runs 3 replicas.", "The deployment runs 5 replicas.", "5 replicas", "3 replicas"],
+    ];
+    for (const [claim, evidence, evq, cq] of cases) {
+      const c = one(claim, ctx({ evidence: [ev({ kind: "excerpt", ref: "evidence:q", text: evidence })] }));
+      expect([claim, c.verdict, c.method, c.confidence, c.blocking]).toEqual([claim, "contradicted", "quantity_compare", "medium", true]);
+      expect(c.reason).toContain(`states ${evq}; the article says ${cq}`);
+      expect(c.evidenceRef).toBe("evidence:q");
+    }
+  });
+
+  it("never lets a quantity in another dimension or scale stand in for it", () => {
+    // seconds vs MB, percent vs percentage points, dollars vs euros: incomparable, so not supported
+    expect(one("The server timeout is 30 seconds.", ctx({ evidence: [ev({ text: "The server timeout is 30 MB." })] })).verdict).not.toBe("supported");
+    expect(one("Error rates fell by 5% last quarter.", ctx({ evidence: [ev({ text: "Error rates fell by 5 percentage points last quarter." })] })).verdict).not.toBe("supported");
+    expect(one("The plan costs $100 per month.", ctx({ evidence: [ev({ text: "The plan costs €100 per month." })] })).verdict).not.toBe("supported");
+    // GB against GiB: a person checks which unit is meant
+    const gib = one("The database requires 8 GB of memory.", ctx({ evidence: [ev({ text: "The database requires 8 GiB of memory." })] }));
+    expect(gib).toMatchObject({ verdict: "needs_review", method: "quantity_unit", blocking: true });
+    expect(gib.reason).toContain("8 GiB");
+    // A different value in an unrelated sentence does not contradict
+    expect(one("The database requires 8 GB of memory.", ctx({ evidence: [ev({ text: "Uploads are capped at 16 GB per object in the bucket." })] })).verdict).toBe("unsupported");
+  });
+
+  it("a quantity in a long evidence item: the equal value anywhere supports; the conflicting sentence is shown", () => {
+    const filler = "Unrelated notes about namespaces and labels. ".repeat(8);
+    const supported = one("The database requires 8 GB of memory.", ctx({ evidence: [ev({ kind: "excerpt", text: `${filler}The database requires 8 GB of memory for the index. ${filler}` })] }));
+    expect(supported.verdict).toBe("supported");
+    const contradicted = one("The database requires 8 GB of memory.", ctx({ evidence: [ev({ kind: "excerpt", text: `${filler}The database requires at least 16 GiB of memory. ${filler}` })] }));
+    expect(contradicted).toMatchObject({ verdict: "contradicted", method: "quantity_compare" });
+    expect(contradicted.evidence?.excerpt).toBe("The database requires at least 16 GiB of memory.");
+  });
+
+  it("judges an article with mixed quantities claim by claim, and counts claims by kind", () => {
+    const body = [
+      "## Sizing",
+      "",
+      "The database requires 8 GB of memory. The system retains backups for 7 days. The server timeout is 30 seconds.",
+      "",
+      "The ingress listens on port 443. The cache holds 512 MiB of entries.",
+    ].join("\n");
+    const out = claims.evaluateClaims(body, ctx({
+      evidence: [
+        ev({ kind: "excerpt", ref: "evidence:1", text: "The database requires 8192 MB of memory." }),
+        ev({ kind: "excerpt", ref: "evidence:2", text: "The system retains backups for 30 days." }),
+        ev({ kind: "lab", ref: "lab:1", text: "$ kubectl get cm server -o yaml\nThe server timeout is 30s." }),
+      ],
+    }));
+    expect(out.map((c) => [c.verdict, c.method, c.blocking])).toEqual([
+      ["supported", "excerpt", false],
+      ["contradicted", "quantity_compare", true],
+      ["supported", "lab", false],
+      ["unsupported", "no_evidence", true],
+      ["unsupported", "no_evidence", true],
+    ]);
+    const claimCheck = checks.evidenceChecks(facts({ body, claimContext: ctx() }), out).find((r) => r.checkId === "claim_evidence")!;
+    expect(claimCheck).toMatchObject({ status: "failed", evidence: { kinds: { quantity: 5 } } });
+  });
+});
 
 describe("the Phase 11 checks", () => {
   it("claim evidence: fails on an unbacked claim in a crew draft, warns in a person's article, passes with no claim", () => {
@@ -384,7 +506,7 @@ describe("stored claims and a person's decision", () => {
     const page = await review.listClaims(id, {}, db);
     expect(page).toMatchObject({ runId: run.id, current: true, total: 1, counts: { unsupported: 1, blocking: 1 } });
     const [c] = page.claims;
-    expect(c).toMatchObject({ claim: CLAIM, section: "Results", verdict: "unsupported", blocking: true, kinds: ["number"] });
+    expect(c).toMatchObject({ claim: CLAIM, section: "Results", verdict: "unsupported", blocking: true, kinds: ["number", "quantity"] });
     expect((await review.listClaims(id, { verdict: "supported" }, db)).claims).toEqual([]);
     expect((await review.listClaims(id, { verdict: "blocking", limit: 500 }, db)).limit).toBe(100);
 
