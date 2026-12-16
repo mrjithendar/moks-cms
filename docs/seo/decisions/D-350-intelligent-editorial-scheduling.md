@@ -1,4 +1,4 @@
-## D-349 Intelligent editorial scheduling (Phase 06, 2026-12-16)
+## D-350 Intelligent editorial scheduling (Phase 06, 2026-12-16)
 
 - **Why.** The owner's Phase 06 asked for reliable scheduling by priority, search opportunity, freshness, breaking-news
   urgency, publishing capacity, calendar occupancy, category diversity, duplicate prevention, the site's time zone and

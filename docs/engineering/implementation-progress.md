@@ -240,7 +240,7 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   (weights-v2); one topic per category first with Spread categories on; a waiting reason on every unselected topic and
   on one with no slot; the owner's limit enforced by the web commit across a run's requests (G-CFG-1); at most five
   drafts started at once per run, the rest to the editorial tick (G-CFG-2); the mandatory 7-topic, 5-limit test and
-  tests for concurrent workers, active and expired claims, unavailable slots and per-day limits (D-349).
+  tests for concurrent workers, active and expired claims, unavailable slots and per-day limits (D-350).
 - **Outstanding requirements:** None in code. With the topic finder off in production the hourly reconsideration of
   the valid backlog does not run (validation and manual runs still schedule).
 - **Related PR numbers:** pending

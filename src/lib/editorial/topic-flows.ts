@@ -824,12 +824,12 @@ export async function scheduleCandidatesCallback(raw: unknown, now = new Date())
         validationScore: t.validation_score === null ? null : Number(t.validation_score),
         scores: v.scores ?? {},
         overlapPath: v.overlapPath ?? null,
-        // Phase 06 (D-349): the article format the validator suggested, one of the editorial strategy's rules.
+        // Phase 06 (D-350): the article format the validator suggested, one of the editorial strategy's rules.
         format: typeof v.format === "string" ? v.format : null,
         vouched: chosenByPerson(t),
         keywordMetrics: queriesOf(t.improved_title ?? t.title, keywords).map((q) => metrics.get(q)).filter((m): m is KeywordMetricRow => Boolean(m)).slice(0, 8),
         // D-343: the explainable opportunity score under the owner's current weights (null: validated before Phase 05).
-        // Phase 06 (D-349): schedule_topic_flow averages it into the SEO opportunity factor (method weights-v2).
+        // Phase 06 (D-350): schedule_topic_flow averages it into the SEO opportunity factor (method weights-v2).
         opportunity: opportunityOf(t.validation, opportunityWeights),
       };
     }),
@@ -856,7 +856,7 @@ export function perRunCap(maxPerRun: number | typeof ALL_VALID_TOPICS | null): n
   return maxPerRun === ALL_VALID_TOPICS ? ALL_VALID_TOPICS : Math.min(MAX_SCHEDULED_PER_RUN, maxPerRun ?? MAX_SCHEDULED_PER_RUN);
 }
 
-/** Phase 06 (D-349): the editorial strategies schedule_topic_flow assigns by fixed rules (seo-agent app/topic_ranking.py). */
+/** Phase 06 (D-350): the editorial strategies schedule_topic_flow assigns by fixed rules (seo-agent app/topic_ranking.py). */
 export const EDITORIAL_STRATEGIES = ["breaking_news", "content_refresh", "product_announcement", "technical_tutorial", "cluster_completion", "evergreen"] as const;
 export type EditorialStrategy = (typeof EDITORIAL_STRATEGIES)[number];
 

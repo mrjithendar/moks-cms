@@ -20,7 +20,7 @@ broken by the validator's score, then the newest, then the id, so the same input
 them when the owner chose "all valid topics" (D-189: `max_per_run` = ALL). Topics not taken stay valid and are ranked
 again next run.
 
-Phase 06 (D-349):
+Phase 06 (D-350):
 - SEO opportunity also averages in the Phase 05 opportunity score (D-343) when the topic has one (method weights-v2).
 - Every topic gets an editorial strategy, decided by fixed rules (`strategy_of`): breaking news, content refresh,
   product announcement, technical tutorial, topic cluster completion or evergreen. It is named in the explanation and
@@ -56,7 +56,7 @@ LABELS: dict[str, str] = {
     "search_intent": "search intent",
     "editorial_priority": "editorial priority",
 }
-METHOD = "weights-v2"  # D-349: SEO opportunity includes the Phase 05 opportunity score
+METHOD = "weights-v2"  # D-350: SEO opportunity includes the Phase 05 opportunity score
 MAX_PER_RUN = 5  # per run, and per commit request when the owner chose ALL (the web app claims at most five a request)
 ALL = "all"  # Topic ranking → At most per run → All valid topics (D-189): no per-run cap
 NEWS_HALF_LIFE_HOURS = 24.0

@@ -494,7 +494,7 @@ describe("migration 0082 (D-185: find-content-topics hourly)", () => {
   });
 });
 
-// --- Phase 06 (D-349): intelligent editorial scheduling ----------------------------------------------------------------
+// --- Phase 06 (D-350): intelligent editorial scheduling ----------------------------------------------------------------
 
 describe("Phase 06: scheduling the valid backlog run after run", () => {
   /** One schedule_topic_flow run as the SEO agent makes it: read the candidates, take the best up to the run's limit. */

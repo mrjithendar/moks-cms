@@ -125,7 +125,7 @@ def test_a_persons_topics_get_their_own_schedule_run_while_another_is_active() -
     assert target({"candidate_ids": [a, b]}) == target({"candidate_ids": [b, a]}) != "site"
 
 
-# --- Phase 06 (D-349): intelligent editorial scheduling ----------------------------------------------------------------
+# --- Phase 06 (D-350): intelligent editorial scheduling ----------------------------------------------------------------
 
 
 @dataclass

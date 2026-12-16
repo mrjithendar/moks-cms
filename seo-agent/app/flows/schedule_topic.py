@@ -12,7 +12,7 @@
                 and committed five at a time (the web app's per-request cap), best first; the publishing settings
                 (times, per day, per week, minimum gap) still decide which of them get a slot
 
-Phase 06 (D-349): each topic is given an editorial strategy (breaking news, content refresh, product announcement,
+Phase 06 (D-350): each topic is given an editorial strategy (breaking news, content refresh, product announcement,
 technical tutorial, topic cluster completion, evergreen), the ranking's SEO opportunity includes the Phase 05
 opportunity score, "spread categories" also spreads the run's selection, and every topic left waiting says why.
 
