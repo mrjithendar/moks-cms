@@ -54,6 +54,7 @@ export async function workerTick(now = new Date()) {
   await retentionTick(now);
   await calendarSyncTick();
   await llmSpendTick(now);
+  await costDriftTick(now);
   await agentHealthTick(now);
   await dispatcherHealthTick(now);
 }
@@ -85,6 +86,16 @@ async function llmSpendTick(now: Date) {
     await llmSpendAlertTick(now);
   } catch (error) {
     log.warn("LLM spend check failed", { operation: "llm_spend_alert", err: error });
+  }
+}
+
+/** KAN-159 (D-394): once a day, LiteLLM's spend (as the spend check last read it) against the per-call ledger. Read-only. */
+async function costDriftTick(now: Date) {
+  try {
+    const { costDriftTick: tick } = await import("./editorial/costs");
+    await tick(now);
+  } catch (error) {
+    log.warn("LLM cost reconciliation failed", { operation: "llm_cost_drift", err: error });
   }
 }
 

@@ -206,6 +206,36 @@ def research_cost(result: dict[str, Any]) -> tuple[float, dict[str, int]]:
     return usd, (u if isinstance(u, dict) else {})
 
 
+async def book_research(ledger: Any, result: dict[str, Any], *, model: str, run_id: str | None) -> float:
+    """KAN-159 (D-394): one seo_llm_usage row for one Lab research run, so its LiteLLM spend is in the same ledger as
+    every other model call (the run's cost, the article's cost and the daily drift against LiteLLM). The cost is the one
+    the CLI reported (LiteLLM's prices), never estimated. Books nothing when the run reported neither cost nor tokens
+    (the pod never started). A failed run that spent still books, with outcome "error". Returns the cost booked."""
+    from .llm import Usage
+
+    usd, usage = research_cost(result)
+    def n(key: str) -> int:
+        v = usage.get(key)
+        return v if isinstance(v, int) and not isinstance(v, bool) and v > 0 else 0
+
+    tokens = {k: n(k) for k in ("input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens")}
+    if usd <= 0 and not any(tokens.values()):
+        return 0.0
+    status = str(result.get("status") or "")
+    outcome = "ok" if status in ("answered", "unparsed") else "error"
+    return float(
+        await ledger.record(
+            Usage(model=model or "lab_research", input_tokens=tokens["input_tokens"], output_tokens=tokens["output_tokens"], cache_read_tokens=tokens["cache_read_tokens"], cache_write_tokens=tokens["cache_write_tokens"], cost=usd),
+            "lab_research",
+            "lab-research-v1",
+            outcome,
+            None if outcome == "ok" else "lab_research_failed",
+            run_id=run_id or None,
+            agent="lab_research",
+        )
+    )
+
+
 def shape_result(payload: dict[str, Any], job: ResearchJob) -> dict[str, Any]:
     """The lab pod's answer as the researcher gets it: the CLI's JSON (untrusted), every source marked read or not,
     and what the research tools did. `status`: answered, unparsed (the CLI answered but not in JSON), failed."""

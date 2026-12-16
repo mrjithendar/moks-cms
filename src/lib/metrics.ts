@@ -543,7 +543,7 @@ async function databaseGauges(): Promise<string> {
       gauge("jithendar_jobs", "Background jobs by status.", jobs.map((j) => ({ labels: { status: j.status }, value: Number(j.n) }))),
       gauge("jithendar_database_up", "1 when the database answered the last metrics query.", [{ value: 1 }]),
     ].join("\n");
-    const full = [text, await seoGauges(db, sql, rowsOf), await mediaGauges(db, sql, rowsOf), await editorialGauges(db, sql, rowsOf), await llmSpendGauges(db), await agentHealthGauges(db), await backupHealthGauges(db), await dispatchHealthGauges(db)].filter(Boolean).join("\n");
+    const full = [text, await seoGauges(db, sql, rowsOf), await mediaGauges(db, sql, rowsOf), await editorialGauges(db, sql, rowsOf), await llmSpendGauges(db), await costDriftGauges(db), await agentHealthGauges(db), await backupHealthGauges(db), await dispatchHealthGauges(db)].filter(Boolean).join("\n");
     dbCache = { at: Date.now(), text: full };
     return full;
   } catch {
@@ -591,6 +591,29 @@ async function llmSpendGauges(db: Awaited<ReturnType<typeof import("@/db").getDb
       gauge("moks_llm_budget_spend_usd", "LiteLLM spend in USD for each budget with a maximum, at the last spend check.", by((x) => x.spendUsd)),
       gauge("moks_llm_budget_max_usd", "LiteLLM maximum in USD for each budget that has one.", by((x) => x.maxUsd)),
       gauge("moks_llm_spend_check_timestamp_seconds", "Unix time of the last LiteLLM spend check.", [{ value: Math.round(Date.parse(s.checkedAt) / 1000) }]),
+    ].join("\n");
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * KAN-159 (D-394): the last daily reconciliation of LiteLLM's spend against the per-call ledger (seo_llm_usage), from
+ * the database. Absent until two daily readings exist. comparable 0: a budget reset or scope change came between the
+ * readings, so drift is not meaningful for that day. Label scope: the LiteLLM budget compared (team, or the keys).
+ */
+async function costDriftGauges(db: Awaited<ReturnType<typeof import("@/db").getDb>>): Promise<string> {
+  try {
+    const { lastCostDrift } = await import("./editorial/costs");
+    const p = (await lastCostDrift(db))?.points.at(-1);
+    if (!p) return "";
+    const labels = { scope: p.scope };
+    return [
+      gauge("moks_llm_cost_drift_usd", "LiteLLM spend minus the per-call ledger's booked cost over the last daily window (positive: spend no call booked).", [{ labels, value: p.driftUsd }]),
+      gauge("moks_llm_cost_drift_litellm_usd", "LiteLLM spend over the last daily reconciliation window.", [{ labels, value: p.litellmUsd }]),
+      gauge("moks_llm_cost_drift_ledger_usd", "Cost booked in seo_llm_usage over the last daily reconciliation window.", [{ labels, value: p.ledgerUsd }]),
+      gauge("moks_llm_cost_drift_comparable", "1 when the last two LiteLLM readings could be compared (no budget reset or scope change between them).", [{ labels, value: p.comparable ? 1 : 0 }]),
+      gauge("moks_llm_cost_drift_timestamp_seconds", "Unix time of the later reading in the last daily reconciliation.", [{ labels, value: Math.round(Date.parse(p.to) / 1000) }]),
     ].join("\n");
   } catch {
     return "";

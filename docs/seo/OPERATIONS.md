@@ -225,7 +225,16 @@ the v2 tables (data loss, owner-approved only): run `src/db/rollback/0014…`, `
 
 ## E2E (Playwright, local)
 Production build + seeded local PGlite + fakes for Claude and IndexNow (Google calls are recorded as "needs
-credentials"). Uses the installed Google Chrome; no browser download.
+credentials"). Uses the installed Google Chrome; no browser download (`E2E_CHANNEL=chromium` uses Playwright's own
+Chromium after `npx playwright install chromium`).
+
+One command does all of it on a throwaway database with throwaway secrets (it refuses to run with `DATABASE_URL` set
+or `APP_ENV=production`): `npm run build && npm run e2e:ci -- e2e/calendar-responsive.spec.ts`. Projects are the six
+widths in `e2e/viewports.ts` (375, 390, 768, 1024, 1440, 1920); older specs run on `mobile` (375) and `desktop`
+(1440) only. CI runs the Calendar spec in job `e2e` on every pull request and uploads screenshots per width, the HTML
+report, traces and server logs (artifact `e2e-calendar-<PR>-<attempt>`). The job doesn't block a release yet (D-397).
+
+The steps by hand:
 ```bash
 cd www && npm run build
 export E2E_ADMIN_PASSWORD="e2e-$(openssl rand -hex 12)"

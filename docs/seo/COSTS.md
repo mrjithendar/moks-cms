@@ -107,6 +107,16 @@ The usage card now splits the month by flow, from `seo_flow_runs.cost_usd` (ever
 `optimize_article_flow` to dominate (≈ 60–70 % of the estimate above). These are measured numbers once runs exist;
 the table is empty until then.
 
+## Cost per article, topic, flow, model and failed work (KAN-159, D-394)
+
+Read-only, from the run records and the per-call ledger (`seo_llm_usage`), in `src/lib/editorial/costs.ts`. A run's
+cost is the larger of its own record (latest attempt plus earlier attempts) and its booked calls; an article's cost
+covers every run in its lineage (item, topics, post, drafts and the runs they started), failed ones included. Lab
+research runs are booked in the ledger since KAN-159 (purpose `lab_research`). Shown in a Calendar item's **AI cost**
+section and the Results section's **AI cost** section. Once a day the ledger is compared with LiteLLM's spend (as the
+D-345 check read it): `moks_llm_cost_drift_usd{scope}` (LiteLLM minus ledger), `…_litellm_usd`, `…_ledger_usd`,
+`…_comparable` (0 across a budget reset) and `…_timestamp_seconds`. Nothing here changes a budget.
+
 ## v5: ML and RAG costs
 
 | Item | Model calls | Cost |
