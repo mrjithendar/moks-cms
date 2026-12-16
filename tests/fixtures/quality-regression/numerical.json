@@ -777,7 +777,7 @@
     {
       "id": "numerical-36",
       "category": "numerical",
-      "title": "Percent is not percentage points, even with a second figure in the sentence",
+      "title": "Percent is not percentage points, even with a second figure in the sentence that matches",
       "should": "flag",
       "input": {
         "kind": "claim",
@@ -791,6 +791,7 @@
         ]
       },
       "expected": {
+        "verdict": "unsupported",
         "blocking": true
       },
       "ticket": "KAN-164"
