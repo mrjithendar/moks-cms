@@ -575,7 +575,7 @@ class DraftTopicFlow(LabVerification, SeoFlow[DraftTopicState]):
             model = {"agent": m.agent_ref, "model_alias": m.model_alias, "models": m.models, "prompt_version": m.prompt_version, "execution_id": m.execution_id, "purpose": "gap_check"}
             ev = evidence_assessment(out, retrievals, d.settings, s.brief, inp.given_sources)
             body, added = merge_gap_facts(s.research, out, run_id=s.id, model=model, evidence=ev)
-            rec.detail["evidence"] = {k: ev["summary"][k] for k in ("supported", "partial", "unsupported", "not_retrieved", "no_source")}
+            rec.detail["evidence"] = {k: ev["summary"][k] for k in ("supported", "contradicted", "partial", "unsupported", "not_retrieved", "no_source")}
             rec.detail.update({"claims": len(claims), "facts": len(out.facts), "added": added, "open": len(out.open_questions)})
             if not added:
                 log.info(f"Gap check: no claim could be sourced ({count(len(out.open_questions), 'open question')}); the draft goes on with its claims flagged", extra={"event": "gap_research_none"})
