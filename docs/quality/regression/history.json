@@ -26,6 +26,33 @@
           "ticket": "KAN-171"
         }
       ]
+    },
+    {
+      "commit": "7ce8fd31bb89744ee9cd7349c013d52c035e4da1",
+      "dirty": false,
+      "ranAt": "2026-12-16T10:11:32.443Z",
+      "total": 115,
+      "pass": 112,
+      "expectedFail": 3,
+      "fail": 0,
+      "unexpectedPass": 0,
+      "notPassing": [
+        {
+          "id": "contradiction-08",
+          "result": "expected_fail",
+          "ticket": "KAN-175"
+        },
+        {
+          "id": "duplicate-topic-09",
+          "result": "expected_fail",
+          "ticket": "KAN-160"
+        },
+        {
+          "id": "writing-quality-10",
+          "result": "expected_fail",
+          "ticket": "KAN-171"
+        }
+      ]
     }
   ]
 }
