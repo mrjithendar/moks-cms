@@ -98,4 +98,9 @@
   keeps the approval and publishes once; an unreachable live page or a failing follow-up is retried without
   publishing again; duplicate callbacks and a rollback sent twice take effect once; an interrupted rollback leaves
   nothing behind, and a pending live check is taken up by the sweep.
+- **Order of the records (follow-up fix, no migration).** A record's `created_at` is the statement's clock time
+  (`clock_timestamp()`), at least 1 µs after the newest record of the same item or post (`nextAuditTime`), not the
+  column default `now()`. `now()` is the transaction's start, so an approval and the publication written in one
+  transaction shared a time and the views (ordered by time, then id) could list the publication first. Records
+  written before this keep their times.
 - **Not in this change (left open, recorded in the tracker).** Governance statuses are shown by the API only.

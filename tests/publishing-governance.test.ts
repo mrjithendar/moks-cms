@@ -132,6 +132,21 @@ describe("the immutable publication audit", () => {
     expect(published.publication_id).toBe(attempt!.id);
   });
 
+  it("records written in one transaction keep the order they were written in (not the transaction's start time)", async () => {
+    const { id } = await readyItem();
+    const order = ["approved", "publish_requested", "published", "verified", "follow_up_done", "approval_cleared", "approved", "published"] as const;
+    for (let round = 0; round < 5; round++) {
+      await db.transaction(async (tx) => {
+        for (const event of order) await governance.appendPublicationAudit(tx, { calendarId: id, event, actor: { label: "admin@example.com" } });
+      });
+    }
+    const rows = rowsOf<{ event: string; created_at: string }>(await db.execute(sql`select event, created_at from seo_publication_audit where calendar_id = ${id} order by created_at, id`));
+    expect(rows.map((r) => r.event)).toEqual(Array.from({ length: 5 }, () => [...order]).flat());
+    const times = rows.map((r) => new Date(r.created_at).getTime());
+    expect(new Set(rows.map((r) => String(r.created_at))).size).toBe(rows.length);
+    expect([...times].sort((a, b) => a - b)).toEqual(times);
+  });
+
   it("refuses to change, delete or truncate a record", async () => {
     const { id } = await readyItem();
     await publication.approvePublication(id, ADMIN);

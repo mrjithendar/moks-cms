@@ -9,7 +9,7 @@ import { canApprove, onlySelfClearing, publicationEligibility, queuedMessage, re
 import { APPROVAL_CURRENT_SQL, FIELD_LABELS, LIFECYCLE_LABELS, lifecycleNote, lifecycleOf, lifecycleSnapshot, listLifecycleEvents, LifecycleError, syncLifecycle, type LifecycleEvent, type LifecycleView } from "./lifecycle";
 import { AUTOMATION, automationActor, MIN_LEAD_MS, moveTo } from "./pipeline";
 import { calendarPublished, calendarPublishFailed, dueCalendarItems, type DueCalendarItem } from "./publishing";
-import { appendPublicationAudit, GIT_SELF_APPROVED_SQL, GOVERNANCE_LABELS, governanceStatus, notePublicationAudit, publicationAuditOf, type AuditRecord, type GovernanceStatus } from "./governance";
+import { appendPublicationAudit, GIT_SELF_APPROVED_SQL, GOVERNANCE_LABELS, governanceStatus, nextAuditTime, notePublicationAudit, publicationAuditOf, type AuditRecord, type GovernanceStatus } from "./governance";
 import { getEditorialSettings } from "./settings";
 
 /**
@@ -166,8 +166,9 @@ async function recordApproval(db: Db, calendarId: string, actor: Actor, source: 
         publication_cancelled_by = null, publication_cancelled_at = null, publication_cancelled_reason = null, updated_at = now()
       where id = ${calendarId} and post_id is not null returning id, post_id, approved_content_hash
     )
-    insert into seo_publication_audit (calendar_id, post_id, event, actor, actor_id, post_version, content_hash, detail)
-    select a.id, a.post_id, 'approved', ${actor.label.slice(0, 200)}, ${actor.id}, p.version, a.approved_content_hash, ${detail}::jsonb
+    insert into seo_publication_audit (calendar_id, post_id, event, actor, actor_id, post_version, content_hash, detail, created_at)
+    select a.id, a.post_id, 'approved', ${actor.label.slice(0, 200)}, ${actor.id}, p.version, a.approved_content_hash, ${detail}::jsonb,
+      ${nextAuditTime(sql`prior.calendar_id = a.id or prior.post_id = a.post_id`)}
     from approved a left join post p on p.id = a.post_id`);
 }
 
