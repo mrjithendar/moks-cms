@@ -219,11 +219,12 @@ describe("the same article pushed again", () => {
     expect(rowsOf<{ n: number }>(await db.execute(sql`select count(*)::int as n from seo_editorial_calendar`))[0]!.n).toBe(1);
   });
 
-  it("leaves a draft that was pushed before D-199 (no calendar item) a plain draft, as before", async () => {
+  it("puts a draft that was pushed before D-199 (no calendar item) in the calendar as a Git article (D-366)", async () => {
     const created = await posts.createPost(ADMIN, { collection: "blog", slug: "older-draft", title: "An older draft pushed before the calendar path", description: "A description that is comfortably longer than fifty characters for the schema.", body: "Old.", category: "kubernetes", contentType: "tutorial", status: "draft" }, { incompleteDrafts: true });
     const out = await pushPostFile(AUTH, "blog", "older-draft", mdx("older-draft", "New body.\n"));
-    expect(out).toMatchObject({ action: "updated", id: created.id });
-    expect(out.calendar).toBeUndefined();
+    expect(out).toMatchObject({ action: "updated", id: created.id, calendar: { state: "article_drafted" } });
+    const items = rowsOf<{ post_id: string; brief: { source?: string } }>(await db.execute(sql`select post_id, brief from seo_editorial_calendar where post_id = ${created.id} and status <> 'dropped'`));
+    expect(items).toEqual([expect.objectContaining({ post_id: created.id, brief: expect.objectContaining({ source: "git" }) })]);
     expect((await posts.listPosts(ADMIN, { status: "draft" })).map((x) => x.id)).toContain(created.id);
   });
 });
