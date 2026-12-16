@@ -68,7 +68,7 @@ Statuses: Fixed · Partly fixed · Verified open · Open · Owner decision.
 | --- | --- | --- | --- |
 | G-EV-2 Triggers misattributed | Open | — | 15 |
 | G-EV-3 Validation counter not exported; topics gauge incomplete | Fixed | #621: `moks_editorial_topic_validation_total` exported; deleted, archived and trashed topics counted | 15 |
-| G-EV-4 Audit severities all info; audits outside the transaction | Open | — | 15 |
+| G-EV-4 Audit severities all info; audits outside the transaction | Partly fixed | Editorial warnings and notices mapped (test); the 13 calendar publication audits commit with the caller's transaction (test). Settings, pause and resume audits are still written after their change commits | 15 |
 | G-EV-5 Agent metric names collapsed; crew_test gaps | Partly fixed | #621: every agent of every crew has its own label (test). crew_test gaps not changed | 15 |
 | G-OBS-2 Two rules point at things that do not exist | Fixed | #615 removed the two `seo_llm_budget_used_ratio` rules (LiteLLM budgets are covered by #585) and pointed SeoFlowStale at the schedule settings and the dispatcher | 15 |
 | G-OBS-3 No notice after a final failure | Fixed: one email as soon as items enter a failed step (on by default, can be turned off under Stuck items) | #612 | 02 |
@@ -77,7 +77,7 @@ Statuses: Fixed · Partly fixed · Verified open · Open · Owner decision.
 
 | Finding | Status | Evidence | Owner phase |
 | --- | --- | --- | --- |
-| G-DUP-1 Five RAG indexing paths | Open | — | 13 |
+| G-DUP-1 Five RAG indexing paths | Fixed | D-363 (Phase 13 follow-up): two paths remain, the web app's change queue (drained by `rag_sync_flow`) and one full rebuild that `rag_reindex_flow` and `reindex_flow` both run; publish_flow's reindex step and the agent's queue-every-post path removed | 13 |
 | G-DUP-2 Seven topic entry points; news ingest twice | Open | #575 records a run ledger but keeps every entry point | 04 |
 | G-DUP-3 Two publication systems | Open | — | 12 |
 | G-DUP-4 `recommendations_flow` unscheduled | Fixed | Same PR: `recommendations` and `drafts_weekly` are covered by the weekly recommendations schedule (its prepare step refreshes the rules), the two reports by `report_flow`; `FLOW_OWNED_JOB_SCHEDULES` names the schedule for each and a test checks each exists. `recommendations_flow` stays the on-demand run | 14 |
@@ -98,7 +98,7 @@ Statuses: Fixed · Partly fixed · Verified open · Open · Owner decision.
 | G-CFG-5 Crew bounds differ | Open | — | 15 |
 | G-CFG-6 `RAG_MODE: vector` has no effect | Open | — | 15 |
 | G-CFG-7 Kong and app MCP rate limits differ | Open | — | 15 |
-| G-CFG-8 Settings saves without a lock | Open | — | 15 |
+| G-CFG-8 Settings saves without a lock | Fixed | Settings saves, pause and resume run under a transaction-scoped advisory lock; a concurrent pause and save keep both (test, fails on the old code) | 15 |
 | G-DEP-1 LiteLLM aliases not in the Git model list | Open | — | 15 |
 | G-DEP-2 `seo_intel_sync_flow` has no crewconfig file | Open | — | 15 |
 | G-DEP-3 Cache bus Redis tenant not provisioned | Open | — | 15 |

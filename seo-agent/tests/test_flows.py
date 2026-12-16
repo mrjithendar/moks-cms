@@ -129,7 +129,7 @@ async def draft_ready(llm: Any, web: FakeWebApp) -> Any:
     return c
 
 
-async def test_approve_starts_publish_flow_which_publishes_verifies_submits_and_reindexes(llm, web) -> None:
+async def test_approve_starts_publish_flow_which_publishes_verifies_and_submits(llm, web) -> None:
     c = await draft_ready(llm, web)
     d = web.approve(DRAFT)  # what the web review route records before calling the decision endpoint
     r = await review.decide(c.runner, web, DRAFT, "approve", approval_id=d["approval_id"], accepted_change_ids=d["accepted_change_ids"], actor="admin@example.com")
@@ -137,7 +137,8 @@ async def test_approve_starts_publish_flow_which_publishes_verifies_submits_and_
     assert done["flow_name"] == "publish_flow" and done["triggered_by"] == "approval"
     assert done["status"] == "succeeded" and done["outputs"]["outcome"] == "published"
     assert web.published == [DRAFT] and web.submitted == [DRAFT]
-    assert done["state_json"]["reindex"] is not None and done["state_json"]["measurement"]["windows_days"] == [28, 56]
+    # D-363: no reindex step; the publish itself queued the post's Hybrid RAG sync in the web app.
+    assert done["state_json"]["reindex"] == {} and done["state_json"]["measurement"]["windows_days"] == [28, 56]
 
 
 async def test_a_queued_publish_ends_the_run_without_a_live_check(llm, web, monkeypatch) -> None:

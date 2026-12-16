@@ -1,9 +1,14 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-const { countRunnableExamples, publicText, summarizeVerification, EVIDENCE_MAX_AGE_DAYS } = await import("@/lib/editorial/verification-summary");
+const { canonicalRecordJson, countRunnableExamples, publicText, summarizeVerification, verifyRecord, EVIDENCE_MAX_AGE_DAYS, LIVE_OUTPUT_WITHHELD } = await import(
+  "@/lib/editorial/verification-summary"
+);
 const { HowWeTested } = await import("@/components/HowWeTested");
 
 // Phase 10 (D-349): the reader's "How we tested this" section, from the lab's verification records.
@@ -11,7 +16,15 @@ const NOW = new Date("2026-12-16T00:00:00Z");
 const DAY = 86_400_000;
 const ago = (days: number) => new Date(NOW.getTime() - days * DAY).toISOString();
 
-const rec = (command: string, outcome: string, extra: Record<string, unknown> = {}) => ({
+/** A record as the lab writes it: its checksum covers everything else (seo-agent verification_record.checksum). */
+const signed = (r: Record<string, unknown>) => ({ ...r, checksum: createHash("sha256").update(canonicalRecordJson(r), "utf8").digest("hex") });
+
+const rec = (command: string, outcome: string, extra: Record<string, unknown> = {}) => {
+  const r = unsigned(command, outcome, extra);
+  return "checksum" in extra ? r : signed(r);
+};
+
+const unsigned = (command: string, outcome: string, extra: Record<string, unknown> = {}): Record<string, unknown> => ({
   schema: 1,
   article_id: "post-1",
   revision_id: "draft-1",
@@ -26,7 +39,6 @@ const rec = (command: string, outcome: string, extra: Record<string, unknown> = 
   outcome,
   verified_at: ago(1),
   collector: "lab-manager",
-  checksum: "f".repeat(64),
   ...extra,
 });
 
@@ -104,9 +116,10 @@ describe("verification summary (D-349)", () => {
       "API_TOKEN=supersecretvalue1 postgres://admin:hunter2@10.0.4.12:5432/x",
       "image sha256:" + "b".repeat(64),
     ].join("\n");
-    const v = summarizeVerification({ records: [rec("pg_dump -Fc shop > shop.dump", "passed", { output: leaky })], body: BODY, now: NOW })!;
+    const r = rec("pg_dump -Fc shop > shop.dump", "passed", { output: leaky });
+    const v = summarizeVerification({ records: [r], body: BODY, now: NOW })!;
     const html = renderToStaticMarkup(<HowWeTested v={v} />);
-    for (const bad of ["svc.cluster.local", "abcdefghijklmnop", "seo-lab-7f3a2", "/srv/lab-scratch", "supersecretvalue1", "hunter2", "10.0.4.12", "b".repeat(64), "a".repeat(64), "lab-manager", "f".repeat(64)]) {
+    for (const bad of ["svc.cluster.local", "abcdefghijklmnop", "seo-lab-7f3a2", "/srv/lab-scratch", "supersecretvalue1", "hunter2", "10.0.4.12", "b".repeat(64), "a".repeat(64), "lab-manager", String(r.checksum)]) {
       expect(html).not.toContain(bad);
     }
     expect(publicText("x".repeat(700)).length).toBeLessThan(610);
@@ -125,5 +138,92 @@ describe("verification summary (D-349)", () => {
     expect(html).toContain("All 2 code examples passed");
     expect(html).toContain("psql 17.2");
     expect(html).toContain("Known limitations");
+  });
+
+  // Phase 15 review (08-14), finding 1: infrastructure names, and the environment stated truthfully.
+  it("keeps node, pod and host names, public addresses and password values out of lab output", () => {
+    const leaky = [
+      "NAME                         READY   STATUS    NODE",
+      "web-6d4cf56db6-x7k2p         1/1     Running   ip-10-0-1-23",
+      "connected to db.internal:5432 from 203.0.113.7 (2001:db8:85a3::8a2e:370:7334)",
+      "node ip-172-31-5-9.ec2.internal ready, password=abc, api_key: xyz123",
+      "listening on 127.0.0.1:8080 at 12:34:56",
+    ].join("\n");
+    const v = summarizeVerification({ records: [rec("pg_dump -Fc shop > shop.dump", "passed", { output: leaky })], body: BODY, now: NOW })!;
+    const html = renderToStaticMarkup(<HowWeTested v={v} />);
+    for (const bad of ["web-6d4cf56db6-x7k2p", "ip-10-0-1-23", "db.internal", "203.0.113.7", "2001:db8", "ip-172-31-5-9", "ec2.internal", "abc,", "xyz123"]) expect(html).not.toContain(bad);
+    // Loopback and clock times say nothing about the site's machines and stay readable.
+    expect(v.evidence[0]!.output).toContain("127.0.0.1:8080");
+    expect(v.evidence[0]!.output).toContain("12:34:56");
+  });
+
+  it("shows an article's own command as written, addresses included", () => {
+    const body = "```bash\ncurl -s http://203.0.113.10:8080/healthz\n```";
+    const v = summarizeVerification({ records: [rec("curl -s http://203.0.113.10:8080/healthz", "passed")], body, now: NOW })!;
+    expect(v.evidence[0]!.command).toBe("curl -s http://203.0.113.10:8080/healthz");
+  });
+
+  it("withholds a live-cluster example's output and says it ran read-only against a live cluster", () => {
+    const body = "```bash\nkubectl get pods -A -o wide\n```";
+    const out = "kube-system   coredns-7db6d8ff4d-abcde   1/1   Running   10.42.0.5   k3s-server-1";
+    const v = summarizeVerification({
+      records: [rec("kubectl get pods -A -o wide", "passed", { mode: "k3s-ro", output: out, environment: { name: "k3s-server-1 cluster", arch: "amd64", conditions: [] } })],
+      body,
+      now: NOW,
+    })!;
+    expect(v.evidence[0]!.output).toBe(LIVE_OUTPUT_WITHHELD);
+    expect(v.environments).toEqual(["Read-only access to a live Kubernetes cluster"]);
+    expect(v.limitations.join(" ")).toContain("read-only against a live Kubernetes cluster");
+    expect(v.limitations.join(" ")).not.toContain("isolated test environment, not on real");
+    const html = renderToStaticMarkup(<HowWeTested v={v} />);
+    for (const bad of ["k3s-server-1", "coredns", "10.42.0.5", "kube-system"]) expect(html).not.toContain(bad);
+  });
+
+  it("says which examples were isolated and which read a live cluster when both ran", () => {
+    const body = "```bash\npg_dump -Fc shop > shop.dump\n```\n\n```bash\nkubectl get nodes\n```";
+    const v = summarizeVerification({ records: [rec("pg_dump -Fc shop > shop.dump", "passed"), rec("kubectl get nodes", "passed", { mode: "k3s-ro" })], body, now: NOW })!;
+    expect(v.limitations.at(-1)).toMatch(/^Some examples ran in a disposable, isolated test environment\. Others ran read-only against a live Kubernetes cluster/);
+    expect(v.environments).toEqual(["Isolated sandbox container (arm64)", "Read-only access to a live Kubernetes cluster"]);
+  });
+
+  // Finding 5: a stored "passed" is believed only from a trusted collector with a checksum that matches.
+  it.each([
+    ["an untrusted collector", () => rec("pg_dump -Fc shop > shop.dump", "passed", { collector: "anything" })],
+    ["a made-up checksum", () => rec("pg_dump -Fc shop > shop.dump", "passed", { checksum: "bogus" })],
+    ["no checksum", () => unsigned("pg_dump -Fc shop > shop.dump", "passed")],
+    ["an outcome edited after signing", () => ({ ...rec("pg_dump -Fc shop > shop.dump", "failed"), outcome: "passed" })],
+    ["an output edited after signing", () => ({ ...rec("pg_dump -Fc shop > shop.dump", "passed"), output: "different" })],
+  ])("does not show %s as passed", (_label, make) => {
+    const r = make();
+    expect(verifyRecord(r).ok).toBe(false);
+    const v = summarizeVerification({ records: [r, rec("pg_restore --list shop.dump", "passed")], body: BODY, now: NOW })!;
+    expect(v.evidence[0]!.outcome).toBe("needs_human_verification");
+    expect(v.passed).toBe(1);
+    expect(v.allPassed).toBe(false);
+    expect(v.toolVersions).toEqual([{ name: "psql", version: "17.2" }]);
+  });
+
+  it("does not let an untrusted record's environment or tool versions onto the page", () => {
+    const r = rec("pg_dump -Fc shop > shop.dump", "passed", { collector: "anything", environment: { name: "Bogus lab", arch: "x86", conditions: ["made up"] }, tool_versions: { fake: "9" } });
+    const v = summarizeVerification({ records: [r], body: BODY, now: NOW })!;
+    expect(v.environments).toEqual([]);
+    expect(v.toolVersions).toEqual([]);
+    expect(v.limitations.join(" ")).not.toContain("made up");
+  });
+
+  it("verifies a record exactly as the Python lab wrote it", () => {
+    const fixture = JSON.parse(readFileSync(join(import.meta.dirname, "../seo-agent/tests/fixtures/lab/verification-record.json"), "utf8")) as Record<string, unknown>;
+    expect(verifyRecord(fixture)).toEqual({ ok: true });
+    // jsonb and JSON.parse turn 2.0 into 2; the checksum still matches.
+    expect(verifyRecord(JSON.parse(JSON.stringify(fixture)) as Record<string, unknown>)).toEqual({ ok: true });
+  });
+
+  // Finding 6: the whole command must still be in the article, not only its first line.
+  it("drops a multi-line example whose later lines changed since it was tested", () => {
+    const tested = "psql -c 'select 1'\npsql -c 'select 2'";
+    const same = "```bash\npsql -c 'select 1'\npsql -c 'select 2'\n```";
+    const edited = "```bash\npsql -c 'select 1'\npsql -c 'drop table shop'\n```";
+    expect(summarizeVerification({ records: [rec(tested, "passed")], body: same, now: NOW })?.passed).toBe(1);
+    expect(summarizeVerification({ records: [rec(tested, "passed")], body: edited, now: NOW })).toBeNull();
   });
 });

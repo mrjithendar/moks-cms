@@ -22,7 +22,7 @@ Blocked.
 builds images, publishes and rolls out to the k3s cluster (jobs `publish` and `rollout`). Production checks: the
 read-only MCP tools (`list_flow_runs`, `get_flow_run`, `get_llm_usage`, `get_settings`).
 
-Last updated: 2026-12-16 03:21 UTC.
+Last updated: 2026-12-16 03:40 UTC.
 
 ## Summary
 
@@ -37,9 +37,9 @@ Last updated: 2026-12-16 03:21 UTC.
 | 07 | Evidence-driven content research | In progress | #583, #597, #604; moks-rag #49 |
 | 08 | Engineering-grade content writing | In progress | #584 |
 | 09 | Content-aware visual generation | In progress | #586 |
-| 10 | Engineering Lab verification | Not started | None |
+| 10 | Engineering Lab verification | Deployed | #595, #602, #607, #629 |
 | 11 | Content quality and factual accuracy | In progress | #598 |
-| 12 | Enterprise publishing governance | In progress | #605 |
+| 12 | Enterprise publishing governance | In progress | #605, follow-up pending |
 | 13 | Self-maintaining technical content | Not started | None |
 | 14 | SEO intelligence and continuous improvement | Not started | None |
 | 15 | Enterprise production readiness | In progress | #615, #621 |
@@ -449,8 +449,11 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   this" section without an article-wide claim unless every runnable example passed; PostgreSQL backup and recovery
   flagship fixture, local demo and CI regression tests (#595). Re-verify starts no pod when nothing is due: peek on
   `/editorial/reverify/next`, slot recorded `skipped`, migration 0103 (G-PERF-3, D-349 addendum, #602, renumbered from 0102).
+  Phase 15 review fixes (#629, D-349 addendum): the reader section removes node, pod and host names and IP
+  addresses, shows no output for `k3s-ro` examples and says when examples read a live cluster; a stored pass counts
+  only from a trusted collector with a matching checksum; the whole command must still be in the article.
 - **Outstanding requirements:** None in code. Owner decisions below.
-- **Related PR numbers:** #595, #602 (G-PERF-3), #607 (migration renumbered 0102 to 0103)
+- **Related PR numbers:** #595, #602 (G-PERF-3), #607 (migration renumbered 0102 to 0103), #629 (Phase 15 review fixes)
 - **Commit SHA:** 08dc8030bdf8a3905968c80cbe0709ab1ea48496 (#595), 100129f6b6a3ebb44998d3ca351f0b5132e4e948 (#602),
   25e71b3f536eedeb61d00a3374c4ce73c4ad6d00 (#607)
 - **Tests executed:** #595: seo-agent ruff, mypy, full pytest 1906 passed 28 skipped, `tests/test_lab_flagship.py` 6
@@ -464,7 +467,7 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 - **Production verification:** None yet. Records start with the next lab run of each draft.
 - **Remaining risks:** The production lab image has no PostgreSQL programs, so the flagship runs in CI, not in the
   production lab. `k3s-ro` blocks run read-only against the site's own cluster, not a disposable one (existing D-202
-  behaviour). Posts verified before #595 show no "How we tested this" section until their next lab run.
+  behaviour); readers are told so and see none of their output. Posts verified before #595 show no "How we tested this" section until their next lab run.
 - **Owner decisions required:** Open, with the no-change default in place until the owner decides (coordinator,
   2026-12-16): PostgreSQL client and server stay out of the lab image, so the flagship runs in CI only; the two unused
   pool emulators stay (Phase 01 row 22).
@@ -521,18 +524,25 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   erasure may only replace who acted in those records. D-354.
   Required citations and Lab evidence come through Phase 11's critical blockers (D-355) in `publicationEligibility`,
   which every calendar publishing path uses.
-- **Outstanding requirements:** Row 25 (optimization drafts still publish through `seo-intel/publish.ts`); sitemap,
-  internal-link and promotion checks after publication; one governed rollback action (today: restore a revision in
-  the editor, approve, publish).
-- **Related PR numbers:** #605
-- **Commit SHA:** Pending
-- **Tests executed:** Full local run: 274 files, 3242 passed, 1 skipped (`tests/publishing-governance.test.ts` 18,
-  `tests/privacy.test.ts` erasure with publishing records); typecheck clean; lint 0 errors; `npm run build` passes.
-- **CI status:** Pending
-- **Deployment status:** Not deployed
+- **Row 25 (follow-up PR):** optimization drafts, rule-made links drafts and Phase 13 maintenance corrections leave
+  the same append-only records (`draft_id`, migration 0107): approved, published and rolled back inside the post's
+  update transaction, verified after; approving and rolling back a draft take a person. The audit trigger now allows
+  only an erasure that replaces who acted.
+- **Outstanding requirements:** Sitemap, internal-link and promotion checks after publication; one governed rollback
+  action for calendar posts (today: restore a revision in the editor, approve, publish); governance statuses are
+  shown by the API only; separate timezone, provider-failure, duplicate-callback and interruption tests beyond the
+  existing concurrency and refusal tests.
+- **Related PR numbers:** #605 (merged), follow-up pending
+- **Commit SHA:** #605 b2e09699
+- **Tests executed:** #605: full local run 274 files, 3242 passed, 1 skipped; typecheck clean; lint 0 errors;
+  `npm run build` passes. Follow-up: see its PR.
+- **CI status:** #605 green (both workflows) before merge; release run 49704869304 passed
+- **Deployment status:** #605 deployed (release run 49704869304: `publish` and `rollout` succeeded, 03:02 UTC).
+  Follow-up: pending
 - **Production verification:** None
 - **Remaining risks:** Existing Git items without a confirmable `posts:write` push now need one approval; scheduled
-  ones wait at their time instead of publishing.
+  ones wait at their time instead of publishing. A queued publish request publishes images that finished while it
+  waited (intended: the request approves the text; D-354).
 - **Owner decisions required:** None recorded
 
 ## Phase 13: Self-maintaining technical content
@@ -549,9 +559,9 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   applied to a live post without approval; human edits set a stale correction aside); shown in the post editor, the
   Calendar's Details and Needs attention, and to readers (tested versions, last verification); minimal audit records
   (D-356, migration 0105).
-- **Outstanding requirements:** Consolidate the five RAG indexing paths (Phase 01 row 26). Row 27: the dead news crew
-  and its admin skills are removed (D-365, own pull request); the rest of row 27 (reindex_flow's `full`/`force`
-  inputs, `listTopics`/`queryTopics`) is open. Refresh of search-decline and best-practice findings is recommended only;
+- **Outstanding requirements:** Row 26 (five RAG indexing paths) is done in D-363: the change queue plus one full
+  rebuild. Row 27: the dead news crew and its admin skills are removed in D-365 (#637);
+  `listTopics`/`queryTopics` used only in tests stay open. Refresh of search-decline and best-practice findings is recommended only;
   no model writes it.
 - **Related PR numbers:** #613 (merged 2026-12-16 02:49 UTC)
 - **Commit SHA:** 2dac5b05 (squash of head cfdfb704)
@@ -578,29 +588,40 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   rank tracking, search intent, cannibalization, SERP features, competitor backlinks, AI citation monitoring,
   content ROI and refresh opportunities, each tied to an editorial action; 7, 28 and 90-day results; learning only
   from enough samples with human-approved strategy changes.
-- **Completed requirements:** Keyword metrics keyed by query, location and language, so each market keeps its own
-  figures (readers prefer the configured market). Rank history carries a device; mobile ranks are tracked when the
-  new Mobile setting under Rank tracking is ticked (off by default, since it doubles rank-check cost). Results add a
-  90-day window, ranking queries per window, and each article's AI generation and refresh cost. Each published
-  article's results suggest one editorial action (consolidate, refresh, review intent, improve, add internal links)
-  from fixed rules with minimum thresholds, with a link into the Calendar item; the CSV export carries the same
-  columns. Decision D-351.
+- **Completed requirements:**
+  - D-351 (#601): keyword metrics keyed by query, location and language; rank history carries a device, mobile ranks
+    when ticked (off by default); Results add a 90-day window, ranking queries and AI cost per article, and one
+    suggested editorial action per article from fixed rules with minimum thresholds; CSV export.
+  - #614 (Phase 01 rows 28 and 29): the performance audit's deep analysis is bounded (`SEO_PERFORMANCE_DEEP_MAX`,
+    default 10); internal linking batches its Search Console reads; each owned job names its schedule.
+    `recommendations_flow` stays on demand under the weekly recommendations flow.
+  - D-358 (#618, migration 0106): SERP features beyond the AI Overview, which ones link to the site, and an action
+    for each one another site holds; shown on Tracked keywords and given to research.
+  - D-359 (#622): topic cluster coverage in the Calendar's Results, with planned items and an Add topic action.
+  - D-360 (#627): AI citations per article in Results (cited answers, providers, last cited, lost citations).
+  - D-364 (this PR): every keyword-metric and rank reader reads one market only, with no fallback (Phase 15 review
+    finding 3).
 - **Outstanding requirements:** Competitor keyword gap and competitor backlinks (need a billed DataForSEO source;
-  owner's decision on cost). SERP features beyond AI Overview, topic cluster coverage, AI citations per article.
-  Phase 01 rows 28 and 29 (`recommendations_flow` schedule or retire; bound deep analysis and batch internal-linking
-  calls). Extra markets beyond the configured one are the owner's call.
-- **Related PR numbers:** moks-cms #601
-- **Commit SHA:** 54c5a6eec7a4e9e60b7cf457f07344e547ea17ff
-- **Tests executed:** Locally: lint (0 errors), `tsc --noEmit` clean, targeted vitest (migration-0102,
-  seo-dataforseo, editorial-feedback, user-guide) 48 passed. The full local vitest run did not finish within the
-  session's time limit; CI ran it.
-- **CI status:** #601 final head: test shards 1 to 4, seo-agent, check, pr-changes, hygiene and website images
-  (amd64, arm64) all passed.
-- **Deployment status:** Release run 49695281895: website images published and rollout finished 2026-12-16 01:51 UTC.
-  Migration `0102_seo_markets_outcomes.sql` applied in production; its number stays (Phase 10's
-  `0102_schedule_skipped.sql` moves instead). Rollback: `src/db/rollback/0102_seo_markets_outcomes.down.sql`.
-- **Production verification:** Rollout only; no in-app check of the new Results columns yet.
+  owner's decision on cost). Human approval of strategy changes and referring domains per article (Phase 15 review).
+  Calendar action links still open the post editor, not the Calendar item. Extra markets are the owner's call.
+- **Related PR numbers:** moks-cms #601, #609, #614, #618, #622, #627, and this PR
+- **Commit SHA:** #601 54c5a6eec7a4e9e60b7cf457f07344e547ea17ff; #614 680e8de8; #618
+  bfd210970085414aa67c6ddf579e6994b0705ca0; #622 8a257c70d23912a91430ba039f7ec4063291794a; #627
+  35a10e1741e02b7727ca162243242699dab82419
+- **Tests executed:** Per PR, locally: `tsc --noEmit` clean, eslint clean, check-doc-ids OK, targeted vitest (#618 80
+  passed, #622 42 passed, #627 68 passed, D-364 125 passed); seo-agent pytest for #618. CI ran the full suite.
+- **CI status:** #614, #618, #622 and #627: test shards 1 to 4, seo-agent, check, hygiene and website images all
+  passed on the merged head. #622 first failed `tests/mobile-overflow.test.ts` (table cells without a minimum width),
+  fixed before merge.
+- **Deployment status:** #601 rolled out 2026-12-16 01:51 UTC (migration 0102 applied). #618 rolled out 02:52 UTC
+  (migration 0106). #622 rolled out 03:12 UTC. #627's release was queued when this entry was written. Rollbacks:
+  `src/db/rollback/0102_seo_markets_outcomes.down.sql`, `src/db/rollback/0106_serp_owned_features.down.sql`; the
+  others are revert-only.
+- **Production verification:** Rollouts only. The live market is 2840/en (read-only settings check), so D-364 keeps
+  the live reports' data.
 - **Remaining risks:** Mobile ranks off until ticked. Suggested actions need 28 days of data before most rules fire.
+  SERP owned features fill in from the next weekly rank check. A market change now shows no keyword figures until
+  the jobs buy them for the new market.
 - **Owner decisions required:** Whether to tick Mobile rank tracking (doubles rank-check cost); whether to pay for
   competitor keyword gap and backlink data; whether to track extra markets.
 
@@ -615,12 +636,13 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 - **Completed requirements:** Backup, restore and schedule alerts by email and as metrics; two rules that pointed at
   nothing removed; 29 rules regenerated and checked with promtool (#615, D-357). Validation counter exported, topics
   gauge complete, every crew agent labelled, hyphenated MCP settings groups accepted (#621). End-to-end review and
-  the final report: [production-readiness-report.md](production-readiness-report.md).
+  the final report: [production-readiness-report.md](production-readiness-report.md) (#626). Settings saves under a
+  lock (G-CFG-8); editorial audit severities and transactional calendar audits (G-EV-4, partly; #633).
 - **Outstanding requirements:** Prometheus rules applied in the cluster and Alertmanager (G-OBS-1, owner's call);
-  audit severities and transactions (G-EV-4); configuration drift (rows 32 to 34, report only); Playwright and the
+  settings, pause and resume audits in the same transaction (G-EV-4, rest); configuration drift (rows 32 to 34, report only); Playwright and the
   recovery rehearsal (blocked, see the report); recheck of the four High findings once fixed.
-- **Related PR numbers:** #615, #621
-- **Commit SHA:** 3232ebd3 (#615), 817b115b (#621)
+- **Related PR numbers:** #615, #621, #626, #633
+- **Commit SHA:** 3232ebd3 (#615), 817b115b (#621), 97ec3d4e (#626)
 - **Tests executed:** CI on #621: web 3,317 passed, 1 skipped; seo-agent 1,985 passed, 4 skipped; ruff, mypy,
   pip-audit, lint, typecheck, images built. New tests: backup health 9, dispatcher alert 7, editorial metrics 2,
   metric labels and MCP 41. promtool 3.5.0: 29 rules SUCCESS.

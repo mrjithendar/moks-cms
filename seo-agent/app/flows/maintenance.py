@@ -1,12 +1,11 @@
-"""Smaller flows: internal_linking_flow, reindex_flow, ask_gaps_flow.
+"""Smaller flows: internal_linking_flow, ask_gaps_flow. reindex_flow is the article index's full rebuild, in
+app/flows/rag_reindex.py since D-363.
 
 internal_linking_flow: vector candidates (article-index similarity 0.65 + Jaccard overlap of shared Search Console queries
 0.35) → the web app's deterministic v2 planner, which enforces every hard limit in code (≤ 3 new links per article per
 draft, ≤ 1 internal link per 250 words, one link per target, nothing in headings/code/captions/first sentence, ≥ 100
 words between new links, ≤ 5 new inbound per target per weekly run, anchors from existing text and varied, never a
 redirect/noindex/404 target) → merged into the article's open draft as internal_link changes. No model involved.
-
-reindex_flow: incremental chunk + embed by content_hash (full only on demand or when the model changes).
 
 ask_gaps_flow: cluster unanswered Ask-the-Blog questions (seo_ask_gaps) → Keyword opportunities › Content gaps,
 labelled "Asked on site" (the web app's clusterAskGaps, the same token-set clustering as Search Console queries).
@@ -21,10 +20,9 @@ from typing import Any, ClassVar
 from crewai.flow import listen, persist, start
 from pydantic import PrivateAttr
 
-from ..logs import log_fields
-from ..narrate import count, facts
+from ..narrate import count
 from ..runs import INSTANCE_ONLY
-from ..state import AskGapsState, LinkingState, ReindexState
+from ..state import AskGapsState, LinkingState
 from ..tools import safe_queries
 from ..webapp import WebAppError
 from .base import SeoFlow
@@ -132,28 +130,6 @@ class InternalLinkingFlow(SeoFlow[LinkingState]):
                 results.append({"article_id": aid, **r})
             self.state.results = results
             self.state.outcome = "links_added" if sum(int(r.get("added", 0)) for r in results) else "done"
-
-
-@persist(INSTANCE_ONLY)
-class ReindexFlow(SeoFlow[ReindexState]):
-    FLOW: ClassVar[str] = "reindex_flow"
-
-    @start()
-    async def chunk_and_embed(self) -> None:
-        async with self.step("chunk_and_embed"):
-            if self.deps.reindex is None:
-                raise RuntimeError("reindex is not configured")
-            st = self.state
-            scope = f"{count(len(st.article_ids), 'article')}" if st.article_ids else "every published article"
-            # The index is moks-rag's cms_content and the web app writes it (app/rag_index.py, D-119): this hands the
-            # posts to the web app's sync jobs. rag-api embeds only what changed, so `full` and `force` change nothing.
-            log.info(
-                f"Asking the web app to sync {scope} to the article index (moks-rag); its background jobs send them, and rag-api embeds only what changed",
-                extra={"event": "reindex_started", "full": st.full, "force": st.force},
-            )
-            st.result = await self.deps.reindex(st.article_ids, st.full, st.force)
-            log.info(f"Handed to the web app's sync jobs: {facts(st.result) or 'nothing'}", extra={"event": "reindex_result", **log_fields({k: v for k, v in st.result.items() if isinstance(v, int)}, "reindex")})
-            st.outcome = "done"
 
 
 @persist(INSTANCE_ONLY)

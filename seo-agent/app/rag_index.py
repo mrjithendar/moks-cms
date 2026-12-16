@@ -6,9 +6,9 @@ implements `app/index.py`'s `Retriever`. The agent's own pgvector index (`seo_ar
 written or searched.
 
 Who writes it: the web app, never this agent (its moks-rag client refuses every collection but `seo_intel`,
-app/moks_rag.py). Publishing, updating or unpublishing a post queues a sync job there (moks-cms src/lib/rag/sync.ts);
-`reindex()` below asks the web app to queue posts again, and the Hybrid RAG reindex flow (app/flows/rag_reindex.py)
-sends every post and reports on each.
+app/moks_rag.py). Publishing, updating or unpublishing a post queues a sync job there (moks-cms src/lib/rag/sync.ts),
+and the full rebuild (app/flows/rag_reindex.py: rag_reindex_flow and reindex_flow, D-363) sends every post and reports
+on each; a rebuild that changed the collection calls `changed()` below.
 
 What a search returns:
 - `Hit.score` is rag-api's `dense_score`: the cosine of the chunk's bge-m3 vector to the query, comparable across
@@ -140,7 +140,7 @@ class MoksRagIndex:
 
     async def version(self) -> str:
         """Part of the Ask-the-Blog cache key: changes when a post is added to or removed from the collection, and
-        when this process asks for a reindex. rag-api does not say when a stored post's text changed, so an edited
+        when a full rebuild changed it. rag-api does not say when a stored post's text changed, so an edited
         post's cached answers live until ASK_BLOG_CACHE_TTL_SECONDS at most."""
         if self.rag is None:
             return "none"
@@ -170,24 +170,9 @@ class MoksRagIndex:
             out["error"] = str(e)[:300]
         return out
 
-    async def reindex(self, article_ids: list[str] | None = None, *, full: bool = False, force: bool = False) -> dict[str, int]:
-        """Ask the web app to sync posts to cms_content again: the ones named, or every post (published ones are
-        sent, the others removed). The web app's background jobs do the work; rag-api embeds only what changed, so
-        `full` and `force` change nothing here."""
-        if self.web is None:
-            raise RuntimeError("the web app is not configured")
-        plan = await self.web.rag_posts()
-        if not plan.get("configured"):
-            raise RuntimeError("Hybrid RAG is off in the web app: no bearer token under Settings → Integrations → MOKS RAG")
-        posts = [p for p in (plan.get("posts") or []) if isinstance(p, dict) and p.get("collection") and p.get("slug")]
-        if article_ids:
-            self._articles_cache = None
-            by_id = await self._articles()
-            paths = {str(by_id[i].get("path")) for i in map(str, article_ids) if i in by_id}
-            posts = [p for p in posts if f"/{p['collection']}/{p['slug']}" in paths]
-        refs = [{"collection": str(p["collection"]), "slug": str(p["slug"])} for p in posts]
-        queued = int((await self.web.rag_queue_posts(refs)).get("queued") or 0) if refs else 0
+    def changed(self) -> None:
+        """The full rebuild changed the collection (app/flows/rag_reindex.py): answers cached under the old version, and
+        the article list, are dropped."""
         self._generation += 1
         self._version_cache = None
         self._articles_cache = None
-        return {"articles": len(refs), "queued": queued, "to_index": sum(1 for p in posts if p.get("action") == "index"), "to_remove": sum(1 for p in posts if p.get("action") != "index")}

@@ -81,6 +81,17 @@ describe("which commands run again", () => {
     expect(got[0]!.lab).toMatchObject({ attrs: 'verify="sandbox"', setup: [] });
     expect(rv.shownLine("# lab:session=demo\necho hi  # lab:export=X=(\\w+)")).toBe("echo hi");
   });
+
+  // Phase 15 review (08-14), finding 6: the whole command must still be in the post, not only its first line.
+  it("does not re-run a multi-line block whose later lines were edited since it was recorded", () => {
+    const lab = (block: number) => ({ block, session: null, outcome: "passed", lang: "bash", attrs: 'verify="sandbox"', expect: null, setup: [], teardown: [] });
+    const evidence = [ev("psql -c 'select 1'\npsql -c 'select 2'", { id: "ev_1", lab: lab(1) }), ev("echo a\necho b", { id: "ev_2" })];
+    const same = "```bash\n  psql -c 'select 1'\n\n  psql -c 'select 2'\n```\n\n```bash\necho a\necho b\n```";
+    const edited = "```bash\npsql -c 'select 1'\npsql -c 'drop table shop'\n```\n\n```bash\necho a\necho c\n```";
+    expect(rv.reverifyCommands(evidence, same).map((c) => c.evidenceId)).toEqual(["ev_1", "ev_2"]);
+    expect(rv.reverifyCommands(evidence, edited)).toEqual([]);
+    expect(rv.commandInBody(edited, "psql -c 'select 1'")).toBe(true);
+  });
 });
 
 describe("when a post is due", () => {

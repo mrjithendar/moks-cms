@@ -14,16 +14,19 @@ from typing import Any
 import pytest
 
 from app.flows import CRON_FLOWS, MCP_KICKOFF_ALLOWLIST, SPECS, check_kickoff
+from app.index import MemoryRetriever
 from app.main import memory_container
 from app.runs import RunError
 from app.webapp import QUIET_PATHS, WebAppError
 from tests.conftest import FakeWebApp, settings
 
+POST_IDS = {"keda-autoscaling": "11111111-1111-4111-8111-111111111111", "argo-cd-basics": "22222222-2222-4222-8222-222222222222"}
 DEST = {"url": "http://rag-api.rag.svc.cluster.local:8000", "collection": "cms_content", "serviceName": "moks-cms"}
 
 
 def post(slug: str, *, action: str = "index", reason: str | None = None, title: str | None = None, characters: int = 4200, members: bool = False, collection: str = "blog") -> dict[str, Any]:
     return {
+        "postId": POST_IDS.get(slug, f"post-{collection}-{slug}"),
         "collection": collection,
         "slug": slug,
         "docId": f"{collection}:{slug}",
@@ -77,8 +80,8 @@ class RagWeb(FakeWebApp):
         return {"queued": len(posts)}
 
 
-async def run(c: Any, inputs: dict[str, Any] | None = None) -> dict[str, Any]:
-    r = await c.runner.kickoff("rag_reindex_flow", inputs or {}, triggered_by="manual")
+async def run(c: Any, inputs: dict[str, Any] | None = None, flow: str = "rag_reindex_flow") -> dict[str, Any]:
+    r = await c.runner.kickoff(flow, inputs or {}, triggered_by="manual")
     return await c.runner.wait(r["run_id"], 30)
 
 
@@ -230,3 +233,66 @@ async def test_a_post_that_changed_state_meanwhile_is_counted_as_such(llm: Any) 
     r = await run(memory_container(settings(), llm=llm, web=web))
     res = r["outputs"]["result"]
     assert r["status"] == "succeeded" and res["removed_instead"] == 1 and res["indexed_instead"] == 1 and res["indexed"] == 2
+
+
+# --- D-363: one full rebuild. reindex_flow runs the same steps and code; publish_flow no longer queues a second sync ----
+
+
+class SpyIndex(MemoryRetriever):
+    """The article index, counting the rebuild's calls that drop Ask the Blog's cached answers."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.changes = 0
+
+    def changed(self) -> None:
+        self.changes += 1
+
+
+async def test_reindex_flow_is_the_same_full_rebuild(llm: Any) -> None:
+    web, idx = RagWeb(), SpyIndex()
+    r = await run(memory_container(settings(), llm=llm, web=web, retriever=idx), {"full": True, "force": True}, "reindex_flow")
+    assert r["status"] == "succeeded" and r["outputs"]["outcome"] == "reindexed"
+    assert web.rag_sent == [p["docId"] for p in POSTS] and web.rag_queued == []  # synced now, nothing queued
+    res = r["outputs"]["result"]
+    assert res["indexed"] == 3 and res["removed"] == 2
+    assert idx.changes == 1  # the collection changed: cached answers are dropped
+
+
+async def test_reindex_flow_limits_the_rebuild_to_the_articles_named(llm: Any) -> None:
+    web = RagWeb()
+    r = await run(memory_container(settings(), llm=llm, web=web), {"article_ids": [POST_IDS["keda-autoscaling"], POST_IDS["argo-cd-basics"]]}, "reindex_flow")
+    assert r["status"] == "succeeded" and web.rag_sent == ["blog:keda-autoscaling", "notes:argo-cd-basics"]
+    assert r["outputs"]["result"]["posts"] == 2
+
+
+async def test_an_older_web_app_without_post_ids_gets_every_post(llm: Any) -> None:
+    web = RagWeb(rag_rows=[{k: v for k, v in p.items() if k != "postId"} for p in POSTS])
+    r = await run(memory_container(settings(), llm=llm, web=web), {"article_ids": [POST_IDS["keda-autoscaling"]]}, "reindex_flow")
+    assert r["status"] == "succeeded" and web.rag_sent == [p["docId"] for p in POSTS]
+
+
+async def test_an_unchanged_rebuild_keeps_cached_answers(llm: Any) -> None:
+    web, idx = RagWeb(rag_rows=[dict(p) for p in POSTS[:1]], rag_answers={"blog:keda-autoscaling": {"unchanged": True}}), SpyIndex()
+    r = await run(memory_container(settings(), llm=llm, web=web, retriever=idx))
+    assert r["outputs"]["outcome"] == "unchanged" and idx.changes == 0
+
+
+async def test_reindex_flow_with_hybrid_rag_off_sends_nothing(llm: Any) -> None:
+    web = RagWeb(rag_configured=False)
+    r = await run(memory_container(settings(), llm=llm, web=web), {}, "reindex_flow")
+    assert r["status"] == "succeeded" and r["outputs"]["outcome"] == "not_configured" and web.rag_sent == []
+
+
+def test_publish_flow_has_no_reindex_step_and_the_agent_no_second_rebuild() -> None:
+    """The publish is a committed post change, which queues its sync in the web app (moks-cms src/lib/rag/sync.ts)."""
+    import inspect
+
+    from app.flows import publish
+    from app.flows.base import Deps
+    from app.rag_index import MoksRagIndex
+
+    assert not hasattr(publish.PublishFlow, "reindex")
+    assert "reindex" not in Deps.__dataclass_fields__
+    assert not hasattr(MoksRagIndex, "reindex")
+    assert "rag_queue_posts" not in inspect.getsource(publish)

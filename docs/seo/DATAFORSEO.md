@@ -25,11 +25,11 @@ DataForSEO.
 - All three use the market in Settings: `locationCode` (2840 United States, 2356 India, 2826 United Kingdom) and
   `languageCode`. Since D-351 (migration 0103) keyword metrics are keyed by query **and market**: changing the market
   buys the keywords for the new market and keeps the old market's rows; switching back finds them still fresh. Every
-  reader goes through `keywordMetricsSql()` (`src/lib/seo-intel/keyword-metrics-sql.ts`), one row per query, the
-  configured market's when it exists, else the newest of another market.
+  reader goes through `keywordMetricsSql()` (`src/lib/seo-intel/keyword-metrics-sql.ts`), one row per query,
+  the configured market's only (D-364: a keyword not yet bought for this market has no metrics until the job buys it).
 - Ranks are checked on desktop. `rankTracking.mobile` (off by default) adds a mobile check per keyword; each is billed
   like the desktop one, so it doubles the job's cost. Desktop is checked first per keyword, so a budget stop mid-run
-  leaves desktop complete. Readers that predate devices (strategy, research briefs, Tracked keywords) read desktop.
+  leaves desktop complete. Readers that predate devices (strategy, research briefs, Tracked keywords) read desktop. Every rank and keyword-metric reader reads one market only, the configured one unless it is given another, with no fallback to another market (D-364).
 
 ## Runs that buy nothing, and who started a run
 

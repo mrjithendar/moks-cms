@@ -48,7 +48,7 @@ from .draft_topic import DraftTopicFlow
 from .editorial_feedback import EditorialFeedbackFlow, EditorialFeedbackInput
 from .find_content_topics import FindContentTopicsFlow, FindContentTopicsInput
 from .jobs import JOB_FLOW_CLASSES, Ga4SyncFlow, GscSyncFlow, TechAuditFlow
-from .maintenance import AskGapsFlow, InternalLinkingFlow, ReindexFlow
+from .maintenance import AskGapsFlow, InternalLinkingFlow
 from .media import ImageGenerationFlow, VideoGenerationFlow
 from .ml import SeoMlFlow
 from .news import (
@@ -65,7 +65,7 @@ from .quality import EditorialQualityFlow, QualityInput, VisualAuditorFlow
 from .quality import lock_editorial as _quality_editorial
 from .quality import lock_visual as _quality_visual
 from .queue import QUEUE_FLOW_CLASSES
-from .rag_reindex import RagReindexFlow
+from .rag_reindex import RagReindexFlow, ReindexFlow
 from .report import ReportFlow
 from .reverify import ReverifyInput, ReverifyPublishedFlow
 from .schedule_topic import ScheduleTopicFlow, ScheduleTopicInput
@@ -261,7 +261,7 @@ FLOW_INFO: dict[str, dict[str, Any]] = {
     "draft_topic_flow": {"label": "Draft topic", "categories": ["content"], "start": "review", "description": "The Content Writer writes a calendar article from its research brief only: H1, SEO title, meta description, slug, focus and secondary keywords, excerpt, body, Open Graph text and source references, checked and its marked commands run in the lab before the draft is saved into the item's post (a command that fails keeps the item from being scheduled). It writes in the item's format (D-346) and checks the text for unsupported claims, filler and keyword stuffing without a model. With feedback (Improve, Regenerate) it revises the item's current draft instead; with sections (Rewrite sections) it rewrites only those and the web app splices them into the post. Never publishes or approves. Add images to draft follows a full draft."},
     "add_images_to_draft_flow": {"label": "Add images to draft", "categories": ["content", "ai"], "start": "review", "description": "Plans and makes a drafted article's images with the site's image generation (cover, technical diagrams the site draws from the article's text, section illustrations) and records each image's alt text, caption, credit, size and how it was made. Never publishes or schedules."},
     "optimize_article_flow": {"label": "Optimize article", "categories": ["content", "seo"], "start": "review", "description": "The Optimization crew turns recommendations into a change set for a published article; the draft waits for review."},
-    "publish_flow": {"label": "Publish", "categories": ["content"], "start": "approval", "description": "Publishes an approved draft, verifies it live, submits it to search engines and reindexes it; and publishes a due calendar post the web app found eligible (validated, checked, approved by a person), then checks it live. Starts only from an approval or the publication tick."},
+    "publish_flow": {"label": "Publish", "categories": ["content"], "start": "approval", "description": "Publishes an approved draft, verifies it live and submits it to search engines (the publish queues the post's Hybrid RAG sync); and publishes a due calendar post the web app found eligible (validated, checked, approved by a person), then checks it live. Starts only from an approval or the publication tick."},
     "weekly_recommendations_flow": {"label": "Weekly recommendations", "categories": ["seo", "content"], "start": "manual", "description": "Picks this week's articles to improve and starts an Optimize article run for each."},
     "internal_linking_flow": {"label": "Internal linking", "categories": ["seo"], "start": "manual", "description": "Plans internal links between related articles."},
     "report_flow": {"label": "Report", "categories": ["seo"], "start": "manual", "description": "The Report crew writes the weekly or monthly briefing, or analyses a report from the CrewAI console (any dates and categories), checks every number and piece of evidence, renders the PDF and emails it."},
@@ -306,7 +306,7 @@ FLOW_INFO: dict[str, dict[str, Any]] = {
     "news_job_flow": {"label": "News discovery flow", "categories": ["content", "automation"], "start": "internal", "description": "Finds trending news topics from configured sources, adds them to the Editorial Calendar with a schedule, and starts drafting them (content_research_agent_flow, then draft_topic_flow and add_images_to_draft_flow)."},
     "news_ingest_flow": {"label": "Content ingest", "categories": ["content", "automation"], "start": "manual", "description": "Fetches and stores items from the content sources."},
     "news_train_flow": {"label": "News topic training", "categories": ["ai", "content"], "start": "manual", "description": "Retrains the topic classifier news ingest uses to file stories under the content topics, from labelled items (Claude bootstrap labels and editors' category corrections), and the ranker once there are enough review decisions. A new model serves only when it scores better on the same hold-out. Model calls only when Bootstrap labels is asked for. Editorial → Settings → Library → Topic categories → Retrain now starts it."},
-    "reindex_flow": {"label": "Reindex", "categories": ["ai", "automation"], "start": "manual", "description": "Rebuilds the article search index the agents and Ask the Blog use."},
+    "reindex_flow": {"label": "Reindex", "categories": ["ai", "automation"], "start": "manual", "description": "The article index's full rebuild, the same as Hybrid RAG reindex: sends every published post to moks-rag's cms_content one at a time and removes every other post, saying what happened to each (only the articles named, when given). The site's weekly index pipeline and the Reindex button start it."},
     "seo_intel_sync_flow": {"label": "SEO knowledge sync", "categories": ["ai", "seo"], "start": "manual", "description": "Sends the keyword clusters and Search Console performance to the shared knowledge base (moks-rag, collection seo_intel) the agents ground new articles in."},
     "rag_reindex_flow": {"label": "Hybrid RAG reindex", "categories": ["ai", "automation"], "start": "manual", "description": "Sends every published post to the shared Hybrid RAG service (moks-rag, collection cms_content) one at a time and removes every other post from it, saying what happened to each. Settings → AI & SEO → Hybrid RAG → Reindex all posts starts it."},
     "x_topic_spikes_flow": {"label": "X topic spikes", "categories": ["seo", "content"], "start": "manual", "description": "Counts daily posts on X for each configured topic (X API v2), logs every topic's counts and baseline, and adds unscheduled editorial calendar ideas when a topic spikes. Editorial → Settings → Topic discovery → X topic spikes starts it."},

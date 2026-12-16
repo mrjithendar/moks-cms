@@ -269,7 +269,7 @@ added one (unverified). Outcomes `collecting_data`, `activated`, `not_better`. N
 | optimize_article_flow | Rewrite an article for search | F weekly, M Regenerate, MCP | optimization crew (analyst, editor, reviewer) | `/articles/{id}/context`, `/validate`, `/drafts/{id}/save` | `generation_failed` fails; lost run marks draft failed |
 | recommendations_flow | Refresh rule-based recommendations | M only | optional web enrichment | web job `recommendations` | unscheduled; overlaps weekly `prepare` |
 | internal_linking_flow | Plan internal links | P weekly-seo | none | about 650 sequential `gsc_queries` calls for 50 articles; `POST /articles/{id}/links`; direct SQL related scores | — |
-| reindex_flow | Queue every post for RAG sync | P weekly-index | none | `GET /rag/posts`, `POST /rag/posts/queue`; `full`/`force` inputs do nothing | live: interrupted by a restart once |
+| reindex_flow | Queue every post for RAG sync (since D-363: the same full rebuild as rag_reindex_flow) | P weekly-index | none | `GET /rag/posts`, `POST /rag/posts/queue`; `full`/`force` inputs do nothing | live: interrupted by a restart once |
 | rag_reindex_flow | Sync every post now | M (Settings) | none | `POST /rag/posts/sync` one post at a time | stops and hands over to the queue on outage |
 | rag_sync_flow | Drain `rag_sync` queue | W | none | moks-rag ingest through web | partial when some fail |
 | seo_ml_flow | Decay, query clusters, intent, priority, related, RAG eval | P weekly-index | optional fast-model labels | direct SQL `seo_ml_*`, `seo_rag_eval_runs` | `finish` raises if any step failed |

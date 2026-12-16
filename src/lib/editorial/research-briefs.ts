@@ -5,7 +5,7 @@ import { rowsOf } from "@/db/rows";
 import { log } from "../log";
 import { CallbackError } from "../seo-agent/callbacks";
 import { docsHosts } from "../seo-agent/docs-hosts";
-import { keywordMetricsSql } from "../seo-intel/keyword-metrics-sql";
+import { inMarketSql, keywordMetricsSql } from "../seo-intel/keyword-metrics-sql";
 import { siteOrigin } from "../seo-intel/urls";
 import { isTimeSensitive } from "./pipeline";
 import { getResearchSettings, type ResearchSettings } from "./research";
@@ -464,7 +464,7 @@ export async function researchSearchCallback(body: unknown) {
     : [];
   if (!metrics.length) notes.push("DataForSEO has no stored keyword metrics for these queries (the Keyword volume and difficulty job buys them for Search Console queries and tracked keywords).");
   const [serpRow] = keyword
-    ? rowsOf<{ checked_on: string; ai_overview: boolean; top_results: unknown; item_types: unknown; owned_features: unknown }>(await db.execute(sql`select checked_on::text, ai_overview, top_results, item_types, owned_features from seo_serp_ranks where lower(query) = ${keyword} and device = 'desktop' order by checked_on desc limit 1`))
+    ? rowsOf<{ checked_on: string; ai_overview: boolean; top_results: unknown; item_types: unknown; owned_features: unknown }>(await db.execute(sql`select checked_on::text, ai_overview, top_results, item_types, owned_features from seo_serp_ranks r where lower(r.query) = ${keyword} and r.device = 'desktop' and ${inMarketSql("r")} order by checked_on desc limit 1`))
     : [];
   // D-358: the other results-page features (featured snippet, people also ask, videos, ...), and which link here.
   const serp = serpRow ? { keyword, checkedOn: serpRow.checked_on, aiOverview: Boolean(serpRow.ai_overview), features: serpFeatures(arr<string>(serpRow.item_types)), ownedFeatures: serpFeatures(arr<string>(serpRow.owned_features)), top: arr<{ position: number; domain: string; url?: string; title?: string }>(serpRow.top_results).slice(0, 10), source: "DataForSEO SERP (stored)" } : null;
