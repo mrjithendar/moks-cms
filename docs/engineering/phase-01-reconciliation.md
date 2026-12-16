@@ -77,7 +77,7 @@ Statuses: Fixed · Partly fixed · Verified open · Open · Owner decision.
 
 | Finding | Status | Evidence | Owner phase |
 | --- | --- | --- | --- |
-| G-DUP-1 Five RAG indexing paths | Open | — | 13 |
+| G-DUP-1 Five RAG indexing paths | Fixed | D-363 (Phase 13 follow-up): two paths remain, the web app's change queue (drained by `rag_sync_flow`) and one full rebuild that `rag_reindex_flow` and `reindex_flow` both run; publish_flow's reindex step and the agent's queue-every-post path removed | 13 |
 | G-DUP-2 Seven topic entry points; news ingest twice | Open | #575 records a run ledger but keeps every entry point | 04 |
 | G-DUP-3 Two publication systems | Open | — | 12 |
 | G-DUP-4 `recommendations_flow` unscheduled | Fixed | Same PR: `recommendations` and `drafts_weekly` are covered by the weekly recommendations schedule (its prepare step refreshes the rules), the two reports by `report_flow`; `FLOW_OWNED_JOB_SCHEDULES` names the schedule for each and a test checks each exists. `recommendations_flow` stays the on-demand run | 14 |

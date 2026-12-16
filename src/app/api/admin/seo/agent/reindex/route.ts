@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 
 const body = z.object({ full: z.boolean().default(false), articleIds: z.array(z.string().uuid()).max(100).optional() });
 
-/** POST /api/admin/seo/agent/reindex — starts reindex_flow (incremental unless full). Admin only, rate-limited. */
+/** POST /api/admin/seo/agent/reindex — starts reindex_flow, the article index's full rebuild (D-363: every post, or the articleIds named; `full` changes nothing, rag-api embeds only what changed). Admin only, rate-limited. */
 export const POST = seoRoute("agent-reindex", { mutating: true, rate: { max: 6, windowSeconds: 3600 } }, async (_req, ctx) => {
   const b = parse(body, ctx.body ?? {});
   try {

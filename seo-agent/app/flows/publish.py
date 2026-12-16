@@ -4,7 +4,7 @@ app's publication tick for a calendar post it found eligible (POST /editorial/pu
 Review mode (an approval):
 
     apply_changes → cms_publish ─┬─ refused ───────────────────────────────→ publish_failed
-                                 └─ verify_live ─┬─ passed → submit_search → reindex → schedule_measure (published)
+                                 └─ verify_live ─┬─ passed → submit_search → schedule_measure (published)
                                                  └─ failed (3 attempts) → alert + one-click rollback offer (verify_failed)
 
 Calendar mode (a publication attempt, trigger "publication"):
@@ -23,6 +23,10 @@ Two independent gates (D-58):
 2. The web app's `publishWithApproval` (v3 D-43) publishes only for an approval an admin recorded in the review UI:
    unused, unexpired, for this draft, with exactly these accepted change ids, approver still admin. The approval is
    consumed before anything is written, so it works once.
+
+The article index (moks-rag's cms_content) is not this flow's job in either mode: the web app's publish is a committed
+post change, which queues the post's Hybrid RAG sync (moks-cms src/lib/rag/sync.ts; D-363 removed the reindex step that
+queued it a second time).
 
 Edits are the reviewer's per-change edits; the web app has already stored them on the draft and refuses a publish
 whose edits differ from what is stored.
@@ -234,20 +238,6 @@ class PublishFlow(SeoFlow[PublishState]):
             log.info(f"Submitted: {shape(s.submission_results) or 'done'}", extra={"event": "submit_done"})
 
     @listen(submit_search)
-    async def reindex(self) -> None:
-        async with self.step("reindex"):
-            s = self.state
-            if not (self.deps.reindex and s.article_id):
-                log.info("Article index not updated here (no reindex configured, or no article)", extra={"event": "reindex_skipped"})
-                return
-            try:
-                s.reindex = await self.deps.reindex([s.article_id], False)  # the web app syncs the post to moks-rag again
-                log.info(f"Article index: the changed article was handed to the web app's sync jobs: {facts(s.reindex) or 'done'}", extra={"event": "reindex_result"})
-            except Exception as e:  # the page is live and submitted; a stale index is not a publish failure
-                s.errors.append(f"reindex: {type(e).__name__}")
-                log.warning(f"Article index not updated ({type(e).__name__}); the page is live, the next reindex catches up", extra={"event": "reindex_failed"})
-
-    @listen(reindex)
     async def schedule_measure(self) -> None:
         async with self.step("schedule_measure"):
             # The web app's daily outcomes job captures +28/+56-day metrics against the baseline stored at publish.

@@ -6,12 +6,9 @@ from __future__ import annotations
 from typing import Any
 
 import psycopg
-import pytest
 
-from app.main import memory_container
 from app.run_history import RunHistory
 from app.seo_ml.train import run_rag_eval
-from tests.conftest import FakeWebApp, settings
 
 
 async def test_an_index_being_rebuilt_is_not_evaluated() -> None:
@@ -23,20 +20,6 @@ async def test_an_index_being_rebuilt_is_not_evaluated() -> None:
 
     out = await run_rag_eval(None, Rebuilding())  # type: ignore[arg-type]
     assert "being rebuilt" in out["skipped"]
-
-
-async def test_reindexing_an_unavailable_index_fails_instead_of_reporting_zeros(llm, web: FakeWebApp) -> None:
-    c = memory_container(settings(), llm=llm, web=web)
-
-    class Unavailable:
-        available, reason = False, "the index table is not prepared"
-
-        async def reindex(self, *a: Any, **k: Any) -> dict[str, int]:
-            raise AssertionError("not called")
-
-    c.index = Unavailable()
-    with pytest.raises(RuntimeError, match="not prepared"):
-        await c.reindex()
 
 
 class Flaky:
