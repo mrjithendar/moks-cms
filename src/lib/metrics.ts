@@ -735,6 +735,21 @@ export function renderPageCache(): string[] {
   ];
 }
 
+// --- Alertmanager webhook (src/lib/alerts/alertmanager.ts, D-373) -----------------------------------------
+// One fixed label: outcome (sent | duplicate | no_recipients | failed | unauthorized | invalid).
+
+export const ALERTMANAGER_OUTCOMES = ["sent", "duplicate", "no_recipients", "failed", "unauthorized", "invalid"] as const;
+export type AlertmanagerOutcome = (typeof ALERTMANAGER_OUTCOMES)[number];
+const ga = globalThis as unknown as { __alertmanagerMetrics?: Counter };
+function alertmanagerCounter(): Counter {
+  ga.__alertmanagerMetrics ??= new Counter("moks_alertmanager_notifications_total", "Alertmanager webhook notifications received, by outcome (sent, duplicate, no_recipients, failed, unauthorized, invalid).");
+  return ga.__alertmanagerMetrics;
+}
+
+export function recordAlertmanagerNotification(outcome: AlertmanagerOutcome) {
+  alertmanagerCounter().inc({ outcome });
+}
+
 // --- Exposition --------------------------------------------------------------------------------------
 
 export async function renderMetrics(): Promise<string> {
@@ -759,6 +774,7 @@ export async function renderMetrics(): Promise<string> {
     ...renderEditorial(),
     ...renderCacheBus(),
     ...renderPageCache(),
+    alertmanagerCounter().render(),
     await databaseGauges(),
   ];
   r.loop.reset();

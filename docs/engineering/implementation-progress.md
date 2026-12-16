@@ -689,8 +689,11 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   nothing removed; 29 rules regenerated and checked with promtool (#615, D-357). Validation counter exported, topics
   gauge complete, every crew agent labelled, hyphenated MCP settings groups accepted (#621). End-to-end review and
   the final report: [production-readiness-report.md](production-readiness-report.md) (#626). Settings saves under a
-  lock (G-CFG-8); editorial audit severities and transactional calendar audits (G-EV-4, partly; #633).
-- **Outstanding requirements:** Prometheus rules applied in the cluster and Alertmanager (G-OBS-1, owner's call);
+  lock (G-CFG-8); editorial audit severities and transactional calendar audits (G-EV-4, partly; #633). Alertmanager
+  webhook receiver that emails each notification through `sendSeoAlert`, off until `ALERTMANAGER_WEBHOOK_TOKEN` is set
+  (D-373, G-OBS-1 web side).
+- **Outstanding requirements:** Prometheus rules applied in the cluster and Alertmanager (G-OBS-1: the web app's
+  receiver, `POST /api/alerts/alertmanager`, is in D-373; Alertmanager itself needs the cluster change applied by the owner);
   settings, pause and resume audits in the same transaction (G-EV-4, rest); configuration drift (rows 32 to 34, report only); Playwright and the
   recovery rehearsal (blocked, see the report); recheck of the four High findings once fixed.
 - **Related PR numbers:** #615, #621, #626, #633, #640
