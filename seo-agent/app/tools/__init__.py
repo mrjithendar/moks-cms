@@ -350,6 +350,9 @@ class ToolContext:
         self.lab_capture = LAB_CAPTURE.get()
         self._captures: dict[str, str] = {}
         self.lab_research_fn = LAB_RESEARCH.get()
+        # G-AI-3: the crew run this context's tools serve (set by crews/common.run_crew), so a lab research run's tokens
+        # and cost count toward the run's token cap like the crew's own model calls. None outside a crew.
+        self.crew_run: Any = None
         # Phase 07: the text of each source this run read, so the brief can check that it supports the claims cited to it
         # (app/research_evidence.py). None outside content research.
         from ..research_evidence import RETRIEVAL_SINK
@@ -471,10 +474,19 @@ class ToolContext:
             return data_block("lab_research_refused", {"reason": "lab research is not switched on for this run"})
         if len(q) < 3:
             return data_block("lab_research_refused", {"reason": "give the question in one or two sentences"})
+        run = self.crew_run
+        if run is not None and run.capped_tokens >= run.max_tokens:
+            return data_block("lab_research_refused", {"reason": "this run's token cap is reached"})
         try:
             r = await self.lab_research_fn(q)
         except Exception as e:  # the lab is down or refused: the research goes on without it
             return data_block("lab_research_refused", {"reason": str(getattr(e, "message", e))[:300]})
+        if run is not None:
+            from ..lab_research import research_cost
+            from ..llm import Usage
+
+            usd, used = research_cost(r)
+            run.add(Usage(model="lab_research", input_tokens=used.get("input_tokens", 0), output_tokens=used.get("output_tokens", 0), cache_read_tokens=used.get("cache_read_tokens", 0), cache_write_tokens=used.get("cache_write_tokens", 0), cost=usd))
         if self.on_source:
             for src in r.get("sources") or []:
                 if isinstance(src, dict) and src.get("read") and str(src.get("url", "")).startswith("https://"):

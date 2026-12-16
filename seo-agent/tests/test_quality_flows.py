@@ -99,9 +99,9 @@ class FakeRunAgent:
         return a
 
 
-async def run(web: QualityWeb, name: str, fake: FakeRunAgent, monkeypatch: Any, llm: Any) -> dict[str, Any]:
+async def run(web: QualityWeb, name: str, fake: FakeRunAgent, monkeypatch: Any, llm: Any, **settings_over: Any) -> dict[str, Any]:
     monkeypatch.setattr(q, "run_agent", fake)
-    c = memory_container(settings(), llm=llm, web=web)
+    c = memory_container(settings(**settings_over), llm=llm, web=web)
     r = await c.runner.kickoff(name, dict(INPUTS), triggered_by="manual")
     return await c.runner.wait(r["run_id"], 30)
 
@@ -187,6 +187,19 @@ async def test_the_budget_stops_the_audit_and_the_rest_is_not_judged(monkeypatch
     assert r["status"] == "failed" and r["error_type"] == "outcome"  # reported, not paused: the check run must not wait on a budget
     body = web.visual[0]
     assert body["audits"] == [] and body["error"].startswith("budget:") and {u["key"] for u in body["unreadable"]} == {"featured", "body:1"}
+
+
+async def test_the_run_token_cap_stops_further_vision_calls(monkeypatch: Any, llm: Any) -> None:
+    """Phase 07, G-AI-4 (D-352): each image is one vision call outside any crew, so the run's token cap stops them. The
+    first audit (900 tokens) reaches a 500-token cap; the second image is not judged, never passed."""
+    web = QualityWeb()
+    fake = FakeRunAgent({"featured": ok(audit("featured")), "body:1": ok(audit("body:1"))})
+    r = await run(web, "visual_auditor_flow", fake, monkeypatch, llm, crew_max_tokens_per_run=500)
+    assert [c[1].assets[0].name for c in fake.calls] == ["featured"]
+    body = web.visual[0]
+    assert [a["key"] for a in body["audits"]] == ["featured"]
+    assert [(u["key"], "token cap" in u["reason"]) for u in body["unreadable"]] == [("body:1", True)]
+    assert r["outputs"]["outcome"] == "partly_audited"
 
 
 async def test_a_replaced_check_run_is_not_audited_and_a_late_result_is_superseded(monkeypatch: Any, llm: Any) -> None:

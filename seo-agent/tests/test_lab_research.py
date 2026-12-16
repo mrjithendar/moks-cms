@@ -14,7 +14,18 @@ import pytest
 from app import lab_runner
 from app.config import load_settings
 from app.execution.lab import LabManager, LabValidationError, build_lab_job
-from app.lab_research import ALLOWED_CLI_TOOLS, DENIED_CLI_TOOLS, SYSTEM_RULES, ResearchGate, ResearchJob, build_research_mcp, lab_research_on, shape_result
+from app.lab_research import (
+    ALLOWED_CLI_TOOLS,
+    DENIED_CLI_TOOLS,
+    SYSTEM_RULES,
+    ResearchGate,
+    ResearchJob,
+    build_research_mcp,
+    cli_usage,
+    lab_research_on,
+    research_cost,
+    shape_result,
+)
 from app.tools import LAB_RESEARCH, ToolContext
 from tests.conftest import settings
 
@@ -37,6 +48,12 @@ def test_the_mode_is_off_until_every_owner_setting_is_there() -> None:
     assert lab_research_on(replace(on, lab_manager_url="")) is False  # no lab to ask
     assert lab_research_on(replace(on, lab_research_crew=False, lab_manager_url="http://seo-agent:8080")) is False
     assert lab_research_on(replace(on, lab_research_model="", lab_manager_url="http://seo-agent:8080")) is False
+    # Phase 07, G-AI-2: the research CLI uses the same LiteLLM as everything else, whatever path either URL carries.
+    same = load_settings({**READY, "SEO_LAB_RESEARCH_CREW": "true", "LITELLM_BASE_URL": "http://litellm.rag.svc.cluster.local:4000/v1"})
+    assert same.lab_research_missing() == []
+    other = load_settings({**READY, "SEO_LAB_RESEARCH_CREW": "true", "LITELLM_BASE_URL": "http://litellm.rag.svc.cluster.local:4000/v1", "SEO_LAB_RESEARCH_LLM_BASE_URL": "https://api.anthropic.com"})
+    assert other.lab_research_missing() == ["SEO_LAB_RESEARCH_LLM_BASE_URL (on the LITELLM_BASE_URL host)"]
+    assert lab_research_on(replace(other, lab_manager_url="http://seo-agent:8080")) is False
 
 
 def test_the_cli_tool_lists_are_the_same_in_the_pod_and_the_agent() -> None:
@@ -69,7 +86,7 @@ def test_the_runner_starts_the_cli_locked_down(tmp_path: Path, monkeypatch: pyte
     for k, v in {"LAB_RESEARCH_MCP_URL": "http://seo-agent:8080/internal/lab/research-mcp/j1", "LAB_CALLBACK_TOKEN": "tok", "LAB_RESEARCH_MAX_TURNS": "7", "ANTHROPIC_BASE_URL": "http://litellm:4000", "ANTHROPIC_AUTH_TOKEN": "lab-key", "ANTHROPIC_MODEL": "lab-research"}.items():
         monkeypatch.setenv(k, v)
     out = lab_runner.run_research("Question?", 60, str(tmp_path), runner=fake_run)
-    assert out == {"exit_code": 0, "result_text": '{"summary": "s"}', "cli": {"subtype": "success", "is_error": False, "num_turns": 4, "total_cost_usd": 0.12, "duration_ms": None}, "stderr": ""}
+    assert out == {"exit_code": 0, "result_text": '{"summary": "s"}', "cli": {"subtype": "success", "is_error": False, "num_turns": 4, "total_cost_usd": 0.12, "duration_ms": None, "usage": None}, "stderr": ""}
     argv = seen["argv"]
     assert argv[:3] == ["claude", "-p", "Question?"] and argv[argv.index("--max-turns") + 1] == "7" and argv[argv.index("--model") + 1] == "lab-research"
     assert "--strict-mcp-config" in argv and argv[argv.index("--disallowedTools") + 1].startswith("WebFetch,WebSearch,Bash")
@@ -198,6 +215,32 @@ async def test_the_researcher_tool_refuses_unless_switched_on_and_keeps_only_rea
     assert "https://kubernetes.io/a" in out and seen == ["https://kubernetes.io/a"]  # the unread source is not counted as read
 
 
+async def test_a_research_run_counts_toward_the_crew_token_cap() -> None:
+    """G-AI-3: inside a crew run, each lab research run's tokens and cost go into the run's totals and its token cap;
+    once the cap is reached the tool refuses to start another research run."""
+    from app.crews.common import CrewRun
+
+    asked: list[str] = []
+
+    async def ask(q: str) -> dict[str, Any]:
+        asked.append(q)
+        return {"status": "answered", "cost_usd": 0.4, "usage": {"input_tokens": 6000, "output_tokens": 1000, "cache_read_tokens": 40000}, "sources": []}
+
+    reset = LAB_RESEARCH.set(ask)
+    try:
+        ctx = ToolContext(None, None, ())
+    finally:
+        LAB_RESEARCH.reset(reset)
+    run = CrewRun(max_tokens=10_000)
+    ctx.crew_run = run
+    await ctx.lab_research("What changed in Kubernetes 1.36?")
+    assert (run.tokens, run.capped_tokens, round(run.cost_usd, 2)) == (47_000, 7_000, 0.4)  # cache reads are not capped
+    await ctx.lab_research("What changed in Terraform 1.14?")
+    assert run.capped_tokens == 14_000
+    out = await ctx.lab_research("What changed in Python 3.14?")
+    assert "lab_research_refused" in out and "token cap" in out and len(asked) == 2
+
+
 def test_the_researcher_gets_the_tool_only_when_switched_on() -> None:
     from app.flows.content_research import researcher_spec
 
@@ -223,3 +266,17 @@ def test_the_endpoint_says_which_settings_are_missing() -> None:
         r = client.post("/internal/lab/research", json=body, headers={"Authorization": f"Bearer {lab_run_token('c' * 40)}"})
         assert r.status_code == 503 and "SEO_LAB_RESEARCH_JOB_TEMPLATE" in r.json()["detail"]
         assert client.post("/internal/lab/research-mcp/x/", json={}, headers={"Authorization": "Bearer y"}).status_code == 401
+
+
+def test_a_research_run_reports_its_tokens_and_cost() -> None:
+    """G-AI-3: the CLI's token usage reaches the researcher's answer, so the run can count it; an older lab image that
+    sends no usage still reports its cost."""
+    job = ResearchJob("j", "t", _Ctx(), read={})
+    usage = {"input_tokens": 1200, "output_tokens": 300, "cache_read_input_tokens": 5000, "cache_creation_input_tokens": 800, "server_tool_use": {"web_search_requests": 0}}
+    r = shape_result({"exit_code": 0, "result_text": json.dumps({"summary": "s"}), "cli": {"num_turns": 3, "total_cost_usd": 0.07, "usage": usage}}, job)
+    assert r["usage"] == {"input_tokens": 1200, "output_tokens": 300, "cache_read_tokens": 5000, "cache_write_tokens": 800}
+    assert research_cost(r) == (0.07, r["usage"])
+    old = shape_result({"exit_code": 0, "result_text": json.dumps({"summary": "s"}), "cli": {"total_cost_usd": 0.02}}, job)
+    assert old["usage"] == {} and research_cost(old) == (0.02, {})
+    assert research_cost({"cost_usd": None}) == (0.0, {}) and research_cost({"cost_usd": float("nan")}) == (0.0, {}) and research_cost({"cost_usd": True}) == (0.0, {})
+    assert cli_usage({"input_tokens": -5, "output_tokens": "9", "cache_read_input_tokens": True}) == {}

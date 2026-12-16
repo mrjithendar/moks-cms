@@ -562,6 +562,7 @@ async def run_crew(name: str, build: Callable[[asyncio.AbstractEventLoop, CrewRu
     admin skill with a registry skill's name is left out. The execution record is written when the run ends."""
     loop = asyncio.get_running_loop()
     run = CrewRun(max_tokens=settings.crew_max_tokens_per_run, run_id=CURRENT_RUN_ID.get(), crew=name)
+    tools_ctx.crew_run = run  # G-AI-3: lab research runs started by a tool count toward this run's token cap
     run.tags = frozenset(tags)
     registry = skill_registry.runtime()
     rs = await registry.skills_for_run(getattr(tools_ctx, "web", None), run.tags)

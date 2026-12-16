@@ -888,3 +888,36 @@ async def test_notes_without_feedback_are_a_fresh_run_the_researcher_reads_them_
     assert w_inp.feedback == "" and w_inp.current_draft == "" and "revise" not in r_tags
     with pytest.raises(ValueError):
         SPECS["content_research_agent_flow"].input_model.model_validate({**INPUTS, "notes": "x" * 2001})
+
+
+class LabAgents(Agents):
+    """The researcher asks the lab twice through its lab_research tool before answering, as the crew would."""
+
+    async def __call__(self, agent: str | AgentSpec, payload: Any, deps: AgentDeps, *, tags: Any = (), **kw: Any) -> AgentResult[Any]:
+        from app.tools import LAB_RESEARCH
+
+        ask = LAB_RESEARCH.get()
+        if ask is not None and (agent.key if isinstance(agent, AgentSpec) else agent) == "researcher":
+            await ask("What changed in cert-manager 1.16?")
+            await ask("How does renewBefore work?")
+        return await super().__call__(agent, payload, deps, tags=tags, **kw)
+
+
+async def test_lab_research_cost_and_tokens_count_in_the_research_run() -> None:
+    """Phase 07, G-AI-3: what each lab research run cost (LiteLLM's price, as the CLI reported it) and its tokens go into
+    the research run's cost and tokens, beside the researcher's own model calls."""
+    web = BriefWeb()
+    agents = LabAgents(researcher=[research_output()], writer=[writer_output()])
+    c = container(web, agents, FakeRag(), lab_research_crew=True, lab_manager_url="http://seo-agent:8080", lab_research_job_template="/t.yaml", lab_research_llm_base_url="http://litellm:4000", lab_research_model="lab-research", lab_research_max_turns=5, lab_research_timeout_s=60)
+    asked: list[str] = []
+
+    async def lab(_settings: Any, question: str, _run_id: str, _hint: str = "") -> dict[str, Any]:
+        asked.append(question)
+        return {"status": "answered", "cost_usd": 0.25, "usage": {"input_tokens": 3000, "output_tokens": 500}, "sources": []}
+
+    c.deps.extra["lab_research"] = lab
+    await c.runner.kickoff("content_research_agent_flow", INPUTS, triggered_by="manual")
+    runs = await settle_all(c, 2)
+    research = runs["content_research_agent_flow"]
+    assert research["status"] == "succeeded" and len(asked) == 2
+    assert research["cost_usd"] == pytest.approx(0.01 + 0.5) and research["tokens"] == 1000 + 7000
