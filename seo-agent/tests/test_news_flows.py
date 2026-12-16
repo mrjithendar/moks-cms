@@ -284,6 +284,22 @@ async def test_the_one_dispatcher_starts_due_jobs_once_per_slot(llm: Any) -> Non
     assert bad["fired"] == [] and bad["errors"][0]["job"] == JOB
 
 
+async def test_two_dispatchers_in_the_same_tick_start_one_run(llm: Any) -> None:
+    """Phase 02 G-RUN-9: both read slot_ran before either run exists; the key (job and slot) makes it one run."""
+    from app.news.dispatch import dispatch_jobs
+
+    c, _web, store = setup(llm)
+    store.jobs[JOB]["cron"] = "0 6 * * *"
+    store.jobs[JOB]["timezone"] = "UTC"
+    now = NOW + timedelta(minutes=1)
+    a, b = await asyncio.gather(*(dispatch_jobs(store, c.runner, enabled=True, now=now, catchup=timedelta(minutes=60)) for _ in range(2)))
+    fired = a["fired"] + b["fired"]
+    assert len({f["run_id"] for f in fired}) == 1 and not any(f["error"] for f in fired)
+    assert len([r for r in c.store.rows.values() if r["flow_name"] == "news_job_flow"]) == 1
+    assert next(r for r in c.store.rows.values() if r["flow_name"] == "news_job_flow")["idempotency_key"] == f"news:{JOB}:20261110T0600Z"
+    await c.runner.wait(fired[0]["run_id"], 60)
+
+
 async def test_every_due_content_flow_starts_with_info_logging_on(llm: Any, caplog: Any) -> None:
     import logging
 

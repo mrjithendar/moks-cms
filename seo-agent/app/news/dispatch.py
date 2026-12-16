@@ -58,7 +58,8 @@ async def dispatch_jobs(store: Any, runner: Any, *, enabled: bool, now: datetime
             continue
         fired: dict[str, Any] = {"job": job.id, "name": job.name, "slot": slot, "run_id": None, "existing": False, "error": None}
         try:
-            r = await runner.kickoff("news_job_flow", {"job_id": job.id, "slot": slot, "trigger": "cron"}, triggered_by="flow", actor=f"job:{job.id}")
+            # Phase 02 G-RUN-9: one run per job and slot, even when two dispatchers tick at once (slot_ran is read before either starts).
+            r = await runner.kickoff("news_job_flow", {"job_id": job.id, "slot": slot, "trigger": "cron"}, triggered_by="flow", actor=f"job:{job.id}", idempotency_key=f"news:{job.id}:{slot}")
             fired["run_id"] = str(r.get("run_id") or "") or None
             fired["existing"] = bool(r.get("existing"))
         except RunError as e:

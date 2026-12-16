@@ -34,8 +34,8 @@ Statuses: Fixed · Partly fixed · Verified open · Open · Owner decision.
 | G-RUN-5 Long waits inside pods | Open | — | 02 (not in backlog rows) |
 | G-RUN-6 Web loops guarded per process only | Fixed | #574: publish claims carry the run id, approval, eligibility and publish run in one transaction over the locked row, concurrent publish callbacks publish once. Row 7 PR: `stuckAlertTick` and `startDueDrafts` claim one round per replica (`claimRound`) | 02 |
 | G-RUN-7 Agent outage switches to legacy path with no alert | Fixed: email after 10 minutes down and on recovery, metrics and rule `SeoAgentLegacyFallback` | #591 | 02 |
-| G-RUN-8 Job relay retries without idempotency key | Open | — | 02 |
-| G-RUN-9 No idempotency key on news dispatch, fan-out, custom children | Open | — | 02 |
+| G-RUN-8 Job relay retries without idempotency key | Fixed: `run_job` goes through `once()` and carries a key per run | #593 | 02 |
+| G-RUN-9 No idempotency key on news dispatch, fan-out, custom children | Fixed: all three pass `idempotency_key` to `kickoff` | #593 | 02 |
 | G-RUN-10 `claimPublication` does not check the claiming run | Fixed | #574: claims and publishes carry the run id; another run cannot take an active claim | 02 |
 | G-RUN-11 Database pool exhaustion on Dec 14 | Open | Not investigated yet | 02 |
 
