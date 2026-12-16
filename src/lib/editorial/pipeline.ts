@@ -775,7 +775,9 @@ export async function editorialTick(now = new Date()): Promise<{ drafted: number
   await publishRequestsTick(now, { db }).catch((err) => log.warn("publish requests not checked", { operation: "editorial_publish", err }));
   await publicationSweep(now).catch((err) => log.warn("publication sweep failed", { operation: "editorial_publish", err }));
   // D-192: the opt-in email about items stuck past the owner's threshold (off unless both are set).
-  const { stuckAlertTick } = await import("./stuck-alerts");
+  const { failedAlertTick, stuckAlertTick } = await import("./stuck-alerts");
   await stuckAlertTick(now, { db }).catch((err) => log.warn("stuck item alert failed", { operation: "editorial_stuck", err }));
+  // Phase 02 (G-OBS-3): an email as soon as an item enters a failed step (on unless the owner turns it off).
+  await failedAlertTick(now, { db }).catch((err) => log.warn("failed item notice failed", { operation: "editorial_failed", err }));
   return { drafted, advanced, scheduled, returned };
 }
