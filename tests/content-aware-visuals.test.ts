@@ -55,6 +55,43 @@ describe("no invented evidence (evidence.ts)", () => {
     expect(fakeEvidenceRequest("A lighthouse guiding ships through fog, as a metaphor for monitoring")).toBeNull();
   });
 
+  it("refuses a surface shown next to real output, phrased plainly (Phase 15 review)", () => {
+    for (const p of [
+      "A terminal showing kubectl get pods",
+      "Bash prompt printing error logs",
+      "A monitor displaying p99 latency spikes",
+      "A laptop screen with a CPU graph at 95%",
+      "An IDE window full of a Python stack trace",
+    ]) {
+      expect(fakeEvidenceRequest(p), p).toMatch(/must come from a real run/);
+    }
+  });
+
+  it("does not let a style word make invented output acceptable (Phase 15 review)", () => {
+    for (const p of [
+      "A stylized terminal showing kubectl get pods",
+      "Stylized screenshot of the deploy failing",
+      "An abstract Grafana dashboard with p99 latency at 250 ms",
+      "A symbolic console window with error logs, as a metaphor for outages",
+      "Stylised kubectl get pods output",
+    ]) {
+      expect(fakeEvidenceRequest(p), p).toMatch(/must come from a real run/);
+    }
+  });
+
+  it("still allows ideas with no output in them", () => {
+    for (const p of [
+      "A stylized terminal icon on a blue background",
+      "An abstract dashboard motif in soft colours",
+      "A developer smiling at a laptop screen",
+      "A car dashboard at night",
+      "A lighthouse guiding ships through fog, as a metaphor for monitoring",
+      "A cat asleep on a warm monitor",
+    ]) {
+      expect(fakeEvidenceRequest(p), p).toBeNull();
+    }
+  });
+
   it("never refuses the site's own prompts, which carry the article's words and forbid such images", () => {
     const inline = inlinePrompt("Grafana dashboards for k3s", "The dashboard shows CPU per pod; kubectl top output agrees.");
     expect(isSiteTemplatePrompt(inline)).toBe(true);

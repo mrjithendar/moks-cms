@@ -19,11 +19,11 @@ const windowCells = (w: OutcomeWindow | null) => (w ? [w.start, w.end, w.clicks,
  */
 export const GET = seoRoute("editorial-results-export", { rate: { max: 20, windowSeconds: 600 } }, async (_req, ctx) => {
   const v = await resultsView(parseResultsQuery(ctx.query));
-  const header = ["title", "path", "published_at", "collection", "category", "sources", "predicted", "method", "vs_prediction", "suggested_action", "generation_cost_usd", "refresh_cost_usd", ...WINDOWS.flatMap((w) => WINDOW_FIELDS.map((f) => `${w.key}_${f}`))];
+  const header = ["title", "path", "published_at", "collection", "category", "sources", "predicted", "method", "vs_prediction", "suggested_action", "generation_cost_usd", "refresh_cost_usd", "ai_cited_answers", "ai_answers", "ai_citations_lost", ...WINDOWS.flatMap((w) => WINDOW_FIELDS.map((f) => `${w.key}_${f}`))];
   const lines = [header.join(",")];
   for (const r of v.rows) {
     const sources = (r.sourceKinds.length ? r.sourceKinds : [r.source ?? ""]).join(" ");
-    lines.push([r.title, r.path, r.publishedAt, r.collection, r.category, sources, r.predicted, r.method, v.flags[r.calendarId] ?? "", v.actions[r.calendarId]?.action ?? "", r.cost.generationUsd, r.cost.refreshUsd, ...WINDOWS.flatMap((w) => windowCells(r[w.key]))].map(cell).join(","));
+    lines.push([r.title, r.path, r.publishedAt, r.collection, r.category, sources, r.predicted, r.method, v.flags[r.calendarId] ?? "", v.actions[r.calendarId]?.action ?? "", r.cost.generationUsd, r.cost.refreshUsd, v.aiCitations[r.calendarId]?.citedAnswers ?? 0, v.aiCitations[r.calendarId]?.answers ?? 0, v.aiCitations[r.calendarId]?.lost.length ?? 0, ...WINDOWS.flatMap((w) => windowCells(r[w.key]))].map(cell).join(","));
   }
   return new Response(`${lines.join("\n")}\n`, {
     headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="editorial-results-${v.query.period}-${v.today}.csv"`, "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex" },

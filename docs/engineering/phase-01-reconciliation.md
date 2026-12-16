@@ -21,7 +21,7 @@ Statuses: Fixed · Partly fixed · Verified open · Open · Owner decision.
 | G-SEC-1 `posts:draft` key can create an auto-scheduled Git item | Open | No later PR touched Git-source approval | 12 |
 | G-EV-1 Failed outcomes recorded as `succeeded` | Partly fixed | #578: `research_failed`, `research_insufficient`, `images_failed`, `failed_validation`, quality `unverified`, test `incomplete` now end `failed` (error type `outcome`). Kept `succeeded` on purpose, with the reason in `app/runs.py`: `images_partial`, `publish_refused`, `nothing_stored`. Custom-flow `stopped` (a condition step that stops the flow by design) still ends `succeeded` | 02 |
 | G-QC-1 News topics skip validation, ranking and caps | Fixed | #603 (D-353, deployed 2026-12-16 02:24 UTC): a news story becomes a topic, validated by `validate_calendar_topic_flow` and ranked and capped by `schedule_topic_flow`; not yet seen in production (no news run has selected a story since 2026-11-24) | 05 |
-| G-OBS-1 No editorial alert applied, no Alertmanager | Open | Re-read 2026-12-15: applied rules hold only a LiteLLM image error-ratio rule; no Alertmanager | 15 |
+| G-OBS-1 No editorial alert applied, no Alertmanager | Partly fixed | Email through the site's notification path now covers spend (#585), stopped agents, failed and overdue backups and restores, and missed schedules (#615). The 29 Prometheus rules are still not applied in the cluster, and there is no Alertmanager (owner's call) | 15 |
 
 ## Runs and state (Phase 02 backlog rows 3 to 10)
 
@@ -67,10 +67,10 @@ Statuses: Fixed · Partly fixed · Verified open · Open · Owner decision.
 | Finding | Status | Evidence | Owner phase |
 | --- | --- | --- | --- |
 | G-EV-2 Triggers misattributed | Open | — | 15 |
-| G-EV-3 Validation counter not exported; topics gauge incomplete | Open | — | 15 |
+| G-EV-3 Validation counter not exported; topics gauge incomplete | Fixed | #621: `moks_editorial_topic_validation_total` exported; deleted, archived and trashed topics counted | 15 |
 | G-EV-4 Audit severities all info; audits outside the transaction | Open | — | 15 |
-| G-EV-5 Agent metric names collapsed; crew_test gaps | Open | — | 15 |
-| G-OBS-2 Two rules point at things that do not exist | Open | `seo_llm_budget_used_ratio` is still emitted by nothing (re-read 2026-12-15). LiteLLM's own budgets now have emitted gauges and rules (#585, `moks_llm_budget_used_ratio`) | 15 |
+| G-EV-5 Agent metric names collapsed; crew_test gaps | Partly fixed | #621: every agent of every crew has its own label (test). crew_test gaps not changed | 15 |
+| G-OBS-2 Two rules point at things that do not exist | Fixed | #615 removed the two `seo_llm_budget_used_ratio` rules (LiteLLM budgets are covered by #585) and pointed SeoFlowStale at the schedule settings and the dispatcher | 15 |
 | G-OBS-3 No notice after a final failure | Fixed: one email as soon as items enter a failed step (on by default, can be turned off under Stuck items) | #612 | 02 |
 
 ## Duplication
@@ -103,7 +103,7 @@ Statuses: Fixed · Partly fixed · Verified open · Open · Owner decision.
 | G-DEP-2 `seo_intel_sync_flow` has no crewconfig file | Open | — | 15 |
 | G-DEP-3 Cache bus Redis tenant not provisioned | Open | — | 15 |
 | G-DEP-4 Langfuse tracing cannot work as deployed | Open | — | 15 |
-| G-DEP-5 MCP `get_settings` rejects hyphenated group ids | Open | — | 15 |
+| G-DEP-5 MCP `get_settings` rejects hyphenated group ids | Fixed | #621, test over every `agent.*` group | 15 |
 
 ## Performance
 

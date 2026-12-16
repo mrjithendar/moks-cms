@@ -22,7 +22,7 @@ Blocked.
 builds images, publishes and rolls out to the k3s cluster (jobs `publish` and `rollout`). Production checks: the
 read-only MCP tools (`list_flow_runs`, `get_flow_run`, `get_llm_usage`, `get_settings`).
 
-Last updated: 2026-12-16 02:50 UTC.
+Last updated: 2026-12-16 03:21 UTC.
 
 ## Summary
 
@@ -42,7 +42,7 @@ Last updated: 2026-12-16 02:50 UTC.
 | 12 | Enterprise publishing governance | In progress | #605 |
 | 13 | Self-maintaining technical content | Not started | None |
 | 14 | SEO intelligence and continuous improvement | Not started | None |
-| 15 | Enterprise production readiness | Not started | None |
+| 15 | Enterprise production readiness | In progress | #615, #621 |
 
 ## Phase 01: Editorial architecture audit
 
@@ -111,7 +111,7 @@ Last updated: 2026-12-16 02:50 UTC.
   - G-RUN-3: stuck items are notified, never recovered automatically. The 2026-12-18 item at `research_failed`
     needs a new research run, which spends model budget; not rerun, on the owner's call (2026-12-16).
 - **Related PR numbers:** #574, #577, #578, #581, #585, #588, #589, #591, #593, #596, #612, #624
-- **Commit SHA:** 043be1b7 (#574), 320d92bc (#577), a0d3d47a (#578), 3c691039 (#581), 4ffec5ef (#585), 03a0ff2d (#588), 3d047271 (#589), cb3c0d67 (#591), 0f2e3455 (#593), 5b8f0a00 (#596), 001fae32 (#612)
+- **Commit SHA:** 043be1b7 (#574), 320d92bc (#577), a0d3d47a (#578), 3c691039 (#581), 4ffec5ef (#585), 03a0ff2d (#588), 3d047271 (#589), cb3c0d67 (#591), 0f2e3455 (#593), 5b8f0a00 (#596), 001fae32 (#612), e1b93caa (#624)
 - **Tests executed:** #574: vitest full suite (3120 passed; 2 failures in `tests/admin-nav.test.tsx` that failed on
   master too and passed after rebase), `tsc`, eslint, `docs:check`, `next build`; seo-agent ruff, mypy, pytest (1809
   passed, 25 skipped, 1 failed: the Lab tool-cache test, fixed in #577). #577: the Lab test file, 52 passed with and
@@ -122,15 +122,16 @@ Last updated: 2026-12-16 02:50 UTC.
   Postgres-backed tests run only in CI (no pgvector locally).
 - **CI status:** #574 passed (run 49580757308). #577 passed (run 49632900316). #578 passed (runs 49632975858 and
   49632975987 on the PR). #581 passed. #585 passed (runs 49639936989, 49639936979 on the PR). #588 passed on the PR. #589 passed on the PR (test 1-4, seo-agent, check, website images). #591 passed on the PR
-  (run 49688065241). #593 passed on the PR. #596 passed on the PR. #612 passed on the PR (run 49699683925). #624: open
-  (`scripts/tests` 27 passed locally, actionlint clean).
+  (run 49688065241). #593 passed on the PR. #596 passed on the PR. #612 passed on the PR (run 49699683925). #624 passed on the PR
+  (run 49706650469; `scripts/tests` 27 passed locally, actionlint clean).
 - **Deployment status:** #574 deployed (run 49580757308: `publish` and `rollout` succeeded). #577 changed only a
   test: nothing to deploy. #578 deployed (run 49634604797: `publish` and `rollout` succeeded, rollout finished
   20:14 UTC). #585 deployed (run 49640966612: `publish` and `rollout` succeeded, rollout finished 20:42 UTC). #588 deployed (run 49645583181, rollout
   finished 21:07 UTC). #589 deployed (run 49687849575: `publish` and `rollout` succeeded, rollout finished
   2026-12-16 01:08 UTC). #591 deployed (run 49690137706, rollout finished 01:18 UTC). #593 deployed
   (run 49691715216, rollout finished 01:24 UTC). #596 deployed (run 49692731012, rollout finished 01:29 UTC). #612 deployed (run 49700512047, rollout finished
-  02:30 UTC).
+  02:30 UTC). #624 deployed (run 49707349286: `scope` found its commit the newest, `publish` moved
+  every `:latest` forward, rollout finished 03:19 UTC); it is the first release under its own rules (D-362).
 - **Production verification:** Not done beyond the rollouts. On 2026-12-15 around 19:55 UTC `list_flow_runs` showed
   no run in `queued`; at 20:20 UTC no run had started on the #578 build yet. #585: no alert email had reached the owner's Gmail by
   20:50 UTC, and no email from the site (weekly SEO reports included) reached it in the previous 60 days, so the
@@ -606,17 +607,29 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 ## Phase 15: Enterprise production readiness
 
 - **Phase name:** Enterprise production readiness
-- **Status:** Not started
+- **Status:** In progress
 - **Original requirements:** Production readiness: apply the editorial alert rules with a delivery route and add
   dispatcher, backup and spend alerts; metrics and audit fixes; aligned timeouts and bounds; site specifics out of
-  moks-cms; crewconfig and settings drift (Phase 01 rows 30 to 34).
-- **Completed requirements:** None
-- **Outstanding requirements:** All.
-- **Related PR numbers:** None
-- **Commit SHA:** None
-- **Tests executed:** None
-- **CI status:** None
-- **Deployment status:** None
-- **Production verification:** None
-- **Remaining risks:** No alert reaches anyone today (G-OBS-1), including LLM spend.
-- **Owner decisions required:** None recorded
+  moks-cms; crewconfig and settings drift (Phase 01 rows 30 to 34). End-to-end review of every phase against its
+  specification and the acceptance targets, with a final readiness report.
+- **Completed requirements:** Backup, restore and schedule alerts by email and as metrics; two rules that pointed at
+  nothing removed; 29 rules regenerated and checked with promtool (#615, D-357). Validation counter exported, topics
+  gauge complete, every crew agent labelled, hyphenated MCP settings groups accepted (#621). End-to-end review and
+  the final report: [production-readiness-report.md](production-readiness-report.md).
+- **Outstanding requirements:** Prometheus rules applied in the cluster and Alertmanager (G-OBS-1, owner's call);
+  audit severities and transactions (G-EV-4); configuration drift (rows 32 to 34, report only); Playwright and the
+  recovery rehearsal (blocked, see the report); recheck of the four High findings once fixed.
+- **Related PR numbers:** #615, #621
+- **Commit SHA:** 3232ebd3 (#615), 817b115b (#621)
+- **Tests executed:** CI on #621: web 3,317 passed, 1 skipped; seo-agent 1,985 passed, 4 skipped; ruff, mypy,
+  pip-audit, lint, typecheck, images built. New tests: backup health 9, dispatcher alert 7, editorial metrics 2,
+  metric labels and MCP 41. promtool 3.5.0: 29 rules SUCCESS.
+- **CI status:** Passed on both PRs.
+- **Deployment status:** #615 deployed with the #618 release (rollout 2026-12-16 about 02:50 UTC; #615's own
+  release was cancelled while waiting behind another). #621 release running at the time of writing.
+- **Production verification:** #615: the backup stuck "running" since 2026-12-15 20:49 UTC was marked failed at
+  2026-12-16 02:49:09 UTC with "Interrupted… start a backup again" (`get_backup_status`).
+- **Remaining risks:** See the report: four High findings from the review; no browser checks; no recovery rehearsal;
+  Prometheus rules not applied; no branch protection on master.
+- **Owner decisions required:** Start a backup before the overdue email (36 h, 2026-12-16 08:45 UTC); a ruleset on
+  master and hygiene in the release gate; Prometheus rules and Alertmanager or email only.
