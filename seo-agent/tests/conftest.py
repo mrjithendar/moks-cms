@@ -378,6 +378,10 @@ class FakeWebApp:
         self.git_lab_body = None
         return {"bodyUpdated": True, "flags": len(body.get("flags") or [])}
 
+    async def lab_evidence(self, body: dict[str, Any]) -> dict[str, Any]:
+        self.calls.append(("lab_evidence", body))
+        return {"ok": True, "evidenceId": f"00000000-0000-4000-8000-{len(self.calls):012d}", "replay": False}
+
     async def reverify_next(self, body: dict[str, Any]) -> dict[str, Any]:
         self.calls.append(("reverify_next", body))
         return self.reverify_answers.pop(0) if self.reverify_answers else {"post": None, "reason": "nothing is due"}

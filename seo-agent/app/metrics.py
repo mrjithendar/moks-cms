@@ -90,6 +90,13 @@ LAB_FALLBACKS = Counter(
     ["layer", "to"],
     registry=REGISTRY,
 )
+# KAN-195 (D-408): signed Lab evidence v3 per run, by result (signed, rejected, off) and reason (lab_evidence.REJECT_REASONS
+# or ""). KAN-197 (D-409): the Lab's own state for alerts: runs waiting on a Lab pod now, and the Lab target's Ready state
+# the last time the status endpoint read it (-1: not read or not allowed).
+LAB_EVIDENCE = Counter("seo_lab_evidence_total", "Lab runs and their signed evidence (v3), by result (signed, rejected, off) and reject reason.", ["result", "reason"], registry=REGISTRY)
+LAB_RUNS_IN_FLIGHT = Gauge("seo_lab_runs_in_flight", "Lab runs whose Job was created and whose result has not come back yet (this replica).", registry=REGISTRY)
+LAB_TARGET_READY = Gauge("seo_lab_target_ready", "1 when the Lab target's node reported Ready and schedulable at the last status read, 0 when not, -1 when unknown.", registry=REGISTRY)
+LAB_TARGET_READY.set(-1)
 FLOW_RUNS = Counter("seo_flow_runs_total", "Flow runs by final status.", ["flow", "status"], registry=REGISTRY)
 FLOW_DURATION = Histogram("seo_flow_duration_seconds", "Flow run wall-clock duration.", ["flow"], buckets=_BUCKETS, registry=REGISTRY)
 # D-176 workflows: attempts that ended in a retry (by the kind of failure), and the starts of workflows waiting for a run.

@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import { Card, StatusPill, Table, td, th } from "@/components/admin/ui";
 import { AgentError, labSettings, type LabSettingRow, type LabSettings } from "@/lib/seo-agent/client";
+import { loadLabLive } from "@/lib/lab/status";
+import { LabLiveView } from "./lab-status";
 
 const value = (r: LabSettingRow) => (typeof r.value === "boolean" ? (r.value ? "on" : "off") : `${r.value}${r.unit && typeof r.value === "number" ? ` ${r.unit}` : ""}`);
 
@@ -197,6 +199,7 @@ export function LabOverview({ lab }: { lab: LabSettings }) {
 export default async function LabSection() {
   let lab: LabSettings | null = null;
   let error = "";
+  const live = loadLabLive(); // KAN-197: asked alongside the settings
   try {
     lab = await labSettings();
   } catch (e) {
@@ -207,6 +210,8 @@ export default async function LabSection() {
       <p id="lab-intro" className="text-sm text-fg-muted">
         What the lab that fact-checks drafts can run, and the limits it runs with. Nothing is changed here: each value is set in Git, in the file or ConfigMap key shown, and a change goes out with a pull request.
       </p>
+      {/* KAN-197 (D-409): the Lab worker, queue, signed evidence and monitoring, live. */}
+      <LabLiveView live={await live} />
       {lab ? <LabOverview lab={lab} /> : (
         <Card>
           <p className="text-sm text-fg-muted">The lab&apos;s settings could not be read: {error}</p>

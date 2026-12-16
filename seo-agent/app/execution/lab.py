@@ -1301,8 +1301,12 @@ class LabManager:
         # D-349 (Phase 10): whether the delete of this run's Job was accepted, filled in by `finally` below; every result
         # of this attempt carries the same dict, so the verification record can say the run was cleaned up.
         cleanup: dict[str, Any] = {"job_deleted": None}
+        # KAN-195 (D-408): the run's identity as the manager and the API server know it, for signed evidence (lab_evidence.py).
+        job_facts: dict[str, Any] = {"name": name, "uid": None, "node": None, "created_at": datetime.now(UTC).isoformat(timespec="seconds"), "finished_at": None}
         try:
-            await self.kube.create_job(self.namespace, job)
+            created = await self.kube.create_job(self.namespace, job)
+            if isinstance(created, dict):
+                job_facts["uid"] = str((created.get("metadata") or {}).get("uid") or "") or None
             _ev(logging.INFO, "lab_job_created", f"created lab Job {name} (waits up to {self.start_timeout_s} s for its pod to start)", job=name, image=_job_image(job), avoid_nodes=list(avoid_nodes), avoid_arch=avoid_arch, emulate=emulate)
             # The command's time starts when the lab container does, not while the node pulls a new lab image (a
             # 636 MB image took 97 s, so every first run on a node timed out at 45 s: KAN-92).
@@ -1344,6 +1348,7 @@ class LabManager:
                 "api_token": pod_spec.get("automountServiceAccountToken") is not False,
             }
             result["cleanup"] = cleanup
+            result["job"] = {**job_facts, "node": start.node or None, "finished_at": datetime.now(UTC).isoformat(timespec="seconds")}
             return result, start
         except TimeoutError:
             # timed_out: no answer from the lab pod (it may still have been pulling the image). Not about the command.

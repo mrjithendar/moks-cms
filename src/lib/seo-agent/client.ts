@@ -442,3 +442,29 @@ export const getAgentSettings = (deps?: AgentDeps) => call<AgentSettingsView>("G
 /** A field that is not sent stays as it is; null clears it (the deployment's value, then the default, applies). */
 export const putAgentSettings = (group: string, values: Record<string, AgentSettingValue>, actor: string, deps?: AgentDeps) =>
   call<AgentSettingsView>("PUT", `/admin-settings/${encodeURIComponent(group)}`, { values, actor }, deps, 8_000);
+
+/** POST /internal/lab/evidence/verify (KAN-195, D-408): whether a v3 envelope carries the Lab Manager's signature. */
+export type LabEvidenceVerdict = { valid: boolean; reason: string };
+export const verifyLabEvidence = (envelope: unknown, deps?: AgentDeps) => call<LabEvidenceVerdict>("POST", "/internal/lab/evidence/verify", { envelope }, deps, 8_000);
+
+/** GET /internal/lab/status (KAN-197, D-409): the Lab target's node, Lab Jobs and runs in flight. Read-only. */
+export type LabNodeStatus = {
+  name: string;
+  ready: boolean;
+  ready_since: string | null;
+  schedulable: boolean;
+  dedicated_taint: boolean;
+  lab_label: boolean;
+  gui: boolean;
+  pressure: string[];
+  kubelet: string | null;
+  allocatable: { cpu: string | null; memory: string | null };
+};
+export type LabJobStatus = { name: string; created_at: string | null; state: "waiting" | "running" | "succeeded" | "failed"; waiting_reason: string | null };
+export type LabStatus = {
+  checked_at: string;
+  configured: boolean;
+  target: { name: string; state: "ready" | "unavailable" | "not_joined" | "unknown"; nodes: LabNodeStatus[]; error: string | null };
+  queue: { in_flight: number; jobs: LabJobStatus[]; waiting: number; error: string | null; demand: Record<string, number> };
+};
+export const labStatus = (deps?: AgentDeps) => call<LabStatus>("GET", "/internal/lab/status", undefined, deps, 8_000);

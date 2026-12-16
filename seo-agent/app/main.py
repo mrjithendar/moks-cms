@@ -565,6 +565,9 @@ async def _start_execution(c: Container) -> None:
                 research_max_turns=s.lab_research_max_turns,
                 research_timeout_s=s.lab_research_timeout_s,
             )
+            from .execution.lab_status import bind_metrics as bind_lab_metrics
+
+            bind_lab_metrics(c.lab)  # KAN-197: seo_lab_runs_in_flight
             log.info("ephemeral lab verification enabled", extra={"event": "lab_ready", "namespace": s.flow_runs_namespace, "callback_base": c.lab.callback_base_url})
             c.bg.append(asyncio.create_task(c.lab.delete_leftovers_forever()))  # D-247, D-249: Jobs nobody waits for any more
         except Exception as e:
@@ -1015,7 +1018,45 @@ def create_app(container: Container | None = None) -> FastAPI:
             )
             if att is not None:
                 result = {**result, "attestation": att}
+            # KAN-195 (D-408): signed Lab evidence v3, with a per-run key from SEO_LAB_EVIDENCE_KEY (this process only).
+            from .execution.lab_evidence import evidence_for_run
+            from .execution.lab_tools import catalogue as lab_catalogue
+            from .execution.lab_tools import commands_in
+
+            cat = lab_catalogue()
+            tools = {n: t.version for n in commands_in(body.attest or body.command) if (t := cat.tool(n)) is not None and t.version}
+            envelope, rejected = evidence_for_run(
+                mode=body.mode, command=body.command, attest=body.attest, result=result, subject={"article_id": body.article_id, "revision_id": body.revision_id}, tools=tools,
+            )
+            metrics.LAB_EVIDENCE.labels("signed" if envelope else "rejected" if rejected else "off", rejected or "").inc()
+            if envelope is not None:
+                result = {**result, "evidence": envelope}
+            elif rejected:
+                result = {**result, "evidence_rejected": rejected}
         return result
+
+    @app.get("/internal/lab/status", dependencies=[Depends(auth)])
+    async def internal_lab_status(request: Request) -> dict[str, Any]:
+        """KAN-197 (D-409): the Lab target's node, the Lab Jobs and their waiting reasons, the runs in flight. Read-only;
+        no addresses, credentials or desktop details (execution/lab_status.py)."""
+        from .execution.lab_status import lab_status
+
+        c = ctr(request)
+        kube = getattr(c.lab, "kube", None) if c.lab is not None else None
+        return await lab_status(kube, c.lab, c.settings.flow_runs_namespace)
+
+    @app.post("/internal/lab/evidence/verify", dependencies=[Depends(auth)])
+    async def internal_lab_evidence_verify(request: Request) -> dict[str, Any]:
+        """KAN-195 (D-408): whether a v3 evidence envelope carries this Lab Manager's signature. The web app asks before it
+        countersigns; only the agent token may ask (flow-run pods cannot), and the answer says nothing about the key."""
+        from .execution.lab_evidence import root_key, verify_envelope
+
+        try:
+            body = await request.json()
+        except ValueError:
+            body = None
+        ok, reason = verify_envelope(root_key(), body.get("envelope") if isinstance(body, dict) else None)
+        return {"valid": ok, "reason": reason}
 
     @app.get("/internal/lab/demand")
     async def internal_lab_demand(request: Request) -> dict[str, int]:
