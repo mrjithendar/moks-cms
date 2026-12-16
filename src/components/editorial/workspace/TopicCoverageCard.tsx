@@ -52,7 +52,7 @@ export function TopicCoverageCard({ data, page, keep, pageSize = COVERAGE_PAGE_S
           >
               {data.rows.map((r) => (
                 <tr key={`${r.clusterId}-${r.parentTopic}`}>
-                  <td className={`${td} [overflow-wrap:anywhere]`}>
+                  <td className={`${td} sm:min-w-48 [overflow-wrap:anywhere]`}>
                     <span className="font-medium text-fg">{r.parentTopic}</span>
                     <span className="block text-xs text-fg-subtle">
                       {n(r.queries)} queries, {n(r.impressions)} impressions, {n(r.clicks)} clicks
@@ -65,7 +65,7 @@ export function TopicCoverageCard({ data, page, keep, pageSize = COVERAGE_PAGE_S
                     {n(r.pages)}
                     <span className="block text-xs text-fg-subtle">{n(r.articles)} {r.articles === 1 ? "article" : "articles"}</span>
                   </td>
-                  <td className={`${td} [overflow-wrap:anywhere]`}>
+                  <td className={`${td} sm:min-w-48 [overflow-wrap:anywhere]`}>
                     <span className={`inline-flex items-center whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ring-1 ring-inset ${PILL_TONES[TONE[r.action]]}`}>{COVERAGE_ACTION_LABEL[r.action]}</span>
                     <span className="mt-1 block text-xs text-fg-muted">{r.reason}</span>
                     {(r.action === "plan_article" || r.action === "plan_supporting") && (
