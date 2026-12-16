@@ -1,4 +1,4 @@
-## Research evidence in the admin, Phase 07 (D-357, 2026-12-16)
+## Research evidence in the admin, Phase 07 (D-361, 2026-12-16)
 
 - The Editorial Calendar row's Research part now shows the latest research brief and, per claim, whether the text the
   researcher retrieved supports it, with the excerpt, source tier, version and retrieval time.

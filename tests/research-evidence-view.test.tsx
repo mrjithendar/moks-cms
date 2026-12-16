@@ -1,5 +1,5 @@
 /**
- * Phase 07 in the admin (D-357): a calendar item's latest research brief with its evidence records, read in the row's
+ * Phase 07 in the admin (D-361): a calendar item's latest research brief with its evidence records, read in the row's
  * details and paged through the evidence API.
  *
  * Mocked vs live:
@@ -145,7 +145,7 @@ describe("research evidence view (pure)", () => {
   });
 });
 
-describe("research evidence in the admin (D-357)", () => {
+describe("research evidence in the admin (D-361)", () => {
   it("shows each claim with whether retrieved text supports it, its excerpt, source tier, version and freshness", async () => {
     const id = await item();
     await briefs.saveResearch(assessed(id));
@@ -212,7 +212,7 @@ describe("research evidence in the admin (D-357)", () => {
   });
 });
 
-describe("client bundle boundary (D-357)", () => {
+describe("client bundle boundary (D-361)", () => {
   // ResearchEvidence is a client component; research-briefs.ts reaches the database. The production build refuses a
   // client component that imports server-only code, which Vitest would not notice.
   it("imports only types from research-briefs on the client side", async () => {

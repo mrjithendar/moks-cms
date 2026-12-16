@@ -14,7 +14,7 @@ const query = z.object({
 /**
  * GET /api/admin/editorial/calendar/{id}/research/evidence?filter=&limit=&offset= — the claims of the item's latest
  * research brief, paged on the server (limit ≤ 50), each with whether retrieved text supports it and the evidence
- * records behind it (Phase 07, D-357). Read only.
+ * records behind it (Phase 07, D-361). Read only.
  */
 export const GET = seoRoute<{ id: string }>("editorial-item-research-evidence", { auditPrefix: "editorial" }, async (_req, ctx, { id }) => {
   if (!UUID.test(id)) throw new SeoApiError("Calendar item not found.", 404, "not_found");

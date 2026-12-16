@@ -1,6 +1,6 @@
 /**
  * The Phase 07 evidence vocabulary as plain values, with no database or server import, so client components can use it
- * (D-357). research-briefs.ts re-exports both lists.
+ * (D-361). research-briefs.ts re-exports both lists.
  */
 
 /** Phase 07 (D-347): the priority order of evidence; a brief lists its sources in this order. */

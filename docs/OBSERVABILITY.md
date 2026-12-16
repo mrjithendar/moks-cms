@@ -139,6 +139,14 @@ Cache bus: `CacheBusDisconnected` (warning): no site pod has a connected subscri
 configured (`docs/cache-bus/prometheus-alerts.yml`; the site still works, edits converge only after the cache TTL).
 They show in Prometheus → Alerts; no Alertmanager delivers them. Each has a `runbook_url` pointing at a section below.
 
+Delivered alerts (Phase 15, D-357): because no Alertmanager delivers any rule, the alerts that must reach someone are
+sent by the web worker itself, through the site's email to the editorial alert recipients (`sendSeoAlert`), one
+replica per round and once per event: LiteLLM spend at 80/90/95/100 % (D-345), the SEO agent unreachable (Phase 02),
+a calendar item entering a failed step (G-OBS-3), a failed or overdue backup and a backup run lost mid-way
+(`docs/BACKUPS.md#alerts`), and flow schedules that miss their start time or fail to start
+(`docs/seo/FLOWS.md#scheduling`). Each also exports gauges with a matching rule in `docs/seo/prometheus-alerts.yml`.
+`SeoLlmBudget80` and `SeoLlmBudgetReached` were removed: nothing emits `seo_llm_budget_used_ratio` since D-110.
+
 Until the 2026-11-04 fix in tools, `TraceSpansLost` never evaluated: Jaeger's refused and failed counters have
 identical labels, so one `rate()` over both failed with "vector cannot contain metrics with the same labelset"
 (Prometheus → Rules showed it as `err`). It now takes one rate per counter, labelled `reason`.

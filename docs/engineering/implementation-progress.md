@@ -22,7 +22,7 @@ Blocked.
 builds images, publishes and rolls out to the k3s cluster (jobs `publish` and `rollout`). Production checks: the
 read-only MCP tools (`list_flow_runs`, `get_flow_run`, `get_llm_usage`, `get_settings`).
 
-Last updated: 2026-12-16 02:22 UTC.
+Last updated: 2026-12-16 02:35 UTC.
 
 ## Summary
 
@@ -32,7 +32,7 @@ Last updated: 2026-12-16 02:22 UTC.
 | 02 | Editorial workflow reliability | In progress | #574, #577, #578, #581, #585, #588, #589, #591, #593, #596, #612 |
 | 03 | Unified editorial calendar | Deployed | #580 |
 | 04 | Intelligent topic discovery | In progress | #575, #579 |
-| 05 | Topic validation and ranking | In progress | #582 |
+| 05 | Topic validation and ranking | Deployed | #582, #592, #603 |
 | 06 | Intelligent editorial scheduling | Not started | None |
 | 07 | Evidence-driven content research | In progress | #583, #597, #604; moks-rag #49 |
 | 08 | Engineering-grade content writing | In progress | #584 |
@@ -221,7 +221,7 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 ## Phase 05: Topic validation and ranking
 
 - **Phase name:** Topic validation and ranking
-- **Status:** In progress
+- **Status:** Deployed (the weight evaluation and the news path in production wait for data)
 - **Original requirements:** Weighted, explainable and configurable topic scoring; validation outcomes that decide
   (demand thresholds); owner overrides; news topics through validation and ranking or an audited fast lane with its
   own cap (Phase 01 rows 15 and 16).
@@ -234,35 +234,48 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   details; valid near-duplicates of an older open topic merged into it; too few trustworthy sources held for review;
   emerging topics not rejected for missing search history; Reject and Add anyway need a reason, stored with the
   previous decision and audited with before and after. The Editorial Strategist (`agents-v2`, LiteLLM `cms-primary`)
-  adds four judgements, search intent and a suggested category. No migration.
-- **Outstanding requirements:** News topics still skip validation, ranking and caps (G-QC-1, row 15). Schedule
-  ranking still uses `weights-v1`; the opportunity score is carried to the schedule candidates for Phase 06 but not
-  used. The weights were not fitted to outcomes: no published topic has 28 days of Search Console data yet, so the
-  evaluation is to be repeated after that window. Demand thresholds exist as settings but none is set live (G-CFG-4).
-- **Related PR numbers:** #582
-- **Commit SHA:** 26a0434ebd52f292cfa10cb822ebf68aaf79ee23 (squash merge of #582)
+  adds four judgements, search intent and a suggested category. No migration. #603 (D-353, the owner's choice "Same
+  path" on 2026-12-16): a story a news job picks becomes a topic like a discovered one
+  (`src/lib/editorial/news-topics.ts`), is validated by `validate_calendar_topic_flow`, and is ranked and dated by `schedule_topic_flow` under the same
+  per-run cap; it no longer gets a calendar entry or a draft of its own. A story matching an existing topic joins it;
+  one repeating the calendar or a recent article is kept invalid. No migration.
+- **Outstanding requirements:** The weights were not fitted to outcomes: no published topic has 28 days of Search
+  Console data yet, so the evaluation is to be repeated after that window. Demand thresholds exist as settings but none is set live (G-CFG-4).
+- **Related PR numbers:** #582, #592 (tracker), #603
+- **Commit SHA:** 26a0434ebd52f292cfa10cb822ebf68aaf79ee23 (#582); 71a5ecc9780c0d0e0adcffcb989f1e9d6db32fed (#603)
 - **Tests executed:** On the PR: `npx tsc --noEmit`, `npm run lint` (0 errors), `npx vitest run` (3154 passed, 1
   skipped, including 16 new tests in `tests/editorial-opportunity.test.ts`), `npm run build`, seo-agent `ruff check`,
   `mypy app`, `pytest` (1822 passed, 25 skipped). Before merging, the merge with master at 03a0ff2d was tested
   locally: 3218 passed; the two `tests/x-topics.test.tsx` failures there were a date-dependent test also failing on
-  master and fixed by #589.
+  master and fixed by #589. #603: locally `npx tsc --noEmit`, `npm run lint` (0 errors), `npx vitest run` (3243
+  passed, 1 skipped, including 8 new tests in `tests/news-topics.test.ts` and the rewritten end-to-end test in
+  `tests/unified-news-calendar.test.ts`), `npm run build`, seo-agent `pytest` (1887 passed, 25 skipped), `mypy app`,
+  `ruff check`.
 - **CI status:** Every required job passed on the PR head 216002a4 (test shards 1 to 4, check, seo-agent, hygiene,
   image website and crews amd64 and arm64). An earlier head had one intermittent failure in
   `tests/queue-flows.test.ts` (two jobs queued in the same millisecond are claimed in no fixed order); it is not
-  from this PR and passed on the next run.
+  from this PR and passed on the next run. #603: every job passed on head a9b025d7 (run 49694157138) and on the
+  final head 7a2557a1 (run 49695313061, only the decision number changed and master merged in). The merged-PR run
+  49695681515 failed `tests/db.test.ts` and `tests/migration-0102.test.ts` because master then held two migrations
+  numbered 0102 (#601 and #602), not because of #603; #607 fixed the numbering.
 - **Deployment status:** Deployed: run 49687795376 on the merge released website and crews images, `publish` passed
-  00:59 UTC and `rollout` passed 01:03 UTC on 2026-12-16.
-- **Production verification:** None yet: no `validate_calendar_topic_flow` run has started since the rollout (last
-  run 2026-12-15 14:02 UTC; the topic finder is switched off, so few new topics arrive).
+  00:59 UTC and `rollout` passed 01:03 UTC on 2026-12-16. #603 went out in the release of #607 (merge 25e71b3f,
+  which contains 71a5ecc9): run 49699393426, `publish` passed 02:17 UTC and `rollout` passed 02:24 UTC.
+- **Production verification:** #582: `validate_calendar_topic_flow` run 4a274964 (2026-12-16 01:33 to 01:35 UTC,
+  build 5b8f0a00, which contains #582) succeeded: 10 topics validated, 2 valid, 3 invalid, 5 held for review, 0
+  failed, $0.31. #603: none yet; no `news_job_flow` run has selected a story since 2026-11-24 (its last runs selected
+  0), so no news topic has gone through the new path in production.
 - **Remaining risks:** The queue claim's arbitrary order on equal `run_at` (see CI status) can make that test fail
   now and then. The strategist's new judgements are model estimates; the UI marks them "judged".
 - **Owner decisions required:** Whether to set demand thresholds (minimum impressions or search volume) for
-  validation; whether news topics go through validation and ranking or get an audited fast lane with its own cap.
+  validation. Settled on 2026-12-16: news topics go through validation and ranking ("Same path", #603).
+- **Follow-ups for Phase 06 (D-353):** a news topic's calendar entry is labelled `discovery`, not `news`, in the
+  Source filter; the news job's author is not used as the draft owner.
 
 ## Phase 06: Intelligent editorial scheduling
 
 - **Phase name:** Intelligent editorial scheduling
-- **Status:** In review
+- **Status:** Deployed (follow-up #610 in review)
 - **Original requirements:** Scheduling that respects the owner's per-run cap on the web side as well as the agent
   (code default 5, live setting 1), a per-run total, a spend guard for "all valid topics", and the 7-topic test
   (Phase 01 row 17). The owner's Phase 06 brief adds editorial strategies, category diversity and a reason for every
@@ -274,13 +287,17 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   tests for concurrent workers, active and expired claims, unavailable slots and per-day limits (D-350).
 - **Outstanding requirements:** None in code. With the topic finder off in production the hourly reconsideration of
   the valid backlog does not run (validation and manual runs still schedule).
-- **Related PR numbers:** pending
-- **Commit SHA:** pending
+- **Related PR numbers:** #594 (merged 2026-12-16 01:44 UTC); #610 (follow-up: a news job's story shows as News desk on the
+  Calendar, owned by the job's author; in review)
+- **Commit SHA:** 0c150034 (#594 squash merge)
 - **Tests executed:** vitest editorial-topic-flows (41), research-drafting, calendar-leftovers, topic-lifecycle;
   seo-agent pytest; typecheck; eslint.
-- **CI status:** pending
-- **Deployment status:** pending
-- **Production verification:** pending
+- **CI status:** #594: every check passed on its last head (cfdbe551, runs 49693895827 and 49693895773).
+- **Deployment status:** #594's own release run (49695385669) was cancelled when the next merges queued theirs. It
+  went out with the next release: run 49695499592 for #598 built merge commit 8a95ac70 (which contains 0c150034) and
+  passed release website (amd64, arm64), release crews, publish and rollout (rollout finished 01:59 UTC).
+- **Production verification:** Release run only; no scheduling run has been read in production since (the topic
+  finder is off, so scheduling runs only after validation or by hand).
 - **Remaining risks:** `weights-v2` scores differ from v1 for topics with a Phase 05 opportunity score (they rank
   higher when it is high). Strategy rules are keyword-based and can misname a topic; they only label it and do not
   change its score.
@@ -417,7 +434,7 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 ## Phase 10: Engineering Lab verification
 
 - **Phase name:** Engineering Lab verification
-- **Status:** In review (#602, G-PERF-3); verification records merged and rolled out (#595)
+- **Status:** Deployed (owner decisions open, no-change defaults kept)
 - **Original requirements:** Lab-verified articles with a PostgreSQL backup and restore flagship demo and a "How we
   tested this" section; decide on the two unused pool emulators; reverify only when a post is due (Phase 01 row 22).
 - **Completed requirements:** Verification records per tested block with seven collector-decided outcomes, checksum,
@@ -425,23 +442,25 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   this" section without an article-wide claim unless every runnable example passed; PostgreSQL backup and recovery
   flagship fixture, local demo and CI regression tests (#595). Re-verify starts no pod when nothing is due: peek on
   `/editorial/reverify/next`, slot recorded `skipped`, migration 0103 (G-PERF-3, D-349 addendum, #602, renumbered from 0102).
-- **Outstanding requirements:** Owner decisions below.
-- **Related PR numbers:** #595 (merged), #602 (G-PERF-3)
-- **Commit SHA:** 08dc8030bdf8a3905968c80cbe0709ab1ea48496 (#595)
+- **Outstanding requirements:** None in code. Owner decisions below.
+- **Related PR numbers:** #595, #602 (G-PERF-3), #607 (migration renumbered 0102 to 0103)
+- **Commit SHA:** 08dc8030bdf8a3905968c80cbe0709ab1ea48496 (#595), 100129f6b6a3ebb44998d3ca351f0b5132e4e948 (#602),
+  25e71b3f536eedeb61d00a3374c4ce73c4ad6d00 (#607)
 - **Tests executed:** #595: seo-agent ruff, mypy, full pytest 1906 passed 28 skipped, `tests/test_lab_flagship.py` 6
   passed as a non-root user with PostgreSQL 16.15, web typecheck, lint, vitest 3215 passed, build. G-PERF-3: seo-agent
   ruff, mypy, `tests/test_console.py` and `tests/test_tools_api.py` passed, schedule test against PostgreSQL 16 with
   migration 0103 passed; `tests/editorial-reverify.test.ts` 14 passed.
-- **CI status:** #595 and #602 green on every check (seo-agent with `LAB_FLAGSHIP_REQUIRED=1`, tests 1-4/4, images,
-  hygiene).
-- **Deployment status:** #595 released and rolled out (workflow run 49693146835: website, crews and lab images
-  published, rollout succeeded 2026-12-16 01:40 UTC). #602 rolls out after its merge.
+- **CI status:** #595, #602 and #607 green on every check (seo-agent with `LAB_FLAGSHIP_REQUIRED=1`, tests 1-4/4,
+  images, hygiene, numbering).
+- **Deployment status:** #595 rolled out 2026-12-16 01:40 UTC (run 49693146835). #602 with #607 rolled out
+  2026-12-16 02:24 UTC (run 49699393426: website, crews and lab images published, rollout succeeded).
 - **Production verification:** None yet. Records start with the next lab run of each draft.
 - **Remaining risks:** The production lab image has no PostgreSQL programs, so the flagship runs in CI, not in the
   production lab. `k3s-ro` blocks run read-only against the site's own cluster, not a disposable one (existing D-202
   behaviour). Posts verified before #595 show no "How we tested this" section until their next lab run.
-- **Owner decisions required:** Add PostgreSQL client and server to the lab image so the flagship can run in the
-  production lab, or keep it in CI; keep or remove the two unused pool emulators (Phase 01 row 22).
+- **Owner decisions required:** Open, with the no-change default in place until the owner decides (coordinator,
+  2026-12-16): PostgreSQL client and server stay out of the lab image, so the flagship runs in CI only; the two unused
+  pool emulators stay (Phase 01 row 22).
 
 ## Phase 11: Content quality and factual accuracy
 
@@ -502,18 +521,30 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 ## Phase 13: Self-maintaining technical content
 
 - **Phase name:** Self-maintaining technical content
-- **Status:** Not started
+- **Status:** In review
 - **Original requirements:** Content that keeps itself current; consolidate the five RAG indexing paths; remove the
   dead news crew, its admin skills and dead inputs (Phase 01 rows 26 and 27).
-- **Completed requirements:** None
-- **Outstanding requirements:** All.
-- **Related PR numbers:** None
-- **Commit SHA:** None
-- **Tests executed:** None
-- **CI status:** None
-- **Deployment status:** None
+- **Completed requirements:** Dependency inventory per published article (technologies, versions, docs, commands,
+  Kubernetes APIs); detection of outdated versions, deprecated or removed APIs, moved docs, broken references, new
+  GitHub releases, obsolete config, failed commands, changed output, overdue verification and search decline; eight
+  statuses; on a dependency change: affected articles, relevance, isolated lab re-verification against the golden
+  outputs, impact record, a mechanical correction tested in the lab first and submitted for editorial review (never
+  applied to a live post without approval; human edits set a stale correction aside); shown in the post editor, the
+  Calendar's Details and Needs attention, and to readers (tested versions, last verification); minimal audit records
+  (D-356, migration 0105).
+- **Outstanding requirements:** Consolidate the five RAG indexing paths (Phase 01 row 26); remove the dead news crew,
+  its admin skills and dead inputs (row 27). Refresh of search-decline and best-practice findings is recommended only;
+  no model writes it.
+- **Related PR numbers:** Pending
+- **Commit SHA:** Pending
+- **Tests executed:** tests/editorial-maintenance.test.ts (pass, break after a simulated dependency change, correction,
+  pass again), tests/migration-0105.test.ts, the full vitest suite, typecheck, lint, build.
+- **CI status:** Pending
+- **Deployment status:** Not deployed
 - **Production verification:** None
-- **Remaining risks:** None recorded
+- **Remaining risks:** Registry lookups depend on the release registries' availability (failures are skipped and
+  retried after 20 hours). Only mechanical fixes (pinned versions, removed Kubernetes APIs, docker-compose) are
+  proposed automatically.
 - **Owner decisions required:** None recorded
 
 ## Phase 14: SEO intelligence and continuous improvement

@@ -15,7 +15,7 @@ import {
 } from "@/lib/editorial/research-evidence";
 
 /**
- * The latest research brief of a calendar item (Phase 07, D-357): what the research asked and found, which claims the
+ * The latest research brief of a calendar item (Phase 07, D-361): what the research asked and found, which claims the
  * retrieved text supports, and the evidence records behind each (excerpt, source, tier, version, retrieval time). One
  * list with a filter, paged on the server: no tabs. Read only.
  */

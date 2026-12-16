@@ -1,4 +1,4 @@
-## D-357 Research evidence in the admin (Phase 07, 2026-12-16)
+## D-361 Research evidence in the admin (Phase 07, 2026-12-16)
 
 Status: accepted.
 

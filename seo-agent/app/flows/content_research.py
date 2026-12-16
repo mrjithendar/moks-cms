@@ -218,6 +218,11 @@ def search_text(search: dict[str, Any], seo_intel: list[dict[str, Any]]) -> str:
     serp = search.get("serp") or {}
     if serp:
         lines.append(f"Google results for “{_str(serp.get('keyword'), 120)}” on {serp.get('checkedOn')}" + (" (with an AI overview)" if serp.get("aiOverview") else "") + ":")
+        # D-358: the other results-page features, so the brief can plan for a featured snippet or the questions people ask.
+        feats = [_str(f, 40) for f in serp.get("features") or [] if isinstance(f, str)][:12]
+        if feats:
+            mine = {f for f in serp.get("ownedFeatures") or [] if isinstance(f, str)}
+            lines.append("  Results-page features: " + ", ".join(f.replace("_", " ") + (" (links to this site)" if f in mine else "") for f in feats))
         for r in (serp.get("top") or [])[:10]:
             if isinstance(r, dict):
                 lines.append(f"  {r.get('position')}. {_str(r.get('domain'), 80)} {_str(r.get('title'), 160)}")
@@ -418,7 +423,7 @@ def brief_body(
             "keyword": search.get("keyword"),
             "gscQueries": len(search.get("gsc") or []),
             "keywordMetrics": (search.get("keywordMetrics") or [])[:10],
-            "serp": {k: (search.get("serp") or {}).get(k) for k in ("keyword", "checkedOn", "aiOverview")} if search.get("serp") else None,
+            "serp": {k: (search.get("serp") or {}).get(k) for k in ("keyword", "checkedOn", "aiOverview", "features", "ownedFeatures")} if search.get("serp") else None,
             "notes": (search.get("notes") or [])[:6],
             "rag": state.gathered.get("rag_status"),
             "siteArticles": len(state.gathered.get("site_articles") or []),

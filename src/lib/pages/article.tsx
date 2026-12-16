@@ -140,6 +140,15 @@ export async function ArticleView({
   // Phase 10 (D-349): "How we tested this", from the lab's verification records; none on a preview or a members-gated
   // page (the section would describe code the reader cannot see), and never an error: the section is optional.
   const tested = article.id && !article.preview && !gated ? await (await import("@/lib/editorial/verification-summary")).verificationForPost(article.id, article.body) : null;
+  // D-356: the latest lab verification of the article's commands and the versions they were tested with (none when the
+  // article was never verified or a command is broken now).
+  const verified = article.id && !article.preview ? await (await import("@/lib/editorial/maintenance")).readerVerification(article.id).catch(() => null) : null;
+  // D-356: the versions content maintenance tested go into that section's Software line; the short line under the title
+  // ("Commands verified …") is only for an article the section does not cover.
+  if (tested && verified) {
+    const have = new Set(tested.toolVersions.map((t) => t.name.toLowerCase()));
+    tested.toolVersions = [...tested.toolVersions, ...verified.versions.filter((v) => !have.has(v.name.toLowerCase()))];
+  }
   const crumbs = [
     { name: "Home", path: "/" },
     { name: collectionLabels[collection], path: `/${collection}` },
@@ -205,6 +214,15 @@ export async function ArticleView({
                       <span aria-hidden="true">·</span>
                       <span className="inline-flex items-center gap-1">
                         <ClockIcon className="h-3.5 w-3.5" /> {readingTimeMinutes(article.body)} min read
+                      </span>
+                    </>
+                  )}
+                  {verified && !tested && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span data-lab-verified>
+                        Commands verified <time dateTime={verified.verifiedAt}>{formatDateTime(verified.verifiedAt)}</time>
+                        {verified.versions.length > 0 && <> (tested with {verified.versions.slice(0, 4).map((v) => `${v.name} ${v.version}`).join(", ")})</>}
                       </span>
                     </>
                   )}

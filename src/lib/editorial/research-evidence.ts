@@ -2,7 +2,7 @@ import type { EvidenceRecord, ResearchBrief, ResearchClaim, ResearchSource } fro
 import { CLAIM_SUPPORT, type ClaimSupport, type SourceTier } from "./research-vocabulary";
 
 /**
- * Phase 07 in the admin (D-357): the latest research brief of a calendar item as a person reads it, so the evidence a
+ * Phase 07 in the admin (D-361): the latest research brief of a calendar item as a person reads it, so the evidence a
  * draft rests on can be inspected, not only trusted. Pure functions over a stored brief (no database, no model call):
  * - an overview: the brief's status, audience, research questions, the evidence summary the research run computed,
  *   freshness warnings (stale sources, version mismatches, mixed versions), contradictions and unanswered questions;
