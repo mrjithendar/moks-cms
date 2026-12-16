@@ -25,7 +25,7 @@ Several agents share master, so migration and decision numbers are reserved per 
 | 04  | [KAN-172](https://jithendardharmapuri.atlassian.net/browse/KAN-172) | P0       | 07 (KAN-149)                             | KAN-161 (contradicted verdicts feed corroboration).                                       | To Do  |        |     |           |     |          |                     |
 | 05  | [KAN-175](https://jithendardharmapuri.atlassian.net/browse/KAN-175) | P0       | 07 (KAN-149); 11 (KAN-153)               | KAN-161 and KAN-164.                                                                      | To Do  |        |     |           |     |          |                     |
 | 06  | [KAN-179](https://jithendardharmapuri.atlassian.net/browse/KAN-179) | P0       | 09 (KAN-151)                             | None.                                                                                     | Implemented | KAN-179-fake-evidence-images |     |           |     |          |                     |
-| 07  | [KAN-182](https://jithendardharmapuri.atlassian.net/browse/KAN-182) | P0       | 10 (KAN-152)                             | None. KAN-132 runtime work stays separate (Phase 16).                                     | Implemented | claude/project-thread-ofxv3s | [#676](https://github.com/mrjithendar/moks-cms/pull/676) |           |     |          |                     |
+| 07  | [KAN-182](https://jithendardharmapuri.atlassian.net/browse/KAN-182) | P0       | 10 (KAN-152)                             | None. KAN-132 runtime work stays separate (Phase 16).                                     | Deployed | claude/project-thread-ofxv3s | [#676](https://github.com/mrjithendar/moks-cms/pull/676) | 1400791 | Green | 2026-12-16 08:53 UTC | Pending: needs a post's next lab run (Re-verify) |
 | 08  | [KAN-184](https://jithendardharmapuri.atlassian.net/browse/KAN-184) | P0       | 12 (KAN-154); 02 (KAN-144)               | KAN-161 for contradicted blockers.                                                        | To Do  |        |     |           |     |          |                     |
 | 09  | [KAN-185](https://jithendardharmapuri.atlassian.net/browse/KAN-185) | P0       | 15 (KAN-157)                             | Owner step: key access and namespace creation.                                            | Implemented | claude/project-thread-iiopud | [#667](https://github.com/mrjithendar/moks-cms/pull/667) |           |     |          | Blocked: owner restores the real archive (cluster key) |
 | 10  | [KAN-160](https://jithendardharmapuri.atlassian.net/browse/KAN-160) | P1       | 05 (KAN-147); 14 (KAN-156)               | KAN-163 for decision outcomes.                                                            | To Do  |        |     |           |     |          |                     |
@@ -167,8 +167,11 @@ Not started.
 - **Tests.** seo-agent pytest 1968 passed (ruff, mypy clean); web vitest 3506 passed, lint, typecheck, build pass.
   Browser tests not run in the sandbox.
 - **Not done here.** KAN-132 runtime class (gVisor or Sysbox) stays Phase 16; egress policy is not attested.
-- **Production check (after deploy).** After a post's next lab run or Re-verify, read its verification summary
-  (MCP `get_post`) and confirm full attestation; v1 posts show partial attestation until then.
+- **Merged and deployed.** Merged as 1400791 (CI green); released with master 0284f80 (rollout 2026-12-16 08:53 UTC).
+- **Production check: pending.** MCP `get_post` does not return the verification summary, so the check reads the
+  post's public How we tested box instead. After a post's next lab run or Re-verify, confirm it shows the signed facts
+  with no "partial attestation" label and that `moks_lab_attestation_failures_total` stays flat; v1 posts show
+  partial attestation until then. No lab run was started for this check.
 - **Rollback.** Revert the PR; v2 passes then show "Needs a person to check" until the next lab run.
 
 ### KAN-184 (08) Harden publishing approvals, version integrity, mandatory quality blockers and transactional audit records
