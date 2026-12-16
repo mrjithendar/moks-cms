@@ -1,6 +1,7 @@
 {
-  "_comment": "Shared by seo-agent/app/quantities.py and moks-cms src/lib/editorial/quality/quantities.ts (KAN-164, D-377). Both test suites read this file. extract: every quantity a text states (raw text, family compared, dimension shown, base-unit value exact, the 1024-step reading for KB..PB). compare: whether two quantities state the same figure (equal, different, ambiguous for GB against GiB, incomparable across families).",
+  "_comment": "Shared by seo-agent/app/quantities.py and moks-cms src/lib/editorial/quality/quantities.ts (KAN-164, D-377). Both test suites read this file. extract: every quantity a text states (raw text, family compared, dimension shown, base-unit value exact, the 1024-step reading for KB..PB). compare: whether two quantities state the same figure (equal, different, ambiguous for GB against GiB, incomparable across families). associate (KAN-164 follow-up): a claim's quantities against an evidence text's, each read with what it is a figure of (resource, client or server, source or destination, request or limit, read or write, environment, version, percentile, period, minimum or maximum, old or new value, subject): ok when every figure is stated equal of the same thing; conflicts [claim, evidence] for another value of the same thing; ambiguous for GB against GiB; unclear [claim, evidence..., facet] when the evidence gives it for things the claim does not tell apart; misplaced [claim, evidence, facet] for the equal figure of something else.",
   "extract": [
+    {"text": "The database requires 16 GB of memory and 8 GB of storage.", "quantities": [{"raw": "16 GB", "family": "bytes", "dimension": "memory", "base": "16000000000", "binary": "17179869184"}, {"raw": "8 GB", "family": "bytes", "dimension": "storage", "base": "8000000000", "binary": "8589934592"}]},
     {"text": "The database requires 8 GB of memory.", "quantities": [{"raw": "8 GB", "family": "bytes", "dimension": "memory", "base": "8000000000", "binary": "8589934592"}]},
     {"text": "The system retains backups for 7 days.", "quantities": [{"raw": "7 days", "family": "duration", "dimension": "retention", "base": "604800000000000", "binary": null}]},
     {"text": "The server timeout is 30 seconds.", "quantities": [{"raw": "30 seconds", "family": "duration", "dimension": "duration", "base": "30000000000", "binary": null}]},
@@ -90,5 +91,37 @@
     {"a": "3 replicas", "b": "3 nodes", "result": "incomparable"},
     {"a": "5,000 requests per second", "b": "5000 rps", "result": "equal"},
     {"a": "8 GB", "b": "8 GB", "result": "equal"}
+  ],
+  "associate": [
+    {"claim": "The database requires 8 GB of memory.", "evidence": "The database requires 8 GB of storage.", "ok": false, "misplaced": [["8 GB", "8 GB", "resource"]]},
+    {"claim": "The database requires 8 GB of memory.", "evidence": "The database requires 16 GB of memory and 8 GB of storage.", "ok": false, "conflicts": [["8 GB", "16 GB"]]},
+    {"claim": "The server timeout is 30 seconds.", "evidence": "The server timeout is 60 seconds and the client timeout is 30 seconds.", "ok": false, "conflicts": [["30 seconds", "60 seconds"]]},
+    {"claim": "The timeout is 30 seconds.", "evidence": "The server timeout is 60 seconds and the client timeout is 30 seconds.", "ok": false, "unclear": [["30 seconds", "30 seconds", "60 seconds", "side"]]},
+    {"claim": "The client timeout is 30 seconds.", "evidence": "The server timeout is 60 seconds and the client timeout is 30 seconds.", "ok": true},
+    {"claim": "The database requires 8 GB of memory.", "evidence": "The database requires 8 GB of memory and 16 GB of storage.", "ok": true},
+    {"claim": "Each node has 4 vCPUs.", "evidence": "Each node has 16 GB of memory and 4 vCPUs.", "ok": true},
+    {"claim": "The API pod requests 500m of CPU.", "evidence": "The API pod requests 512Mi of memory.", "ok": false},
+    {"claim": "The memory limit is 512Mi.", "evidence": "The pod requests 512Mi of memory and is limited to 1Gi of memory.", "ok": false, "conflicts": [["512Mi", "1Gi"]]},
+    {"claim": "The memory request is 512Mi.", "evidence": "The pod requests 512Mi of memory and is limited to 1Gi of memory.", "ok": true},
+    {"claim": "Write throughput is 250 MB/s.", "evidence": "Read throughput is 250 MB/s and write throughput is 100 MB/s.", "ok": false, "conflicts": [["250 MB/s", "100 MB/s"]]},
+    {"claim": "Read throughput is 250 MB/s.", "evidence": "Read throughput is 250 MB/s and write throughput is 100 MB/s.", "ok": true},
+    {"claim": "The destination bucket keeps objects for 30 days.", "evidence": "The source bucket keeps objects for 30 days and the destination bucket keeps them for 90 days.", "ok": false, "conflicts": [["30 days", "90 days"]]},
+    {"claim": "The production pool has 50 connections.", "evidence": "The staging pool has 10 connections, while the production pool has 50 connections.", "ok": true},
+    {"claim": "The production pool has 10 connections.", "evidence": "The staging pool has 10 connections, while the production pool has 50 connections.", "ok": false, "conflicts": [["10 connections", "50 connections"]]},
+    {"claim": "In Kubernetes 1.30 the default is 60 seconds.", "evidence": "In Kubernetes 1.29 the default is 30 seconds, and in 1.30 it is 60 seconds.", "ok": true},
+    {"claim": "In Kubernetes 1.30 the default is 30 seconds.", "evidence": "In Kubernetes 1.29 the default is 30 seconds, and in 1.30 it is 60 seconds.", "ok": false, "conflicts": [["30 seconds", "60 seconds"]]},
+    {"claim": "The node pool scales to a maximum of 10 nodes.", "evidence": "The node pool keeps a minimum of 3 nodes and a maximum of 10 nodes.", "ok": true},
+    {"claim": "The node pool keeps a minimum of 10 nodes.", "evidence": "The node pool keeps a minimum of 3 nodes and a maximum of 10 nodes.", "ok": false, "conflicts": [["10 nodes", "3 nodes"]]},
+    {"claim": "The p99 latency is 250 ms.", "evidence": "The p50 latency is 250 ms and the p99 latency is 900 ms.", "ok": false, "conflicts": [["250 ms", "900 ms"]]},
+    {"claim": "The managed plan costs $49 per month.", "evidence": "The managed plan costs $499 per year.", "ok": false},
+    {"claim": "The timeout is 60 seconds.", "evidence": "The timeout was increased from 30 seconds to 60 seconds.", "ok": true},
+    {"claim": "The timeout is 30 seconds.", "evidence": "The timeout was increased from 30 seconds to 60 seconds.", "ok": false, "conflicts": [["30 seconds", "60 seconds"]]},
+    {"claim": "The database requires 8 GB of memory.", "evidence": "The web tier requires 8 GB of memory and the database requires 16 GB of memory.", "ok": false, "conflicts": [["8 GB", "16 GB"]]},
+    {"claim": "Kafka retains logs for 7 days by default.", "evidence": "The default retention period is 7 days.", "ok": true},
+    {"claim": "The server timeout is 30 seconds.", "evidence": "The client timeout is 30 seconds and the server timeout is 0.5 minutes.", "ok": true},
+    {"claim": "Each worker node has 8 GB of memory.", "evidence": "Each worker node has 8 GiB of memory and 100 GB of storage.", "ok": false, "ambiguous": [["8 GB", "8 GiB"]]},
+    {"claim": "Caching cut the error rate by 5%.", "evidence": "Caching cut the error rate by 5 percentage points.", "ok": false},
+    {"claim": "Egress is capped at 100 Mbps.", "evidence": "Ingress is capped at 100 Mbps and egress at 50 Mbps.", "ok": false, "conflicts": [["100 Mbps", "50 Mbps"]]},
+    {"claim": "The database requires 8 GB of memory.", "evidence": "The database requires 8 GB of memory in production and 16 GB in staging.", "ok": false, "unclear": [["8 GB", "8 GB", "16 GB", "environment"]]}
   ]
 }

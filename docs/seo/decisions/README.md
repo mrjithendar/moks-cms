@@ -211,6 +211,9 @@ Numbers D-125, D-129, D-133, D-135–D-137, D-186 and D-187 have no entry (taken
 - `seo-agent/app/flows/writing.py`, `seo-agent/app/research_evidence.py`: unsupported quantities, `missing_figures`.
 - User guide. Tests: `tests/quality-claims.test.ts`, `seo-agent/tests/test_quantities.py`,
   `seo-agent/tests/test_claim_patterns.py`, fixtures `quantities.json` and `claim_patterns.json`.
+- Follow-up: each quantity carries what it is a figure of (resource, client or server, request or limit, read or
+  write, environment, version, minimum or maximum, period, subject); the same number of something else no longer
+  supports a claim (`quantity_context`), another value of the same thing contradicts it.
 
 ## A labelled quality regression dataset runs in CI (D-400, 2026-12-16)
 

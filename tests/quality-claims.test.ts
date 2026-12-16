@@ -500,6 +500,98 @@ describe("quantities with units (KAN-164)", () => {
     expect(contradicted.evidence?.excerpt).toBe("The database requires at least 16 GiB of memory.");
   });
 
+  it("reads what each figure is a figure of, as the Python side does (the shared associate fixture)", () => {
+    type Associate = { claim: string; evidence: string; ok: boolean; conflicts?: string[][]; ambiguous?: string[][]; unclear?: string[][]; misplaced?: string[][] };
+    const cases = (JSON.parse(fs.readFileSync(path.resolve(__dirname, "../seo-agent/tests/fixtures/quantities.json"), "utf8")) as { associate: Associate[] }).associate;
+    expect(cases.length).toBeGreaterThanOrEqual(30);
+    for (const c of cases) {
+      const m = quantities.matchQuantities(quantities.quantitiesOf(c.claim), quantities.quantitiesOf(c.evidence));
+      const got = {
+        ok: m.ok,
+        conflicts: m.conflicts.map((x) => [x.claim.raw, x.evidence.raw]),
+        ambiguous: m.ambiguous.map((x) => [x.claim.raw, x.evidence.raw]),
+        unclear: m.unclear.map((x) => [x.claim.raw, ...x.evidence.map((e) => e.raw), x.facet]),
+        misplaced: m.misplaced.map((x) => [x.claim.raw, x.evidence.raw, x.facet]),
+      };
+      const want = { ok: c.ok, conflicts: c.conflicts ?? [], ambiguous: c.ambiguous ?? [], unclear: c.unclear ?? [], misplaced: c.misplaced ?? [] };
+      expect([c.claim, c.evidence, got]).toEqual([c.claim, c.evidence, want]);
+    }
+  });
+
+  describe("quantity and entity association (KAN-164 follow-up: matching numbers alone never support)", () => {
+    const judged = (claim: string, evidence: string, aiDrafted = true) => one(claim, ctx({ aiDrafted, evidence: [ev({ kind: "excerpt", ref: "evidence:a", text: evidence })] }));
+
+    it("case 1: the same figure for storage does not support a figure for memory", () => {
+      const c = judged("The database requires 8 GB of memory.", "The database requires 8 GB of storage.");
+      expect(c).toMatchObject({ verdict: "unsupported", method: "quantity_context", blocking: true });
+      expect(c.verdict).not.toBe("supported");
+      expect(c.reason).toContain("8 GB for storage, not for memory");
+      // in an article a person wrote, a person reviews it
+      expect(judged("The database requires 8 GB of memory.", "The database requires 8 GB of storage.", false)).toMatchObject({ verdict: "needs_review", method: "quantity_context" });
+    });
+
+    it("case 2: another value for memory contradicts, even when the same digits appear for storage", () => {
+      const c = judged("The database requires 8 GB of memory.", "The database requires 16 GB of memory and 8 GB of storage.");
+      expect(c).toMatchObject({ verdict: "contradicted", method: "quantity_compare", blocking: true });
+      expect(c.reason).toContain("states 16 GB; the article says 8 GB");
+    });
+
+    it("case 3: the client's timeout does not support the server's; the server's other value contradicts", () => {
+      const c = judged("The server timeout is 30 seconds.", "The server timeout is 60 seconds and the client timeout is 30 seconds.");
+      expect(c).toMatchObject({ verdict: "contradicted", method: "quantity_compare", blocking: true });
+      expect(c.reason).toContain("states 60 seconds; the article says 30 seconds");
+    });
+
+    it("ambiguous evidence needs review: a figure the source gives for two things the claim does not tell apart", () => {
+      const timeout = judged("The timeout is 30 seconds.", "The server timeout is 60 seconds and the client timeout is 30 seconds.");
+      expect(timeout).toMatchObject({ verdict: "needs_review", method: "quantity_context", confidence: "low", blocking: true });
+      expect(timeout.reason).toContain("30 seconds for the client and 60 seconds for the server");
+      const env = judged("The database requires 8 GB of memory.", "The database requires 8 GB of memory in production and 16 GB in staging.");
+      expect(env).toMatchObject({ verdict: "needs_review", method: "quantity_context", blocking: true });
+    });
+
+    it("DevOps negatives: requests vs limits, read vs write, source vs destination, environments, versions, minimum vs maximum, percentiles, old vs new values, another component", () => {
+      const cases: [string, string, string][] = [
+        ["The memory limit is 512Mi.", "The pod requests 512Mi of memory and is limited to 1Gi of memory.", "1Gi"],
+        ["Write throughput is 250 MB/s.", "Read throughput is 250 MB/s and write throughput is 100 MB/s.", "100 MB/s"],
+        ["The destination bucket keeps objects for 30 days.", "The source bucket keeps objects for 30 days and the destination bucket keeps them for 90 days.", "90 days"],
+        ["The production pool has 10 connections.", "The staging pool has 10 connections, while the production pool has 50 connections.", "50 connections"],
+        ["In Kubernetes 1.30 the default is 30 seconds.", "In Kubernetes 1.29 the default is 30 seconds, and in 1.30 it is 60 seconds.", "60 seconds"],
+        ["The node pool keeps a minimum of 10 nodes.", "The node pool keeps a minimum of 3 nodes and a maximum of 10 nodes.", "3 nodes"],
+        ["The p99 latency is 250 ms.", "The p50 latency is 250 ms and the p99 latency is 900 ms.", "900 ms"],
+        ["The timeout is 30 seconds.", "The timeout was increased from 30 seconds to 60 seconds.", "60 seconds"],
+        ["The database requires 8 GB of memory.", "The web tier requires 8 GB of memory and the database requires 16 GB of memory.", "16 GB"],
+        ["Egress is capped at 100 Mbps.", "Ingress is capped at 100 Mbps and egress at 50 Mbps.", "50 Mbps"],
+      ];
+      for (const [claim, evidence, other] of cases) {
+        const c = judged(claim, evidence);
+        expect([claim, c.verdict, c.method, c.blocking]).toEqual([claim, "contradicted", "quantity_compare", true]);
+        expect(c.reason).toContain(`states ${other};`);
+      }
+      // a figure of another period is neither support nor a contradiction
+      expect(judged("The managed plan costs $49 per month.", "The managed plan costs $499 per year.").verdict).toBe("unsupported");
+      // CPU against memory: no figure of the claim's kind at all
+      expect(judged("The API pod requests 500m of CPU.", "The API pod requests 512Mi of memory.").verdict).toBe("unsupported");
+    });
+
+    it("DevOps positives: the figure of the right thing supports, in any unit of its dimension", () => {
+      const cases: [string, string][] = [
+        ["The client timeout is 30 seconds.", "The server timeout is 60 seconds and the client timeout is 30 seconds."],
+        ["The database requires 8 GB of memory.", "The database requires 8 GB of memory and 16 GB of storage."],
+        ["Each node has 4 vCPUs.", "Each node has 16 GB of memory and 4 vCPUs."],
+        ["The memory request is 512Mi.", "The pod requests 512Mi of memory and is limited to 1Gi of memory."],
+        ["Read throughput is 250 MB/s.", "Read throughput is 250 MB/s and write throughput is 100 MB/s."],
+        ["The production pool has 50 connections.", "The staging pool has 10 connections, while the production pool has 50 connections."],
+        ["In Kubernetes 1.30 the default is 60 seconds.", "In Kubernetes 1.29 the default is 30 seconds, and in 1.30 it is 60 seconds."],
+        ["The node pool scales to a maximum of 10 nodes.", "The node pool keeps a minimum of 3 nodes and a maximum of 10 nodes."],
+        ["The timeout is 60 seconds.", "The timeout was increased from 30 seconds to 60 seconds."],
+        ["The server timeout is 30 seconds.", "The client timeout is 30 seconds and the server timeout is 0.5 minutes."],
+        ["Kafka retains logs for 7 days by default.", "Kafka's default retention period for logs is 7 days."],
+      ];
+      for (const [claim, evidence] of cases) expect([claim, judged(claim, evidence).verdict]).toEqual([claim, "supported"]);
+    });
+  });
+
   it("judges an article with mixed quantities claim by claim, and counts claims by kind", () => {
     const body = [
       "## Sizing",

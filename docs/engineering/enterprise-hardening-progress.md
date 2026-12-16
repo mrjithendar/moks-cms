@@ -128,6 +128,15 @@ Each ticket adds its evidence here under its own heading: what changed, tests ru
   ("502s") read as seconds; fixed in a follow-up PR on branch KAN-164-status-codes.
 - Risk: a figures-only percent contradiction is now medium confidence (it was low); as before it blocks a crew draft, like any
   contradicted claim; an instruction sentence that only sets a value is not checked.
+- Follow-up (2026-12-16, independent review, branch KAN-164-quantity-association): three reported cases were
+  *Supported* at high confidence by matching numbers alone (8 GB of storage for 8 GB of memory; 16 GB of memory and
+  8 GB of storage; a client timeout for a server timeout). Reproduced on master 979313d in both checkers. Each
+  quantity now carries what it is a figure of (resource, client or server, source or destination, ingress or egress,
+  request or limit, read or write, environment, version, minimum or maximum, statistic, period, old or new value,
+  subject words). Now: case 1 Unsupported (`quantity_context`, blocks a crew draft), cases 2 and 3 Contradicted
+  (`quantity_compare`), unclear evidence Requires human review. Python research gives contradicted with both figures.
+  30 shared `associate` cases, 22 new dataset cases (numerical-16 to 37), TypeScript and Python tests. D-377 follow-up
+  section. No migration. Overlaps KAN-172 (#700) and KAN-175 (#703) in claims.ts and research_evidence.py; merges after them.
 
 ### KAN-169 (03) Explain every rejected topic and zero-result discovery run with complete candidate decision accounting
 

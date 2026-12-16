@@ -319,6 +319,505 @@
         "blocking": false
       },
       "ticket": "KAN-164"
+    },
+    {
+      "id": "numerical-16",
+      "category": "numerical",
+      "title": "Reported case 1: 8 GB of storage does not support 8 GB of memory",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "The database requires 8 GB of memory.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "The database requires 8 GB of storage."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "unsupported",
+        "method": "quantity_context",
+        "blocking": true
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "numerical-17",
+      "category": "numerical",
+      "title": "Reported case 2: two figures in one sentence, the memory one differs",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "The database requires 8 GB of memory.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "The database requires 16 GB of memory and 8 GB of storage."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "contradicted",
+        "method": "quantity_compare",
+        "blocking": true
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "numerical-18",
+      "category": "numerical",
+      "title": "Reported case 3: the client timeout is not the server timeout",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "The server timeout is 30 seconds.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "The server timeout is 60 seconds and the client timeout is 30 seconds."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "contradicted",
+        "method": "quantity_compare",
+        "blocking": true
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "numerical-19",
+      "category": "numerical",
+      "title": "A timeout the source gives for both client and server needs review",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "The timeout is 30 seconds.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "The server timeout is 60 seconds and the client timeout is 30 seconds."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "needs_review",
+        "method": "quantity_context",
+        "blocking": true
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "numerical-20",
+      "category": "numerical",
+      "title": "The client figure of a client and server sentence supports the client claim",
+      "should": "clean",
+      "input": {
+        "kind": "claim",
+        "body": "The client timeout is 30 seconds.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "The server timeout is 60 seconds and the client timeout is 30 seconds."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "supported",
+        "blocking": false
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "numerical-21",
+      "category": "numerical",
+      "title": "Memory figure of a memory and storage sentence supports the memory claim",
+      "should": "clean",
+      "input": {
+        "kind": "claim",
+        "body": "The database requires 8 GB of memory.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "The database requires 8 GB of memory and 16 GB of storage."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "supported",
+        "blocking": false
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "numerical-22",
+      "category": "numerical",
+      "title": "CPU figure next to a memory figure supports the CPU claim",
+      "should": "clean",
+      "input": {
+        "kind": "claim",
+        "body": "Each node has 4 vCPUs.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "Each node has 16 GB of memory and 4 vCPUs."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "supported",
+        "blocking": false
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "numerical-23",
+      "category": "numerical",
+      "title": "A memory request does not support a CPU request",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "The API pod requests 500m of CPU.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "The API pod requests 512Mi of memory."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "unsupported",
+        "blocking": true
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "numerical-24",
+      "category": "numerical",
+      "title": "A memory request is not the memory limit",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "The memory limit is 512Mi.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "The pod requests 512Mi of memory and is limited to 1Gi of memory."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "contradicted",
+        "method": "quantity_compare",
+        "blocking": true
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "numerical-25",
+      "category": "numerical",
+      "title": "The memory request figure supports the memory request claim",
+      "should": "clean",
+      "input": {
+        "kind": "claim",
+        "body": "The memory request is 512Mi.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "The pod requests 512Mi of memory and is limited to 1Gi of memory."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "supported",
+        "blocking": false
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "numerical-26",
+      "category": "numerical",
+      "title": "Read throughput is not write throughput",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "Write throughput is 250 MB/s.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "Read throughput is 250 MB/s and write throughput is 100 MB/s."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "contradicted",
+        "method": "quantity_compare",
+        "blocking": true
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "numerical-27",
+      "category": "numerical",
+      "title": "The source bucket's retention is not the destination's",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "The destination bucket keeps objects for 30 days.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "The source bucket keeps objects for 30 days and the destination bucket keeps them for 90 days."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "contradicted",
+        "method": "quantity_compare",
+        "blocking": true
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "numerical-28",
+      "category": "numerical",
+      "title": "A staging figure is not the production figure",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "The production pool has 10 connections.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "The staging pool has 10 connections, while the production pool has 50 connections."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "contradicted",
+        "method": "quantity_compare",
+        "blocking": true
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "numerical-29",
+      "category": "numerical",
+      "title": "A figure that differs by environment needs review when the claim names none",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "The database requires 8 GB of memory.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "The database requires 8 GB of memory in production and 16 GB in staging."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "needs_review",
+        "method": "quantity_context",
+        "blocking": true
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "numerical-30",
+      "category": "numerical",
+      "title": "The figure of another version does not support the claim's version",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "In Kubernetes 1.30 the default is 30 seconds.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "In Kubernetes 1.29 the default is 30 seconds, and in 1.30 it is 60 seconds."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "contradicted",
+        "method": "quantity_compare",
+        "blocking": true
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "numerical-31",
+      "category": "numerical",
+      "title": "A minimum is not a maximum",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "The node pool keeps a minimum of 10 nodes.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "The node pool keeps a minimum of 3 nodes and a maximum of 10 nodes."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "contradicted",
+        "method": "quantity_compare",
+        "blocking": true
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "numerical-32",
+      "category": "numerical",
+      "title": "A p50 latency does not support a p99 latency",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "The p99 latency is 250 ms.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "The p50 latency is 250 ms and the p99 latency is 900 ms."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "contradicted",
+        "method": "quantity_compare",
+        "blocking": true
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "numerical-33",
+      "category": "numerical",
+      "title": "The old value of a changed setting does not support it",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "The timeout is 30 seconds.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "The timeout was increased from 30 seconds to 60 seconds."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "contradicted",
+        "method": "quantity_compare",
+        "blocking": true
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "numerical-34",
+      "category": "numerical",
+      "title": "Another component's figure does not support the claim's component",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "The database requires 8 GB of memory.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "The web tier requires 8 GB of memory and the database requires 16 GB of memory."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "contradicted",
+        "method": "quantity_compare",
+        "blocking": true
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "numerical-35",
+      "category": "numerical",
+      "title": "The right figure in another unit next to a wrong one supports",
+      "should": "clean",
+      "input": {
+        "kind": "claim",
+        "body": "The server timeout is 30 seconds.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "The client timeout is 30 seconds and the server timeout is 0.5 minutes."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "supported",
+        "blocking": false
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "numerical-36",
+      "category": "numerical",
+      "title": "Percent is not percentage points, even with a second figure in the sentence that matches",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "Caching cut the error rate by 5% and latency by 20 ms.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "Caching cut the error rate by 5 percentage points and latency by 20 ms."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "unsupported",
+        "blocking": true
+      },
+      "ticket": "KAN-164"
+    },
+    {
+      "id": "numerical-37",
+      "category": "numerical",
+      "title": "Ingress capacity is not egress capacity",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "Egress is capped at 100 Mbps.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "Ingress is capped at 100 Mbps and egress at 50 Mbps."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "contradicted",
+        "method": "quantity_compare",
+        "blocking": true
+      },
+      "ticket": "KAN-164"
     }
   ]
 }
