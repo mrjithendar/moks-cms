@@ -1,7 +1,8 @@
-import { createHash } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { getDb, type Db } from "@/db";
 import { rowsOf } from "@/db/rows";
+import { agentToken } from "@/lib/seo-agent/config";
 import { commandInBody, shownLines, type ReverifyResult } from "./reverify";
 
 /**
@@ -24,6 +25,10 @@ import { commandInBody, shownLines, type ReverifyResult } from "./reverify";
  *   names have no fixed shape a pattern could catch, so the only safe output is none.
  * - A stored record is believed only after it is checked (`verifyRecord`): its collector must be a trusted one and
  *   its checksum must match its content. Anything else is shown as "Needs a person to check", never as a pass.
+ * - A pass is shown only with the lab manager's attestation (`verifyAttestation`): an HMAC over what the lab ran and
+ *   how it exited, keyed from SEO_AGENT_TOKEN, which the flow pods that build and post records do not hold. The
+ *   record's checksum alone is unkeyed, so anyone who can store a record could compute it. The pass is dated by the
+ *   attestation, not by the record.
  * - A record counts only while its whole command is still in the article, not just its first line.
  * - The page says where the examples ran, per mode: a disposable, isolated environment, or read-only against a live
  *   cluster. It never claims isolation for a block that read the real cluster.
@@ -161,6 +166,44 @@ export function verifyRecord(r: Rec): { ok: true } | { ok: false; reason: string
   return { ok: true };
 }
 
+const ATTESTATION_CONTEXT = "moks-cms/lab-attestation v1";
+
+/** The key the lab manager signs runs with (seo-agent verification_record.attestation_key); null without a token. */
+export function labAttestationKey(token: string | null | undefined): Buffer | null {
+  return token ? createHmac("sha256", token).update(ATTESTATION_CONTEXT).digest() : null;
+}
+
+/** sha256 of a command as readers see it (seo-agent verification_record.command_digest). */
+export function commandDigest(command: string): string {
+  return createHash("sha256").update(shownLines(command).join("\n"), "utf8").digest("hex");
+}
+
+/**
+ * Whether the lab manager attested this record's pass: its signature verifies with `key`, it is for the record's mode,
+ * and one of its items is this command (and block, for a session) with exit code 0 and no timeout. `at` is when the
+ * lab signed it.
+ */
+export function verifyAttestation(r: Rec, key: Buffer | null | undefined): { ok: true; at: string } | { ok: false; reason: string } {
+  const att = r.lab_attestation;
+  if (!key) return { ok: false, reason: "no attestation key" };
+  if (!att || typeof att !== "object" || Array.isArray(att)) return { ok: false, reason: "no lab attestation" };
+  const a = att as Rec;
+  const sig = str(a.sig);
+  if (!/^[0-9a-f]{64}$/.test(sig)) return { ok: false, reason: "no signature" };
+  const body = Object.fromEntries(Object.entries(a).filter(([k]) => k !== "sig"));
+  const want = createHmac("sha256", key).update(canonicalRecordJson(body), "utf8").digest();
+  if (!timingSafeEqual(want, Buffer.from(sig, "hex"))) return { ok: false, reason: "signature does not match" };
+  if (a.v !== 1 || str(a.mode) !== (str(r.mode) || "sandbox")) return { ok: false, reason: "for another mode" };
+  const at = str(a.at);
+  if (!at || Number.isNaN(Date.parse(at))) return { ok: false, reason: "undated" };
+  const digest = commandDigest(str(r.command));
+  const items = Array.isArray(a.items) ? (a.items as unknown[]) : [];
+  const item = items.find((i): i is Rec => !!i && typeof i === "object" && (i as Rec).command_sha256 === digest && ((i as Rec).block == null || (i as Rec).block === r.block));
+  if (!item) return { ok: false, reason: "for another command" };
+  if (item.exit_code !== 0 || item.timed_out === true) return { ok: false, reason: "the lab saw it fail" };
+  return { ok: true, at };
+}
+
 /** The runnable code examples of an article body: fenced blocks in a runnable language, or marked for the lab. */
 export function countRunnableExamples(body: string): number {
   let n = 0;
@@ -190,6 +233,8 @@ export function summarizeVerification(input: {
   body: string;
   reverify?: { checkedAt: string | null; results: ReverifyResult[] } | null;
   now?: Date;
+  /** labAttestationKey(SEO_AGENT_TOKEN): without it nothing shows as passed. */
+  attestationKey?: Buffer | null;
 }): PublicVerification | null {
   const now = input.now ?? new Date();
   const body = input.body ?? "";
@@ -216,6 +261,12 @@ export function summarizeVerification(input: {
     const trusted = verifyRecord(r).ok;
     let outcome: Outcome = !trusted ? "needs_human_verification" : isOutcome(r.outcome) ? r.outcome : "needs_human_verification";
     let verifiedAt = str(r.verified_at) || null;
+    if (outcome === "passed") {
+      // A stored "passed" is only a claim: the lab manager's signature makes it a pass, dated when the lab signed it.
+      const att = verifyAttestation(r, input.attestationKey);
+      if (att.ok) verifiedAt = att.at;
+      else outcome = "needs_human_verification";
+    }
     let exitStatus = typeof r.exit_status === "number" ? r.exit_status : null;
     let output = str(r.output);
     const again = later.get(key);
@@ -304,6 +355,7 @@ export async function verificationForPost(postId: string, body: string, db?: Db)
     const parse = (v: unknown) => (typeof v === "string" ? (JSON.parse(v) as unknown) : v);
     const results = parse(row.results);
     return summarizeVerification({
+      attestationKey: labAttestationKey(agentToken()),
       records: parse(row.records),
       body,
       reverify: row.checked_at ? { checkedAt: new Date(row.checked_at).toISOString(), results: Array.isArray(results) ? (results as ReverifyResult[]) : [] } : null,

@@ -181,6 +181,8 @@ class LabRunBody(BaseModel):
     purpose: str = Field(default="", max_length=200)  # D-274: what the run is for, in words, for its logs
     size: Literal["default", "large"] = "default"  # D-288: the writer's size="large" / lab:size=large
     cluster: Literal["", "vcluster"] = ""  # D-302: the writer's cluster="vcluster" / lab:cluster=vcluster
+    # Phase 15 review: the article's own code when `command` wraps it in a script; the attestation names it.
+    attest: str = Field(default="", max_length=LAB_COMMAND_MAX)
 
 
 class LabResearchBody(BaseModel):
@@ -975,12 +977,25 @@ def create_app(container: Container | None = None) -> FastAPI:
         if c.lab is None:
             raise HTTPException(503, "ephemeral lab verification is not configured")
         try:
-            return await c.lab.run(
+            result = await c.lab.run(
                 mode=body.mode, command=body.command, capture=body.capture, run_hint=body.run_hint, emulators=body.emulators,
                 purpose=body.purpose, traceparent=request.headers.get("traceparent"), size=body.size, cluster=body.cluster,
             )
         except LabValidationError as e:
             raise HTTPException(422, str(e)) from e
+        # Phase 15 review (D-349 addendum): sign what ran, with a key the flow pods that build records do not hold.
+        if isinstance(result, dict) and not result.get("not_started"):
+            from datetime import UTC, datetime
+
+            from .execution.verification_record import attest_run, attestation_key
+
+            att = attest_run(
+                attestation_key(c.settings.agent_token), mode=body.mode, command=body.command, attest=body.attest, result=result,
+                at=datetime.now(UTC).isoformat(timespec="seconds"),
+            )
+            if att is not None:
+                result = {**result, "attestation": att}
+        return result
 
     @app.get("/internal/lab/demand")
     async def internal_lab_demand(request: Request) -> dict[str, int]:

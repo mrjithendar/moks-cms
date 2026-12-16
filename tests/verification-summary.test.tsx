@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -6,7 +6,8 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-const { canonicalRecordJson, countRunnableExamples, publicText, summarizeVerification, verifyRecord, EVIDENCE_MAX_AGE_DAYS, LIVE_OUTPUT_WITHHELD } = await import(
+const { canonicalRecordJson, commandDigest, countRunnableExamples, labAttestationKey, publicText, summarizeVerification, verifyAttestation, verifyRecord, EVIDENCE_MAX_AGE_DAYS, LIVE_OUTPUT_WITHHELD } =
+  await import(
   "@/lib/editorial/verification-summary"
 );
 const { HowWeTested } = await import("@/components/HowWeTested");
@@ -15,6 +16,16 @@ const { HowWeTested } = await import("@/components/HowWeTested");
 const NOW = new Date("2026-12-16T00:00:00Z");
 const DAY = 86_400_000;
 const ago = (days: number) => new Date(NOW.getTime() - days * DAY).toISOString();
+
+/** The lab manager's key in these tests (seo-agent attestation_key of a made-up agent token). */
+const KEY = labAttestationKey("agent-token-for-tests")!;
+const sum = (i: Parameters<typeof summarizeVerification>[0]) => summarizeVerification({ attestationKey: KEY, ...i });
+
+/** What the lab manager signs for a run (seo-agent verification_record.attest_run). */
+const attest = (command: string, opts: { mode?: string; at?: string; exitCode?: number; block?: number | null; key?: Buffer } = {}) => {
+  const body = { v: 1, mode: opts.mode ?? "sandbox", at: opts.at ?? ago(1), items: [{ block: opts.block ?? null, command_sha256: commandDigest(command), exit_code: opts.exitCode ?? 0, timed_out: false }] };
+  return { ...body, sig: createHmac("sha256", opts.key ?? KEY).update(canonicalRecordJson(body), "utf8").digest("hex") };
+};
 
 /** A record as the lab writes it: its checksum covers everything else (seo-agent verification_record.checksum). */
 const signed = (r: Record<string, unknown>) => ({ ...r, checksum: createHash("sha256").update(canonicalRecordJson(r), "utf8").digest("hex") });
@@ -25,6 +36,10 @@ const rec = (command: string, outcome: string, extra: Record<string, unknown> = 
 };
 
 const unsigned = (command: string, outcome: string, extra: Record<string, unknown> = {}): Record<string, unknown> => ({
+  // A pass the lab really saw carries its attestation, dated as the record is (an undated record: long ago).
+  ...(outcome === "passed"
+    ? { lab_attestation: attest(command, { mode: typeof extra.mode === "string" ? extra.mode : "sandbox", at: "verified_at" in extra ? (typeof extra.verified_at === "string" ? extra.verified_at : ago(EVIDENCE_MAX_AGE_DAYS + 2)) : ago(1) }) }
+    : {}),
   schema: 1,
   article_id: "post-1",
   revision_id: "draft-1",
@@ -52,7 +67,7 @@ describe("verification summary (D-349)", () => {
   });
 
   it("claims all examples only when every runnable example passed", () => {
-    const v = summarizeVerification({ records: [rec("pg_dump -Fc shop > shop.dump", "passed"), rec("pg_restore --list shop.dump", "passed")], body: BODY, now: NOW })!;
+    const v = sum({ records: [rec("pg_dump -Fc shop > shop.dump", "passed"), rec("pg_restore --list shop.dump", "passed")], body: BODY, now: NOW })!;
     expect(v.allPassed).toBe(true);
     expect(v).toMatchObject({ examples: 2, tested: 2, passed: 2 });
     expect(v.toolVersions).toEqual([{ name: "psql", version: "17.2" }]);
@@ -60,7 +75,7 @@ describe("verification summary (D-349)", () => {
   });
 
   it("does not make an article-wide claim when only some examples were tested", () => {
-    const v = summarizeVerification({ records: [rec("pg_dump -Fc shop > shop.dump", "passed")], body: BODY, now: NOW })!;
+    const v = sum({ records: [rec("pg_dump -Fc shop > shop.dump", "passed")], body: BODY, now: NOW })!;
     expect(v.allPassed).toBe(false);
     expect(v).toMatchObject({ examples: 2, tested: 1, passed: 1 });
     expect(v.limitations[0]).toBe("1 of the 2 code examples were not tested.");
@@ -70,14 +85,14 @@ describe("verification summary (D-349)", () => {
   });
 
   it.each(["skipped", "unsupported", "environment_unavailable", "needs_human_verification", "failed"])("a %s example is never counted as a pass", (outcome) => {
-    const v = summarizeVerification({ records: [rec("pg_dump -Fc shop > shop.dump", "passed"), rec("pg_restore --list shop.dump", outcome)], body: BODY, now: NOW })!;
+    const v = sum({ records: [rec("pg_dump -Fc shop > shop.dump", "passed"), rec("pg_restore --list shop.dump", outcome)], body: BODY, now: NOW })!;
     expect(v.passed).toBe(1);
     expect(v.allPassed).toBe(false);
     expect(v.counts[outcome as "failed"]).toBe(1);
   });
 
   it("expires passes older than the evidence window, and undated passes", () => {
-    const v = summarizeVerification({
+    const v = sum({
       records: [rec("pg_dump -Fc shop > shop.dump", "passed", { verified_at: ago(EVIDENCE_MAX_AGE_DAYS + 1) }), rec("pg_restore --list shop.dump", "passed", { verified_at: null })],
       body: BODY,
       now: NOW,
@@ -93,7 +108,7 @@ describe("verification summary (D-349)", () => {
       { evidenceId: null, mode: "sandbox", command: "pg_dump -Fc shop > shop.dump", outcome: "passed" as const, reason: "", exitCode: 0 },
       { evidenceId: null, mode: "sandbox", command: "pg_restore --list shop.dump", outcome: "broken" as const, reason: "", exitCode: 2, output: "pg_restore: error" },
     ];
-    const v = summarizeVerification({
+    const v = sum({
       records: [rec("pg_dump -Fc shop > shop.dump", "passed", { verified_at: ago(40) }), rec("pg_restore --list shop.dump", "passed")],
       body: BODY,
       reverify: { checkedAt, results },
@@ -105,8 +120,8 @@ describe("verification summary (D-349)", () => {
   });
 
   it("leaves out records whose command is no longer in the article, and says nothing when none is left", () => {
-    expect(summarizeVerification({ records: [rec("rm -rf /old", "passed")], body: BODY, now: NOW })).toBeNull();
-    expect(summarizeVerification({ records: "not a list", body: BODY, now: NOW })).toBeNull();
+    expect(sum({ records: [rec("rm -rf /old", "passed")], body: BODY, now: NOW })).toBeNull();
+    expect(sum({ records: "not a list", body: BODY, now: NOW })).toBeNull();
   });
 
   it("keeps internal identifiers, secrets and private addresses off the page", () => {
@@ -117,7 +132,7 @@ describe("verification summary (D-349)", () => {
       "image sha256:" + "b".repeat(64),
     ].join("\n");
     const r = rec("pg_dump -Fc shop > shop.dump", "passed", { output: leaky });
-    const v = summarizeVerification({ records: [r], body: BODY, now: NOW })!;
+    const v = sum({ records: [r], body: BODY, now: NOW })!;
     const html = renderToStaticMarkup(<HowWeTested v={v} />);
     for (const bad of ["svc.cluster.local", "abcdefghijklmnop", "seo-lab-7f3a2", "/srv/lab-scratch", "supersecretvalue1", "hunter2", "10.0.4.12", "b".repeat(64), "a".repeat(64), "lab-manager", String(r.checksum)]) {
       expect(html).not.toContain(bad);
@@ -126,12 +141,12 @@ describe("verification summary (D-349)", () => {
   });
 
   it("drops lab session tags from the shown command", () => {
-    const v = summarizeVerification({ records: [rec("# lab:session=pg\npg_dump -Fc shop > shop.dump", "passed")], body: BODY, now: NOW })!;
+    const v = sum({ records: [rec("# lab:session=pg\npg_dump -Fc shop > shop.dump", "passed")], body: BODY, now: NOW })!;
     expect(v.evidence[0]!.command).toBe("pg_dump -Fc shop > shop.dump");
   });
 
   it("renders an expandable section with the article-wide line only when all passed", () => {
-    const v = summarizeVerification({ records: [rec("pg_dump -Fc shop > shop.dump", "passed"), rec("pg_restore --list shop.dump", "passed")], body: BODY, now: NOW })!;
+    const v = sum({ records: [rec("pg_dump -Fc shop > shop.dump", "passed"), rec("pg_restore --list shop.dump", "passed")], body: BODY, now: NOW })!;
     const html = renderToStaticMarkup(<HowWeTested v={v} />);
     expect(html).toContain("<details");
     expect(html).toContain("How we tested this");
@@ -149,7 +164,7 @@ describe("verification summary (D-349)", () => {
       "node ip-172-31-5-9.ec2.internal ready, password=abc, api_key: xyz123",
       "listening on 127.0.0.1:8080 at 12:34:56",
     ].join("\n");
-    const v = summarizeVerification({ records: [rec("pg_dump -Fc shop > shop.dump", "passed", { output: leaky })], body: BODY, now: NOW })!;
+    const v = sum({ records: [rec("pg_dump -Fc shop > shop.dump", "passed", { output: leaky })], body: BODY, now: NOW })!;
     const html = renderToStaticMarkup(<HowWeTested v={v} />);
     for (const bad of ["web-6d4cf56db6-x7k2p", "ip-10-0-1-23", "db.internal", "203.0.113.7", "2001:db8", "ip-172-31-5-9", "ec2.internal", "abc,", "xyz123"]) expect(html).not.toContain(bad);
     // Loopback and clock times say nothing about the site's machines and stay readable.
@@ -159,14 +174,14 @@ describe("verification summary (D-349)", () => {
 
   it("shows an article's own command as written, addresses included", () => {
     const body = "```bash\ncurl -s http://203.0.113.10:8080/healthz\n```";
-    const v = summarizeVerification({ records: [rec("curl -s http://203.0.113.10:8080/healthz", "passed")], body, now: NOW })!;
+    const v = sum({ records: [rec("curl -s http://203.0.113.10:8080/healthz", "passed")], body, now: NOW })!;
     expect(v.evidence[0]!.command).toBe("curl -s http://203.0.113.10:8080/healthz");
   });
 
   it("withholds a live-cluster example's output and says it ran read-only against a live cluster", () => {
     const body = "```bash\nkubectl get pods -A -o wide\n```";
     const out = "kube-system   coredns-7db6d8ff4d-abcde   1/1   Running   10.42.0.5   k3s-server-1";
-    const v = summarizeVerification({
+    const v = sum({
       records: [rec("kubectl get pods -A -o wide", "passed", { mode: "k3s-ro", output: out, environment: { name: "k3s-server-1 cluster", arch: "amd64", conditions: [] } })],
       body,
       now: NOW,
@@ -181,7 +196,7 @@ describe("verification summary (D-349)", () => {
 
   it("says which examples were isolated and which read a live cluster when both ran", () => {
     const body = "```bash\npg_dump -Fc shop > shop.dump\n```\n\n```bash\nkubectl get nodes\n```";
-    const v = summarizeVerification({ records: [rec("pg_dump -Fc shop > shop.dump", "passed"), rec("kubectl get nodes", "passed", { mode: "k3s-ro" })], body, now: NOW })!;
+    const v = sum({ records: [rec("pg_dump -Fc shop > shop.dump", "passed"), rec("kubectl get nodes", "passed", { mode: "k3s-ro" })], body, now: NOW })!;
     expect(v.limitations.at(-1)).toMatch(/^Some examples ran in a disposable, isolated test environment\. Others ran read-only against a live Kubernetes cluster/);
     expect(v.environments).toEqual(["Isolated sandbox container (arm64)", "Read-only access to a live Kubernetes cluster"]);
   });
@@ -196,7 +211,7 @@ describe("verification summary (D-349)", () => {
   ])("does not show %s as passed", (_label, make) => {
     const r = make();
     expect(verifyRecord(r).ok).toBe(false);
-    const v = summarizeVerification({ records: [r, rec("pg_restore --list shop.dump", "passed")], body: BODY, now: NOW })!;
+    const v = sum({ records: [r, rec("pg_restore --list shop.dump", "passed")], body: BODY, now: NOW })!;
     expect(v.evidence[0]!.outcome).toBe("needs_human_verification");
     expect(v.passed).toBe(1);
     expect(v.allPassed).toBe(false);
@@ -205,7 +220,7 @@ describe("verification summary (D-349)", () => {
 
   it("does not let an untrusted record's environment or tool versions onto the page", () => {
     const r = rec("pg_dump -Fc shop > shop.dump", "passed", { collector: "anything", environment: { name: "Bogus lab", arch: "x86", conditions: ["made up"] }, tool_versions: { fake: "9" } });
-    const v = summarizeVerification({ records: [r], body: BODY, now: NOW })!;
+    const v = sum({ records: [r], body: BODY, now: NOW })!;
     expect(v.environments).toEqual([]);
     expect(v.toolVersions).toEqual([]);
     expect(v.limitations.join(" ")).not.toContain("made up");
@@ -223,7 +238,48 @@ describe("verification summary (D-349)", () => {
     const tested = "psql -c 'select 1'\npsql -c 'select 2'";
     const same = "```bash\npsql -c 'select 1'\npsql -c 'select 2'\n```";
     const edited = "```bash\npsql -c 'select 1'\npsql -c 'drop table shop'\n```";
-    expect(summarizeVerification({ records: [rec(tested, "passed")], body: same, now: NOW })?.passed).toBe(1);
-    expect(summarizeVerification({ records: [rec(tested, "passed")], body: edited, now: NOW })).toBeNull();
+    expect(sum({ records: [rec(tested, "passed")], body: same, now: NOW })?.passed).toBe(1);
+    expect(sum({ records: [rec(tested, "passed")], body: edited, now: NOW })).toBeNull();
+  });
+
+  // Phase 15 review follow-up: a stored "passed" anyone can write (and checksum) is not a pass without the lab's signature.
+  it.each([
+    ["no attestation", { lab_attestation: undefined }],
+    ["an attestation signed with another key", { lab_attestation: attest("pg_dump -Fc shop > shop.dump", { key: labAttestationKey("someone-else")! }) }],
+    ["an attestation for another command", { lab_attestation: attest("pg_dump --help") }],
+    ["an attestation of a failed run", { lab_attestation: attest("pg_dump -Fc shop > shop.dump", { exitCode: 1 }) }],
+    ["an attestation for the other mode", { lab_attestation: attest("pg_dump -Fc shop > shop.dump", { mode: "k3s-ro" }) }],
+    ["an attestation edited after signing", { lab_attestation: { ...attest("pg_dump -Fc shop > shop.dump"), at: ago(0) } }],
+  ])("a record with %s and a valid checksum is not shown as passed", (_label, extra) => {
+    const r = rec("pg_dump -Fc shop > shop.dump", "passed", extra);
+    expect(verifyRecord(r).ok).toBe(true);
+    expect(verifyAttestation(r, KEY).ok).toBe(false);
+    const v = sum({ records: [r], body: BODY, now: NOW })!;
+    expect(v.evidence[0]!.outcome).toBe("needs_human_verification");
+    expect(v.passed).toBe(0);
+  });
+
+  it("shows no pass at all without the lab's key (no SEO_AGENT_TOKEN on the web app)", () => {
+    const v = summarizeVerification({ records: [rec("pg_dump -Fc shop > shop.dump", "passed")], body: BODY, now: NOW })!;
+    expect(v.passed).toBe(0);
+    expect(labAttestationKey("")).toBeNull();
+  });
+
+  it("dates a pass by the lab's signature, not by the record", () => {
+    const r = rec("pg_dump -Fc shop > shop.dump", "passed", { verified_at: ago(1), lab_attestation: attest("pg_dump -Fc shop > shop.dump", { at: ago(EVIDENCE_MAX_AGE_DAYS + 3) }) });
+    expect(sum({ records: [r], body: BODY, now: NOW })!.evidence[0]!.outcome).toBe("evidence_expired");
+  });
+
+  it("accepts a session block's own item, and not another block's", () => {
+    const body = "```bash\ncreatedb shop\n```";
+    const att = attest("createdb shop", { block: 3 });
+    expect(sum({ records: [rec("# lab:session=pg\ncreatedb shop", "passed", { block: 3, lab_attestation: att })], body, now: NOW })!.passed).toBe(1);
+    expect(sum({ records: [rec("# lab:session=pg\ncreatedb shop", "passed", { block: 4, lab_attestation: att })], body, now: NOW })!.passed).toBe(0);
+  });
+
+  it("verifies the lab's attestation exactly as the Python lab manager signed it", () => {
+    const fixture = JSON.parse(readFileSync(join(import.meta.dirname, "../seo-agent/tests/fixtures/lab/verification-record.json"), "utf8")) as Record<string, unknown>;
+    expect(verifyAttestation(fixture, labAttestationKey("fixture-agent-token"))).toEqual({ ok: true, at: "2026-12-15T10:00:00+00:00" });
+    expect(verifyAttestation(fixture, KEY).ok).toBe(false);
   });
 });

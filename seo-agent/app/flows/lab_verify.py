@@ -608,7 +608,7 @@ class LabVerification:
                 if blk.mode == "sandbox" and session_of(blk.command) and not mk.no_run:
                     res, lead = await self._session_result(blk, blocks, sessions, lab_fn, can_build)
                 else:
-                    res, lead = await (lab_fn(send) if lab_fn is not None else self._call_lab_manager(send)), True
+                    res, lead = await (lab_fn(send) if lab_fn is not None else self._call_lab_manager(send, attest=blk.command if send is not blk else "")), True
             except LabCommandRefused as e:
                 refused += 1
                 LAB_COMMANDS.labels("refused").inc()
@@ -992,7 +992,7 @@ class LabVerification:
         lab_fn = self.deps.extra.get("lab_run")
         return dict(await (lab_fn(blk) if lab_fn is not None else self._call_lab_manager(blk)))
 
-    async def _call_lab_manager(self, blk: Any) -> dict[str, Any]:
+    async def _call_lab_manager(self, blk: Any, attest: str = "") -> dict[str, Any]:
         """POST the command to the seo-agent's lab endpoint. A flow-run pod has no agent token, so it sends the lab run
         token derived from the callback token (execution/lab.py lab_run_token). Raises LabCommandRefused (422) or
         LabUnavailable (any other error, or no answer)."""
@@ -1034,7 +1034,7 @@ class LabVerification:
             async with httpx.AsyncClient(timeout=pool_wait + starts + install + st.lab_job_timeout_s + 20 + (start if cluster else 0)) as client:
                 r = await client.post(
                     f"{st.lab_manager_url}/internal/lab/run",
-                    json={"mode": blk.mode, "command": blk.command, "capture": blk.capture, "run_hint": str(self.state.id)[:12], "purpose": purpose, "emulators": list(getattr(blk, "emulators", ()) or ()), "size": "large" if cluster else run_size(blk.command, getattr(blk, "size", "")), "cluster": cluster},
+                    json={"mode": blk.mode, "command": blk.command, "capture": blk.capture, "run_hint": str(self.state.id)[:12], "purpose": purpose, "emulators": list(getattr(blk, "emulators", ()) or ()), "size": "large" if cluster else run_size(blk.command, getattr(blk, "size", "")), "cluster": cluster, **({"attest": attest} if attest else {})},
                     headers=headers,
                 )
         except httpx.HTTPError as e:
