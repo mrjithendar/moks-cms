@@ -97,6 +97,8 @@ const ROUTES: [method: string, pattern: RegExp, handler: (m: RegExpExecArray, bo
   // An article pushed from Git (D-201): add_images_to_draft_flow runs its marked commands in the lab first.
   ["POST", /^\/editorial\/calendar\/([^/]+)\/git-lab\/source$/, async (m, b) => (await import("../editorial/git-import")).gitLabSourceCallback(m[1]!, b)],
   ["POST", /^\/editorial\/calendar\/([^/]+)\/git-lab\/report$/, async (m, b) => (await import("../editorial/git-import")).gitLabReportCallback(m[1]!, b)],
+  // Signed Lab evidence v3 (KAN-195, D-408, lib/lab/evidence-ingest.ts): the CMS checks and countersigns a Lab run's evidence.
+  ["POST", /^\/lab\/evidence$/, async (_m, b) => (await import("../lab/evidence-ingest")).labEvidenceCallback(b)],
   // Weekly re-verification of published posts (D-291, lib/editorial/reverify.ts): the next due post and its stored
   // lab-verified commands, then the results. The live post is never changed.
   ["POST", /^\/editorial\/reverify\/next$/, async (_m, b) => (await import("../editorial/reverify")).reverifyNextCallback(b)],

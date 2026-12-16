@@ -1,6 +1,11 @@
 import type { ReactNode } from "react";
 import { Card, StatusPill, Table, td, th } from "@/components/admin/ui";
-import { AgentError, labSettings, type LabSettingRow, type LabSettings } from "@/lib/seo-agent/client";
+import { LAB_NODE_SELECTOR, LAB_TOLERATION } from "@/lib/lab-targets/model";
+import { discover, listTargets, type TargetView } from "@/lib/lab-targets/store";
+import { AgentError, labSettings, type LabSettingRow, type LabSettings, type LabTargetsDiscovery } from "@/lib/seo-agent/client";
+import { LabTargetActions } from "./LabTargetActions";
+import { loadLabLive } from "@/lib/lab/status";
+import { LabLiveView } from "./lab-status";
 
 const value = (r: LabSettingRow) => (typeof r.value === "boolean" ? (r.value ? "on" : "off") : `${r.value}${r.unit && typeof r.value === "number" ? ` ${r.unit}` : ""}`);
 
@@ -189,6 +194,79 @@ export function LabOverview({ lab }: { lab: LabSettings }) {
   );
 }
 
+const HEALTH_PILL: Record<string, string> = { ready: "ok", unknown: "unknown", unsupported: "off", absent: "down", not_ready: "down", cordoned: "warning", misconfigured: "down" };
+
+/**
+ * Execution targets (KAN-192, KAN-203, D-406): the targets in the CMS and what the Lab Manager discovers of linux-lab
+ * from the Kubernetes API. Exported for the render test. Credential references are never shown (only whether one is set).
+ */
+export function LabTargets({ targets, discovery, discoveryError }: { targets: TargetView[]; discovery: LabTargetsDiscovery | null; discoveryError: string | null }) {
+  const worker = discovery?.worker;
+  return (
+    <Part
+      id="lab-targets"
+      title={`Execution targets (${targets.length})`}
+      aside={<StatusPill status={worker ? (worker.available ? "ok" : "down") : "unknown"} label={worker ? (worker.available ? "linux-lab can take Lab Jobs" : "Lab runs queue") : "not discovered"} />}
+    >
+      <p className="mb-3 text-sm text-fg-muted">
+        Lab Jobs run only on linux-lab, the dedicated K3s worker: every Lab pod gets the node selector{" "}
+        <Code>{Object.entries(LAB_NODE_SELECTOR).map(([k, v]) => `${k}=${v}`).join(", ")}</Code> and the toleration{" "}
+        <Code>{`${LAB_TOLERATION.key}=${LAB_TOLERATION.value}:${LAB_TOLERATION.effect}`}</Code>, set in the Lab Manager&apos;s code. When linux-lab is absent, NotReady, cordoned, full, disabled or in maintenance, runs wait in the queue and an alert fires; they never run on another worker.
+      </p>
+      <Table head={<tr><th className={th}>Target</th><th className={th}>Kind</th><th className={th}>State</th><th className={th}>Health</th><th className={th}>Capabilities</th><th className={th}>Actions</th></tr>}>
+        {targets.map((t) => (
+          <tr key={t.id}>
+            <td className={td}>
+              <span className="text-fg">{t.name}</span>
+              <span className="block text-xs text-fg-subtle">
+                {t.id}
+                {t.hasCredentialRef ? " · credential reference set" : ""}
+                {t.reconciledFromRunner ? " · reconciled from the retired runner record" : ""}
+              </span>
+            </td>
+            <td className={td}>
+              {t.os}, {t.connection}
+              {t.hostname && <span className="block text-xs text-fg-subtle">{t.hostname}</span>}
+              <span className="block text-xs text-fg-subtle">at most {t.concurrency} at once, {t.timeoutSeconds} s each</span>
+            </td>
+            <td className={td}>
+              <StatusPill status={!t.supported ? "off" : t.maintenance ? "warning" : t.enabled ? "ok" : "off"} label={!t.supported ? "unsupported" : t.maintenance ? "maintenance" : t.enabled ? "enabled" : "disabled"} />
+            </td>
+            <td className={td}>
+              <StatusPill status={HEALTH_PILL[t.health] ?? "unknown"} label={t.health.replace("_", " ")} />
+              <span className="block text-xs text-fg-subtle">{t.healthCheckedAt ? `probed ${t.healthCheckedAt.replace("T", " ").slice(0, 16)} UTC` : "not probed yet"}</span>
+            </td>
+            <td className={td}>
+              {t.capabilities.length ? (
+                <ul className="space-y-0.5">
+                  {t.capabilities.map((c) => (
+                    <li key={c.id} className="text-xs">
+                      <span className={c.ok ? "text-fg" : "text-fg-subtle"}>{c.ok ? "✓" : "✗"} {c.id}</span>
+                      {c.detail && <span className="text-fg-subtle">: {c.detail}</span>}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                "—"
+              )}
+            </td>
+            <td className={td}>
+              <LabTargetActions id={t.id} enabled={t.enabled} maintenance={t.maintenance} supported={t.supported} />
+            </td>
+          </tr>
+        ))}
+      </Table>
+      <p className="mt-3 text-xs text-fg-subtle">
+        {discovery
+          ? worker
+            ? `Discovered now from the Kubernetes API: ${worker.nodes.length ? worker.nodes.map((n) => `${n.name} (${n.schedulable ? "Ready" : n.reason ?? "not schedulable"})`).join(", ") : "no node carries the Lab labels"}${worker.known ? "" : " (the nodes could not be read)"}. Queue: ${discovery.queue ? `${discovery.queue.active} running, ${discovery.queue.waiting} waiting, up to ${discovery.queue.wait_s} s${discovery.queue.paused ? ", dispatch paused" : ""}` : "none"}.`
+            : "The agent has no Lab Manager configured."
+          : `Discovery did not answer: ${discoveryError ?? "no answer"}.`}
+      </p>
+    </Part>
+  );
+}
+
 /**
  * Settings → AI & SEO → Lab (D-266, KAN-108): what the fact-check lab can run and the settings it runs with, from the
  * agent's GET /internal/lab/settings. Read-only: every value is in Git (the tool lists in seo-agent/, the environment in
@@ -197,16 +275,33 @@ export function LabOverview({ lab }: { lab: LabSettings }) {
 export default async function LabSection() {
   let lab: LabSettings | null = null;
   let error = "";
+  const live = loadLabLive(); // KAN-197: asked alongside the settings
   try {
     lab = await labSettings();
   } catch (e) {
     error = e instanceof AgentError ? e.message : "The SEO agent did not answer.";
   }
+  let targets: TargetView[] = [];
+  let targetsError = "";
+  try {
+    targets = await listTargets();
+  } catch {
+    targetsError = "The Lab targets could not be read (is migration 0119 applied?).";
+  }
+  const found = targets.length ? await discover() : { discovery: null, error: null };
   return (
     <section aria-labelledby="lab-intro" className="space-y-4">
       <p id="lab-intro" className="text-sm text-fg-muted">
-        What the lab that fact-checks drafts can run, and the limits it runs with. Nothing is changed here: each value is set in Git, in the file or ConfigMap key shown, and a change goes out with a pull request.
+        What the lab that fact-checks drafts can run, and the limits it runs with. Execution targets can be probed, enabled, disabled or put in maintenance here (admins only, audit-logged); every other value is set in Git, in the file or ConfigMap key shown, and a change goes out with a pull request.
       </p>
+      {targets.length > 0 && <LabTargets targets={targets} discovery={found.discovery} discoveryError={found.error} />}
+      {targetsError && (
+        <Card>
+          <p className="text-sm text-fg-muted">{targetsError}</p>
+        </Card>
+      )}
+      {/* KAN-197 (D-409): the Lab worker, queue, signed evidence and monitoring, live. */}
+      <LabLiveView live={await live} />
       {lab ? <LabOverview lab={lab} /> : (
         <Card>
           <p className="text-sm text-fg-muted">The lab&apos;s settings could not be read: {error}</p>

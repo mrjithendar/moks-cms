@@ -29,6 +29,8 @@ import re
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from .lab_placement import apply_placement, assert_placement
+
 LabCluster = Literal["", "vcluster"]
 # The name the template's objects carry (helm template's release name); replaced by the run's name.
 TEMPLATE_NAME = "lab-vc-run"
@@ -123,6 +125,8 @@ def render(
     if out.get("kind") == "Deployment":
         tmeta = out["spec"]["template"].setdefault("metadata", {})
         tmeta["labels"] = {**(tmeta.get("labels") or {}), **labels}
+        # D-406 (KAN-193): the run's control plane runs on the dedicated Lab worker like every Lab pod.
+        apply_placement(out["spec"]["template"].setdefault("spec", {}))
     return out
 
 
@@ -164,9 +168,13 @@ async def start(
     written. Returns the kubeconfig. Raises VClusterNotStarted; the caller deletes what was made either way."""
     labels = {**labels, VCLUSTER_LABEL: name}
     tns = template.namespace
+    for _, _, obj in template.owned:  # D-406: refused before anything is made when a pod would not be pinned
+        assert_placement(render(obj, name, namespace, labels, template_namespace=tns))
     service = await kube.create_object(CORE, "services", namespace, render(template.service, name, namespace, labels, template_namespace=tns))
     for api, plural, obj in template.owned:
-        await kube.create_object(api, plural, namespace, render(obj, name, namespace, labels, owner=service, template_namespace=tns))
+        owned = render(obj, name, namespace, labels, owner=service, template_namespace=tns)
+        assert_placement(owned)
+        await kube.create_object(api, plural, namespace, owned)
     loop = asyncio.get_running_loop()
     end = loop.time() + timeout_s
     while True:

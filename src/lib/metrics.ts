@@ -849,7 +849,7 @@ export function recordAlertmanagerNotification(outcome: AlertmanagerOutcome) {
 // --- Lab attestation checks (KAN-182, D-382) ----------------------------------------------------------
 // Labels: reason (a fixed set from verification-summary.ts ATTESTATION_FAILURES) and where (page | import).
 
-const gl = globalThis as unknown as { __labAttestationMetrics?: Counter; __contentDecisionMetrics?: Counter; __contentDecisionProposalMetrics?: Counter };
+const gl = globalThis as unknown as { __labAttestationMetrics?: Counter; __labEvidenceMetrics?: Counter; __contentDecisionMetrics?: Counter; __contentDecisionProposalMetrics?: Counter };
 function labAttestationCounter(): Counter {
   gl.__labAttestationMetrics ??= new Counter(
     "moks_lab_attestation_failures_total",
@@ -860,6 +860,17 @@ function labAttestationCounter(): Counter {
 
 export function recordLabAttestationFailure(reason: string, where: "page" | "import") {
   labAttestationCounter().inc({ reason, where });
+}
+
+// KAN-195 (D-408): signed Lab evidence v3 the CMS checked at ingestion, by result (accepted, rejected) and reason (a
+// fixed set from lab/signed-evidence.ts INGEST_REJECTIONS, "" when accepted). KAN-197 alerts on rejections.
+function labEvidenceCounter(): Counter {
+  gl.__labEvidenceMetrics ??= new Counter("moks_lab_evidence_total", "Signed Lab evidence (v3) the CMS checked before countersigning, by result (accepted, rejected) and reason.");
+  return gl.__labEvidenceMetrics;
+}
+
+export function recordLabEvidence(result: "accepted" | "rejected", reason: string) {
+  labEvidenceCounter().inc({ result, reason });
 }
 
 // KAN-163 (D-386): content decisions made (topics at validation, articles at the daily maintenance scan) and the
@@ -907,6 +918,7 @@ export async function renderMetrics(): Promise<string> {
     ...renderPageCache(),
     alertmanagerCounter().render(),
     labAttestationCounter().render(),
+    labEvidenceCounter().render(),
     contentDecisionCounter().render(),
     contentDecisionProposalCounter().render(),
     await databaseGauges(),

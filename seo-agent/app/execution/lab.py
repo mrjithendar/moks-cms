@@ -25,7 +25,7 @@ import re
 import secrets
 import shlex
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
@@ -40,6 +40,7 @@ from .lab_emulators import lab_env as emulator_lab_env
 from .lab_emulators import select as select_emulators
 from .lab_emulators import sidecar as emulator_sidecar
 from .lab_markers import Markers, expectation_after, hidden_role, parse_markers, strip_for_readers
+from .lab_placement import LabPlacementRefused, WorkerState, apply_placement, node_view, placement_problems, read_worker
 from .lab_pool import FALLBACKS, POOL, pool_env, pool_for
 from .lab_qemu import arch_image, emulation_note, lab_image, other_arch
 from .lab_vcluster import VCLUSTER_LABEL, LabCluster, VClusterNotStarted, VClusterTemplate, parse_namespaces, run_cluster, slot_in_use
@@ -49,6 +50,7 @@ from .lab_vcluster import start as start_vcluster
 
 if TYPE_CHECKING:
     from .kube import Kube
+    from .lab_targets import TargetDispatch
 
 MANAGED_BY = "app.kubernetes.io/managed-by"
 MANAGER = "seo-agent-manager"
@@ -194,6 +196,21 @@ def starter_callback_base(service_base_url: str, pod_ip: str) -> str:
 
 class LabUnavailable(Exception):
     """The lab ran nothing: it refused the token, is not configured, is down or did not answer. Not about a command."""
+
+
+class LabQueued(Exception):
+    """D-406: the run waited its whole queue time for the dedicated worker and did not start. `reason` is one of
+    metrics.LAB_QUEUE_REASONS; the message says why in words."""
+
+    def __init__(self, reason: str, words: str):
+        super().__init__(words)
+        self.reason = reason
+
+
+def queued_result(reason: str, words: str) -> dict[str, Any]:
+    """The result of a run that never started because the dedicated worker could not take it (D-406). It is a
+    not_started result, so flows treat it like any lab that did not start; `queued` says why for the logs and the CMS."""
+    return {"exit_code": 124, "stdout": "", "stderr": words, "media_mime": None, "media_b64": None, "timed_out": True, "not_started": True, "queued": reason}
 
 
 class LabCommandRefused(Exception):
@@ -461,6 +478,10 @@ def build_lab_job(
     pod_meta["labels"] = {**(pod_meta.get("labels") or {}), **labels}
     pod_spec = pod["spec"]
     pod_spec["restartPolicy"] = "Never"
+    # D-406 (KAN-193): every Lab pod runs on the dedicated linux-lab worker, whatever the template says. Constants, not
+    # inputs: the three labels as nodeSelector and exactly the worker's taint as toleration. LabManager checks it again
+    # right before it creates the Job (placement_problems).
+    apply_placement(pod_spec)
     terms = []
     if avoid_nodes:
         terms.append({"key": "kubernetes.io/hostname", "operator": "NotIn", "values": sorted(set(avoid_nodes))})
@@ -612,6 +633,12 @@ class LabManager:
         arch_image: Callable[[str, str], Any] | None = None,
         vcluster_template_path: str = "",
         vcluster_namespaces: str | Sequence[str] = "",
+        queue_wait_s: int = 0,
+        queue_poll_s: float = 5.0,
+        dispatch_paused: bool = False,
+        target_dispatch: Callable[[], Awaitable[TargetDispatch]] | None = None,
+        watch_poll_s: float = 5.0,
+        lost_grace_s: float = 15.0,
     ):
         self.kube = kube
         self.namespace = namespace
@@ -685,6 +712,20 @@ class LabManager:
         # of this pod never pick the same slot. Other pods' clusters are seen in the namespace itself.
         self._vcluster_held: set[str] = set()
         self._vcluster_lock = asyncio.Lock()
+        # D-406 (KAN-193): one execution worker, no fallback. A run waits (queues) up to queue_wait_s (SEO_LAB_QUEUE_
+        # WAIT_SECONDS, unset = the start time) while dispatch is paused (SEO_LAB_DISPATCH_PAUSED, the rollback switch),
+        # the CMS has linux-lab disabled or in maintenance, the worker is absent, NotReady or cordoned, or the target's
+        # concurrency is used up; then it does not start and says why. The durable flow record keeps the block as not
+        # verified; nothing runs anywhere else.
+        self.queue_wait_s = max(0, queue_wait_s) or self.start_timeout_s
+        self.queue_poll_s = max(0.01, queue_poll_s)
+        self.dispatch_paused = dispatch_paused
+        self._target_dispatch = target_dispatch
+        self.watch_poll_s = max(0.01, watch_poll_s)
+        self.lost_grace_s = max(0.0, lost_grace_s)
+        self._active = 0  # Lab Jobs of this process admitted and not finished
+        self._waiting = 0  # runs of this process waiting in the queue
+        self.last_worker: WorkerState | None = None
 
     @property
     def longest_run_s(self) -> int:
@@ -745,6 +786,12 @@ class LabManager:
                         continue
                     starter_gone[starter] = pod is None or ((pod.get("status") or {}).get("phase") in ("Succeeded", "Failed"))
                 orphan = starter_gone[starter]
+            # D-406: a Lab Job of another process that is not pinned to linux-lab (made by a version before D-406, during
+            # a rolling update) would run on a production worker: it is deleted too, its run reports no answer.
+            pod_spec = ((job.get("spec") or {}).get("template") or {}).get("spec")
+            if not orphan and starter != self.starter and isinstance(pod_spec, dict) and placement_problems({**job, "kind": "Job"}):
+                orphan = True
+                log.warning(f"deleting lab Job {name}: it is not pinned to the dedicated Lab worker (D-406)", extra={"event": "lab_unpinned_job_deleted", "job": name})
             if not orphan:
                 continue
             try:
@@ -814,6 +861,203 @@ class LabManager:
         """Lab runs that need each scale-to-zero service right now (KEDA's metrics-api scaler reads this)."""
         return dict(self._demand)
 
+    # --- D-406 (KAN-193): the dedicated worker, the queue, placement and lost pods ----------------------------------
+
+    async def worker(self) -> WorkerState:
+        """The Lab worker's state from the Kubernetes API (trusted state), and the seo_lab_worker_available gauge."""
+        from ..metrics import LAB_WORKER_AVAILABLE
+
+        state = await read_worker(self.kube)
+        self.last_worker = state
+        LAB_WORKER_AVAILABLE.set(-1 if not state.known else 1 if state.available else 0)
+        return state
+
+    async def dispatch(self) -> TargetDispatch:
+        """The CMS's switches for linux-lab (enabled, maintenance, concurrency, timeout). Never raises."""
+        from .lab_targets import TargetDispatch
+
+        if self._target_dispatch is None:
+            return TargetDispatch()
+        try:
+            return await self._target_dispatch()
+        except Exception as e:
+            log.warning(f"could not read the Lab target's switches: {type(e).__name__}", extra={"event": "lab_target_unread"})
+            return TargetDispatch()
+
+    def queue(self) -> dict[str, Any]:
+        """What this process has admitted and what waits (the CMS's Lab page shows it)."""
+        return {"active": self._active, "waiting": self._waiting, "wait_s": self.queue_wait_s, "paused": self.dispatch_paused}
+
+    async def _blocked(self, *, probe: bool) -> tuple[str, str, TargetDispatch]:
+        """(reason, words, switches): why a Lab Job may not be created now, or ("", "", switches) when it may. A probe
+        (an admin checking the target) may run while the target is disabled or in maintenance, never while dispatch
+        is paused or the worker cannot take it."""
+        d = await self.dispatch()
+        if self.dispatch_paused:
+            return "paused", "Lab dispatch is paused (SEO_LAB_DISPATCH_PAUSED)", d
+        if not probe and not d.enabled:
+            return "target_disabled", "the Lab target linux-lab is disabled in the CMS", d
+        if not probe and d.maintenance:
+            return "maintenance", "the Lab target linux-lab is in maintenance in the CMS", d
+        w = await self.worker()
+        if not w.available:
+            return "worker_unavailable", f"the Lab worker is unavailable: {w.reason}", d
+        if d.known and self._active >= d.concurrency:
+            return "capacity", f"the Lab target's {d.concurrency} concurrent run{'s are' if d.concurrency != 1 else ' is'} in use", d
+        return "", "", d
+
+    async def _admit(self, *, probe: bool = False) -> TargetDispatch:
+        """Wait in the queue for the dedicated worker, at most queue_wait_s (a probe does not wait). Returns the target's
+        switches once admitted (the caller must _release()); raises LabQueued when the time ran out."""
+        from ..metrics import LAB_QUEUE_DEPTH, LAB_QUEUE_EXPIRED, LAB_QUEUED
+
+        loop = asyncio.get_running_loop()
+        began = loop.time()
+        end = began + (0 if probe else self.queue_wait_s)
+        first = ""
+        try:
+            while True:
+                reason, words, d = await self._blocked(probe=probe)
+                if not reason:
+                    self._active += 1
+                    if first:
+                        secs = round(loop.time() - began, 2)
+                        _ev(logging.INFO, "lab_run_dequeued", f"the Lab worker took the run after {secs} s in the queue (it waited because {first})", reason=first, seconds=secs)
+                    return d
+                if not first:
+                    first = reason
+                    LAB_QUEUED.labels(reason).inc()
+                    self._waiting += 1
+                    LAB_QUEUE_DEPTH.set(self._waiting)
+                    _ev(
+                        logging.WARNING, "lab_run_queued", f"Lab run queued: {words}; it waits up to {0 if probe else self.queue_wait_s} s and never runs on another worker (D-406)",
+                        reason=reason, wait_s=0 if probe else self.queue_wait_s,
+                    )
+                if loop.time() >= end:
+                    LAB_QUEUE_EXPIRED.labels(reason).inc()
+                    waited = round(loop.time() - began)
+                    _ev(logging.WARNING, "lab_run_queue_expired", f"Lab run did not start: {words} (waited {waited} s)", reason=reason, seconds=waited)
+                    raise LabQueued(reason, f"{words}; the run waited {waited} s in the queue and did not start (Lab Jobs run only on linux-lab, D-406)")
+                await asyncio.sleep(min(self.queue_poll_s, max(0.0, end - loop.time())))
+        finally:
+            if first:
+                self._waiting -= 1
+                LAB_QUEUE_DEPTH.set(self._waiting)
+
+    def _release(self) -> None:
+        self._active = max(0, self._active - 1)
+
+    async def _create_job(self, job: dict[str, Any]) -> dict[str, Any] | None:
+        """Create a Lab Job, refused when it is not pinned to the dedicated worker. A quota that is full is the worker's
+        capacity: wait for room like the queue (at most queue_wait_s), then LabQueued."""
+        from ..metrics import LAB_PLACEMENT_REFUSED, LAB_QUEUE_EXPIRED, LAB_QUEUED
+
+        problems = placement_problems({**job, "kind": job.get("kind") or "Job"})
+        if problems:
+            LAB_PLACEMENT_REFUSED.labels("create").inc()
+            _ev(logging.ERROR, "lab_placement_refused", f"refused to create a Lab Job that is not pinned to linux-lab: {'; '.join(problems)[:300]}", problems=problems[:10])
+            raise LabPlacementRefused(problems)
+        loop = asyncio.get_running_loop()
+        end = loop.time() + self.queue_wait_s
+        counted = False
+        while True:
+            try:
+                return await self.kube.create_job(self.namespace, job)
+            except Exception as e:
+                if "exceeded quota" not in str(getattr(e, "message", "") or e):
+                    raise
+                if not counted:
+                    counted = True
+                    LAB_QUEUED.labels("quota").inc()
+                    _ev(logging.WARNING, "lab_run_queued", "Lab run queued: the Lab quota is full; it waits for room on linux-lab (D-406)", reason="quota", wait_s=self.queue_wait_s)
+                if loop.time() >= end:
+                    LAB_QUEUE_EXPIRED.labels("quota").inc()
+                    raise LabQueued("quota", f"the Lab quota stayed full for {self.queue_wait_s} s; the run did not start (Lab Jobs run only on linux-lab, D-406)") from e
+                await asyncio.sleep(min(self.queue_poll_s, max(0.0, end - loop.time())))
+
+    async def _node_is_lab(self, name: str) -> bool:
+        """Whether the node a Lab pod was placed on carries the Lab labels and taint. True when it cannot be read: the
+        pod's selector already kept it there."""
+        get_node = getattr(self.kube, "get_node", None)
+        if get_node is None or not name:
+            return True
+        try:
+            node = await get_node(name)
+        except Exception:
+            return True
+        if node is None:
+            return False
+        view = node_view(node)
+        return view.labels_ok and view.taint_ok
+
+    async def _pod_lost(self, job_name: str) -> str:
+        """Why a started Lab pod will never answer (it failed, its node went NotReady or was lost), or "". Unknown
+        (pods or nodes cannot be read) is "": the run's own time limit still applies."""
+        list_pods = getattr(self.kube, "list_pods", None)
+        if list_pods is None:
+            return ""
+        try:
+            pods = await list_pods(self.namespace, f"{LAB_JOB_LABEL}={job_name}")
+        except Exception:
+            return ""
+        for pod in pods:
+            status = pod.get("status") or {}
+            phase = str(status.get("phase") or "")
+            node = str((pod.get("spec") or {}).get("nodeName") or "")
+            if phase in ("Failed", "Unknown"):
+                why = str(status.get("reason") or status.get("message") or "")[:150]
+                return f"the Lab pod is {phase}" + (f" ({why})" if why else "") + (f" on {node}" if node else "")
+            if node and phase == "Running" and getattr(self.kube, "list_nodes", None) is not None:
+                w = await self.worker()
+                view = next((n for n in w.nodes if n.name == node), None)
+                if w.known and view is not None and not view.ready:
+                    return f"its node {node} went NotReady"
+        return ""
+
+    async def _await_result(self, job_name: str, fut: asyncio.Future[dict[str, Any]], limit_s: float) -> dict[str, Any]:
+        """The pod's callback, at most limit_s (TimeoutError after). Meanwhile the pod is watched: a pod lost for
+        lost_grace_s (node lost or NotReady, pod failed without an answer) ends the wait with an interrupted result, so
+        the run is not left waiting for a node that restarted (D-406)."""
+        from ..metrics import LAB_RUNS_INTERRUPTED
+
+        loop = asyncio.get_running_loop()
+        end = loop.time() + limit_s
+        lost_since: float | None = None
+        while True:
+            left = end - loop.time()
+            if left <= 0:
+                raise TimeoutError
+            await asyncio.wait({fut}, timeout=min(self.watch_poll_s, left))
+            if fut.done():
+                return fut.result()
+            lost = await self._pod_lost(job_name)
+            if not lost:
+                lost_since = None
+                continue
+            lost_since = lost_since if lost_since is not None else loop.time()
+            if loop.time() - lost_since >= self.lost_grace_s and not fut.done():
+                LAB_RUNS_INTERRUPTED.inc()
+                _ev(logging.WARNING, "lab_run_interrupted", f"lab pod {job_name} was lost before it answered: {lost}", job=job_name, why=lost)
+                return {"exit_code": 124, "stdout": "", "stderr": f"the Lab pod was lost before it answered: {lost}", "media_mime": None, "media_b64": None, "timed_out": True, "interrupted": lost}
+
+    async def probe(self) -> dict[str, Any]:
+        """Discovery and a functional probe of linux-lab (KAN-192, KAN-203): the worker's state from the API and, when it
+        can take a pod, one short sandbox Lab Job through the normal path (selector, toleration, cleanup). The probe
+        does not wait in the queue."""
+        from .lab_placement import LAB_TARGET_ID
+        from .lab_targets import PROBE_COMMAND, capabilities, health
+
+        probe: dict[str, Any] | None = None
+        if self.sandbox_template is not None and self.namespace and self.callback_base_url:
+            res = await self.run(mode="sandbox", command=PROBE_COMMAND, purpose="a functional probe of the Lab target linux-lab", run_hint="probe", probe=True)
+            probe = {k: res.get(k) for k in ("exit_code", "stdout", "stderr", "not_started", "timed_out", "queued", "node")}
+        worker = await self.worker()
+        return {
+            "target": LAB_TARGET_ID, "health": health(worker), "worker": worker.public(), "capabilities": capabilities(worker, probe),
+            "probe": None if probe is None else {k: v for k, v in probe.items() if k != "stdout"}, "dispatch": (await self.dispatch()).public(),
+            "checked_at": datetime.now(UTC).isoformat(timespec="seconds"),
+        }
+
     async def _wake(self, service: str, health_url: str) -> dict[str, Any]:
         """Wait until health_url answers 200, at most tool_cache_wake_s. The caller holds the service's demand."""
         return await self._wait_ready(service, lambda: self._http_get(health_url), self.tool_cache_wake_s, ok=200)
@@ -856,7 +1100,7 @@ class LabManager:
 
     async def _wait_started(self, job_name: str, fut: asyncio.Future[dict[str, Any]], poll_s: float = 1.0, image: str = "") -> PodStart:
         """Wait until the lab container starts (or the answer already came), at most start_timeout_s. Stops early when
-        the pod cannot be scheduled or its image cannot be pulled. Logs lab_pod_scheduled once the pod has a node and
+        its image cannot be pulled; a pod the dedicated worker cannot take yet keeps waiting (D-406). Logs lab_pod_scheduled once the pod has a node and
         lab_pod_started once its container runs (D-274); the polls themselves are not logged."""
         loop = asyncio.get_running_loop()
         began = loop.time()
@@ -884,7 +1128,9 @@ class LabManager:
             seen(last)
             if last.state == "started":
                 return started(last)
-            if last.state in ("unknown", "unschedulable", "pull_failed"):
+            # D-406: "unschedulable" no longer ends the wait: the dedicated worker may free up (or come back) within the
+            # start time, and there is no other node to fail over to. The last state is returned when the time is up.
+            if last.state in ("unknown", "pull_failed"):
                 return last
             left = end - loop.time()
             if left <= 0:
@@ -902,7 +1148,7 @@ class LabManager:
 
     async def run(
         self, *, mode: LabMode, command: str, capture: CaptureMode = "none", run_hint: str = "", emulators: list[str] | tuple[str, ...] = (),
-        purpose: str = "", traceparent: str | None = None, size: str = "", cluster: str = "",
+        purpose: str = "", traceparent: str | None = None, size: str = "", cluster: str = "", probe: bool = False,
     ) -> dict[str, Any]:
         """One lab run: a lab.run span (the caller's traceparent as parent, D-274), lab_run_started and lab_run_finished
         (or lab_run_not_started) log lines with one lab_run_id, which the pod's own lines carry too."""
@@ -925,7 +1171,7 @@ class LabManager:
         if sized == "large":
             why.append(f"the large size ({self.large_limits.get('cpu', '?')} CPU, {self.large_limits.get('memory', '?')} memory)")
         purpose = " ".join(purpose.split())[:200] or (f"run {run_hint}" if run_hint else "")
-        run: dict[str, Any] = {"run_id": secrets.token_hex(6), "purpose": purpose, "run_hint": run_hint[:60], "why": why, "size": sized, "cluster": wants}
+        run: dict[str, Any] = {"run_id": secrets.token_hex(6), "purpose": purpose, "run_hint": run_hint[:60], "why": why, "size": sized, "cluster": wants, "probe": probe}
         started = time.monotonic()
         token = _RUN.set(run)
         try:
@@ -943,6 +1189,8 @@ class LabManager:
                     res["size"] = sized
                 if wants:
                     res["cluster"] = wants
+                if probe:  # the node the probe's pod ran on, from its status (D-406)
+                    res["node"] = run.get("node") or ""
                 timing: dict[str, Any] = res["timing"] if isinstance(res.get("timing"), dict) else {}
                 secs = round(time.monotonic() - started, 2)
                 layer = (res.get("failover") or [""])[0]
@@ -1173,28 +1421,17 @@ class LabManager:
         result, start = await self._attempt(template, mode, command, capture, run_hint, chosen=chosen, pool_fallbacks=pool_fallbacks, pool_tags=pool_tags)
         # Failover (D-233): a pod that did not start is tried again with each configured layer in turn. Off unless
         # SEO_LAB_FAILOVER names layers. A command that ran (whatever its exit code) is never re-run.
-        avoid_nodes: list[str] = []
         avoid_arch = ""
         tried: list[str] = []
         for layer in self.failover:
-            if not result.get("not_started"):
+            # D-406: a run the dedicated worker could not take, or that was refused, is never retried elsewhere.
+            if not result.get("not_started") or result.get("queued") or result.get("placement_refused"):
                 break
-            if start.node and start.node not in avoid_nodes:
-                avoid_nodes.append(start.node)
             image, emulate = "", ""
-            if layer == "node":
-                if not avoid_nodes:
-                    tried.append("another node: skipped (the pod was never placed on a node)")
-                    continue
-                label = f"another node (not {', '.join(avoid_nodes)})"
-            elif layer == "arch":
-                failed_arch = self._node_arch.get(start.node or "", "")
-                if not failed_arch:
-                    tried.append("the other CPU type: skipped (the failed node's CPU type is not known yet)")
-                    continue
-                avoid_arch = failed_arch
-                label = f"the other CPU type (not {failed_arch})"
-            elif layer == "qemu":  # KAN-110: the other CPU type's build on a node of this type, under qemu (binfmt)
+            if layer in ("node", "arch"):  # D-406: one dedicated worker; another node or CPU type would be a fallback
+                tried.append(f"{'another node' if layer == 'node' else 'the other CPU type'}: skipped (Lab Jobs run only on the dedicated worker linux-lab, D-406)")
+                continue
+            if layer == "qemu":  # KAN-110: the other CPU type's build on a node of this type, under qemu (binfmt)
                 host = self._node_arch.get(start.node or "", "")
                 guest = other_arch(host)
                 if not guest:
@@ -1215,8 +1452,10 @@ class LabManager:
                 label = f"the previous good lab image ({image.rsplit('@', 1)[-1][:19]})"
             _ev(logging.INFO, "lab_failover", f"lab pod did not start ({result.get('stderr')}); failover: {label}", layer=layer, label=label)
             # qemu: any node of the host's CPU type, the failed one too ("same node"); never a real node of the guest's.
+            # D-406: a retry never avoids the node that failed: it is the one Lab worker, so avoiding it would leave the
+            # pod nowhere to go (and widening to another worker is a fallback). The retry runs on linux-lab again.
             result, start = await self._attempt(
-                template, mode, command, capture, run_hint, avoid_nodes=() if emulate else tuple(avoid_nodes),
+                template, mode, command, capture, run_hint, avoid_nodes=(),
                 avoid_arch=emulate.split(" ", 1)[0] if emulate else avoid_arch if layer != "node" else "",
                 image=image, chosen=chosen, pool_fallbacks=pool_fallbacks, pool_tags=pool_tags, emulate=emulate,
             )
@@ -1240,15 +1479,23 @@ class LabManager:
         name = f"seo-lab-{hint + '-' if hint else ''}{job_id}"[:57]
         attrs = {"lab.job": name, "lab.mode": mode, "lab.image": image or "the template's", **({"lab.emulate": emulate} if emulate else {})}
         with span("lab.attempt", attrs):
-            return await self._attempt_job(
-                template, mode, command, capture, job_id, name, avoid_nodes=avoid_nodes, avoid_arch=avoid_arch, image=image, chosen=chosen,
-                pool_fallbacks=pool_fallbacks, pool_tags=pool_tags, emulate=emulate,
-            )
+            # D-406: every attempt (failover retries too) waits for the dedicated worker in the queue; never elsewhere.
+            try:
+                switches = await self._admit(probe=bool((_RUN.get() or {}).get("probe")))
+            except LabQueued as e:
+                return queued_result(e.reason, str(e)), PodStart("queued")
+            try:
+                return await self._attempt_job(
+                    template, mode, command, capture, job_id, name, avoid_nodes=avoid_nodes, avoid_arch=avoid_arch, image=image, chosen=chosen,
+                    pool_fallbacks=pool_fallbacks, pool_tags=pool_tags, emulate=emulate, cap_s=switches.timeout_s,
+                )
+            finally:
+                self._release()
 
     async def _attempt_job(
         self, template: dict[str, Any], mode: LabMode, command: str, capture: CaptureMode, job_id: str, name: str,
         *, avoid_nodes: tuple[str, ...], avoid_arch: str, image: str, chosen: list[Emulator], pool_fallbacks: frozenset[str],
-        pool_tags: tuple[str, ...], emulate: str,
+        pool_tags: tuple[str, ...], emulate: str, cap_s: int = 0,
     ) -> tuple[dict[str, Any], PodStart]:
         run = _RUN.get() or {}
         if run:
@@ -1263,6 +1510,8 @@ class LabManager:
         # With emulators the runner first waits for them, at most the pod start time (D-231); then the installs
         # (D-254) and the command. The manager waits that long once the pod has started.
         waited = runner_s + install_s + (self.start_timeout_s if chosen else 0)
+        if cap_s:  # D-406: the CMS target's timeout caps the command, the wait and the Job's own clock
+            runner_s, waited = min(runner_s, cap_s), min(waited, cap_s)
         job = build_lab_job(
             template,
             job_name=name,
@@ -1274,7 +1523,7 @@ class LabManager:
             callback_token=token,
             # The Job's own clock includes the image pull, with emulators their start (the runner waits for them),
             # and the installs (D-254).
-            deadline_s=self.start_timeout_s * (2 if chosen else 1) + install_s + self.timeout_s + 15,
+            deadline_s=min(self.start_timeout_s * (2 if chosen else 1) + install_s + self.timeout_s + 15, cap_s or 1 << 30),
             runner_timeout_s=runner_s,
             install_timeout_s=install_s,
             ttl_s=self.ttl_s,
@@ -1301,12 +1550,38 @@ class LabManager:
         # D-349 (Phase 10): whether the delete of this run's Job was accepted, filled in by `finally` below; every result
         # of this attempt carries the same dict, so the verification record can say the run was cleaned up.
         cleanup: dict[str, Any] = {"job_deleted": None}
+        # KAN-195 (D-408): the run's identity as the manager and the API server know it, for signed evidence (lab_evidence.py).
+        job_facts: dict[str, Any] = {"name": name, "uid": None, "node": None, "created_at": datetime.now(UTC).isoformat(timespec="seconds"), "finished_at": None}
         try:
-            await self.kube.create_job(self.namespace, job)
+            try:
+                created = await self._create_job(job)
+            except LabQueued as e:
+                return queued_result(e.reason, str(e)), PodStart("queued")
+            except LabPlacementRefused as e:
+                why = f"the Lab Job was refused before it was created: it was not pinned to linux-lab ({'; '.join(e.problems)[:200]})"
+                return {"exit_code": 124, "stdout": "", "stderr": why, "media_mime": None, "media_b64": None, "timed_out": True, "not_started": True, "placement_refused": True}, start
+            if isinstance(created, dict):
+                job_facts["uid"] = str((created.get("metadata") or {}).get("uid") or "") or None
             _ev(logging.INFO, "lab_job_created", f"created lab Job {name} (waits up to {self.start_timeout_s} s for its pod to start)", job=name, image=_job_image(job), avoid_nodes=list(avoid_nodes), avoid_arch=avoid_arch, emulate=emulate)
             # The command's time starts when the lab container does, not while the node pulls a new lab image (a
             # 636 MB image took 97 s, so every first run on a node timed out at 45 s: KAN-92).
             start = await self._wait_started(name, fut, image=_job_image(job))
+            if start.node and not await self._node_is_lab(start.node):
+                from ..metrics import LAB_PLACEMENT_REFUSED
+
+                LAB_PLACEMENT_REFUSED.labels("node").inc()
+                why = f"the Lab pod was placed on {start.node}, which is not the dedicated Lab worker; it was stopped (D-406)"
+                _ev(logging.ERROR, "lab_placement_refused", why, job=name, node=start.node)
+                return {"exit_code": 124, "stdout": "", "media_mime": None, "media_b64": None, "timed_out": True, "not_started": True, "placement_refused": True, "stderr": why, "cleanup": cleanup}, start
+            if start.state == "unschedulable":
+                # D-406: the selector allows one worker; a pod it cannot take waited the start time in the scheduler's
+                # queue (no other node, no fallback). Absent, cordoned or full: the run did not start.
+                from ..metrics import LAB_QUEUE_EXPIRED
+
+                LAB_QUEUE_EXPIRED.labels("unschedulable").inc()
+                why = f"linux-lab could not take the Lab pod within {self.start_timeout_s}s ({start.detail}); no other worker is used (D-406)"
+                _ev(logging.WARNING, "lab_pod_not_started", f"lab pod {name} did not start: {why}", job=name, state=start.state, node=start.node, why=why)
+                return {**queued_result("unschedulable", why), "cleanup": cleanup}, start
             if start.state not in ("started", "unknown"):
                 why = {
                     "unschedulable": f"no node can take the lab pod ({start.detail})",
@@ -1314,7 +1589,10 @@ class LabManager:
                 }.get(start.state, f"ephemeral lab pod did not start within {self.start_timeout_s}s (pulling the lab image{' or the emulator images' if chosen else ''}?)")
                 _ev(logging.WARNING, "lab_pod_not_started", f"lab pod {name} did not start: {why}", job=name, state=start.state, node=start.node, why=why)
                 return {"exit_code": 124, "stdout": "", "media_mime": None, "media_b64": None, "timed_out": True, "not_started": True, "stderr": why, "cleanup": cleanup}, start
-            result = await asyncio.wait_for(fut, timeout=waited)
+            result = await self._await_result(name, fut, waited)
+            if result.get("interrupted"):
+                result["cleanup"] = cleanup
+                return result, start
             try:  # the pod's steps as child spans of this attempt; never fails the run
                 record_steps(result.pop("steps", None), attempt_ns)
             except Exception:  # noqa: S110
@@ -1344,6 +1622,7 @@ class LabManager:
                 "api_token": pod_spec.get("automountServiceAccountToken") is not False,
             }
             result["cleanup"] = cleanup
+            result["job"] = {**job_facts, "node": start.node or None, "finished_at": datetime.now(UTC).isoformat(timespec="seconds")}
             return result, start
         except TimeoutError:
             # timed_out: no answer from the lab pod (it may still have been pulling the image). Not about the command.
@@ -1452,8 +1731,14 @@ class LabManager:
             run_env=self._run_env(run),
         )
         attempt_ns = time.time_ns()
+        admitted = False
         try:
-            await self.kube.create_job(self.namespace, job)
+            try:  # D-406: research Jobs queue for the dedicated worker and are pinned to it like every Lab Job
+                await self._admit()
+                admitted = True
+                await self._create_job(job)
+            except (LabQueued, LabPlacementRefused) as e:
+                return shape_result({"exit_code": 124, "timed_out": True, "stderr": f"the research run did not start: {e}"}, job_state)
             _ev(logging.INFO, "lab_job_created", f"created lab research Job {name}", job=name, image=_job_image(job))
             if (await self._wait_started(name, fut, image=_job_image(job))).state not in ("started", "unknown"):
                 payload: dict[str, Any] = {"exit_code": 124, "timed_out": True, "stderr": f"the research pod did not start within {self.start_timeout_s}s"}
@@ -1468,6 +1753,8 @@ class LabManager:
                     payload = {"exit_code": 124, "timed_out": True, "stderr": f"the research run did not answer within {timeout}s"}
             return shape_result(payload, job_state)
         finally:
+            if admitted:
+                self._release()
             self._pending.pop(job_id, None)
             self._research.pop(job_id, None)
             try:

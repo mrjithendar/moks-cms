@@ -242,6 +242,17 @@ jobs:
           --build-arg "GIT_SHA=$GITHUB_SHA" -f seo-agent/Dockerfile.lab -t moks-cms-lab:ci seo-agent
       - name: Smoke-test the lab image
         run: docker run --rm moks-cms-lab:ci /bin/bash -c "python3 /srv/app/execution/lab_tools.py check && freeze --version && agg --version && python3 -c 'import app.lab_runner, app.execution.lab' && docker version && docker buildx version && ! docker run alpine"
+      # KAN-202, KAN-194 (D-407): the capability probes and a recipe in the lab image, run as a Lab Pod runs (non-root,
+      # read-only root). The probes must tell the image's pinned tools are working; the CLI recipe must pass and clean up.
+      - name: Capability probes and a recipe in the lab image
+        run: |
+          set -euo pipefail
+          lab() { docker run --rm --user 10001:10001 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:exec,mode=1777 moks-cms-lab:ci "$@"; }
+          lab python3 -m app.execution.lab_probes --set claude --tool helm --tool terraform \
+            --require tool.git --require tool.claude --require tool.helm --require tool.terraform | tee probes.json
+          jq -e '.healthy and .isolated' probes.json
+          lab python3 -m app.execution.lab_recipe_runner --recipe cli-tool-version --inputs '{"tool": "helm"}' | tail -1 \
+            | jq -e '.outcome == "passed" and .session == "clean" and .steps[0].exitCode == 0'
       # Homebrew (D-263) the way a sandbox pod runs it: read-only root, only /tmp and /home/linuxbrew writable.
       - name: Smoke-test the lab image's Homebrew
         # The bottles-only rule (D-269): a source build is refused by the wrapper before brew starts.

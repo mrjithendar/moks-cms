@@ -71,6 +71,7 @@ from ..logs import log_fields
 from ..metrics import LAB_COMMANDS, LAB_FALLBACKS, LAB_TOOL_INSTALLS, LAB_VERIFIED_WITH, lab_failover_layer, lab_tool_label
 from ..narrate import count
 from ..webapp import WebAppError
+from .lab_plan import FLOW_SOURCES, Budget, accept_result, countersign_runs, invalidate_changed, media_ref, plan_blocks
 
 SHELL_FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})\s*(bash|sh|shell|zsh|console|shell-session|terminal)\b", re.MULTILINE | re.IGNORECASE)
 LAB_TOOLS_FILE = "seo-agent/app/data/lab_tools.toml"
@@ -509,6 +510,9 @@ class LabVerification:
         clean_body = strip_session_tags(strip_verify_fence_attrs(body))
         if clean_body != body:
             doc["body_mdx"] = clean_body
+        # D-409 (KAN-196): a record whose command left the draft is no longer a pass, even if nothing runs below.
+        if doc.get("verification_records"):
+            doc["verification_records"] = invalidate_changed(doc["verification_records"], body)
         # Say in words why nothing ran: run #20 (Terraform) showed only "blocks 0", and the owner had to ask.
         if not st.lab_verification_enabled:
             rec.detail.update({"enabled": False, "blocks": len(blocks), "verified": 0})
@@ -553,6 +557,13 @@ class LabVerification:
         proposed: dict[str, None] = {}  # tools on no list: proposed additions to the tool list (D-230)
         version_flagged: set[str] = set()
         cat = lab_tools()
+        # D-409 (KAN-196): the one Lab plan every flow's check gets (target, recipes, unsupported tools, run budget).
+        plan = plan_blocks(
+            blocks, source=FLOW_SOURCES.get(str(getattr(self, "FLOW", "")), "draft"),  # type: ignore[arg-type]
+            revision_id=str(getattr(s, "draft_id", "") or ""), catalogue=cat,
+            budget=Budget(max_runs=int(st.lab_max_commands), max_corrections=int(getattr(self, "MAX_CORRECTIONS", 0) or 0)),
+        )
+        rec.detail["lab_plan"] = {k: plan[k] for k in ("source", "target", "runs", "unsupported", "over_budget")}
         missing: dict[str, None] = {}  # tools the lab image lacks, in the order the commands asked for them
         installed: dict[str, None] = {}  # tools runs installed from the tool cache (D-225), and fallbacks used
         used_fallbacks: dict[str, None] = {}
@@ -634,6 +645,10 @@ class LabVerification:
                 classes[blk.index] = "skipped"
                 continue
             rc = int(res.get("exit_code", 1))
+            if not accept_result(res, str(getattr(s, "draft_id", "") or "")):
+                # D-409: evidence signed for another revision of the draft is not this revision's; the run still counts.
+                res = {k: v for k, v in res.items() if k != "evidence"}
+                logger.warning(f"Block {blk.index}: the Lab's signed evidence names another revision; it is not used", extra={"event": "lab_evidence_stale"})
             ran[blk.index] = (res, time.monotonic() - t0)
             if lead:  # a session's installs and fallbacks are counted once, with its first block
                 _count_run(res, on_pool)
@@ -724,6 +739,8 @@ class LabVerification:
                             {"filename": f"lab-{blk.index}.{ext}", "alt": alt, "mimeType": media_mime, "data": media_b64, "command": blk.command[:500]},
                         )
                         src = str(up.get("src") or "")
+                        if (ref := media_ref(media_b64, up)) is not None:
+                            res["evidence_media"] = ref  # D-408: the capture the run's signed evidence names
                         if src:
                             captures += 1
                             clean_block = strip_session_tags(strip_verify_fence_attrs(blk.full_match))
@@ -802,6 +819,10 @@ class LabVerification:
         for t in doc["lab_transcript"]:
             if (rec_entry := recorded.get(t["block"])) is not None:
                 rec_entry["lab"]["outcome"] = t["outcome"]
+        # D-408 (KAN-195): the CMS countersigns each run's signed evidence before the records name it.
+        evidence = await countersign_runs(self.deps.web, str(getattr(s, "draft_id", "") or ""), [r for r, _ in ran.values()], logger)
+        if evidence["sent"]:
+            rec.detail["lab_evidence"] = evidence
         # D-349 (Phase 10): one verification record per marked block, with the fixed outcome set.
         doc["verification_records"] = verification_records(
             blocks, doc["lab_transcript"], ran, classes, marks, exit_ok,
@@ -997,6 +1018,10 @@ class LabVerification:
     async def _lab_capture(self, mode: str, command: str) -> dict[str, Any]:
         """One command for the writer's capture_output tool (D-202), through the same lab as the marked commands."""
         blk = SimpleNamespace(index=0, mode=mode, command=command, capture="none", full_match="")
+        # D-409 (KAN-196): the same planner as the marked blocks; the Lab still decides what it runs.
+        plan = plan_blocks([blk], source="capture_output", revision_id=str(getattr(self.state, "draft_id", "") or ""), catalogue=lab_tools(), budget=Budget(max_runs=1, max_corrections=0))
+        if plan["unsupported"]:
+            logging.getLogger(__name__).info(f"capture_output: {plan['steps'][0]['reason']}", extra={"event": "lab_plan_unsupported", "source": "capture_output"})
         lab_fn = self.deps.extra.get("lab_run")
         return dict(await (lab_fn(blk) if lab_fn is not None else self._call_lab_manager(blk)))
 

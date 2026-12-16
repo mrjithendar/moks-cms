@@ -1,0 +1,47 @@
+# A headed browser session on the Job's own virtual display (KAN-194, D-407). Needs gui.display: on a worker without
+# one the recipe is refused, never run headless instead. Optional recording of the session as a WebM video.
+schema = "moks.lab.recipe/1"
+id = "browser-headed-check"
+version = 1
+title = "Open a public page in a headed browser on a private virtual display"
+permissions = ["network", "display", "screenshots", "recording"]
+
+[requires]
+execution = "gui"
+display = "headed"
+network = "proxy"
+tools = ["node", "playwright", "xvfb"]
+browsers = ["chromium", "firefox"]
+
+[limits]
+timeout_s = 180
+step_timeout_s = 120
+max_screenshots = 2
+
+[inputs.url]
+type = "url"
+schemes = ["https"]
+
+[inputs.browser]
+type = "enum"
+values = ["chromium", "firefox"]
+default = "firefox"
+
+[inputs.title]
+type = "string"
+pattern = "[A-Za-z0-9 .,:'()-]{1,80}"
+default = "Example"
+
+[[steps]]
+id = "headed"
+kind = "browser"
+browser = "{browser}"
+record_video = true
+actions = [
+  { goto = "{url}" },
+  { expect_title = "{title}" },
+  { screenshot = "headed.png" },
+]
+
+[evidence]
+artifacts = ["headed.png"]

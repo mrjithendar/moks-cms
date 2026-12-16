@@ -10,7 +10,6 @@ from typing import Any
 
 import pytest
 
-import app.execution.lab as lab_mod
 import app.lab_runner as runner
 from app.execution.lab import LabManager, build_lab_job
 from app.execution.lab_tools import InstallClock, fetch_from_cache
@@ -162,11 +161,11 @@ async def test_the_manager_waits_for_start_installs_and_command(tmp_path: Path, 
 
     mgr = LabManager(Kube(), namespace="jithendar", sandbox_template_path=_lab_template(tmp_path), k3s_ro_template_path="", callback_base_url="http://cb", timeout_s=45, start_timeout_s=180, tool_cache_url="http://cache")  # type: ignore[arg-type]
 
-    async def wait_for(fut: Any, timeout: float) -> Any:  # noqa: ASYNC109 - stands in for asyncio.wait_for
-        waits.append(timeout)
+    async def await_result(job_name: str, fut: Any, limit_s: float) -> Any:  # stands in for the watched wait (D-406)
+        waits.append(limit_s)
         raise TimeoutError
 
-    monkeypatch.setattr(lab_mod.asyncio, "wait_for", wait_for)
+    monkeypatch.setattr(mgr, "_await_result", await_result)
     res = await mgr.run(mode="sandbox", command="python3 -c 'import boto3'")
     spec = jobs[0]["spec"]
     env = {e["name"]: e.get("value") for e in spec["template"]["spec"]["containers"][0]["env"]}

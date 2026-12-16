@@ -34,6 +34,8 @@ describe("changed-images", () => {
       "seo-agent/app/data/lab_tools.toml",
       "seo-agent/app/execution/lab_emulators.py",
       "seo-agent/app/data/lab_emulators.toml",
+      "seo-agent/app/execution/lab_probes.py",
+      "seo-agent/app/data/lab_recipes/browser-screenshot.toml",
       "seo-agent/app/tools/__init__.py",
     ]) {
       expect(images(p), p).toEqual({ website: false, crews: true, lab: true });

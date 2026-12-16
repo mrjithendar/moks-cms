@@ -78,6 +78,7 @@ her address may remain only in invoices and payments).
 | `api_key` | account | `apiKeys` | erased | Name, scopes, dates; never the key |
 | `seo_mcp_grants` | account | `assistantConnections` | erased | AI assistants allowed to use the site; their codes and tokens go with them |
 | `lab_runner` | account | — | anonymised | The Lab runner record stays (D-404); who registered it is cleared |
+| `lab_target` | account | — | anonymised | Lab execution targets stay (D-406); who added or changed one is cleared |
 | `author_profile` | account | `authorProfile` | erased | The public author page |
 | `author_experience` | account | `authorExperiences` | erased | Experiences the author approved for AI drafts (D-388); rows where the person only approved or revoked another author's experience stay, unlinked |
 | `post` | account | `posts` | kept | The site's content. An account that owns posts cannot be erased until they are reassigned or deleted |

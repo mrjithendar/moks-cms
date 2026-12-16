@@ -3,6 +3,10 @@
 > **Retired by D-405 (2026-12-16).** Lab execution runs as Kubernetes Jobs on `linux-lab`, joined to K3s as a
 > dedicated tainted worker. Nothing below was installed or deployed; the routes answer 410. Kept as history and for
 > the probe list, which Phase 19 reuses.
+>
+> **Replaced by discovery (D-406, KAN-203).** Lab targets are records in the CMS (`lab_target`, migration 0119) and
+> linux-lab's state comes from the Kubernetes API and a probe Lab Job; nothing registers or polls. D-406 lists the
+> callers of the routes below and the order in which they can be removed safely.
 
 The contract between the runner on the `linux-lab` VPS (`lab-runner/` in this repository), the site that registers it
 (`/api/v1/lab/...` in this repository) and the Ansible role that installs it (`moks_lab_runner` in k8s-deployments,
