@@ -1,0 +1,206 @@
+# Enterprise hardening progress
+
+Epic: [KAN-158](https://jithendardharmapuri.atlassian.net/browse/KAN-158) MOKS CMS — Editorial Intelligence, Content Quality and Enterprise Production Readiness. Created 2026-12-16 after the post-Phase-15 review of master a667c69.
+
+Each ticket's Jira description holds the full specification and its own Claude Code prompt. This file is the shared tracker: every ticket's pull request edits only its own row and its own section below, so parallel pull requests don't conflict. KAN-181 owns the final state of this file and of production-readiness-report.md.
+
+## Status words
+
+Status moves through: To Do, In Progress, Implemented (code on a branch, tests pass locally), CI verified (all checks green on the PR), Merged, Deployed (rollout finished on the cluster), Production verified (acceptance checked against production with evidence). A ticket is Done in Jira only when it is Production verified, or, for code that has no production behaviour to check, when Merged and Deployed with the reason written in its row.
+
+## Reserved numbers
+
+Several agents share master, so migration and decision numbers are reserved per ticket. A ticket that turns out to need none leaves its number unused. Before merging, rebase and check that the number is still free.
+
+- Decisions: KAN ticket for requirement NN uses D-(375+NN), for example requirement 01 uses D-376 and requirement 27 uses D-402.
+- Migrations (only the tickets whose plan may need one): KAN-184 0110, KAN-169 0111, KAN-163 0112, KAN-168 0113, KAN-177 0114, KAN-183 0115, KAN-180 0116, KAN-159 0117, KAN-162 0118. Every migration is additive and ships its rollback in src/db/rollback/.
+
+## Summary
+
+| Req | Key                                                                 | Priority | Original phase                           | Depends on                                                                                | Status | Branch | PR  | Merge SHA | CI  | Deployed | Production verified |
+| --- | ------------------------------------------------------------------- | -------- | ---------------------------------------- | ----------------------------------------------------------------------------------------- | ------ | ------ | --- | --------- | --- | -------- | ------------------- |
+| 01  | [KAN-161](https://jithendardharmapuri.atlassian.net/browse/KAN-161) | P0       | 11 (KAN-153); 07 (KAN-149)               | None. Unblocks KAN-164, KAN-175 and KAN-176.                                              | To Do  |        |     |           |     |          |                     |
+| 02  | [KAN-164](https://jithendardharmapuri.atlassian.net/browse/KAN-164) | P0       | 11 (KAN-153); 08 (KAN-150)               | KAN-161 (shares judge())                                                                  | To Do  |        |     |           |     |          |                     |
+| 03  | [KAN-169](https://jithendardharmapuri.atlassian.net/browse/KAN-169) | P0       | 04 (KAN-146)                             | None. Finder stays paused; verification uses the manual refresh only with owner approval. | To Do  |        |     |           |     |          |                     |
+| 04  | [KAN-172](https://jithendardharmapuri.atlassian.net/browse/KAN-172) | P0       | 07 (KAN-149)                             | KAN-161 (contradicted verdicts feed corroboration).                                       | To Do  |        |     |           |     |          |                     |
+| 05  | [KAN-175](https://jithendardharmapuri.atlassian.net/browse/KAN-175) | P0       | 07 (KAN-149); 11 (KAN-153)               | KAN-161 and KAN-164.                                                                      | To Do  |        |     |           |     |          |                     |
+| 06  | [KAN-179](https://jithendardharmapuri.atlassian.net/browse/KAN-179) | P0       | 09 (KAN-151)                             | None.                                                                                     | To Do  |        |     |           |     |          |                     |
+| 07  | [KAN-182](https://jithendardharmapuri.atlassian.net/browse/KAN-182) | P0       | 10 (KAN-152)                             | None. KAN-132 runtime work stays separate (Phase 16).                                     | To Do  |        |     |           |     |          |                     |
+| 08  | [KAN-184](https://jithendardharmapuri.atlassian.net/browse/KAN-184) | P0       | 12 (KAN-154); 02 (KAN-144)               | KAN-161 for contradicted blockers.                                                        | To Do  |        |     |           |     |          |                     |
+| 09  | [KAN-185](https://jithendardharmapuri.atlassian.net/browse/KAN-185) | P0       | 15 (KAN-157)                             | Owner step: key access and namespace creation.                                            | To Do  |        |     |           |     |          |                     |
+| 10  | [KAN-160](https://jithendardharmapuri.atlassian.net/browse/KAN-160) | P1       | 05 (KAN-147); 14 (KAN-156)               | KAN-163 for decision outcomes.                                                            | To Do  |        |     |           |     |          |                     |
+| 11  | [KAN-163](https://jithendardharmapuri.atlassian.net/browse/KAN-163) | P1       | 05 (KAN-147); 13 (KAN-155); 14 (KAN-156) | KAN-160.                                                                                  | To Do  |        |     |           |     |          |                     |
+| 12  | [KAN-166](https://jithendardharmapuri.atlassian.net/browse/KAN-166) | P1       | 06 (KAN-148)                             | KAN-159 (cost estimate per article).                                                      | To Do  |        |     |           |     |          |                     |
+| 13  | [KAN-168](https://jithendardharmapuri.atlassian.net/browse/KAN-168) | P1       | 08 (KAN-150)                             | KAN-161 for judge changes.                                                                | To Do  |        |     |           |     |          |                     |
+| 14  | [KAN-171](https://jithendardharmapuri.atlassian.net/browse/KAN-171) | P1       | 08 (KAN-150); 11 (KAN-153)               | None.                                                                                     | To Do  |        |     |           |     |          |                     |
+| 15  | [KAN-174](https://jithendardharmapuri.atlassian.net/browse/KAN-174) | P1       | 09 (KAN-151); 08 (KAN-150)               | KAN-179.                                                                                  | To Do  |        |     |           |     |          |                     |
+| 16  | [KAN-177](https://jithendardharmapuri.atlassian.net/browse/KAN-177) | P1       | 02 (KAN-144)                             | KAN-180 (timeline shows stages).                                                          | To Do  |        |     |           |     |          |                     |
+| 17  | [KAN-180](https://jithendardharmapuri.atlassian.net/browse/KAN-180) | P1       | 03 (KAN-145)                             | KAN-159.                                                                                  | To Do  |        |     |           |     |          |                     |
+| 18  | [KAN-183](https://jithendardharmapuri.atlassian.net/browse/KAN-183) | P1       | 08 (KAN-150)                             | None.                                                                                     | To Do  |        |     |           |     |          |                     |
+| 19  | [KAN-159](https://jithendardharmapuri.atlassian.net/browse/KAN-159) | P1       | 15 (KAN-157)                             | None.                                                                                     | To Do  |        |     |           |     |          |                     |
+| 20  | [KAN-162](https://jithendardharmapuri.atlassian.net/browse/KAN-162) | P1       | 02 (KAN-144); 12 (KAN-154)               | KAN-184 (audit tx).                                                                       | To Do  |        |     |           |     |          |                     |
+| 21  | [KAN-165](https://jithendardharmapuri.atlassian.net/browse/KAN-165) | P1       | 15 (KAN-157)                             | Owner steps.                                                                              | To Do  |        |     |           |     |          |                     |
+| 22  | [KAN-167](https://jithendardharmapuri.atlassian.net/browse/KAN-167) | P1       | 03 (KAN-145); 15 (KAN-157)               | None.                                                                                     | To Do  |        |     |           |     |          |                     |
+| 23  | [KAN-170](https://jithendardharmapuri.atlassian.net/browse/KAN-170) | P1       | 03 (KAN-145); 02 (KAN-144)               | None.                                                                                     | To Do  |        |     |           |     |          |                     |
+| 24  | [KAN-173](https://jithendardharmapuri.atlassian.net/browse/KAN-173) | P2       | 14 (KAN-156)                             | KAN-159.                                                                                  | To Do  |        |     |           |     |          |                     |
+| 25  | [KAN-176](https://jithendardharmapuri.atlassian.net/browse/KAN-176) | P2       | 11 (KAN-153)                             | KAN-161, KAN-164, KAN-179 for passing.                                                    | To Do  |        |     |           |     |          |                     |
+| 26  | [KAN-178](https://jithendardharmapuri.atlassian.net/browse/KAN-178) | P2       | 15 (KAN-157)                             | P0 tickets merged and deployed; KAN-162, KAN-165.                                         | To Do  |        |     |           |     |          |                     |
+| 27  | [KAN-181](https://jithendardharmapuri.atlassian.net/browse/KAN-181) | P2       | 15 (KAN-157)                             | All tickets.                                                                              | To Do  |        |     |           |     |          |                     |
+
+## Files shared between tickets
+
+Where two tickets touch the same file, the later one rebases on the earlier one's merge before it changes that file.
+
+- src/lib/editorial/quality/claims.ts: KAN-161, KAN-164, KAN-175
+- seo-agent/app/research_evidence.py: KAN-161, KAN-164, KAN-172, KAN-175
+- src/lib/editorial/quality/checks.ts: KAN-161, KAN-172, KAN-171
+- tests/quality-claims.test.ts and tests/fixtures/claim-patterns.json: KAN-161, KAN-164
+- seo-agent/app/flows/content_research.py: KAN-172, KAN-175, KAN-159
+- seo-agent/app/flows/writing.py: KAN-164, KAN-171
+- src/lib/editorial/draft-images.ts: KAN-179, KAN-174
+- src/lib/editorial/validation.ts: KAN-160, KAN-163
+- seo-agent/app/topic_ranking.py: KAN-163, KAN-166
+- src/lib/editorial/topic-flows.ts: KAN-160, KAN-166
+- src/lib/editorial/settings.ts: KAN-184, KAN-162
+- src/lib/editorial/git-import.ts: KAN-182, KAN-170
+- src/lib/seo-intel/calendar.ts: KAN-168, KAN-170
+- src/lib/editorial/feedback.ts: KAN-159, KAN-173
+- docs/engineering/production-readiness-report.md and implementation-progress.md: every ticket; KAN-181 owns the final text
+
+## Factual accuracy regression check (2026-12-16, master a667c69)
+
+Run with vitest against the real claim checker and image-prompt guard. All six reported defects reproduce; KAN-161, KAN-164 and KAN-179 own the fixes.
+
+| Test | Claim against evidence                                       | Result on master        |
+| ---- | ------------------------------------------------------------ | ----------------------- |
+| 1    | "reduces memory by 30%" vs "increases memory by 30%"         | supported, not blocking |
+| 2    | "Kubernetes 1.30 supports …" vs "does not support …"         | supported, not blocking |
+| 3    | "requires 8 GB of memory"                                    | no claim extracted      |
+| 4    | "retains backups for 7 days"                                 | no claim extracted      |
+| 5    | "timeout is 30 seconds"                                      | no claim extracted      |
+| 6    | image prompt "green CI badge saying 100% of 42 tests passed" | not refused             |
+
+The Python check (research_evidence.check_support) returns partial, not contradicted, for reduces/increases, supports/does not support, minimum/maximum and enabled/disabled.
+
+## Owner decisions and owner steps
+
+These stay with the owner and are not done by any agent:
+
+- Real-archive restore into the restore-rehearsal namespace (KAN-185), needs cluster key access.
+- Alertmanager token in monitoring/alertmanager-webhook and jithendar/jithendar-com-alertmanager, then terraform apply (KAN-165).
+- Importing docs/engineering/master-ruleset.json as a GitHub ruleset (KAN-165).
+- Turning the topic finder back on (paused by the owner on 2026-12-15); KAN-169 verification uses a manual run only with owner approval.
+- Any production run that creates content, spends money or changes settings, including the 72-hour validation (KAN-178).
+- Phase 07 evaluation numbers arrive 2026-12-20 and are not estimated before then.
+
+## Ticket notes
+
+Each ticket adds its evidence here under its own heading: what changed, tests run with results, CI run link, deployment and production check, risks.
+
+### KAN-161 (01) Fix semantic factual contradiction detection (negation, direction, polarity)
+
+Not started.
+
+### KAN-164 (02) Technical claim extraction and numerical verification with units (CPU, RAM, storage, durations, retention, ports, versions)
+
+Not started.
+
+### KAN-169 (03) Explain every rejected topic and zero-result discovery run with complete candidate decision accounting
+
+Not started.
+
+### KAN-172 (04) Source credibility scoring and mandatory evidence validation
+
+Not started.
+
+### KAN-175 (05) Detect conflicting research sources, unsupported claims, negations and incompatible statements
+
+Not started.
+
+### KAN-179 (06) Prevent fabricated screenshots, terminal output, charts, dashboards, CI badges and verification results in images
+
+Not started.
+
+### KAN-182 (07) Strengthen Lab evidence integrity, authenticity, reproducibility and environment isolation
+
+Not started.
+
+### KAN-184 (08) Harden publishing approvals, version integrity, mandatory quality blockers and transactional audit records
+
+Not started.
+
+### KAN-185 (09) [Verify] Production backup restoration and disaster recovery test in an isolated environment
+
+Not started.
+
+### KAN-160 (10) Detect keyword cannibalization, duplicate topics and overlapping search intent before writing
+
+Not started.
+
+### KAN-163 (11) Intelligent content decisions: create, update, merge, expand, refresh and retire
+
+Not started.
+
+### KAN-166 (12) Capacity-aware scheduling based on queue depth, resources, publishing limits and budget signals
+
+Not started.
+
+### KAN-168 (13) Author-specific expertise, writing preferences, approved experiences and per-website writing styles
+
+Not started.
+
+### KAN-171 (14) Content originality evaluation and detection of repetitive, generic and derivative content
+
+Not started.
+
+### KAN-174 (15) Image consistency, writer-to-image-planner integration, visual relevance and existing asset reuse
+
+Not started.
+
+### KAN-177 (16) Safe workflow resumption from failed stages with checkpointing, idempotency and retry controls
+
+Not started.
+
+### KAN-180 (17) Complete editorial execution timeline for every Calendar item (stages, durations, inputs, outputs, costs, evidence, failures, traces)
+
+Not started.
+
+### KAN-183 (18) Centralize skill management: assignments, versioning, effective prompt preview, testing and rollback
+
+Not started.
+
+### KAN-159 (19) Read-only AI cost attribution per article, topic, crew, flow, model and failed execution
+
+Not started.
+
+### KAN-162 (20) Centralized editorial emergency controls: pause, resume, queue management, graceful draining and human-approval-only mode
+
+Not started.
+
+### KAN-165 (21) [Verify] Production monitoring: Prometheus rules, Alertmanager, notification delivery test and GitHub required checks
+
+Not started.
+
+### KAN-167 (22) [Verify] Responsive browser testing and end-to-end editorial workflow testing on mobile and desktop
+
+Not started.
+
+### KAN-170 (23) Reconcile historical published articles, drafts, Git articles, scheduled content, failed runs, queued workflows and orphaned records (read-only inventory first)
+
+Not started.
+
+### KAN-173 (24) Measure content ROI, organic search performance, content decay, conversions and cost per organic click
+
+Not started.
+
+### KAN-176 (25) Permanent content quality regression dataset with at least 100 representative test cases
+
+Not started.
+
+### KAN-178 (26) [Verify] Controlled 72-hour production validation covering the complete editorial lifecycle
+
+Not started.
+
+### KAN-181 (27) Measurable enterprise readiness acceptance criteria and final evidence-based readiness report
+
+Not started.
