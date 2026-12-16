@@ -37,7 +37,7 @@ Last updated: 2026-12-16 03:25 UTC.
 | 07 | Evidence-driven content research | In progress | #583, #597, #604; moks-rag #49 |
 | 08 | Engineering-grade content writing | In progress | #584 |
 | 09 | Content-aware visual generation | In progress | #586 |
-| 10 | Engineering Lab verification | Not started | None |
+| 10 | Engineering Lab verification | Deployed | #595, #602, #607, #PRNUM |
 | 11 | Content quality and factual accuracy | In progress | #598 |
 | 12 | Enterprise publishing governance | In progress | #605 |
 | 13 | Self-maintaining technical content | Not started | None |
@@ -448,8 +448,11 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   this" section without an article-wide claim unless every runnable example passed; PostgreSQL backup and recovery
   flagship fixture, local demo and CI regression tests (#595). Re-verify starts no pod when nothing is due: peek on
   `/editorial/reverify/next`, slot recorded `skipped`, migration 0103 (G-PERF-3, D-349 addendum, #602, renumbered from 0102).
+  Phase 15 review fixes (#PRNUM, D-349 addendum): the reader section removes node, pod and host names and IP
+  addresses, shows no output for `k3s-ro` examples and says when examples read a live cluster; a stored pass counts
+  only from a trusted collector with a matching checksum; the whole command must still be in the article.
 - **Outstanding requirements:** None in code. Owner decisions below.
-- **Related PR numbers:** #595, #602 (G-PERF-3), #607 (migration renumbered 0102 to 0103)
+- **Related PR numbers:** #595, #602 (G-PERF-3), #607 (migration renumbered 0102 to 0103), #PRNUM (Phase 15 review fixes)
 - **Commit SHA:** 08dc8030bdf8a3905968c80cbe0709ab1ea48496 (#595), 100129f6b6a3ebb44998d3ca351f0b5132e4e948 (#602),
   25e71b3f536eedeb61d00a3374c4ce73c4ad6d00 (#607)
 - **Tests executed:** #595: seo-agent ruff, mypy, full pytest 1906 passed 28 skipped, `tests/test_lab_flagship.py` 6
@@ -463,7 +466,7 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 - **Production verification:** None yet. Records start with the next lab run of each draft.
 - **Remaining risks:** The production lab image has no PostgreSQL programs, so the flagship runs in CI, not in the
   production lab. `k3s-ro` blocks run read-only against the site's own cluster, not a disposable one (existing D-202
-  behaviour). Posts verified before #595 show no "How we tested this" section until their next lab run.
+  behaviour); readers are told so and see none of their output. Posts verified before #595 show no "How we tested this" section until their next lab run.
 - **Owner decisions required:** Open, with the no-change default in place until the owner decides (coordinator,
   2026-12-16): PostgreSQL client and server stay out of the lab image, so the flagship runs in CI only; the two unused
   pool emulators stay (Phase 01 row 22).

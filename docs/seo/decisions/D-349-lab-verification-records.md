@@ -58,3 +58,32 @@
   fails, or an older web app answers without `due`) starts the flow as before, so a due post is never missed.
 - **Rollback.** `src/db/rollback/0103_schedule_skipped.down.sql` after deploying the earlier code; the earlier code
   never sends `peek` and never writes `skipped`.
+
+## Addendum: what readers see, checked (Phase 15 review 08-14)
+
+- **Problem.** The review found three gaps in *How we tested this*. (1) A `k3s-ro` block reads the site's own cluster,
+  and its output reached readers with node names, pod names, public addresses and internal host names; the page also
+  always said the examples ran in a disposable, isolated environment. (2) The page believed a stored `outcome` without
+  checking who wrote it: records arrive through `git_lab_report` and are stored as sent, so `collector: "anything"` with
+  `checksum: "bogus"` showed as passed. (3) A record matched the live text on its command's first line only, so an
+  edited multi-line block kept its old pass (and the weekly re-verification kept running the old command).
+- **Decision.**
+  1. *Redaction.* `publicText` and `sanitize` also replace internal host names (`*.internal`, `*.local`, `*.lan`,
+     `*.corp`, …), AWS-style node names (`ip-10-0-1-2`), IPv4 addresses other than loopback (public ones too), IPv6
+     addresses, Deployment pod names (`name-<hash>-<id>`) and lower-case `password=` / `api_key:` style values. An
+     article's own command is public and is kept as written (`infra: false`), so the page can still match it; secrets
+     and lab paths are still removed from it. Node and pod names have no fixed shape, so a `k3s-ro` example shows no
+     output at all on the page, only a line saying why.
+  2. *Truthful environment.* A `k3s-ro` example's environment reads "Read-only access to a live Kubernetes cluster";
+     the limitation line says whether the examples ran isolated, read-only against a live cluster, or both.
+  3. *Checked records.* `verifyRecord` recomputes the checksum the lab wrote (the same canonical JSON as
+     `verification_record.checksum`, integral `duration_s` written `N.0` as Python does) and requires a trusted
+     collector (`lab-manager`, `local-demo`). A record that fails either shows as *Needs a person to check*, and its
+     environment and tool versions are not shown. A shared fixture
+     (`seo-agent/tests/fixtures/lab/verification-record.json`) is verified by both the Python and the web tests.
+  4. *Whole command.* `reverify.ts` `commandInBody` matches every line of the command, in order, against the body
+     (indentation, blank lines and session tags aside); the page and the weekly re-verification both use it.
+  5. `classify` ignores a flow class of `passed`: only the transcript's own pass makes one.
+- **Not changed.** No migration, no new field, no model call. Stored records are not rewritten: an old record with a
+  wrong checksum simply stops showing as passed.
+- **Rollback.** Revert the commit; nothing stored changes.
