@@ -117,6 +117,15 @@ section and the Results section's **AI cost** section. Once a day the ledger is 
 D-345 check read it): `moks_llm_cost_drift_usd{scope}` (LiteLLM minus ledger), `…_litellm_usd`, `…_ledger_usd`,
 `…_comparable` (0 across a budget reset) and `…_timestamp_seconds`. Nothing here changes a budget.
 
+## Content ROI: cost per organic click, conversions and decay (KAN-173, D-399)
+
+Results combines each article's AI cost (above) with its Search Console clicks in the first 28 and 90 days, its GA4 key
+events and the site analysis's content-decay finding (`src/lib/editorial/roi.ts`): a **Return** column per article and
+an expandable **Content ROI** section with cohorts by source, category and month published, both in the CSV exports.
+Cost per organic click is cost ÷ clicks only when the window is measured, a cost is recorded and clicks > 0; otherwise
+"no clicks yet", "not measured yet" or "no AI cost recorded". Key events come from GA4 (marked as key events in GA4's
+Admin → Events); without GA4 they read "GA4 not connected". Read-only.
+
 ## v5: ML and RAG costs
 
 | Item | Model calls | Cost |

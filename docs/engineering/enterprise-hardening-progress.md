@@ -42,7 +42,7 @@ Several agents share master, so migration and decision numbers are reserved per 
 | 21 | [KAN-165](https://jithendardharmapuri.atlassian.net/browse/KAN-165) | P1 | 15 (KAN-157) | Owner steps. | Implemented | claude/project-thread-voetkr | moks-cms#671; k8s-deployments#136 |  |  |  |  |
 | 22  | [KAN-167](https://jithendardharmapuri.atlassian.net/browse/KAN-167) | P1       | 03 (KAN-145); 15 (KAN-157)               | None.                                                                                     | CI verified | KAN-167-responsive-e2e | [#666](https://github.com/mrjithendar/moks-cms/pull/666) |           | [run 49747981900](https://github.com/mrjithendar/moks-cms/actions/runs/49747981900): e2e 18 of 18 passed |          |                     |
 | 23  | [KAN-170](https://jithendardharmapuri.atlassian.net/browse/KAN-170) | P1       | 03 (KAN-145); 02 (KAN-144)               | None.                                                                                     | To Do  |        |     |           |     |          |                     |
-| 24  | [KAN-173](https://jithendardharmapuri.atlassian.net/browse/KAN-173) | P2       | 14 (KAN-156)                             | KAN-159.                                                                                  | To Do  |        |     |           |     |          |                     |
+| 24  | [KAN-173](https://jithendardharmapuri.atlassian.net/browse/KAN-173) | P2       | 14 (KAN-156)                             | KAN-159.                                                                                  | Implemented | KAN-173-content-roi |     |           |     |          |                     |
 | 25  | [KAN-176](https://jithendardharmapuri.atlassian.net/browse/KAN-176) | P2       | 11 (KAN-153)                             | KAN-161, KAN-164, KAN-179 for passing.                                                    | To Do  |        |     |           |     |          |                     |
 | 26  | [KAN-178](https://jithendardharmapuri.atlassian.net/browse/KAN-178) | P2       | 15 (KAN-157)                             | P0 tickets merged and deployed; KAN-162, KAN-165.                                         | To Do  |        |     |           |     |          |                     |
 | 27  | [KAN-181](https://jithendardharmapuri.atlassian.net/browse/KAN-181) | P2       | 15 (KAN-157)                             | All tickets.                                                                              | To Do  |        |     |           |     |          |                     |
@@ -390,7 +390,16 @@ Not started.
 
 ### KAN-173 (24) Measure content ROI, organic search performance, content decay, conversions and cost per organic click
 
-Not started.
+- **Decision.** D-399. Read-only, no migration: `src/lib/editorial/roi.ts` combines the existing outcome windows (D-156,
+  D-351), AI cost (D-394), GA4 key events and the site analysis's `content_decay` finding.
+- **Shown.** Results: a Return column per article and one expandable Content ROI section (cohorts by source, category,
+  month published) with "Export cohorts CSV"; ROI columns appended to the per-article CSV.
+- **Acceptance.** Cost per organic click only when clicks > 0, else "no clicks yet" (also "not measured yet", "no AI
+  cost recorded"); GA4 not connected reads "GA4 not connected". `tests/editorial-roi.test.ts` fails on master (no ROI
+  module) and passes on the branch.
+- **Production check.** Open Calendar → Performance summary → Content ROI, or the cohorts CSV (admin sign-in). MCP
+  `get_overview` reports site KPIs only, so it cannot show this.
+- **Rollback.** Revert the pull request.
 
 ### KAN-176 (25) Permanent content quality regression dataset with at least 100 representative test cases
 
