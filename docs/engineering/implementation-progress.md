@@ -575,16 +575,19 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   an IST time on the previous UTC day, daylight-saving gaps and repeats), changed schedules, unreachable live pages
   and failing follow-ups, duplicate callbacks and rollbacks, and interruptions inside a rollback or a live check.
 - **Outstanding requirements:** governance statuses are shown by the API only.
-- **Related PR numbers:** #605 (merged), #630 (merged), #648 (merged, checks after publication), #654 (governed rollback), resilience tests (open, draft)
-- **Commit SHA:** #605 b2e09699; #630 f2886342 (squash of head 171f66b7); #648 98166cb5 (squash of head c949c87a)
+- **Related PR numbers:** #605 (merged), #630 (merged), #648 (merged, checks after publication), #654 (merged,
+  governed rollback), resilience tests (open, draft)
+- **Commit SHA:** #605 b2e09699; #630 f2886342 (squash of head 171f66b7); #648 98166cb5 (squash of head c949c87a); #654 b9d6c0eb (squash of head 58fb3d9d)
 - **Tests executed:** #605: full local run 274 files, 3242 passed, 1 skipped; typecheck clean; lint 0 errors;
   `npm run build` passes. #630: full local run 3373 passed, 1 skipped, typecheck, lint, build. #648: editorial
   publication tests 49 passed; full local run 3425 passed, 1 skipped, 2 failed in files it does not touch (the same
-  two failed on master then); typecheck, lint, `npm run build` pass. Governed rollback: see its PR.
+  two failed on master then); typecheck, lint, `npm run build` pass. #654: full local run 3442 passed, 1 skipped;
+  typecheck, lint, build. Resilience tests: see its PR.
 - **CI status:** #605 green (both workflows) before merge; release run 49704869304 passed. #630 was merged at
   171f66b7 while `test (4/4)` was red: the 0107 rollback keeps its archive table, which
   `tests/seo-v2-drafts.test.ts` ("migration 0012 … touching only its own tables") does not expect; the Phase 15
-  thread owns that test fix. #648 green (both workflows, run 49716278754: test 1-4, check, seo-agent) before merge.
+  thread owns that test fix. #648 green (both workflows, run 49716278754: test 1-4, check, seo-agent) before
+  merge. #654 green on 58fb3d9d (test 1-4, check, seo-agent, hygiene) before merge.
 - **Deployment status:** #605 deployed (release run 49704869304: `publish` and `rollout` succeeded, 03:02 UTC).
   #630: its release run 49711627884 was cancelled (D-362: only the newest master commit is released), so it rolls out
   with the next master release; not confirmed yet. #648's release run 49716689326 was cancelled the same way. The
