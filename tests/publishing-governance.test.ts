@@ -412,7 +412,7 @@ describe("migration 0107 (records of drafts and corrections)", () => {
   }, 60_000);
   afterEach(async () => pg.close());
 
-  it("applies again, keeps calendar records through a rollback, and the trigger stays erasure-only either way", async () => {
+  it("applies again, keeps calendar records through a rollback and archives draft records, and the trigger stays erasure-only either way", async () => {
     await run(UP);
     await mdb.execute(sql`insert into seo_publication_audit (calendar_id, event, actor, actor_id) values (gen_random_uuid(), 'approved', 'a@example.com', 'a')`);
     await mdb.execute(sql`insert into seo_publication_audit (post_id, draft_id, event, actor) values (gen_random_uuid(), gen_random_uuid(), 'rolled_back', 'a@example.com')`);
@@ -421,7 +421,14 @@ describe("migration 0107 (records of drafts and corrections)", () => {
     expect(await refused(mdb.execute(sql`update seo_publication_audit set actor_id = null where actor_id = 'a'`))).toBe(true);
 
     await run(DOWN);
+    await run(DOWN); // running it twice adds no duplicates to the archive
     expect(await count()).toBe(1);
+    const archived = rowsOf<{ event: string; draft_id: string | null }>(
+      await mdb.execute(sql`select event, draft_id from seo_publication_audit_0107_archive`),
+    );
+    expect(archived).toHaveLength(1);
+    expect(archived[0]).toMatchObject({ event: "rolled_back" });
+    expect(archived[0]!.draft_id).not.toBeNull();
     expect(await count(sql`event = 'approved'`)).toBe(1);
     expect(await refused(mdb.execute(sql`insert into seo_publication_audit (post_id, event, actor) values (gen_random_uuid(), 'published', 'x')`))).toBe(true);
     expect(await refused(mdb.execute(sql`update seo_publication_audit set actor_id = null where actor_id = 'a'`))).toBe(true);

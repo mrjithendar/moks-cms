@@ -14,4 +14,5 @@ corrections").
 - Tests: `tests/seo-v2-review.test.ts` (5 new: records with version and hash, correction source `maintenance`,
   scheduled approval, refused actors, a refused record stops the publish), `tests/publishing-governance.test.ts`
   (stricter erasure rule, migration 0107 up / down / up).
-- Rollback: `src/db/rollback/0107_publication_audit_drafts.down.sql`.
+- Rollback: `src/db/rollback/0107_publication_audit_drafts.down.sql`; it keeps the draft and `rolled_back` records
+  in `seo_publication_audit_0107_archive` before removing them from the live table.

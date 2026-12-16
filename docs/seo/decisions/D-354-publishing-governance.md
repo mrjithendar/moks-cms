@@ -57,8 +57,9 @@
   the links drafts published by rules are recorded with `automatic: true`. `created_at` uses `clock_timestamp()` so
   records from one transaction keep their order. The trigger is now stricter: an erasure may only set `actor` to
   "erased user", clear `actor_id` together with it, and replace email addresses in `detail`; nothing else may change.
-  Rollback: `src/db/rollback/0107_publication_audit_drafts.down.sql` (it removes the draft records and
-  `rolled_back` records, so export them first if they are needed).
+  Rollback: `src/db/rollback/0107_publication_audit_drafts.down.sql`. It first copies the draft and `rolled_back`
+  records to `seo_publication_audit_0107_archive` and keeps that table, then removes them from the live table (drop
+  the archive when it is no longer needed; erase personal data in it by hand until then).
 - **Queued requests and images (intended).** A queued publish request approves the text; images that finish while it
   waits do not withdraw it and publish with it (D-192: a missing image is a wait that clears itself, and the live
   check confirms the published page). A text change still withdraws it.

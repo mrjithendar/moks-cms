@@ -1,7 +1,14 @@
 -- Rollback of 0107_publication_audit_drafts.sql (manual). Run only after deploying code from before it: that code
--- writes no draft records. The records of optimization drafts, corrections and their rollbacks (calendar_id null) are
--- removed so calendar_id can be NOT NULL again; export them first if they must be kept:
---   \copy (select * from seo_publication_audit where calendar_id is null order by created_at) to 'draft_audit.csv' csv header
+-- writes no draft records. The records the older table cannot hold (optimization drafts and corrections, calendar_id
+-- null, and every rolled_back record) are first copied to "seo_publication_audit_0107_archive", which this rollback
+-- keeps; only then are they removed from the live table so calendar_id can be NOT NULL again. The archive holds who
+-- acted: drop it once it is no longer needed, and until then apply a personal-data erasure to it by hand
+-- (actor = 'erased user', actor_id = null). Running the rollback twice adds no duplicates.
+CREATE TABLE IF NOT EXISTS "seo_publication_audit_0107_archive" AS SELECT * FROM "seo_publication_audit" WITH NO DATA;--> statement-breakpoint
+INSERT INTO "seo_publication_audit_0107_archive"
+  SELECT a.* FROM "seo_publication_audit" a
+  WHERE (a."calendar_id" IS NULL OR a."event" = 'rolled_back')
+    AND NOT EXISTS (SELECT 1 FROM "seo_publication_audit_0107_archive" x WHERE x."id" = a."id");--> statement-breakpoint
 ALTER TABLE "seo_publication_audit" DISABLE TRIGGER "seo_publication_audit_no_change";--> statement-breakpoint
 DELETE FROM "seo_publication_audit" WHERE "calendar_id" IS NULL OR "event" = 'rolled_back';--> statement-breakpoint
 ALTER TABLE "seo_publication_audit" ENABLE TRIGGER "seo_publication_audit_no_change";--> statement-breakpoint
