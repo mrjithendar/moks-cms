@@ -259,7 +259,7 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 ## Phase 06: Intelligent editorial scheduling
 
 - **Phase name:** Intelligent editorial scheduling
-- **Status:** In review
+- **Status:** Deployed (follow-up #610 in review)
 - **Original requirements:** Scheduling that respects the owner's per-run cap on the web side as well as the agent
   (code default 5, live setting 1), a per-run total, a spend guard for "all valid topics", and the 7-topic test
   (Phase 01 row 17). The owner's Phase 06 brief adds editorial strategies, category diversity and a reason for every
@@ -271,13 +271,17 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   tests for concurrent workers, active and expired claims, unavailable slots and per-day limits (D-350).
 - **Outstanding requirements:** None in code. With the topic finder off in production the hourly reconsideration of
   the valid backlog does not run (validation and manual runs still schedule).
-- **Related PR numbers:** pending
-- **Commit SHA:** pending
+- **Related PR numbers:** #594 (merged 2026-12-16 01:44 UTC); #610 (follow-up: a news job's story shows as News desk on the
+  Calendar, owned by the job's author; in review)
+- **Commit SHA:** 0c150034 (#594 squash merge)
 - **Tests executed:** vitest editorial-topic-flows (41), research-drafting, calendar-leftovers, topic-lifecycle;
   seo-agent pytest; typecheck; eslint.
-- **CI status:** pending
-- **Deployment status:** pending
-- **Production verification:** pending
+- **CI status:** #594: every check passed on its last head (cfdbe551, runs 49693895827 and 49693895773).
+- **Deployment status:** #594's own release run (49695385669) was cancelled when the next merges queued theirs. It
+  went out with the next release: run 49695499592 for #598 built merge commit 8a95ac70 (which contains 0c150034) and
+  passed release website (amd64, arm64), release crews, publish and rollout (rollout finished 01:59 UTC).
+- **Production verification:** Release run only; no scheduling run has been read in production since (the topic
+  finder is off, so scheduling runs only after validation or by hand).
 - **Remaining risks:** `weights-v2` scores differ from v1 for topics with a Phase 05 opportunity score (they rank
   higher when it is high). Strategy rules are keyword-based and can misname a topic; they only label it and do not
   change its score.
