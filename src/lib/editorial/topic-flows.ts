@@ -4,11 +4,12 @@ import { getDb, type Db } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { audit } from "../audit";
 import { log } from "../log";
-import { recordEditorialTopicValidation, recordSeoRecommendations } from "../metrics";
+import { recordEditorialIntentOverlap, recordEditorialTopicValidation, recordSeoRecommendations } from "../metrics";
 import { CallbackError } from "../seo-agent/callbacks";
 import { isNearDuplicateTitle, themeOf } from "../seo-intel/editorial";
 import { siteOrigin } from "../seo-intel/urls";
 import { calendarOriginOf } from "./calendar-leftovers";
+import { bestOverlap, storedOverlap, type IntentSignature, type OverlapMatch, type OverlapTarget, type StoredIntentOverlap } from "./intent";
 import { factorsOf, isEmerging, MIN_SOURCE_AVAILABILITY, OPPORTUNITY_VERSION, opportunityFactors, scoreOpportunity, topicOutcome, validationChecks, type JudgedScores, type OpportunityInput } from "./opportunity";
 import { ALL_VALID_TOPICS, opportunityWeightsOf, TOPIC_FACTORS, TOPIC_WEIGHTS } from "./ranking-policy";
 import { fitTitle, personsTopic, TITLE_MAX, titleTooLong } from "./titles";
@@ -297,6 +298,11 @@ const resultItem = z.object({
     .object({ technical_relevance: score01.optional(), practical_value: score01.optional(), source_availability: score01.optional(), evidence_potential: score01.optional() })
     .default({}),
   checks: z.array(z.object({ key: z.string().trim().min(1).max(40), result: z.enum(["pass", "fail", "warning", "skipped"]), detail: z.string().trim().max(600) })).max(12).default([]),
+  /**
+   * KAN-160 (D-385): the site's articles moks-rag found close to the topic, with their similarity (0–1): the evidence the
+   * intent-overlap check weighs beside the titles. Optional, so an older seo-agent's result is still taken.
+   */
+  overlaps: z.array(z.object({ path: z.string().trim().min(1).max(300), similarity: z.number().min(0).max(1).nullable().default(null) })).max(20).default([]),
   /** Who decided: crew, agent, model alias and model, execution id, duration, tokens, cost, skill versions. */
   model: z.record(z.string().max(60), z.unknown()).default({}),
   error: z.string().trim().max(600).nullable().default(null),
@@ -358,6 +364,41 @@ export function duplicateIn(open: OpenTopic[], t: { id: string; title: string; f
   return null;
 }
 
+/** Calendar entries no topic stands behind (added by hand, imported, from Git), not dropped, published or trashed: what a topic may repeat too. */
+async function calendarEntries(db: Db): Promise<{ id: string; title: string }[]> {
+  return rowsOf<{ id: string; title: string }>(
+    await db.execute(sql`select c.id, c.title from seo_editorial_calendar c
+      where c.status not in ('dropped', 'published') and c.trashed_at is null
+        and not exists (select 1 from seo_topic_candidates x where x.calendar_id = c.id)
+      order by c.created_at, c.id limit 2000`),
+  ).map((r) => ({ id: String(r.id), title: String(r.title ?? "") }));
+}
+
+/**
+ * KAN-160 (D-385): what a topic is compared with for search-intent overlap: the published articles (with the moks-rag
+ * similarity the validation run found and how many of the topic's Search Console queries each already gets impressions
+ * for), the older open topics (the order duplicateIn keeps) and the calendar entries no topic stands behind.
+ */
+export function intentTargets(
+  t: { id: string; first_seen_at: string },
+  input: { articles: Map<string, ArticleRef>; rows: QueryRow[]; rag: { path: string; similarity: number | null }[]; open: OpenTopic[]; calendar: { id: string; title: string }[] },
+): OverlapTarget[] {
+  const rag = new Map(input.rag.map((o) => [o.path.replace(/\/+$/, ""), o.similarity]));
+  const queries = new Map<string, Set<string>>();
+  for (const r of input.rows) if (r.impressions > 0) (queries.get(r.page) ?? queries.set(r.page, new Set()).get(r.page)!).add(queryKey(r.query));
+  const mine = new Date(t.first_seen_at).getTime();
+  return [
+    ...[...input.articles].map(([url, a]): OverlapTarget => ({ kind: "article", id: a.id, title: a.title, path: a.path, support: { rag: rag.get(a.path) ?? null, gsc: queries.get(url)?.size ?? 0 } })),
+    ...input.open
+      .filter((o) => {
+        const theirs = new Date(o.firstSeenAt).getTime();
+        return o.id !== t.id && (theirs < mine || (theirs === mine && o.id < t.id));
+      })
+      .map((o): OverlapTarget => ({ kind: "topic", id: o.id, title: o.title })),
+    ...input.calendar.map((c): OverlapTarget => ({ kind: "calendar", id: c.id, title: c.title })),
+  ];
+}
+
 /** Add a merged topic's sources to the topic it repeats (each source once, by kind and address). */
 async function mergeSources(db: Db, into: string, add: ReturnType<typeof sourcesOf>): Promise<void> {
   if (!add.length) return;
@@ -401,6 +442,8 @@ export async function validationResultCallback(raw: unknown, now = new Date(), d
   let categories: Set<string> | null = null;
   let newsCats: Map<string, string> | null = null;
   let open: OpenTopic[] | null = null;
+  let calendar: { id: string; title: string }[] | null = null;
+  const signatures = new Map<string, IntentSignature>();
   const out: { candidateId: string; stored: boolean; outcome: string; status: string | null; recommendationId: string | null; reason: string }[] = [];
   /** Valid topics a person added or edited: scheduled (and drafted) at once, D-196. */
   const mine: string[] = [];
@@ -450,6 +493,35 @@ export async function validationResultCallback(raw: unknown, now = new Date(), d
         reason = `Merged with the open topic “${duplicateOf.title}”: it covers the same subject, so its sources were added there.`;
       }
     }
+    // KAN-160 (D-385): a valid topic that asks a search engine the same as a published article (routed to Content audit
+    // to update it), an older open topic or a calendar entry (merged into it) is not written a second time. A person's
+    // own topic keeps its verdict; the overlap is shown on it.
+    let overlap: OverlapMatch | null = null;
+    let intentOverlap: StoredIntentOverlap | null = null;
+    let overlapArticle: (ArticleRef & { url: string }) | null = null;
+    if (outcome === "valid" && !merged && measured && articles) {
+      open ??= await openTopics(db);
+      calendar ??= await calendarEntries(db);
+      overlap = bestOverlap([t.title, b.improvedTitle], intentTargets(t, { articles, rows: measured.rows, rag: b.overlaps, open, calendar }), signatures);
+      if (overlap) {
+        const applied = !personsTopic(t);
+        intentOverlap = storedOverlap(overlap, applied, signatures);
+        recordEditorialIntentOverlap(intentOverlap.outcome);
+        checks.push({ key: "intent_overlap", result: applied ? "fail" : "warning", detail: intentOverlap.reason.slice(0, 600) });
+        if (applied) {
+          outcome = "invalid";
+          reason = intentOverlap.reason;
+          const o = overlap.target;
+          if (o.kind === "article") {
+            const origin = siteOrigin();
+            overlapArticle = { id: o.id, title: o.title, path: o.path!, url: `${origin.protocol}//${origin.host}${o.path}` };
+          } else {
+            merged = true;
+            if (o.kind === "topic") duplicateOf = open.find((x) => x.id === o.id) ?? null;
+          }
+        }
+      }
+    }
     // D-343: a valid verdict with too few trustworthy sources waits for a person; nothing is written from thin sources.
     const sources = scores.source_availability ?? null;
     if (outcome === "valid" && sources !== null && sources < MIN_SOURCE_AVAILABILITY) {
@@ -463,7 +535,7 @@ export async function validationResultCallback(raw: unknown, now = new Date(), d
         const rec = await storeCandidate(db, c, await getSeoSettings(), verdict.window?.[1] ?? now.toISOString().slice(0, 10));
         recommendationId = rec.id;
         if (rec.status === "created") recordSeoRecommendations(c.category, 1);
-      } else if ((target = await articleAt(db, b.overlapPath))) {
+      } else if ((target = overlapArticle ?? (await articleAt(db, b.overlapPath)))) {
         const [{ getSeoSettings }, { storeCandidate }] = await Promise.all([import("../seo-intel/settings"), import("../seo-intel/recommendations")]);
         const c = researchRecommendation({ id: t.id, title: t.title, keywords }, target, { runId, reason: reason || "An existing article already covers it.", sectionHeading: "", facts: [], caveats: [], premise: undefined, substance: undefined, sources: b.evidence.map((e) => e.url) });
         const rec = await storeCandidate(db, c, await getSeoSettings(), now.toISOString().slice(0, 10));
@@ -502,6 +574,7 @@ export async function validationResultCallback(raw: unknown, now = new Date(), d
         searchIntent: b.searchIntent,
         overlapPath: b.overlapPath,
         duplicateOf: duplicateOf ? { id: duplicateOf.id, title: duplicateOf.title } : null,
+        intentOverlap,
         searchConsole: measured.searchConsole,
         demand: factors.search_demand,
         emerging,
@@ -539,7 +612,12 @@ export async function validationResultCallback(raw: unknown, now = new Date(), d
       ...(target ? { target: { path: target.path, articleId: target.id, title: target.title } } : verdict?.target ? { target: { path: verdict.target.path, articleId: verdict.target.articleId } } : {}),
       ...(old.override ? { override: old.override } : {}),
       decision,
-      ...(merged && duplicateOf ? { mergedInto: { id: duplicateOf.id, title: duplicateOf.title } } : {}),
+      ...(merged && duplicateOf
+        ? { mergedInto: { id: duplicateOf.id, title: duplicateOf.title } }
+        : merged && overlap?.target.kind === "calendar"
+          ? { mergedInto: { id: overlap.target.id, title: overlap.target.title, kind: "calendar" } }
+          : {}),
+      ...(intentOverlap ? { intentOverlap } : {}),
       emerging,
       record,
       ...(opportunity ? { opportunity } : {}),
@@ -563,10 +641,12 @@ export async function validationResultCallback(raw: unknown, now = new Date(), d
       // The content idea it came from is not suggested again.
       const ideas = sourcesOf(t.sources).filter((s) => s.kind === "content_idea" && typeof s.ref === "string" && UUID_RE.test(s.ref)).map((s) => s.ref!);
       if (ideas.length) await db.execute(sql`update seo_content_ideas set status = 'dismissed', updated_at = now() where id = any(${uuidArray(ideas)}::uuid[]) and status in ('new', 'saved')`);
-      if (status === "routed") await audit({ label: "editorial-automation" }, "editorial.topic.routed", t.id, { recommendationId, article: target?.path ?? verdict?.target?.path ?? null, runId });
+      if (status === "routed") await audit({ label: "editorial-automation" }, "editorial.topic.routed", t.id, { recommendationId, article: target?.path ?? verdict?.target?.path ?? null, runId, ...(intentOverlap ? { intentOverlap: { score: intentOverlap.score } } : {}) });
       if (merged && duplicateOf) {
         await mergeSources(db, duplicateOf.id, sourcesOf(t.sources));
-        await audit({ label: "editorial-automation" }, "editorial.topic.merged", t.id, { into: duplicateOf.id, runId });
+        await audit({ label: "editorial-automation" }, "editorial.topic.merged", t.id, { into: duplicateOf.id, runId, ...(intentOverlap ? { intentOverlap: { score: intentOverlap.score } } : {}) });
+      } else if (merged && overlap?.target.kind === "calendar") {
+        await audit({ label: "editorial-automation" }, "editorial.topic.merged", t.id, { into: overlap.target.id, kind: "calendar", runId, intentOverlap: { score: intentOverlap?.score ?? null } });
       }
     }
     if (done.length && (outcome === "valid" || outcome === "held") && status === "new") open?.push({ id: t.id, title: b.improvedTitle || t.title, original: t.title, firstSeenAt: t.first_seen_at, status, validationStatus: outcome });

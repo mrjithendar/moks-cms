@@ -37,6 +37,10 @@
      `quantity` column of `claim_patterns.json` are read by `tests/quality-claims.test.ts` and the seo-agent tests.
 - **Not changed.** No migration (`seo_quality_claims.kinds` is a text array), no new service, queue, model call or
   LiteLLM change. Versions keep their own check (D-355). Production settings are untouched.
+- **Follow-up (same day).** The read-only quality baseline over the site repository (136 revisions) found HTTP status
+  codes written as plurals ("returned 520s and 502s", "gets 429s") read as seconds. A whole number that is an HTTP
+  status code with "s" written straight after it is no longer a duration, unless it follows "=" or ":"
+  ("--timeout=300s"); 300 is left out of the codes because "300s" is more often a timeout.
 - **Known limits.** English only. "Ports 80 and 443" reads the first port only; Mb/Gb (bits) are not read as sizes;
   days are not compared with months; an instruction sentence that sets a value is not checked; a quantity stated with
   words ("eight gigabytes") is not read.

@@ -11,6 +11,7 @@ import { decisionCounts, decisionsFor, recordDecisions } from "./discovery-decis
 import { discoveryDecisionSchema, SOURCE_OF_KIND, type DiscoveryDecision, type DiscoveryDecisionInput } from "./discovery-decisions-policy";
 import { discoveryFunnelSchema } from "./discovery-funnel-policy";
 import { discoveryLedgerSchema } from "./discovery-ledger";
+import { bestOverlap, INTENT_VERSION, intentSignature, type IntentSignature } from "./intent";
 import { DEFAULT_DISCOVERY_SETTINGS, DISCOVERY_SOURCES, discoverySettingsSchema, usable, type DiscoverySettings, type DiscoverySource, type XCapabilities, type XEndpoint } from "./discovery-policy";
 import { filterPosts, getXCapabilities, recordRequests, searchRecent, summarizePosts, topicFingerprint, trendsByWoeid, usefulTrend, X_DISCOVERY_JOB } from "./x-api";
 
@@ -482,6 +483,7 @@ async function storeCandidates(db: Db, runId: string, candidates: z.output<typeo
   const { takenTitles } = await import("./topic-flows");
   const { isNearDuplicateTitle } = await import("../seo-intel/editorial");
   const taken = await takenTitles(db);
+  const intentCache = new Map<string, IntentSignature>();
   let created = 0;
   let updated = 0;
   let repeated = 0;
@@ -559,15 +561,22 @@ async function storeCandidates(db: Db, runId: string, candidates: z.output<typeo
     // A new version of something already published is a new topic (Phase 04), not a repeat.
     const dup = isNearDuplicateTitle(c.title, taken, undefined, { distinctVersions: true });
     const covered = c.signals.site_covered === true && !c.timeSensitive;
-    if (dup || covered) {
-      if (dup) dropped.published++;
+    // KAN-160 (D-385): a title that asks a search engine the same as one on the calendar or published (same intent about
+    // the same thing, in other words: "Karpenter on EKS" and "EKS autoscaling") is not a new topic either.
+    const same = dup || covered ? null : bestOverlap([c.title], taken.map((title, i) => ({ kind: "calendar" as const, id: String(i), title })), intentCache);
+    if (dup || covered || same) {
+      if (dup || same) dropped.published++;
       else dropped.covered++;
-      const reason = dup ? `repeats “${dup}” (on the calendar or published)` : `the site already covers it (${c.siteMatch?.path ?? "an article"})`;
+      const reason = dup
+        ? `repeats “${dup}” (on the calendar or published)`
+        : same
+          ? `asks the same as “${same.target.title}” (on the calendar or published): ${same.comparison.reason.charAt(0).toLowerCase()}${same.comparison.reason.slice(1, -1)}`
+          : `the site already covers it (${c.siteMatch?.path ?? "an article"})`;
       drops.push({ title: c.title, reason });
       // D-196: kept under Topics → Invalid for tracking (rejected, invalid, with the reason), not validated by a model.
       // A person can edit it there and validate it again, or mark it valid. Seen again, it is this topic again.
       const explanation = `Not sent to validation: ${reason}.`;
-      const validation = { outcome: "invalid", reason: explanation, reasons: [explanation], checks: [{ key: dup ? "duplicate" : "site_covered", result: "fail", detail: reason }], runId, by: "discovery" };
+      const validation = { outcome: "invalid", reason: explanation, reasons: [explanation], checks: [{ key: dup ? "duplicate" : same ? "intent_overlap" : "site_covered", result: "fail", detail: reason }], runId, by: "discovery" };
       const kept = rowsOf<{ id: string }>(
         await db.execute(sql`
           insert into seo_topic_candidates (fingerprint, title, summary, keywords, category, time_sensitive, sources, signals, site_match, first_run_id, last_run_id, status, validation_status,
@@ -579,6 +588,7 @@ async function storeCandidates(db: Db, runId: string, candidates: z.output<typeo
       );
       if (kept.length) invalidIds.push(kept[0]!.id);
       if (dup) decide(c, "already_covered", "published_or_scheduled", dup);
+      else if (same) decide(c, "already_covered", "same_search_intent", same.target.title, { score: same.comparison.score, intent: (intentCache.get(c.title) ?? intentSignature(c.title)).intent, version: INTENT_VERSION });
       else decide(c, "already_covered", "site_covers", c.siteMatch?.path ?? null, c.siteMatch ? { score: c.siteMatch.score } : {});
       await recordItems(c.sources, kept[0]?.id ?? null);
       continue;
@@ -803,6 +813,8 @@ export type TopicCandidate = {
     override?: { by: string; at: string; reason: string };
     /** D-162: what the Topic validation crew found. */
     research?: { outcome?: string; reason?: string; facts?: string[]; caveats?: string[]; runId?: string };
+    /** KAN-160 (D-385): the article, open topic or calendar entry it asks the same as, and why (lib/editorial/intent.ts). */
+    intentOverlap?: { outcome: "update_existing" | "merge" | "kept"; score: number; target: { kind: "article" | "topic" | "calendar"; id: string; title: string; path: string | null }; reason: string };
   } | null;
   recommendationId: string | null;
   /** D-178: the validator's verdict and its improved words (the original title and summary above are never changed). */

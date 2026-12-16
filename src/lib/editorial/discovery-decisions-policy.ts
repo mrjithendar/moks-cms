@@ -39,6 +39,7 @@ export const DISCOVERY_RULE_LABELS: Record<string, string> = {
   same_fingerprint: "another run stored the same topic at the same time",
   published_or_scheduled: "repeats an article published or scheduled, or an open calendar entry",
   site_covers: "the site already covers it",
+  same_search_intent: "asks the same as an article published or scheduled, or an open calendar entry (same search intent, other words)",
   exact_title: "the same words as another candidate",
   same_story_by_meaning: "the same story as another candidate, by meaning",
   search_volume: "no measured search volume",

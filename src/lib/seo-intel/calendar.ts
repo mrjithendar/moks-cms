@@ -267,7 +267,8 @@ async function syncPublished(itemId?: string) {
 export const PUBLISHED_ELSEWHERE = "The article was published while this draft waited: closed so the review queue no longer lists it. Its post is live; edit it there.";
 
 /**
- * Keep each item's link to its post true before it is shown:
+ * Keep each item's link to its post true (the worker tick runs it for every item; a write path such as
+ * createDraftFromItem runs it before it acts; reads never do, KAN-170):
  * - a link to a post that was deleted or is in the trash is cleared (the item then offers "Generate draft" again,
  *   instead of a draft link that answers "not found");
  * - an item without a post is linked to the one live post with the same title, if exactly one and no other item has
@@ -324,8 +325,12 @@ const SELECT_ITEM_SQL = sql`
 const ACTIVE_LIMIT = 1000;
 const PUBLISHED_LIMIT = 500;
 
+/**
+ * The calendar as stored. Read only (KAN-170, D-398): it used to reconcile first and so rewrote rows on every GET
+ * (G-PERF-1); the worker's tick reconciles now (scheduler.ts calendarReconcileTick, every 30 s), and the query below
+ * already hides a post that was deleted or trashed (the join requires deleted_at is null).
+ */
 export async function listCalendar(opts: { from?: string; to?: string; status?: string } = {}) {
-  await reconcileCalendar();
   const db = await getDb();
   const today = istToday();
   let rows: Row[];
@@ -368,9 +373,8 @@ export async function listCalendar(opts: { from?: string; to?: string; status?: 
   };
 }
 
-/** One item as the calendar shows it (after single-item reconcile), or undefined. */
+/** One item as the calendar shows it, or undefined. Read only, like listCalendar (KAN-170). */
 export async function getItem(id: string): Promise<CalendarItem | undefined> {
-  await reconcileCalendar(id);
   const db = await getDb();
   const [row] = rowsOf<Row>(
     await db.execute(sql`

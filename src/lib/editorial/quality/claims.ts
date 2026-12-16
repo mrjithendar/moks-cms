@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { scopeConflict } from "../author-scope";
 import { normalizePolarity, polarityContradiction, polarityReason, type PolarityConflict } from "./polarity";
 import { matchQuantities, quantitiesOf, quantityClaim, stripQuantities, type Quantity } from "./quantities";
 import type { ClaimConfidence, ClaimDecision, ClaimKind, ClaimVerdict, EvaluatedClaim, EvidenceItem } from "./types";
@@ -313,7 +314,8 @@ function judge(c: ExtractedClaim, ctx: ClaimContext): Verdict {
     if (got) conflicts.set(e, got);
   }
   const matches = pool.map((e) => match(c.text, e)).sort((a, b) => STRENGTH[b.item.kind] - STRENGTH[a.item.kind] || b.overlap - a.overlap);
-  const supportedBy = (m: Match) => !conflicts.has(m.item) && (hasNumbers ? m.numbersOk && m.overlap >= 0.3 : m.overlap >= 0.5);
+  // KAN-168: an approved experience at another organisation than the claim names does not support it.
+  const supportedBy = (m: Match) => !conflicts.has(m.item) && !scopeConflict(c.text, m.item) && (hasNumbers ? m.numbersOk && m.overlap >= 0.3 : m.overlap >= 0.5);
   const best = matches.find(supportedBy) ?? null;
   const versions = versionsOf(c.text);
   const applicableVersion = versions.length ? versions.map((v) => `${v.product ? `${v.product} ` : ""}${v.version}`).join(", ") : null;

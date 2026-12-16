@@ -19,7 +19,8 @@ import { crewSeoTitle } from "../seo-intel/handoff";
 import { generateRecommendations, windowMetrics } from "../seo-intel/recommendations";
 import { DRAFT_CATEGORIES, getSeoSettings } from "../seo-intel/settings";
 import { addDays } from "../seo-intel/sqlutil";
-import { STYLE_GUIDE } from "../seo-intel/style-guide";
+import { siteStyleGuide } from "../seo-intel/site-style-guide";
+import { articleTopicText, authorContextFor, experienceForWriter } from "../editorial/author-experience";
 import { submitAfterPublish } from "../seo-intel/submission";
 import { siteOrigin } from "../seo-intel/urls";
 import { docsHosts } from "./docs-hosts";
@@ -29,7 +30,7 @@ import { previewPercentFor, sitePreviewPercent, splitForMembers } from "../membe
  * The web app side of the seo-agent's callback API (docs/seo/AGENTS.md "Callback API"). Served only on the
  * cluster-internal callback port (internal-server.ts) behind SEO_AGENT_CALLBACK_TOKEN.
  *
- * Every handler reuses a v2 function: prompts (buildPrompt, DRAFT_RULES, STYLE_GUIDE), validators (validateChangeSet),
+ * Every handler reuses a v2 function: prompts (buildPrompt, DRAFT_RULES, the site's style guide), validators (validateChangeSet),
  * the link planner, publishing, verification, submission, the SSRF-safe fetcher. The agent can write exactly one
  * thing here — its own drafts (save/status, only for drafts the agent owns) — and can publish only with an approval
  * an admin recorded (publishWithApproval). v4 additions are in callbacks-v4.ts.
@@ -94,7 +95,7 @@ export async function articleContext(articleId: string, body: unknown, now = new
     status: base.status,
     collection: base.collection,
     path,
-    prompt: { user, rules: DRAFT_RULES, styleGuide: STYLE_GUIDE, maxTokens: s.drafts.maxOutputTokens },
+    prompt: { user, rules: DRAFT_RULES, styleGuide: siteStyleGuide(), maxTokens: s.drafts.maxOutputTokens },
     recommendations: recs.map((r) => ({ id: r.id, category: r.category, problem: r.problem, categories: r.categories })),
     modelCategories,
     categories: allCats,
@@ -604,7 +605,7 @@ export async function calendarBrief(calendarId: string) {
   const db = await getDb();
   const [item] = rowsOf<Record<string, unknown>>(
     await db.execute(sql`
-      select c.id, c.title, c.kind, c.category, c.brief, c.post_id, c.status, p.body as post_body, p.status as post_status,
+      select c.id, c.title, c.kind, c.category, c.brief, c.post_id, c.status, c.owner_id, p.body as post_body, p.status as post_status,
         (select t.signals from seo_topic_candidates t where t.calendar_id = c.id limit 1) as topic_signals
       from seo_editorial_calendar c left join post p on p.id = c.post_id and p.deleted_at is null where c.id = ${calendarId}`),
   );
@@ -627,7 +628,11 @@ export async function calendarBrief(calendarId: string) {
   // Stored brief keys never replace the server-side ones (style guide, examples, current draft).
   // D-284: the item's source by the Calendar's one rule (D-283), for the drafting flows' source:<…> skill tag.
   const calendarSource = sourceOf({ brief, kind: item.kind });
-  return { ...brief, researchRules, calendarSource, id: calendarId, postId: item.post_id ?? null, title: String(item.title), titleFixed: personsCalendarTitle(brief, signals), kind: String(item.kind), category: item.category ?? null, styleGuide: STYLE_GUIDE, examples: await exampleArticles(db, (item.category as string | null) ?? null), currentDraft: written ? body.slice(0, CURRENT_DRAFT_CHARS) : null };
+  // KAN-168 (D-388): the author's expertise, writing preferences and the approved experiences relevant to this item, the
+  // only first-hand material besides the author's notes the writer may state in the first person.
+  const author = await authorContextFor(db, { ownerId: (item.owner_id as string | null) ?? null, articleText: articleTopicText({ title: item.title, category: item.category, brief }) });
+  const authorProfile = { expertise: author.expertise, writingPreferences: author.writingPreferences };
+  return { ...brief, researchRules, calendarSource, id: calendarId, postId: item.post_id ?? null, title: String(item.title), titleFixed: personsCalendarTitle(brief, signals), kind: String(item.kind), category: item.category ?? null, authorProfile, approvedExperiences: author.experiences.map(experienceForWriter), styleGuide: siteStyleGuide(), examples: await exampleArticles(db, (item.category as string | null) ?? null), currentDraft: written ? body.slice(0, CURRENT_DRAFT_CHARS) : null };
 }
 
 /** Each example article is cut to this many characters (two examples ≈ 7k tokens for the writer). */

@@ -27,13 +27,35 @@ from ..services.review import untrusted_value
 from ..webapp import WebAppError
 from .common import Guard, guarded
 
-CALENDAR_ADMIN_TOOLS = ("list_calendar", "add_calendar_topic", "update_calendar_topic")
+CALENDAR_ADMIN_TOOLS = ("list_calendar", "get_editorial_inventory", "add_calendar_topic", "update_calendar_topic")
 READ = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False)
 ADD = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False)
 EDIT = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False)
 
 Day = Annotated[str, Field(pattern=r"^\d{4}-\d{2}-\d{2}$")]
 CalStatus = Literal["suggested", "approved", "drafting", "in_review", "published", "dropped"]
+# KAN-170 (D-398): the editorial inventory's categories (moks-cms src/lib/editorial/inventory.ts CATEGORIES).
+InventoryCategory = Literal[
+    "item_post_deleted",
+    "published_item_post_gone",
+    "published_item_post_unpublished",
+    "item_behind_published_post",
+    "in_progress_without_post",
+    "status_mismatch",
+    "post_in_several_items",
+    "post_without_item",
+    "scheduled_overdue",
+    "failed_item_idle",
+    "draft_post_missing",
+    "draft_item_missing",
+    "draft_generating_without_run",
+    "stale_active_run",
+    "topic_item_missing",
+    "git_item_without_post",
+    "git_slug_mismatch",
+    "git_file_not_linked",
+    "git_item_without_file",
+]
 # D-280 (KAN-118): a topic's title becomes the post's, so it takes the post's limit (110); the web app answers a longer
 # one with "Titles can be at most 110 characters (you have N)".
 Title = Annotated[str, Field(min_length=5, max_length=110, description="The article title as it will be published: 5 to 110 characters.")]
@@ -89,6 +111,26 @@ def register_calendar(mcp: FastMCP, web: Any, guard: Guard, caller: Any) -> None
                 raise refused from None
             raise
         return {**r, "items": [_item(x) for x in r.get("items", [])]}
+
+    @mcp.tool(name="get_editorial_inventory", title="Editorial inventory (read only)", annotations=READ)
+    @guarded(guard, "get_editorial_inventory", scope="seo:read")
+    async def get_editorial_inventory(category: InventoryCategory | None = None, limit: Annotated[int, Field(ge=1, le=100)] = 20) -> dict[str, Any]:
+        """Where historical content and the calendar disagree, read only: for each category (for example a published
+        item whose post is in the trash, an article with no calendar item, a draft generating with no run) its count,
+        who resolves it (automatic: the worker's next reconcile; owner: a person decides; info: nothing to fix) and
+        the dry-run plan, with up to `limit` findings each. Nothing is changed by this tool or by anyone acting on its
+        plan here; a fix is the owner's call in the admin."""
+        try:
+            r = await web.calendar_inventory({"category": category, "limit": limit})
+        except WebAppError as e:
+            if (refused := _refused(e)) is not None:
+                raise refused from None
+            raise
+        cats = [
+            {**c, "findings": [{**f, "title": untrusted_value(f.get("title"), 300) if f.get("title") is not None else None} for f in c.get("findings", [])]}
+            for c in r.get("categories", [])
+        ]
+        return {**r, "categories": cats}
 
     @mcp.tool(name="add_calendar_topic", title="Add a topic to validate for the calendar", annotations=ADD)
     @guarded(guard, "add_calendar_topic", scope="seo:flows")

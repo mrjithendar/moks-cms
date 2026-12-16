@@ -340,6 +340,8 @@ export type ChecksInput = {
   overlapPath: string;
   /** The open topic it repeats, when it does. */
   duplicateOf: { id: string; title: string } | null;
+  /** KAN-160 (D-385): the article, open topic or calendar entry that asks the same (lib/editorial/intent.ts), if any. */
+  intentOverlap?: { outcome: "update_existing" | "merge" | "kept"; target: { kind: "article" | "topic" | "calendar"; title: string; path: string | null }; reason: string } | null;
   searchConsole: OpportunityInput["searchConsole"];
   demand: OpportunityFactorValue;
   emerging: boolean;
@@ -368,10 +370,16 @@ export function validationChecks(i: ChecksInput): TopicCheck[] {
     intent || intentScore !== null
       ? check("search_intent", intentScore === null || intentScore >= 0.5 ? "pass" : "warning", `${intent ? `${intent[0]!.toUpperCase()}${intent.slice(1)} intent` : "Intent not named"}${intentScore === null ? "" : `; the strategist rates the match ${pct(intentScore)}`}.`)
       : check("search_intent", "unavailable", "The strategist named no search intent."),
-    i.overlapPath.trim()
+    i.intentOverlap?.target.kind === "article"
+      ? check("existing_articles", i.intentOverlap.outcome === "kept" ? "warning" : "fail", i.intentOverlap.reason.slice(0, 600))
+      : i.overlapPath.trim()
       ? check("existing_articles", "warning", `The strategist found that ${i.overlapPath.trim().slice(0, 200)} already covers part of it.`)
       : check("existing_articles", "pass", "The strategist found no article of yours that covers it."),
-    i.duplicateOf ? check("duplicates", "fail", `It repeats the open topic “${i.duplicateOf.title.slice(0, 160)}”.`) : check("duplicates", "pass", "It repeats no open topic."),
+    i.duplicateOf
+      ? check("duplicates", "fail", `It repeats the open topic “${i.duplicateOf.title.slice(0, 160)}”.`)
+      : i.intentOverlap && i.intentOverlap.target.kind !== "article"
+        ? check("duplicates", i.intentOverlap.outcome === "kept" ? "warning" : "fail", i.intentOverlap.reason.slice(0, 600))
+        : check("duplicates", "pass", "It repeats no open topic."),
     !sc.synced
       ? check("cannibalization", "unavailable", "Search Console has not synced yet.")
       : sc.ranking >= 2

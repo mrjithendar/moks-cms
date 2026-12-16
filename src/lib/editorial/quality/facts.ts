@@ -11,6 +11,7 @@ import type { ImageFact, PostFacts, QualityFacts, QualitySettings, RequestedImag
 import { labBlockForFlag, labTranscriptOf, type LabBlock } from "../lab-transcript";
 import { aiDrafted } from "./checks";
 import { claimReviews } from "./store";
+import { articleTopicText, authorContextFor, experienceEvidence, type AuthorExperience } from "../author-experience";
 import type { EvidenceItem } from "./types";
 
 /**
@@ -91,13 +92,13 @@ export async function loadPost(db: Db, postId: string): Promise<PostFacts | null
   };
 }
 
-type CalendarRow = { id: string; title: string; status: string; pipeline_state: string; target_date: string | null; post_id: string | null; fingerprint: string | null; brief: Record<string, unknown> | null };
+type CalendarRow = { id: string; title: string; status: string; pipeline_state: string; target_date: string | null; post_id: string | null; fingerprint: string | null; brief: Record<string, unknown> | null; owner_id?: string | null };
 
 export async function loadCalendar(db: Db, opts: { calendarId?: string | null; postId?: string | null }): Promise<CalendarRow | null> {
   const rows = opts.calendarId
-    ? rowsOf<CalendarRow>(await db.execute(sql`select id, title, status, pipeline_state, target_date::text as target_date, post_id, fingerprint, brief from seo_editorial_calendar where id = ${opts.calendarId}`))
+    ? rowsOf<CalendarRow>(await db.execute(sql`select id, title, status, pipeline_state, target_date::text as target_date, post_id, fingerprint, brief, owner_id from seo_editorial_calendar where id = ${opts.calendarId}`))
     : rowsOf<CalendarRow>(
-        await db.execute(sql`select id, title, status, pipeline_state, target_date::text as target_date, post_id, fingerprint, brief from seo_editorial_calendar where post_id = ${opts.postId ?? null} and status <> 'dropped' order by updated_at desc limit 1`),
+        await db.execute(sql`select id, title, status, pipeline_state, target_date::text as target_date, post_id, fingerprint, brief, owner_id from seo_editorial_calendar where post_id = ${opts.postId ?? null} and status <> 'dropped' order by updated_at desc limit 1`),
       );
   const c = rows[0];
   return c ? { ...c, id: String(c.id), post_id: c.post_id ? String(c.post_id) : null, brief: json<Record<string, unknown> | null>(c.brief) } : null;
@@ -282,9 +283,10 @@ const str = (v: unknown) => (typeof v === "string" ? v : "");
  * Phase 11 (D-355): the evidence on record for an article's claims, read from what earlier steps stored: the research
  * brief's quoted evidence (claims research marked verified or supported) and the excerpts it retrieved from its
  * sources (Phase 07, when present), the Lab output of the draft's commands that passed, and the author's notes on the
- * calendar item. A model's verdict alone is never evidence: only text a source, the Lab or the author gave.
+ * calendar item, and (KAN-168) the author's approved experiences relevant to the article. A model's verdict alone is
+ * never evidence: only text a source, the Lab or the author gave.
  */
-export function evidenceOf(input: { research: Record<string, unknown> | null; document: Record<string, unknown> | null; brief: Record<string, unknown> | null }): { evidence: EvidenceItem[]; unverified: string[]; researchSources: string[]; transcript: LabBlock[] } {
+export function evidenceOf(input: { research: Record<string, unknown> | null; document: Record<string, unknown> | null; brief: Record<string, unknown> | null; experiences?: Pick<AuthorExperience, "id" | "statement" | "scope" | "happenedOn">[] }): { evidence: EvidenceItem[]; unverified: string[]; researchSources: string[]; transcript: LabBlock[] } {
   const evidence: EvidenceItem[] = [];
   const r = input.research ?? {};
   const sources = (Array.isArray(r.sources) ? r.sources : []) as Record<string, unknown>[];
@@ -323,6 +325,8 @@ export function evidenceOf(input: { research: Record<string, unknown> | null; do
   }
   const notes = str(input.brief?.authorNotes).trim();
   if (notes) evidence.push({ kind: "author_notes", ref: "notes", text: notes, url: null, version: null, stale: false, versionMismatch: false, retrievedAt: null });
+  // KAN-168: the author's approved experiences relevant to this article (the caller picks the active, relevant ones).
+  for (const e of input.experiences ?? []) evidence.push(experienceEvidence(e));
   return { evidence, unverified, researchSources: sources.map((x) => str(x.url)).filter(Boolean), transcript };
 }
 
@@ -434,7 +438,8 @@ export async function gatherFacts(db: Db, target: { postId: string; calendarId?:
       )
     : [];
   const [{ draft, document }, researchRow] = await Promise.all([loadDraft(db, calendar?.id ?? null, post.id), calendar ? loadResearchRow(db, calendar.id) : Promise.resolve(null)]);
-  const ev = evidenceOf({ research: researchRow, document, brief: calendar?.brief ?? null });
+  const author = await authorContextFor(db, { ownerId: calendar?.owner_id ?? null, articleText: articleTopicText({ title: post.title, description: post.description, category: post.category, tags: post.tags, brief: calendar?.brief ?? null }) }, now);
+  const ev = evidenceOf({ research: researchRow, document, brief: calendar?.brief ?? null, experiences: author.experiences });
   const resolvedBlocks = (draft?.flags ?? []).filter((x) => x.resolved).map((x) => labBlockForFlag(x.message, ev.transcript)).filter((b): b is number => b !== null);
   const facts: QualityFacts = {
     now,

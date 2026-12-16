@@ -114,6 +114,10 @@ for (const [one, many] of [["replica", "replicas"], ["node", "nodes"], ["pod", "
   add([one, many], { family: `count:${one}`, factor: 1n, scale: "exact", dim: "count" });
 }
 
+/** HTTP status codes: "502s" written straight after the number is a plural of codes, not 502 seconds (300 is left out:
+ * "300s" is more often a timeout). */
+const HTTP_STATUS = /^(?:10[0-3]|20[0-8]|226|30[1-8]|4(?:0\d|1[0-8]|2[1-9]|31|51)|5(?:0\d|1[01]|2[0-7]))$/;
+
 /** Units that are read only when written straight after the number ("2h", "7d", "500m"): with a space they are too often a word. */
 const ATTACHED = new Set(["h", "d", "m"]);
 const SYMBOL: Record<string, string> = { $: "USD", "€": "EUR", "£": "GBP", "₹": "INR" };
@@ -179,6 +183,7 @@ export function quantitiesOf(text: string): Quantity[] {
     if (/^[KMGTP]b$/.test(unit)) continue; // Mb, Gb: megabits, not bytes; not read rather than read wrong
     if (key === "m" && !CPU_CTX.test(src)) continue; // 500m is millicores only where the sentence is about CPU
     if (key === "s" && /^(1[89]|20)\d\d$/.test(num)) continue; // "the 1990s"
+    if (key === "s" && !space && HTTP_STATUS.test(num) && !/[=:]$/.test(src.slice(0, m.index))) continue; // "returned 502s"; "--timeout=300s" stays
     const value = fromDecimal(num);
     push({
       raw,

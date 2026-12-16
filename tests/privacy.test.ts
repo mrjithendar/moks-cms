@@ -99,6 +99,7 @@ async function seedEve(opts: { withPost?: boolean } = {}) {
   await x(sql`insert into seo_mcp_clients (client_id, client_name, redirect_uris) values ('client-1', 'Claude', '{}')`);
   await x(sql`insert into seo_mcp_grants (client_id, user_id, scopes, resource) values ('client-1', ${id}, '{site:read}', 'https://jithendar.com/mcp')`);
   await x(sql`insert into author_profile (user_id, slug, display_name) values (${id}, 'eve', 'Eve')`);
+  await x(sql`insert into author_experience (author_id, statement, approved_by, approved_at, created_by) values (${id}, 'Ran Postgres on bare metal for Eve Co.', ${id}, now(), ${id})`);
   if (opts.withPost) {
     await x(sql`insert into post (collection, slug, title, description, category, content_type, author_id) values ('blog', 'eve-post', 'Eve''s post', 'd', 'kubernetes', 'tutorial', ${id})`);
   }

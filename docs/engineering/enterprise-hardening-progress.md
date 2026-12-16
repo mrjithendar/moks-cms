@@ -20,29 +20,29 @@ Several agents share master, so migration and decision numbers are reserved per 
 | Req | Key                                                                 | Priority | Original phase                           | Depends on                                                                                | Status | Branch | PR  | Merge SHA | CI  | Deployed | Production verified |
 | --- | ------------------------------------------------------------------- | -------- | ---------------------------------------- | ----------------------------------------------------------------------------------------- | ------ | ------ | --- | --------- | --- | -------- | ------------------- |
 | 01  | [KAN-161](https://jithendardharmapuri.atlassian.net/browse/KAN-161) | P0       | 11 (KAN-153); 07 (KAN-149)               | None. Unblocks KAN-164, KAN-175 and KAN-176.                                              | Deployed | KAN-161-polarity-contradictions | [#670](https://github.com/mrjithendar/moks-cms/pull/670) | 695fcdc | Green | 2026-12-16 08:19 UTC | Pending: needs a new crew draft whose evidence contradicts a claim |
-| 02  | [KAN-164](https://jithendardharmapuri.atlassian.net/browse/KAN-164) | P0       | 11 (KAN-153); 08 (KAN-150)               | KAN-161 (shares judge())                                                                  | CI verified | KAN-164-quantity-claims | [#679](https://github.com/mrjithendar/moks-cms/pull/679) |           |     |          |                     |
+| 02  | [KAN-164](https://jithendardharmapuri.atlassian.net/browse/KAN-164) | P0       | 11 (KAN-153); 08 (KAN-150)               | KAN-161 (shares judge())                                                                  | Deployed | KAN-164-quantity-claims | [#679](https://github.com/mrjithendar/moks-cms/pull/679) | edd4e6d | Green | 2026-12-16 09:17 UTC | Yes: quality baseline over the site repository, 737 quantity claims (was 0) |
 | 03  | [KAN-169](https://jithendardharmapuri.atlassian.net/browse/KAN-169) | P0       | 04 (KAN-146)                             | None. Finder stays paused; verification uses the manual refresh only with owner approval. | Deployed | KAN-169-discovery-decision-accounting | [#674](https://github.com/mrjithendar/moks-cms/pull/674) | ed2d846 | Green | Yes (2026-12-16 08:35 UTC) | Blocked: finder paused by owner |
 | 04  | [KAN-172](https://jithendardharmapuri.atlassian.net/browse/KAN-172) | P0       | 07 (KAN-149)                             | KAN-161 (contradicted verdicts feed corroboration).                                       | To Do  |        |     |           |     |          |                     |
 | 05  | [KAN-175](https://jithendardharmapuri.atlassian.net/browse/KAN-175) | P0       | 07 (KAN-149); 11 (KAN-153)               | KAN-161 and KAN-164.                                                                      | To Do  |        |     |           |     |          |                     |
-| 06  | [KAN-179](https://jithendardharmapuri.atlassian.net/browse/KAN-179) | P0       | 09 (KAN-151)                             | None.                                                                                     | Implemented | KAN-179-fake-evidence-images |     |           |     |          |                     |
+| 06  | [KAN-179](https://jithendardharmapuri.atlassian.net/browse/KAN-179) | P0       | 09 (KAN-151)                             | None.                                                                                     | Deployed | KAN-179-fake-evidence-images | [#672](https://github.com/mrjithendar/moks-cms/pull/672) | 2c0b941 | Green | 2026-12-16, release of master d054a6b | Pending: read media jobs after the next draft |
 | 07  | [KAN-182](https://jithendardharmapuri.atlassian.net/browse/KAN-182) | P0       | 10 (KAN-152)                             | None. KAN-132 runtime work stays separate (Phase 16).                                     | Deployed | claude/project-thread-ofxv3s | [#676](https://github.com/mrjithendar/moks-cms/pull/676) | 1400791 | Green | 2026-12-16 08:53 UTC | Pending: needs a post's next lab run (Re-verify) |
 | 08  | [KAN-184](https://jithendardharmapuri.atlassian.net/browse/KAN-184) | P0       | 12 (KAN-154); 02 (KAN-144)               | KAN-161 for contradicted blockers.                                                        | Implemented | claude/project-thread-fduyr2 | [#675](https://github.com/mrjithendar/moks-cms/pull/675) |           |     |          |                     |
 | 09  | [KAN-185](https://jithendardharmapuri.atlassian.net/browse/KAN-185) | P0       | 15 (KAN-157)                             | Owner step: key access and namespace creation.                                            | Implemented | claude/project-thread-iiopud | [#667](https://github.com/mrjithendar/moks-cms/pull/667) |           |     |          | Blocked: owner restores the real archive (cluster key) |
-| 10  | [KAN-160](https://jithendardharmapuri.atlassian.net/browse/KAN-160) | P1       | 05 (KAN-147); 14 (KAN-156)               | KAN-163 for decision outcomes.                                                            | To Do  |        |     |           |     |          |                     |
+| 10  | [KAN-160](https://jithendardharmapuri.atlassian.net/browse/KAN-160) | P1       | 05 (KAN-147); 14 (KAN-156)               | KAN-163 for decision outcomes.                                                            | Implemented | KAN-160-intent-overlap | [#685](https://github.com/mrjithendar/moks-cms/pull/685) |           | Pending |          |                     |
 | 11  | [KAN-163](https://jithendardharmapuri.atlassian.net/browse/KAN-163) | P1       | 05 (KAN-147); 13 (KAN-155); 14 (KAN-156) | KAN-160.                                                                                  | To Do  |        |     |           |     |          |                     |
 | 12  | [KAN-166](https://jithendardharmapuri.atlassian.net/browse/KAN-166) | P1       | 06 (KAN-148)                             | KAN-159 (cost estimate per article).                                                      | To Do  |        |     |           |     |          |                     |
-| 13  | [KAN-168](https://jithendardharmapuri.atlassian.net/browse/KAN-168) | P1       | 08 (KAN-150)                             | KAN-161 for judge changes.                                                                | To Do  |        |     |           |     |          |                     |
+| 13  | [KAN-168](https://jithendardharmapuri.atlassian.net/browse/KAN-168) | P1       | 08 (KAN-150)                             | KAN-161 for judge changes.                                                                | In Review | KAN-168-author-experiences | [#682](https://github.com/mrjithendar/moks-cms/pull/682) | c88763b | Green | 2026-12-16 09:37 UTC | Pending: owner adds an experience |
 | 14  | [KAN-171](https://jithendardharmapuri.atlassian.net/browse/KAN-171) | P1       | 08 (KAN-150); 11 (KAN-153)               | None.                                                                                     | To Do  |        |     |           |     |          |                     |
 | 15  | [KAN-174](https://jithendardharmapuri.atlassian.net/browse/KAN-174) | P1       | 09 (KAN-151); 08 (KAN-150)               | KAN-179.                                                                                  | To Do  |        |     |           |     |          |                     |
 | 16  | [KAN-177](https://jithendardharmapuri.atlassian.net/browse/KAN-177) | P1       | 02 (KAN-144)                             | KAN-180 (timeline shows stages).                                                          | Implemented | claude/project-thread-8s3opl | [#668](https://github.com/mrjithendar/moks-cms/pull/668) |           | Green |          |                     |
 | 17  | [KAN-180](https://jithendardharmapuri.atlassian.net/browse/KAN-180) | P1       | 03 (KAN-145)                             | KAN-159.                                                                                  | To Do  |        |     |           |     |          |                     |
-| 18  | [KAN-183](https://jithendardharmapuri.atlassian.net/browse/KAN-183) | P1       | 08 (KAN-150)                             | None.                                                                                     | CI verified | claude/project-thread-m5z0e5 | [#669](https://github.com/mrjithendar/moks-cms/pull/669) |           | Green on 379a313 |          | Pending: read skills over MCP after release |
-| 19  | [KAN-159](https://jithendardharmapuri.atlassian.net/browse/KAN-159) | P1       | 15 (KAN-157)                             | None.                                                                                     | In Progress | KAN-159-cost-attribution | [#673](https://github.com/mrjithendar/moks-cms/pull/673) |           | Pending |          |                     |
+| 18  | [KAN-183](https://jithendardharmapuri.atlassian.net/browse/KAN-183) | P1       | 08 (KAN-150)                             | None.                                                                                     | Deployed | claude/project-thread-m5z0e5 | [#669](https://github.com/mrjithendar/moks-cms/pull/669) | 42642d7 | Green | 2026-12-16 08:53 UTC (release 0284f80) | Blocked: the admin MCP server has no skills tool; check on Your skills |
+| 19  | [KAN-159](https://jithendardharmapuri.atlassian.net/browse/KAN-159) | P1       | 15 (KAN-157)                             | None.                                                                                     | Deployed | KAN-159-cost-attribution | [#673](https://github.com/mrjithendar/moks-cms/pull/673) | 94ad09c | Green | 2026-12-16 09:04 UTC | Blocked: per-article view needs admin sign-in; MCP gives totals only |
 | 20  | [KAN-162](https://jithendardharmapuri.atlassian.net/browse/KAN-162) | P1       | 02 (KAN-144); 12 (KAN-154)               | KAN-184 (audit tx).                                                                       | To Do  |        |     |           |     |          |                     |
 | 21 | [KAN-165](https://jithendardharmapuri.atlassian.net/browse/KAN-165) | P1 | 15 (KAN-157) | Owner steps. | Implemented | claude/project-thread-voetkr | moks-cms#671; k8s-deployments#136 |  |  |  |  |
 | 22  | [KAN-167](https://jithendardharmapuri.atlassian.net/browse/KAN-167) | P1       | 03 (KAN-145); 15 (KAN-157)               | None.                                                                                     | CI verified | KAN-167-responsive-e2e | [#666](https://github.com/mrjithendar/moks-cms/pull/666) |           | [run 49747981900](https://github.com/mrjithendar/moks-cms/actions/runs/49747981900): e2e 18 of 18 passed |          |                     |
-| 23  | [KAN-170](https://jithendardharmapuri.atlassian.net/browse/KAN-170) | P1       | 03 (KAN-145); 02 (KAN-144)               | None.                                                                                     | To Do  |        |     |           |     |          |                     |
-| 24  | [KAN-173](https://jithendardharmapuri.atlassian.net/browse/KAN-173) | P2       | 14 (KAN-156)                             | KAN-159.                                                                                  | To Do  |        |     |           |     |          |                     |
+| 23  | [KAN-170](https://jithendardharmapuri.atlassian.net/browse/KAN-170) | P1       | 03 (KAN-145); 02 (KAN-144)               | None.                                                                                     | Implemented | KAN-170-editorial-inventory | [#689](https://github.com/mrjithendar/moks-cms/pull/689) |           | Pending |          | Pending: owner runs the inventory read only in production |
+| 24  | [KAN-173](https://jithendardharmapuri.atlassian.net/browse/KAN-173) | P2       | 14 (KAN-156)                             | KAN-159.                                                                                  | Implemented | KAN-173-content-roi |     |           |     |          |                     |
 | 25  | [KAN-176](https://jithendardharmapuri.atlassian.net/browse/KAN-176) | P2       | 11 (KAN-153)                             | KAN-161, KAN-164, KAN-179 for passing.                                                    | To Do  |        |     |           |     |          |                     |
 | 26  | [KAN-178](https://jithendardharmapuri.atlassian.net/browse/KAN-178) | P2       | 15 (KAN-157)                             | P0 tickets merged and deployed; KAN-162, KAN-165.                                         | To Do  |        |     |           |     |          |                     |
 | 27  | [KAN-181](https://jithendardharmapuri.atlassian.net/browse/KAN-181) | P2       | 15 (KAN-157)                             | All tickets.                                                                              | To Do  |        |     |           |     |          |                     |
@@ -121,6 +121,11 @@ Each ticket adds its evidence here under its own heading: what changed, tests ru
   contradicted at medium confidence by another value of the same subject). Writer and research checks compare by value.
 - Local results (2026-12-16): vitest quality-claims 38 passed; pytest 1983 passed, 28 skipped; ruff, mypy, lint and
   typecheck clean. Browser tests not run locally (no browser in the sandbox).
+- Merged as edd4e6d (#679); release run 49759458001 (master cdf921f) rolled out 2026-12-16 09:17 UTC. Jira In Review.
+- Production verification (the ticket's procedure, `scripts/quality-baseline.ts` read-only over the site repository,
+  136 revisions, 2026-12-16): claims 877 before (d054a6b) and 1256 after (88fa371); quantity 737 after, 0 before;
+  number 436, version 271, date 93 and first_hand 107 unchanged. A sample of the new claims showed HTTP status codes
+  ("502s") read as seconds; fixed in a follow-up PR on branch KAN-164-status-codes.
 - Risk: a figures-only percent contradiction is now medium confidence (it was low); as before it blocks a crew draft, like any
   contradicted claim; an instruction sentence that only sets a value is not checked.
 
@@ -162,6 +167,9 @@ Not started.
   come from a real run".
 - **Not built.** A code-rendered SVG from a verified CI record (no CI-run record store exists).
 - **Rollback.** Revert the PR (no migration, no setting).
+- **Merged and deployed.** PR #672 merged as 2c0b941 after every check on its last commit passed. Its own release
+  run skipped because KAN-177 merged next; release run 49757808285 for master d054a6b (contains 2c0b941) published
+  both images and rolled out. Production check pending: read the media job list after the next draft.
 
 ### KAN-182 (07) Strengthen Lab evidence integrity, authenticity, reproducibility and environment isolation
 
@@ -221,7 +229,13 @@ Not started.
 
 ### KAN-160 (10) Detect keyword cannibalization, duplicate topics and overlapping search intent before writing
 
-Not started.
+Implemented on branch KAN-160-intent-overlap, draft PR [#685](https://github.com/mrjithendar/moks-cms/pull/685). Decision D-385, no migration.
+
+- What changed: a deterministic intent signature (intent class, products, versions, terms; `intent-v1`) in `src/lib/editorial/intent.ts`, mirrored in `seo-agent/app/intent.py` and held together by one fixture (10 overlapping, 10 distinct pairs). Validation compares a valid topic with published articles (weighing moks-rag similarity and Search Console queries), older open topics and calendar entries: an article overlap routes it to Content audit, a topic or calendar overlap merges it; a person's own topic only shows it. Stored as `validation.intentOverlap`, shown in Calendar → Topics, counted by `moks_editorial_topic_intent_overlap_total{outcome}`. Discovery records the overlap through KAN-169's decision accounting (`already_covered` / `same_search_intent`).
+- Tests run locally: web vitest 3576 passed, 1 skipped; seo-agent pytest 1999 passed, 28 skipped; ruff, mypy, tsc, eslint and docs:check clean. Browser e2e not run locally (no browser in the sandbox).
+- CI: pending on #685.
+- Deployment and production check: not yet. The finder stays paused; verification is the next validation run of a manual topic.
+- Risks: `overlaps` is optional and zod drops unknown fields, so either deploy order is safe. Rollback: revert the PR.
 
 ### KAN-163 (11) Intelligent content decisions: create, update, merge, expand, refresh and retire
 
@@ -233,7 +247,28 @@ Not started.
 
 ### KAN-168 (13) Author-specific expertise, writing preferences, approved experiences and per-website writing styles
 
-Not started.
+- Decision D-388, migration 0113 (`author_experience`; `author_profile.expertise`, `writing_preferences`), rollback
+  `src/db/rollback/0113_author_experience.down.sql`. Branch KAN-168-author-experiences. Did not change
+  `src/lib/seo-intel/calendar.ts`, so KAN-170 is not held by it.
+- An AI draft's first-hand claim ("we ran this in production") is supported only by lab results, the calendar item's
+  author notes or an approved, active experience of the article's author that fits the article; otherwise
+  unsupported and blocking (regression test failed on master: no experiences existed). An experience at another
+  organisation than the claim names does not count; revoked or expired ones stop counting. `claims.ts` changed by one
+  condition (agreed with the coordinator while KAN-164 owns it).
+- Writer `agents-v8` gets approved experiences, expertise and writing preferences as data. Style guide read from the
+  site's `config/style-guide.md` at run time, compiled constant kept as fallback; jithendar.com draft PR
+  [#118](https://github.com/mrjithendar/jithendar.com/pull/118) adds the site's file (merge after this is live: it
+  rolls two workloads).
+- Admin: Author profile gets Areas of expertise, Writing preferences and an expandable Approved experiences section
+  (author or admin, audited). Gauge `moks_editorial_first_hand_claims{support}`.
+- Local results (2026-12-16, before rebase on 2c0b941): vitest 3545 passed, 1 skipped; pytest 1980 passed, 28
+  skipped; lint, typecheck, docs:check, ruff and mypy clean. Browser tests not run locally (the sandbox cannot
+  download Playwright browsers).
+- CI green on #682 at 7f66d58; squash-merged as c88763b; released by run 49761245470 (master 0f33136e), rollout
+  finished 2026-12-16 09:37 UTC. Jira KAN-168 In Review.
+- Production check (owner step): add an experience on Author profile, then read the next crew draft's quality run
+  (claim with evidence `experience:<id>`, gauge count). Nothing in production was changed to test it.
+- Risk: relevance and the organisation check are lexical ("at <Name>" only).
 
 ### KAN-171 (14) Content originality evaluation and detection of repetitive, generic and derivative content
 
@@ -282,12 +317,20 @@ Not started.
   CI green on 379a313. Browser tests not run in the sandbox (no Playwright browsers).
 - **Not done here.** A dry test run for admin skills (registry skills have `skill_test_flow`); retired News Desk
   defaults stay as D-365 left them (their history now survives deletion).
+- **Merged and deployed.** #669 merged as 42642d7 (08:25 UTC). Its own release run was superseded in the release
+  queue; the next release (KAN-167's merge 0284f80, which contains 42642d7) published and rolled out at 08:53 UTC.
+- **Production check: blocked.** The plan was to read skills over the admin MCP server after release, but that server
+  has no skills tool (its settings groups do not include skills). What is left: open Your skills in the admin, open
+  "Versions, preview and roll back" on one skill and see version 1 (backfill). No run was started and nothing was
+  rolled back in production.
 - **Rollback.** Revert the PR and run `src/db/rollback/0115_skill_versions.down.sql`.
 
 ### KAN-159 (19) Read-only AI cost attribution per article, topic, crew, flow, model and failed execution
 
-In Progress: implemented, draft PR [#673](https://github.com/mrjithendar/moks-cms/pull/673) on branch
-`KAN-159-cost-attribution`, CI pending. Not merged, not deployed, not production verified.
+Deployed: PR [#673](https://github.com/mrjithendar/moks-cms/pull/673) merged as `94ad09c` on 2026-12-16 08:37
+UTC after CI went green on `4e735d7` (tests, check, seo-agent, hygiene, Calendar browser test at six widths). Its
+own release run waited behind later merges and was replaced; the release of `d054a6b` (which contains it) built
+the website and crews images and rolled out at 09:04 UTC. Not production verified.
 
 - Decision D-394, migration 0117 (two partial indexes, rollback in `src/db/rollback/`).
 - `src/lib/editorial/costs.ts`: a run's cost is max(own record incl. earlier attempts, booked calls); an article's
@@ -295,7 +338,11 @@ In Progress: implemented, draft PR [#673](https://github.com/mrjithendar/moks-cm
   each gain an expandable "AI cost" section. Lab research is booked in `seo_llm_usage`. Daily read-only drift
   against LiteLLM spend (`moks_llm_cost_drift_*`). No budget changes.
 - Local: full vitest 3503 passed; seo-agent pytest 1957 passed; typecheck, lint, ruff, mypy, docs:check pass.
-- Production verification (read-only, after deploy): one article's AI cost against MCP `get_llm_usage`.
+- Production verification: blocked. MCP `get_llm_usage` reports tokens and cost by purpose and model only, not
+  per article, and the per-article "AI cost" section needs an admin sign-in. Read on 2026-12-16 09:05 UTC for
+  the day: crew $3.61 (116 calls), prompt review $0.10, visual metadata $0.05, news classify $0.001. The first
+  drift point is comparable after the second daily reading. Owner step: open one published article's Calendar
+  item, note its AI cost, and compare it with Results > AI cost by model for the same day.
 
 ### KAN-162 (20) Centralized editorial emergency controls: pause, resume, queue management, graceful draining and human-approval-only mode
 
@@ -341,11 +388,32 @@ Decision D-397. No migration.
 
 ### KAN-170 (23) Reconcile historical published articles, drafts, Git articles, scheduled content, failed runs, queued workflows and orphaned records (read-only inventory first)
 
-Not started.
+- Decision D-398 (docs/seo/decisions/D-398-read-only-editorial-inventory.md). No migration.
+- Calendar GET no longer writes: `listCalendar()` and `getItem()` stopped reconciling; the worker tick does
+  (`calendarReconcileTick`). Regression test (`tests/editorial-inventory.test.ts`, reads with the session read only)
+  fails on master with "cannot execute UPDATE in a read-only transaction" and passes on the branch.
+- Read-only inventory: `src/lib/editorial/inventory.ts` (19 kinds with ids, dry-run plan, keyset-paged SELECTs),
+  `scripts/editorial-inventory.ts` (`npm run inventory:editorial`), MCP `get_editorial_inventory` (seo:read),
+  gauges `moks_editorial_inventory_*`. Both known failure cases (post trashed but item published; Git article with a
+  renamed slug) are kinds of their own. No fix is applied by any code.
+- Local evidence: full vitest 3696 passed, 1 skipped; typecheck, lint (no new warnings), build; seo-agent ruff, mypy,
+  pytest 2069 passed, 28 skipped. Script run against a real PostgreSQL 16 through a SELECT-only role: report written,
+  kinds listed with ids. No browser tests (no UI change).
+- Pending: CI on the PR, merge, release; production verification is the owner's read-only run (runbook in
+  docs/seo/EDITORIAL_AUTOMATION.md "Editorial inventory").
 
 ### KAN-173 (24) Measure content ROI, organic search performance, content decay, conversions and cost per organic click
 
-Not started.
+- **Decision.** D-399. Read-only, no migration: `src/lib/editorial/roi.ts` combines the existing outcome windows (D-156,
+  D-351), AI cost (D-394), GA4 key events and the site analysis's `content_decay` finding.
+- **Shown.** Results: a Return column per article and one expandable Content ROI section (cohorts by source, category,
+  month published) with "Export cohorts CSV"; ROI columns appended to the per-article CSV.
+- **Acceptance.** Cost per organic click only when clicks > 0, else "no clicks yet" (also "not measured yet", "no AI
+  cost recorded"); GA4 not connected reads "GA4 not connected". `tests/editorial-roi.test.ts` fails on master (no ROI
+  module) and passes on the branch.
+- **Production check.** Open Calendar → Performance summary → Content ROI, or the cohorts CSV (admin sign-in). MCP
+  `get_overview` reports site KPIs only, so it cannot show this.
+- **Rollback.** Revert the pull request.
 
 ### KAN-176 (25) Permanent content quality regression dataset with at least 100 representative test cases
 

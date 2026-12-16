@@ -87,6 +87,26 @@ Numbers D-125, D-129, D-133, D-135–D-137, D-186 and D-187 have no entry (taken
 - `docs/BACKUPS.md`, `docs/seo/MCP.md`, user guide, the `cms:write` scope's description.
 - Tests: `tests/drain.test.ts`, `tests/mcp-backups-callbacks.test.ts`, `seo-agent/tests/test_mcp.py`.
 
+## A topic that asks the same as an existing article, topic or calendar entry is not written twice (D-385, 2026-12-16)
+
+- `src/lib/editorial/intent.ts` (new) and `seo-agent/app/intent.py` (new): intent signature and overlap rules, version
+  `intent-v1`; shared fixture `seo-agent/tests/fixtures/intent_overlap.json`.
+- `src/lib/editorial/topic-flows.ts` (`validationResultCallback`, `intentTargets`, `calendarEntries`),
+  `opportunity.ts` (checks), `discovery.ts` (`saveCandidates`), `discovery-decisions-policy.ts`
+  (`same_search_intent`), `src/lib/metrics.ts`, `src/components/editorial/TopicItem.tsx`.
+- `seo-agent/app/flows/validate_calendar_topic.py`: `overlaps` in results, intent hints for the strategist.
+- Tests: `tests/editorial-intent.test.ts`, `seo-agent/tests/test_intent.py`, `seo-agent/tests/test_validate_calendar_topic.py`.
+
+## Content ROI in Results: cost per organic click, conversions and decay (D-399, 2026-12-16)
+
+- `src/lib/editorial/roi.ts` (new): per article and per cohort (source, category, month published) AI cost, clicks,
+  cost per organic click for 28 and 90 days (only when clicks > 0, else "no clicks yet"), GA4 key events and the
+  site analysis's content-decay finding. Read-only, no migration.
+- `src/lib/editorial/feedback.ts` (`ResultsView.roi`), `src/components/editorial/workspace/ResultsSection.tsx` (Return
+  column, Content ROI section), `src/app/api/admin/editorial/results/export/route.ts` (ROI columns, `kind=cohorts`).
+- Docs: `docs/seo/COSTS.md`, user guide, enterprise hardening tracker.
+- Tests: `tests/editorial-roi.test.ts`.
+
 ## Every raw discovery candidate gets one decision, and a run that does not add up fails (D-378, 2026-12-16)
 
 - `seo-agent/app/flows/find_content_topics.py`: candidate keys, the flow's own decisions, `accounting_of` (signed),
