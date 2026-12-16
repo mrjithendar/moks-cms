@@ -207,11 +207,17 @@ class TopicScores(_Out):
     plausibility: float | None = None
     audience_relevance: float | None = None
     trending_potential: float | None = None
+    # D-343 (Phase 05): the opportunity score and the twelve validation checks.
+    technical_relevance: float | None = None  # how technical and in the site's niche it is
+    practical_value: float | None = None  # how much a reader can do with it (steps, code, decisions)
+    source_availability: float | None = None  # trustworthy primary sources to write it from (docs, releases, papers)
+    evidence_potential: float | None = None  # room for first-hand evidence (a test, a benchmark, a worked example)
 
     _c = field_validator("*", mode="before")(staticmethod(_unit))
 
 
 TopicVerdict = Literal["valid", "invalid", "held"]
+SEARCH_INTENTS = ("informational", "navigational", "commercial", "transactional")
 
 
 class TopicDecision(_Out):
@@ -231,11 +237,18 @@ class TopicDecision(_Out):
     overlap_path: str = ""  # an existing site article that already covers it; "" if none
     evidence: list[Evidence] = Field(default_factory=list)
     confidence: float | None = None
+    suggested_category: str = ""  # one of the site's category slugs; "" if none fits (D-343)
+    search_intent_type: str = ""  # informational, navigational, commercial or transactional; "" if unclear (D-343)
 
     @field_validator("verdict", mode="before")
     @classmethod
     def _verdict(cls, v: Any) -> str:
         return _one_of(v, ("valid", "invalid", "held"), "held")
+
+    @field_validator("search_intent_type", mode="before")
+    @classmethod
+    def _intent(cls, v: Any) -> str:
+        return _one_of(v, SEARCH_INTENTS, "")
 
     _c = field_validator("score", "confidence", mode="before")(staticmethod(_unit))
 

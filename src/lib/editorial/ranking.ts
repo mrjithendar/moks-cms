@@ -3,7 +3,8 @@ import { getDb, schema, type Db } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { audit } from "../audit";
 import { CallbackError } from "../seo-agent/callbacks";
-import { DEFAULT_RANKING_SETTINGS, rankingSettingsSchema, type RankingSettings, type TopicModel } from "./ranking-policy";
+import { topicOutcome } from "./opportunity";
+import { DEFAULT_RANKING_SETTINGS, opportunityWeightsSchema, rankingSettingsSchema, type RankingSettings, type TopicModel } from "./ranking-policy";
 
 /**
  * Topic ranking settings and a person's decisions on topics. The ranking itself is schedule_topic_flow's (D-178:
@@ -20,6 +21,8 @@ function merge(raw: unknown): RankingSettings {
     ...v,
     categories: { ...DEFAULT_RANKING_SETTINGS.categories, ...(v.categories ?? {}) },
     selection: { ...DEFAULT_RANKING_SETTINGS.selection, ...(v.selection ?? {}) },
+    // Weights that no longer parse are dropped (the defaults apply) instead of losing every other setting.
+    opportunityWeights: opportunityWeightsSchema.safeParse(v.opportunityWeights).success ? v.opportunityWeights : undefined,
   };
   const parsed = rankingSettingsSchema.safeParse(merged);
   return parsed.success ? parsed.data : { ...DEFAULT_RANKING_SETTINGS };
@@ -69,13 +72,20 @@ export async function activeTopicModel(db?: Db): Promise<TopicModel | null> {
  * (KAN-104): before, only Delete was offered, and discovery kept merging new sightings into a topic nothing could plan.
  * Its calendar link is cleared, so scheduling it again makes a new calendar item.
  */
-export async function decideTopic(id: string, decision: "reject" | "restore", reason: string, actor: { id: string | null; label: string }): Promise<void> {
+export async function decideTopic(id: string, decision: "reject" | "restore", reason: string, actor: { id: string | null; label: string }, now = new Date()): Promise<void> {
   const db = await getDb();
+  const [before] = rowsOf<{ status: string; validation_status: string; validation: Record<string, unknown> | null }>(await db.execute(sql`select status, validation_status, validation from seo_topic_candidates where id = ${id}`));
+  // D-343: a person's reject is an override of validation: who, when, why and what it was before stay on the topic.
+  const from = before ? { status: before.status, validationStatus: before.validation_status, outcome: topicOutcome({ status: before.status, validationStatus: before.validation_status, validation: before.validation }) } : null;
+  const decisionRecord = from ? { action: "reject", by: actor.label, at: now.toISOString(), reason, from } : null;
   const done = rowsOf<{ id: string }>(
     decision === "reject"
       ? await db.execute(sql`
           update seo_topic_candidates set status = 'rejected', decided_at = now(), validation_claimed_by = null, schedule_claimed_by = null,
-            explanation = ${`Rejected by ${actor.label}${reason ? `: ${reason}` : "."}`}, updated_at = now()
+            explanation = ${`Rejected by ${actor.label}${reason ? `: ${reason}` : "."}`},
+            validation = case when ${decisionRecord ? JSON.stringify(decisionRecord) : null}::jsonb is null then validation
+              else jsonb_set(coalesce(validation, '{}'::jsonb), '{editorDecision}', ${decisionRecord ? JSON.stringify(decisionRecord) : null}::jsonb) end,
+            updated_at = now()
           where id = ${id} and status = 'new' returning id`)
       : await db.execute(sql`
           update seo_topic_candidates t set status = 'new', validation_status = 'new', validation_attempts = 0, validation_error = null, decided_at = null, selected_by = null,
@@ -84,5 +94,6 @@ export async function decideTopic(id: string, decision: "reject" | "restore", re
             select 1 from seo_editorial_calendar c where c.id = t.calendar_id and c.status <> 'dropped' and coalesce(c.pipeline_state, '') <> 'cancelled'))) returning id`),
   );
   if (!done.length) throw new CallbackError("That topic cannot change this way now.", 409, "conflict");
-  await audit({ id: actor.id, label: actor.label }, `editorial.topic.${decision}`, id, { reason: reason || null });
+  const after = decision === "reject" ? { status: "rejected", validationStatus: from?.validationStatus ?? null, outcome: "invalid" } : { status: "new", validationStatus: "new", outcome: "new" };
+  await audit({ id: actor.id, label: actor.label }, `editorial.topic.${decision}`, id, { reason: reason || null, before: from, after });
 }

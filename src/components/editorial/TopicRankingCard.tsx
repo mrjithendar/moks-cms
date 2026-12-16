@@ -7,7 +7,8 @@ import { Card } from "@/components/admin/ui";
 import { ApiButton } from "@/components/seo/ApiButton";
 import { SaveBar } from "@/components/admin/SaveBar";
 import { Alert, Field, Input } from "@/components/ui/form";
-import { ALL_VALID_TOPICS, TOPIC_FACTOR_INFO, TOPIC_FACTORS, TOPIC_WEIGHTS, type RankingSettings } from "@/lib/editorial/ranking-policy";
+import { TopicDecision } from "@/components/editorial/TopicRowActions";
+import { ALL_VALID_TOPICS, DEFAULT_OPPORTUNITY_WEIGHTS, OPPORTUNITY_FACTOR_INFO, OPPORTUNITY_FACTORS, opportunityWeightsOf, TOPIC_FACTOR_INFO, TOPIC_FACTORS, TOPIC_WEIGHTS, type OpportunityFactor, type RankingSettings } from "@/lib/editorial/ranking-policy";
 
 export type RankedRow = { id: string; title: string; status: string; validationStatus: string; score: number | null; method: string | null; explanation: string | null; timeSensitive: boolean; sourceKinds: string[]; calendarId: string | null };
 
@@ -29,6 +30,9 @@ export function TopicRankingCard({ initial, categories, model, ranked }: { initi
   const [allValid, setAllValid] = useState(initial.selection.maxPerRun === ALL_VALID_TOPICS);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string; issues?: string[] } | null>(null);
+  // D-343: the opportunity score's weights, whole percentages adding up to 100.
+  const [weights, setWeights] = useState<Record<OpportunityFactor, string>>(Object.fromEntries(OPPORTUNITY_FACTORS.map((f) => [f, String(opportunityWeightsOf(initial)[f])])) as Record<OpportunityFactor, string>);
+  const weightTotal = OPPORTUNITY_FACTORS.reduce((n, f) => n + (Number(weights[f]) || 0), 0);
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
@@ -38,6 +42,7 @@ export function TopicRankingCard({ initial, categories, model, ranked }: { initi
       ...s,
       categories: { ...s.categories, priorities: Object.fromEntries(Object.entries(priorities).filter(([, v]) => v.trim() !== "").map(([k, v]) => [k, Number(v)])) },
       selection: { maxPerRun: allValid ? ALL_VALID_TOPICS : numOrNull(maxPerRun) },
+      opportunityWeights: Object.fromEntries(OPPORTUNITY_FACTORS.map((f) => [f, Number(weights[f]) || 0])) as Record<OpportunityFactor, number>,
     };
     try {
       const res = await fetch("/api/admin/editorial/ranking/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -80,6 +85,32 @@ export function TopicRankingCard({ initial, categories, model, ranked }: { initi
               {typeof model.metrics.auc_model === "number" && typeof model.metrics.auc_weights === "number" ? ` (held-out AUC ${model.metrics.auc_model.toFixed(3)} against ${model.metrics.auc_weights.toFixed(3)} for the weights)` : ""}: reported under Editorial → Calendar → Results, not used to rank.
             </p>
           )}
+        </Card>
+
+        <Card>
+          <fieldset className="space-y-3">
+            <legend className="text-base font-semibold text-fg">Opportunity score</legend>
+            <p className="text-sm text-fg-muted">
+              Validation scores every topic on these factors and keeps the breakdown in its details. The score is the weighted mean of the factors that have data: a factor without data (an emerging topic has no search history yet) is left out and its weight not counted, so it is never scored as 0. Changing a weight re-scores every topic at once. Whole percentages that add up to 100.
+            </p>
+            <ul className="divide-y divide-line">
+              {OPPORTUNITY_FACTORS.map((f) => (
+                <li key={f} className="flex flex-wrap items-start justify-between gap-3 py-2 text-sm">
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-medium text-fg">{OPPORTUNITY_FACTOR_INFO[f].label}</span>
+                    <span className="block text-fg-muted">{OPPORTUNITY_FACTOR_INFO[f].help}</span>
+                  </span>
+                  <Input aria-label={`${OPPORTUNITY_FACTOR_INFO[f].label} weight`} className="w-24" type="number" min={0} max={100} step={1} value={weights[f]} onChange={(e) => setWeights((w) => ({ ...w, [f]: e.target.value }))} />
+                </li>
+              ))}
+            </ul>
+            <p className={`text-sm ${weightTotal === 100 ? "text-fg-muted" : "text-danger-strong"}`} role={weightTotal === 100 ? undefined : "alert"}>
+              Total {weightTotal}%{weightTotal === 100 ? "." : ": the weights must add up to 100."}{" "}
+              <button type="button" className="underline" onClick={() => setWeights(Object.fromEntries(OPPORTUNITY_FACTORS.map((f) => [f, String(DEFAULT_OPPORTUNITY_WEIGHTS[f])])) as Record<OpportunityFactor, string>)}>
+                Use the defaults
+              </button>
+            </p>
+          </fieldset>
         </Card>
 
         <Card>
@@ -182,7 +213,7 @@ export function TopicRankingCard({ initial, categories, model, ranked }: { initi
                   {t.status === "new" && t.validationStatus === "valid" && (
                     <>
                       <ApiButton url={`/api/admin/editorial/topics/${t.id}`} body={{ action: "schedule" }} label="Schedule" confirm="Rank this topic and give it a calendar date now?" followHref />
-                      <ApiButton url={`/api/admin/editorial/topics/${t.id}`} body={{ action: "reject" }} label="Reject" variant="ghost" />
+                      <TopicDecision id={t.id} action="reject" />
                     </>
                   )}
                   {t.status === "rejected" && <ApiButton url={`/api/admin/editorial/topics/${t.id}`} body={{ action: "restore" }} label="Restore" variant="ghost" />}

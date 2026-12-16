@@ -146,6 +146,8 @@ export type JudgeInput = {
   searchVolume: number | null;
   window: [string, string] | null;
   override?: Override | null;
+  /** D-343: an emerging technical topic (lib/editorial/opportunity.ts isEmerging): no demand data is not held against it. */
+  emerging?: boolean;
 };
 
 /** Decide one topic (pure). */
@@ -173,7 +175,9 @@ export function judge(input: JudgeInput, s: ValidationSettings): Verdict {
     const haveI = impressions !== null && impressions > 0;
     const haveV = volume !== null;
     const wanted = [minI !== null ? `${fmt(minI)} impressions in 28 days` : null, minV !== null ? `${fmt(minV)} searches a month` : null].filter(Boolean).join(" or ");
-    if (!haveI && !haveV) {
+    if (!haveI && !haveV && input.emerging) {
+      demand = { key: "demand", result: "skipped", detail: "No demand data yet: an emerging topic has no search history, so it is not rejected for that (D-343)." };
+    } else if (!haveI && !haveV) {
       const reject = s.demand.whenNoData === "reject";
       demand = { key: "demand", result: reject ? "fail" : "pass", detail: `No demand data: no Search Console impressions for its queries in the last 28 days and no search volume; ${reject ? "you reject topics without it" : "you let such topics through"}.` };
     } else {
