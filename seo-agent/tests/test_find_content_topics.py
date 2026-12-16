@@ -12,7 +12,19 @@ from datetime import UTC, datetime
 from typing import Any
 
 from app.flows import CRON_FLOWS, FLOW_INFO, MCP_KICKOFF_ALLOWLIST, SPECS, check_kickoff
-from app.flows.find_content_topics import clean_keywords, clean_title, enabled_sources, funnel_of, ledger_of, title_versions, versions_differ
+from app.flows.find_content_topics import (
+    DECISIONS,
+    accounting_of,
+    clean_keywords,
+    clean_title,
+    decision_counts,
+    decision_of,
+    enabled_sources,
+    funnel_of,
+    ledger_of,
+    title_versions,
+    versions_differ,
+)
 from app.main import memory_container
 from app.webapp import WebAppError
 from tests.conftest import FakeWebApp, settings
@@ -50,6 +62,9 @@ class DiscoveryWeb(FakeWebApp):
     seo_calls: int = 0
     stored: list[dict[str, Any]] = field(default_factory=list)
     finished: list[dict[str, Any]] = field(default_factory=list)
+    # KAN-169: the web app's decision for each stored candidate; False = an older web app that returns none.
+    decide: bool = True
+    lose_decision: bool = False  # the web app drops one decision (a forced accounting mismatch)
 
     async def editorial_discovery_plan(self) -> dict[str, Any]:
         return {
@@ -93,7 +108,11 @@ class DiscoveryWeb(FakeWebApp):
 
     async def editorial_discovery_candidates(self, body: dict[str, Any]) -> dict[str, Any]:
         self.stored.extend(body["candidates"])
-        return {"created": len(body["candidates"]), "updated": 0, "repeated": 0, "dropped": {"published": 0, "covered": 0, "known": 0}}
+        out: dict[str, Any] = {"created": len(body["candidates"]), "updated": 0, "repeated": 0, "dropped": {"published": 0, "covered": 0, "known": 0}}
+        if self.decide:
+            decisions = [{"candidateKey": c["candidateKey"], "title": c["title"], "source": "", "decision": "created", "rule": "new_topic"} for c in body["candidates"]]
+            out["decisions"] = decisions[1:] if self.lose_decision else decisions
+        return out
 
     async def editorial_discovery_finish(self, body: dict[str, Any]) -> dict[str, Any]:
         self.finished.append(body)
@@ -614,3 +633,148 @@ async def test_two_runs_at_once_each_account_for_every_candidate(llm: Any) -> No
         f = fin["funnel"]
         assert sum(f[k] for k in FUNNEL_PARTS) == f["raw"] and fin["ledger"]["unaccounted"] == 0
         assert fin["ledger"]["costs"] == {"dataforseo": 0.0102}
+
+
+# --- KAN-169: complete candidate decision accounting ---------------------------------------------------------------
+
+
+def _every_raw_has_one_decision(web: DiscoveryWeb) -> list[dict[str, Any]]:
+    """The decisions a run recorded: the flow's own (sent to /finish) and the web app's for what it stored."""
+    own = web.finished[0]["decisions"]
+    stored = [{"candidateKey": t["candidateKey"], "decision": "created"} for t in web.stored]
+    keys = [d["candidateKey"] for d in own] + [d["candidateKey"] for d in stored]
+    assert len(keys) == len(set(keys)), "a candidate has more than one decision"
+    assert len(keys) == web.finished[0]["funnel"]["raw"], "decisions do not add up to the raw candidates"
+    return own
+
+
+async def test_every_raw_candidate_gets_exactly_one_decision(llm: Any) -> None:
+    web = DiscoveryWeb(dfs_enabled=True)
+    c = memory_container(settings(), llm=llm, web=web)
+    await seed_cluster(c)
+    r = await run(c)
+    assert r["status"] == "succeeded" and r["outputs"]["outcome"] == "topics_found"
+    own = _every_raw_has_one_decision(web)
+    assert all(d["decision"] in DECISIONS and d["rule"] for d in own)
+    no_demand = [d for d in own if d["decision"] == "no_demand"]
+    assert len(no_demand) == 1 and no_demand[0]["source"] == "dataforseo" and no_demand[0]["detail"] == {"metric": "dfs_search_volume", "value": 0}
+    # #Kubernetes from X trends and from X search: one kept, the other a duplicate of it, naming a stored candidate
+    dups = [d for d in own if d["decision"] == "duplicate_of"]
+    stored_keys = {t["candidateKey"] for t in web.stored}
+    assert dups and all(d["target"] in stored_keys for d in dups)
+    led = web.finished[0]["ledger"]
+    assert led["accounting"] == {"ok": True, "problems": []} and led["unaccounted"] == 0
+    assert led["decisions"]["created"] == len(web.stored) and led["decisions"]["no_demand"] == 1 and sum(led["decisions"].values()) == web.finished[0]["funnel"]["raw"]
+    assert "zeroResult" not in led
+
+
+async def test_a_duplicate_across_two_sources_is_decided_once(llm: Any) -> None:
+    # The same idea from Search Console and from the content ideas: one stored topic, one duplicate_of decision.
+    web = DiscoveryWeb(x_configured=False, news_enabled=False, gaps=[{"topic": "Debugging CoreDNS timeouts", "queries": ["coredns timeout"], "impressions": 10}])
+    r = await run(memory_container(settings(), llm=llm, web=web))
+    assert r["outputs"]["outcome"] == "topics_found"
+    own = _every_raw_has_one_decision(web)
+    assert len(web.stored) == 1 and {s["kind"] for s in web.stored[0]["sources"]} == {"gsc_gap", "content_idea"}
+    assert [(d["decision"], d["rule"], d["target"]) for d in own] == [("duplicate_of", "exact_title", web.stored[0]["candidateKey"])]
+
+
+async def test_a_candidate_merged_into_an_open_topic_keeps_its_decision_and_key(llm: Any) -> None:
+    web = DiscoveryWeb(news_enabled=False, woeids=[], queries=[{"label": "Debugging CoreDNS timeouts", "query": "coredns"}], open_topics=[{"id": "11111111-1111-4111-8111-111111111111", "title": "Debugging CoreDNS timeouts", "fingerprint": "x"}])
+    r = await run(memory_container(settings(), llm=llm, web=web))
+    assert r["status"] == "succeeded"
+    _every_raw_has_one_decision(web)
+    t = next(t for t in web.stored if t["title"] == "Debugging CoreDNS timeouts")
+    assert t["mergeInto"] == "11111111-1111-4111-8111-111111111111" and t["candidateKey"]
+
+
+async def test_a_forced_accounting_mismatch_fails_the_run_as_accounting_error(llm: Any) -> None:
+    web = DiscoveryWeb(x_configured=False, news_enabled=False, lose_decision=True)
+    r = await run(memory_container(settings(), llm=llm, web=web))
+    assert r["outputs"]["outcome"] == "accounting_error"  # never topics_found / succeeded
+    fin = web.finished[0]
+    assert fin["status"] == "failed" and fin["error"].startswith("Accounting error: 1 raw candidate has no decision")
+    assert fin["ledger"]["accounting"]["ok"] is False
+
+
+def test_the_accounting_check_is_signed() -> None:
+    funnel = {"raw": 3, "unusable": 1, "noDemand": 0, "exactDuplicates": 1, "semanticDuplicates": 0, "seenBefore": 1, "alreadyCovered": 0, "created": 1}
+    acc = accounting_of(["a", "b", "c"], None, funnel)
+    assert acc["remainder"] == -1 and not acc["ok"] and "add up to 4 for 3 raw candidates" in acc["problems"][0]
+    led = ledger_of(forced=False, enabled=[], due=[], sources={}, notes={}, funnel=funnel, costs={}, news=None, errors=[])
+    assert led["unaccounted"] == -1  # counted twice: shown, never clamped to 0
+    ok = {"raw": 2, "unusable": 1, "created": 1}
+    decided = [decision_of("a", title="a", source="x", decision="unusable", rule="r"), decision_of("b", title="b", source="x", decision="created", rule="r")]
+    assert accounting_of(["a", "b"], decided, ok)["ok"]
+    assert accounting_of(["a", "b"], [*decided, decided[0]], ok)["problems"] == ["1 candidate has more than one decision"]
+    assert accounting_of(["a", "b"], [*decided, decision_of("z", title="z", source="x", decision="created", rule="r")], ok)["problems"] == ["1 decision names no raw candidate"]
+
+
+def test_decision_of_rejects_an_unknown_decision_and_counts_every_kind() -> None:
+    import pytest
+
+    with pytest.raises(ValueError):
+        decision_of("a", title="a", source="x", decision="rejected", rule="r")
+    d = decision_of("a" * 700, title="t" * 400, source="news", decision="already_covered", rule="site_covers", target="/blog/x", detail={"score": 0.9})
+    assert len(d["candidateKey"]) == 600 and len(d["title"]) == 300 and d["target"] == "/blog/x" and d["detail"] == {"score": 0.9}
+    counts = decision_counts([d, d])
+    assert set(counts) == set(DECISIONS) and counts["already_covered"] == 2 and counts["created"] == 0
+
+
+async def test_more_than_twenty_rejections_are_each_decided(llm: Any) -> None:
+    # The funnel keeps 20 example drops; the decisions keep every one.
+    ideas = [{"keyword": f"kubernetes question {i}", "searchVolume": 0} for i in range(30)]
+    web = DiscoveryWeb(x_configured=False, news_enabled=False, gaps=[], ideas=[], dfs_enabled=True, dfs_answer={"ideas": ideas, "costUsd": 0.01, "seeds": 1})
+    r = await run(memory_container(settings(), llm=llm, web=web))
+    assert r["outputs"]["outcome"] == "nothing_found"
+    own = _every_raw_has_one_decision(web)
+    assert len(own) == 30 and {d["decision"] for d in own} == {"no_demand"}
+
+
+async def test_a_zero_result_run_says_why_for_every_source(llm: Any) -> None:
+    ideas = [{"keyword": f"kubernetes question {i}", "searchVolume": 0} for i in range(3)]
+    web = DiscoveryWeb(
+        due={**dict.fromkeys(SOURCES, True), "gsc": False},
+        x_answers={"trends:1": WebAppError(429, "X asked to wait (rate limit)", "x_rate_limited")},
+        queries=[],
+        news_enabled=False,
+        ideas=[],
+        dfs_enabled=True,
+        dfs_answer={"ideas": ideas, "costUsd": 0.01, "seeds": 1},
+    )
+    r = await run(memory_container(settings(), llm=llm, web=web))
+    assert r["outputs"]["outcome"] == "nothing_found"
+    why = web.finished[0]["ledger"]["zeroResult"]
+    assert set(why) == set(SOURCES)
+    assert why["x"].startswith("Provider limit:")  # rate-limited mid-run
+    assert why["dataforseo"] == "Found 3 candidates, all filtered: 3 no demand."
+    assert why["gsc"].startswith("Not due:")
+    assert why["news"].startswith("Off:")
+    assert why["ideas"].startswith("Asked; returned nothing.")
+    _every_raw_has_one_decision(web)
+
+
+async def test_an_older_web_app_without_decisions_still_checks_the_funnel(llm: Any) -> None:
+    web = DiscoveryWeb(x_configured=False, news_enabled=False, decide=False)
+    r = await run(memory_container(settings(), llm=llm, web=web))
+    assert r["outputs"]["outcome"] == "topics_found"
+    led = web.finished[0]["ledger"]
+    assert led["accounting"]["ok"] is True and "decisions" not in led
+
+
+async def test_a_replayed_run_sends_the_same_candidate_keys(llm: Any) -> None:
+    # The web app makes (run_id, candidate_key) idempotent; a replay must reproduce the same keys to be deduplicated.
+    a, b = DiscoveryWeb(x_configured=False, news_enabled=False), DiscoveryWeb(x_configured=False, news_enabled=False)
+    await run(memory_container(settings(), llm=llm, web=a))
+    await run(memory_container(settings(), llm=llm, web=b))
+    assert [t["candidateKey"] for t in a.stored] == [t["candidateKey"] for t in b.stored]
+
+
+async def test_mcp_flow_run_views_carry_the_decision_counts(llm: Any) -> None:
+    from app.runs import view
+
+    web = DiscoveryWeb(x_configured=False, news_enabled=False)
+    r = await run(memory_container(settings(), llm=llm, web=web))
+    v = view({"run_id": r["run_id"], "flow_name": "find_content_topics_flow", "status": "succeeded", "outputs": r["outputs"]})
+    assert v["discovery_decisions"]["created"] == len(web.stored) and set(v["discovery_decisions"]) == set(DECISIONS)
+    assert v["discovery_accounting"] == {"ok": True, "problems": []}
+    assert "discovery_decisions" not in view({"run_id": "x", "flow_name": "report_flow", "outputs": {"result": {"x": 1}}})

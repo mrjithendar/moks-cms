@@ -172,6 +172,111 @@ def funnel_of(counts: dict[str, int], stored: int, *, created: int, updated: int
     }
 
 
+# KAN-169 (D-378): every raw candidate of a run gets exactly one decision, persisted per run in seo_discovery_decisions
+# (moks-cms src/lib/editorial/discovery-decisions.ts holds the same vocabulary). `target` is what the decision points at
+# (the topic it merged into or repeats, the candidate it duplicates, the article that covers it); `rule` is the rule
+# that decided it. over_cap and source_error are part of the vocabulary but no rule produces them today: discovery has
+# no per-run cap, and a failing source keeps what it already answered.
+DECISIONS = ("created", "merged_into", "duplicate_of", "seen_before", "already_covered", "no_demand", "unusable", "over_cap", "source_error")
+# The funnel step each decision counts in (duplicate_of by its rule: exact or semantic).
+DECISION_STEP = {"created": "created", "merged_into": "seenBefore", "seen_before": "seenBefore", "already_covered": "alreadyCovered", "no_demand": "noDemand", "unusable": "unusable"}
+# The discovery source (seo_discovery_sources) a candidate's source kind belongs to.
+SOURCE_OF_KIND = {"x_trend": "x", "x_search": "x", "dataforseo": "dataforseo", "news": "news", "gsc_gap": "gsc", "content_idea": "ideas"}
+# Errors that mean the provider asked to wait or a budget stopped it (a zero-result run says "provider limit").
+LIMIT_MARKERS = ("x_quota", "x_rate_limited", "x_budget", "rate limit", "rate-limit", "quota", "budget", "429")
+
+
+def decision_of(key: str, *, title: str, source: str, decision: str, rule: str, target: str | None = None, detail: dict[str, Any] | None = None) -> dict[str, Any]:
+    """One candidate's decision as the web app stores it (KAN-169). Pure; an unknown decision is a programming error."""
+    if decision not in DECISIONS:
+        raise ValueError(f"unknown discovery decision {decision!r}")
+    out: dict[str, Any] = {"candidateKey": key[:600], "title": str(title)[:300], "source": source[:40], "decision": decision, "rule": rule[:120]}
+    if target:
+        out["target"] = str(target)[:600]
+    if detail:
+        out["detail"] = detail
+    return out
+
+
+def decision_counts(decisions: list[dict[str, Any]]) -> dict[str, int]:
+    """How many candidates got each decision (every decision present, 0 when none). Pure."""
+    out = dict.fromkeys(DECISIONS, 0)
+    for d in decisions:
+        out[str(d.get("decision"))] = out.get(str(d.get("decision")), 0) + 1
+    return out
+
+
+def accounting_of(raw_keys: list[str], decisions: list[dict[str, Any]] | None, funnel: dict[str, Any]) -> dict[str, Any]:
+    """Whether the run accounts for every raw candidate exactly once (KAN-169, pure). Signed: `remainder` is raw minus
+    the funnel's steps, so a step counted twice shows as negative rather than being hidden. With `decisions` (None
+    when the web app did not return them, an older version mid-rollout), each raw candidate must have exactly one
+    decision and no decision may name a candidate that was never raw."""
+    steps = ("unusable", "noDemand", "exactDuplicates", "semanticDuplicates", "seenBefore", "alreadyCovered", "created")
+    remainder = int(funnel.get("raw") or 0) - sum(int(funnel.get(k) or 0) for k in steps)
+    out: dict[str, Any] = {"raw": len(raw_keys), "remainder": remainder}
+    problems: list[str] = []
+    if remainder:
+        problems.append(f"the funnel's steps add up to {int(funnel.get('raw') or 0) - remainder} for {int(funnel.get('raw') or 0)} raw candidates")
+    if decisions is not None:
+        seen: dict[str, int] = {}
+        for d in decisions:
+            k = str(d.get("candidateKey") or "")
+            seen[k] = seen.get(k, 0) + 1
+        raw = set(raw_keys)
+        missing = [k for k in raw_keys if k not in seen]
+        twice = [k for k, n in seen.items() if n > 1]
+        stray = [k for k in seen if k not in raw]
+        out.update(decided=len(decisions), missing=missing[:20], twice=twice[:20], stray=stray[:20])
+        if missing:
+            problems.append(f"{len(missing)} raw {'candidate has' if len(missing) == 1 else 'candidates have'} no decision")
+        if twice:
+            problems.append(f"{len(twice)} {'candidate has' if len(twice) == 1 else 'candidates have'} more than one decision")
+        if stray:
+            problems.append(f"{len(stray)} {'decision names' if len(stray) == 1 else 'decisions name'} no raw candidate")
+        if len(raw) != len(raw_keys):
+            problems.append("two raw candidates share a key")
+    out["ok"] = not problems
+    out["problems"] = problems
+    return out
+
+
+def zero_result_of(
+    *, enabled: list[str], due: list[str], sources: dict[str, dict[str, Any]], notes: dict[str, str], decisions: list[dict[str, Any]], disabled: bool
+) -> dict[str, str]:
+    """Why each source gave this run no new topic (KAN-169, pure), in words: switched off, not due, a provider limit,
+    failed, asked and returned nothing, or found candidates that were all filtered (with the count per decision)."""
+    by_source: dict[str, dict[str, int]] = {}
+    for d in decisions:
+        s = str(d.get("source") or "")
+        by_source.setdefault(s, {})
+        by_source[s][str(d.get("decision"))] = by_source[s].get(str(d.get("decision")), 0) + 1
+    out: dict[str, str] = {}
+    for k in SOURCE_LABELS:
+        note = str(notes.get("gaps" if k == "gsc" else k) or (sources.get(k) or {}).get("note") or "").strip()
+        st = sources.get(k) or {}
+        counts = by_source.get(k) or {}
+        if disabled:
+            out[k] = "Off: topic discovery is switched off."
+        elif st.get("status") == "failed":
+            err = str(st.get("error") or "failed")
+            kind = "Provider limit" if any(m in err.lower() for m in LIMIT_MARKERS) else "Failed"
+            out[k] = f"{kind}: {err}"[:600]
+        elif counts:
+            parts = [f"{n} {d.replace('_', ' ')}" for d, n in sorted(counts.items(), key=lambda x: (-x[1], x[0]))]
+            total = sum(counts.values())
+            out[k] = f"Found {total} {'candidate' if total == 1 else 'candidates'}, all filtered: {', '.join(parts)}."[:600]
+        elif k not in enabled and k not in sources:
+            out[k] = f"Off: {note}"[:600] if note else "Off: switched off or not configured."
+        elif st.get("status") == "skipped":
+            out[k] = f"Off: {note}"[:600] if note else "Off: switched off or not configured."
+        elif k not in sources:
+            restricted = "provider asked to wait" in note.lower() or any(m in note.lower() for m in ("x_quota", "x_rate_limited", "x_budget"))
+            out[k] = (f"Provider limit: {note}" if restricted else f"Not due: {note}" if note else ("Not due." if k not in due else "Not asked."))[:600]
+        else:
+            out[k] = f"Asked; returned nothing. {note}".strip()[:600]
+    return out
+
+
 # The news ingest's counters a discovery run records (Phase 04): what the content sources gave in this run.
 NEWS_COUNTERS = {"fetched": "fetched", "new": "new", "sources_not_modified": "notModified", "sources_skipped_interval": "skippedInterval", "source_errors": "sourceErrors", "sources_robots_blocked": "robotsBlocked"}
 
@@ -203,11 +308,16 @@ def ledger_of(
     costs: dict[str, float | None],
     news: dict[str, int] | None,
     errors: list[str],
+    decisions: list[dict[str, Any]] | None = None,
+    accounting: dict[str, Any] | None = None,
+    zero_result: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """The run's ledger (Phase 04, pure): which sources were on, due, asked and skipped (with each one's reason), what
     the content sources gave, what the priced providers cost (only costs a provider reported; never estimated), why
     anything failed, and how many raw candidates the funnel cannot place (unaccounted: 0 when every candidate has an
-    outcome). Recorded on the flow run and its sync record; Calendar → Discovery explains each run from it."""
+    outcome; signed since KAN-169, so a negative number means candidates counted twice). Recorded on the flow run and
+    its sync record; Calendar → Discovery explains each run from it. KAN-169: the count of each candidate decision, the
+    accounting check, and for a run that made no new topic why each source gave none."""
     asked = [k for k, v in sources.items() if (v or {}).get("status") != "skipped"]
     skipped: dict[str, str] = {}
     for k in SOURCE_LABELS:
@@ -228,8 +338,14 @@ def ledger_of(
         "costs": known,
         "failures": failures,
         "errors": [str(e)[:300] for e in errors[:5]],
-        "unaccounted": max(0, int(funnel.get("raw") or 0) - placed),
+        "unaccounted": int(funnel.get("raw") or 0) - placed,
     }
+    if decisions is not None:
+        out["decisions"] = decision_counts(decisions)
+    if accounting is not None:
+        out["accounting"] = {"ok": bool(accounting.get("ok")), "problems": [str(p)[:300] for p in accounting.get("problems") or []][:5]}
+    if zero_result is not None:
+        out["zeroResult"] = zero_result
     if news is not None:
         out["news"] = {v: int(news.get(k) or 0) for k, v in NEWS_COUNTERS.items()}
     return out
@@ -254,6 +370,12 @@ class FindContentTopicsFlow(NewsHelpers, SeoFlow[FindContentTopicsState]):
     _news_counts: dict[str, int] | None = PrivateAttr(default=None)
     # D-340: when the news step read the stories; sent to /finish as the news source's readAt (the next run's cursor).
     _news_read_at: datetime | None = PrivateAttr(default=None)
+    # KAN-169: every raw candidate's key, in the order found, with its source and title; and the decisions this flow
+    # takes itself (no usable title, no demand, a duplicate of another candidate). The web app decides the rest
+    # (POST /editorial/discovery/candidates returns them) and stores them all in seo_discovery_decisions.
+    _raw_keys: list[str] = PrivateAttr(default_factory=list)
+    _raw_meta: dict[str, dict[str, str]] = PrivateAttr(default_factory=dict)
+    _decided: dict[str, dict[str, Any]] = PrivateAttr(default_factory=dict)
 
     def _sources_for_finish(self) -> dict[str, dict[str, Any]]:
         out = {k: dict(v) for k, v in self._sources.items()}
@@ -265,6 +387,23 @@ class FindContentTopicsFlow(NewsHelpers, SeoFlow[FindContentTopicsState]):
 
     def _count(self, key: str, n: int = 1) -> None:
         self._funnel[key] = self._funnel.get(key, 0) + n
+
+    def _raw_key(self, kind: str, ref: str, title: str) -> str:
+        """Count one raw candidate and give it its key in this run (KAN-169): its source kind, its item and its words,
+        the same each time the run is replayed; a second candidate with the same key gets #2, #3."""
+        self._count("raw")
+        base = f"{kind}:{str(ref or '').strip()[:300]}|{_norm(str(title))[:200]}"[:580]
+        key, n = base, 1
+        while key in self._raw_meta:
+            n += 1
+            key = f"{base}#{n}"
+        self._raw_keys.append(key)
+        self._raw_meta[key] = {"source": SOURCE_OF_KIND.get(kind, kind), "title": str(title)[:300]}
+        return key
+
+    def _decide(self, key: str, decision: str, rule: str, *, target: str | None = None, detail: dict[str, Any] | None = None) -> None:
+        meta = self._raw_meta.get(key) or {"source": "", "title": ""}
+        self._decided[key] = decision_of(key, title=meta["title"], source=meta["source"], decision=decision, rule=rule, target=target, detail=detail)
 
     def _tally(self, key: str, n: int = 1) -> None:
         self._counts[key] = self._counts.get(key, 0) + n
@@ -323,13 +462,16 @@ class FindContentTopicsFlow(NewsHelpers, SeoFlow[FindContentTopicsState]):
         metrics.EDITORIAL_SOURCE_RUNS.labels(source=source, status=status).inc()
 
     def _add(self, title: str, *, summary: str = "", keywords: list[str] | None = None, category: str | None = None, time_sensitive: bool = False, source: dict[str, Any], signals: dict[str, Any], site_match: dict[str, Any] | None = None) -> bool:
-        self._count("raw")
+        raw_title = title
         title = clean_title(title)
+        key = self._raw_key(str(source.get("kind") or ""), str(source.get("ref") or source.get("url") or ""), title or str(raw_title))
         if len(title) < 3:
             self._count("unusable")
+            self._decide(key, "unusable", "title_under_3_characters", detail={"title": str(raw_title)[:120]})
             return False
         self._topics.append(
             {
+                "candidateKey": key,
                 "title": title,
                 "summary": " ".join(summary.split())[:2000],
                 "keywords": clean_keywords(keywords),
@@ -483,8 +625,9 @@ class FindContentTopicsFlow(NewsHelpers, SeoFlow[FindContentTopicsState]):
                     # A keyword nobody searches for is not a topic (DataForSEO's own measurement, never estimated).
                     if not kw or not isinstance(volume, (int, float)) or volume <= 0:
                         if kw:  # a candidate all the same: counted as raw, dropped for no demand (the funnel)
-                            self._count("raw")
+                            key = self._raw_key("dataforseo", kw, kw)
                             self._count("no_demand")
+                            self._decide(key, "no_demand", "search_volume", detail={"metric": "dfs_search_volume", "value": volume if isinstance(volume, (int, float)) else None})
                         continue
                     if self._add(
                         kw,
@@ -665,7 +808,7 @@ class FindContentTopicsFlow(NewsHelpers, SeoFlow[FindContentTopicsState]):
             for t in topics:
                 k = _norm(t["title"])
                 if k in by_key:
-                    self._fold(by_key[k], t)
+                    self._fold(by_key[k], t, "exact_title")
                 else:
                     by_key[k] = t
             merged = list(by_key.values())
@@ -682,7 +825,7 @@ class FindContentTopicsFlow(NewsHelpers, SeoFlow[FindContentTopicsState]):
                     for t, v in zip(merged, vecs, strict=True):
                         match = next((k for k in kept if _cos(k[1], v) >= cutoff and not versions_differ(k[0]["title"], t["title"])), None)
                         if match:
-                            self._fold(match[0], t)
+                            self._fold(match[0], t, "same_story_by_meaning", {"cutoff": cutoff, "similarity": round(_cos(match[1], v), 4)})
                         else:
                             kept.append((t, v))
                     self._count("semantic_duplicates", len(merged) - len(kept))
@@ -719,7 +862,14 @@ class FindContentTopicsFlow(NewsHelpers, SeoFlow[FindContentTopicsState]):
             self._count("merged_into_open", sum(1 for t in merged if t.get("mergeInto")))
             rec.detail.update({"topics": len(merged), "merged_into_open": sum(1 for t in merged if t.get("mergeInto"))})
 
-    def _fold(self, into: dict[str, Any], t: dict[str, Any]) -> None:
+    def _fold(self, into: dict[str, Any], t: dict[str, Any], rule: str, detail: dict[str, Any] | None = None) -> None:
+        # KAN-169: the folded candidate is a duplicate of the one kept; candidates folded into it earlier now point at
+        # the one kept too, so every duplicate names a candidate that reaches the web app.
+        if t.get("candidateKey") and into.get("candidateKey"):
+            for d in self._decided.values():
+                if d.get("decision") == "duplicate_of" and d.get("target") == t["candidateKey"]:
+                    d["target"] = into["candidateKey"]
+            self._decide(t["candidateKey"], "duplicate_of", rule, target=into["candidateKey"], detail=detail)
         into["sources"] = (into["sources"] + [s for s in t["sources"] if s not in into["sources"]])[:40]
         into["keywords"] = list(dict.fromkeys(into["keywords"] + t["keywords"]))[:30]
         into["timeSensitive"] = into["timeSensitive"] or t["timeSensitive"]
@@ -736,9 +886,15 @@ class FindContentTopicsFlow(NewsHelpers, SeoFlow[FindContentTopicsState]):
             created = updated = repeated = 0
             dropped: dict[str, int] = {}
             drops: list[dict[str, str]] = []
+            # KAN-169: the web app's decision for each stored topic (None when it returned none: an older version).
+            stored_decisions: list[dict[str, Any]] | None = []
             if not self._stopped() and self._topics:
                 for i in range(0, len(self._topics), 100):
                     r = await self.retry(partial(self.deps.web.editorial_discovery_candidates, {"runId": s.id, "candidates": [{k: v for k, v in t.items() if v is not None} for t in self._topics[i : i + 100]]}))
+                    if stored_decisions is not None and isinstance(r.get("decisions"), list):
+                        stored_decisions.extend(d for d in r["decisions"] if isinstance(d, dict))
+                    else:
+                        stored_decisions = None
                     created += int(r.get("created") or 0)
                     updated += int(r.get("updated") or 0)
                     repeated += int(r.get("repeated") or 0)
@@ -761,12 +917,26 @@ class FindContentTopicsFlow(NewsHelpers, SeoFlow[FindContentTopicsState]):
                     for kind in {str(src.get("kind") or "") for src in t.get("sources") or [] if isinstance(src, dict)}:
                         metrics.EDITORIAL_TOPICS_FOUND.labels(source=metrics.topic_source_label(kind)).inc()
             funnel = funnel_of(self._funnel, len(self._topics), created=created, updated=updated, repeated=repeated, dropped=dropped, drops=drops)
-            ledger = ledger_of(forced=s.force, enabled=enabled_sources(self._plan), due=self._due_list, sources=self._sources, notes=self._notes, funnel=funnel, costs=self._costs, news=self._news_counts, errors=s.errors)
+            # KAN-169: every raw candidate has exactly one decision, and the funnel adds up in both directions; a run
+            # that does not is an accounting error (failed, not succeeded), whatever it found.
+            own = list(self._decided.values())
+            decisions = own + stored_decisions if stored_decisions is not None else None
+            accounting = accounting_of(self._raw_keys, decisions, funnel)
+            for d in decisions or own:
+                metrics.DISCOVERY_DECISIONS.labels(decision=str(d.get("decision"))).inc()
+            if not accounting["ok"] and s.outcome not in ("disabled", "nothing_due"):
+                s.outcome = "accounting_error"
+                status = "failed"
+                s.errors.insert(0, f"Accounting error: {'; '.join(accounting['problems'])}"[:300])
+                metrics.DISCOVERY_ACCOUNTING_ERRORS.inc()
+                log.error("Discovery accounting error: %s", "; ".join(accounting["problems"]), extra={"event": "discovery_accounting_error", "remainder": accounting["remainder"], "missing": accounting.get("missing"), "twice": accounting.get("twice"), "stray": accounting.get("stray")})
+            zero = None if created else zero_result_of(enabled=enabled_sources(self._plan), due=self._due_list, sources=self._sources, notes=self._notes, decisions=decisions or own, disabled=s.outcome == "disabled")
+            ledger = ledger_of(forced=s.force, enabled=enabled_sources(self._plan), due=self._due_list, sources=self._sources, notes=self._notes, funnel=funnel, costs=self._costs, news=self._news_counts, errors=s.errors, decisions=decisions, accounting=accounting, zero_result=zero)
             if ledger["unaccounted"]:
-                log.warning("%d raw candidates have no recorded outcome in this run's funnel", ledger["unaccounted"], extra={"event": "discovery_unaccounted", "count": ledger["unaccounted"]})
+                log.warning("%d raw candidates %s in this run's funnel", abs(ledger["unaccounted"]), "have no recorded outcome" if ledger["unaccounted"] > 0 else "are counted twice", extra={"event": "discovery_unaccounted", "count": ledger["unaccounted"]})
             fin = await self.retry(
                 lambda: self.deps.web.editorial_discovery_finish(
-                    {"runId": s.id, **({"seedRefreshId": self._plan["seedRefreshId"]} if self._plan.get("seedRefreshId") else {}), "status": status, "topics": len(self._topics), "created": created, "updated": updated, "error": (s.errors[0] if s.errors else None), "counts": self._counts, "notes": dict(self._notes), "sources": self._sources_for_finish(), "funnel": funnel, "ledger": ledger}
+                    {"runId": s.id, **({"seedRefreshId": self._plan["seedRefreshId"]} if self._plan.get("seedRefreshId") else {}), "status": status, "topics": len(self._topics), "created": created, "updated": updated, "error": (s.errors[0] if s.errors else None), "counts": self._counts, "notes": dict(self._notes), "sources": self._sources_for_finish(), "funnel": funnel, "ledger": ledger, "decisions": own}
                 )
             )
             s.result = {

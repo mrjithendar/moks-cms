@@ -203,6 +203,64 @@ async def test_the_preview_says_whether_and_why_without_a_model_call() -> None:
     assert not p["assigned"] and p["decision"]["status"] == "not_assigned"
 
 
+ADMIN_SKILL = {"name": "kubernetes-upgrades", "description": "How to write about upgrades.", "instructions": "- Name the version skew rules.", "agents": ["editorial.writer"], "tags": [], "version": 3, "enabled": True}
+
+
+async def test_the_preview_of_an_admin_skill_uses_the_registry_preview_shape_kan_183() -> None:
+    """KAN-183 (D-393): one preview for both kinds of skill. An admin skill (or a stored version of it) is read as a run
+    reads it and matched to the agent as a run matches it, successor refs included."""
+    reg = registry_mod.install(MemorySkillStore())
+    p = await reg.preview_admin(ADMIN_SKILL, WRITER)  # editorial.writer's successor (crews/skills.py SUCCESSORS)
+    assert p["source"] == "admin" and p["version"] == 3 and p["assigned"] is True
+    assert p["decision"] == {"status": "loaded", "reason": None}
+    assert p["block"] == '<skill name="kubernetes-upgrades">\n- Name the version skew rules.\n</skill>' and p["rule"]
+    assert len(p["sha256"]) == 64 and p["agent_skills"]["agent"] == WRITER
+    tagged = await reg.preview_admin({**ADMIN_SKILL, "tags": ["intent:how-to"]}, WRITER)
+    assert tagged["decision"]["status"] == "conditional" and "intent:how-to" in tagged["decision"]["reason"]
+    off = await reg.preview_admin({**ADMIN_SKILL, "enabled": False}, WRITER)
+    assert off["decision"] == {"status": "skipped", "reason": "the skill is disabled"}
+    other = await reg.preview_admin(ADMIN_SKILL, VA)
+    assert other["assigned"] is False and other["decision"]["status"] == "not_assigned"
+    shadowed = await reg.preview_admin({**ADMIN_SKILL, "name": "image-seo"}, WRITER)  # a registry skill's name wins
+    assert shadowed["decision"]["status"] == "skipped" and "registry skill" in shadowed["decision"]["reason"]
+    with pytest.raises(ValueError):
+        await reg.preview_admin({**ADMIN_SKILL, "instructions": "<skill>x</skill>"}, WRITER)
+    with pytest.raises(ValueError):
+        await reg.preview_admin(ADMIN_SKILL, "no-dot")
+
+
+async def test_the_next_run_uses_a_rolled_back_admin_skill_and_records_its_version_kan_183() -> None:
+    """A rollback in the web app is a new version with the earlier text. Runs read the enabled skills at their start, so
+    a run going on keeps what it loaded, and the next run gets the rolled-back text and records name@v<new> with the
+    sha256 the web app stored for that version (seo_agent_skill_versions.sha256)."""
+    import hashlib
+
+    reg = registry_mod.install(MemorySkillStore())
+    web = FakeWebApp()
+    web.skills = [{**ADMIN_SKILL, "version": 2, "instructions": "- a bad edit."}]
+    before = await reg.skills_for_run(web)
+    web.skills = [{**ADMIN_SKILL, "version": 3}]  # rolled back to version 1's text, as version 3
+    after = await reg.skills_for_run(web)
+    old = next(s for s in before.skills if s.name == ADMIN_SKILL["name"])
+    new = next(s for s in after.skills if s.name == ADMIN_SKILL["name"])
+    assert (old.ref, old.instructions) == ("kubernetes-upgrades@v2", "- a bad edit.")  # the run in progress keeps its copy
+    assert (new.ref, new.instructions) == ("kubernetes-upgrades@v3", ADMIN_SKILL["instructions"])
+    rows = reg.rows(after.plan, run_id="r1", crew="editorial_intelligence", run_status="succeeded", built=[("editorial_intelligence", "writer")], used={"writer": [new.ref]}, skills=after.skills)
+    row = next(r for r in rows if r.skill == ADMIN_SKILL["name"])
+    assert (row.version, row.sha256) == ("3", hashlib.sha256(ADMIN_SKILL["instructions"].encode()).hexdigest())
+
+
+def test_the_admin_skill_preview_endpoint_kan_183() -> None:
+    app = create_app(memory_container(settings(), llm=fake(), web=FakeWebApp()))
+    with TestClient(app) as client:
+        h = AUTH
+        r = client.post("/skills/admin/preview", json={"agent": WRITER, "skill": ADMIN_SKILL}, headers=h)
+        assert r.status_code == 200 and r.json()["decision"]["status"] == "loaded"
+        assert client.post("/skills/admin/preview", json={"agent": WRITER}, headers=h).status_code == 422
+        assert client.post("/skills/admin/preview", json={"agent": WRITER, "skill": {**ADMIN_SKILL, "agents": []}}, headers=h).status_code == 422
+        assert client.post("/skills/admin/preview", json={"agent": WRITER, "skill": ADMIN_SKILL}).status_code == 401
+
+
 async def test_the_overview_lists_each_skills_agents_and_where_they_come_from() -> None:
     reg = registry_mod.install(MemorySkillStore())
     await reg.set_assignment("fact-checking", VA, True, "owner")

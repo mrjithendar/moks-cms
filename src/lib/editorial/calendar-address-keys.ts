@@ -22,9 +22,10 @@ export const PIPELINE_GROUP_STATUS: Record<string, string> = {
 
 /**
  * The Discovery page's own keys: its one period (Latest 10, Today, This week…, or a custom range from / to), shared by
- * Discovery activity, the funnel and its Runs table; one selected run; and "show all" for a long list.
+ * Discovery activity, the funnel and its Runs table; one selected run; "show all" for a long list; and, for the selected
+ * run's candidate decisions (KAN-169), the decision shown and the page (server-side paging).
  */
-export const DISCOVERY_KEYS = { period: "dperiod", from: "dfrom", to: "dto", run: "drun", all: "dall" } as const;
+export const DISCOVERY_KEYS = { period: "dperiod", from: "dfrom", to: "dto", run: "drun", all: "dall", decision: "ddec", page: "dpage" } as const;
 
 /** Older Discovery keys (the funnel's days, Discovery activity's own period): the page moves them to DISCOVERY_KEYS. */
 export const LEGACY_DISCOVERY_KEYS = ["ddays", "activity", "activityFrom", "activityTo", "activityAll"] as const;

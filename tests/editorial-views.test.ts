@@ -405,6 +405,34 @@ describe("Discovery activity, a panel of the Calendar (D-304, D-314, Phase 03 D-
     expect(page).toMatch(/aria-current="page"[^>]*>Latest 10</);
     expect(page.match(/Custom range/g)).toHaveLength(1);
   });
+
+  it("lists every candidate of a run with its decision and reason, grouped and paged on the server, titles as text (KAN-169)", async () => {
+    const decisions = [
+      ...Array.from({ length: 27 }, (_, i) => ({ candidateKey: `dataforseo:k${String(i).padStart(2, "0")}`, title: `keyword ${String(i).padStart(2, "0")}`, source: "dataforseo", decision: "no_demand" as const, rule: "search_volume", detail: { metric: "dfs_search_volume", value: 0 } })),
+      { candidateKey: "x:a|<b>", title: "<img src=x onerror=alert(1)>", source: "x", decision: "unusable" as const, rule: "title_under_3_characters" },
+    ];
+    const ledger = { unaccounted: 0, decisions: { no_demand: 27, unusable: 1 }, accounting: { ok: true, problems: [] }, zeroResult: { dataforseo: "Found 27 candidates, all filtered: 27 no demand.", x: "Provider limit: x_rate_limited" } };
+    await discovery.discoveryFinish({ runId: "run-z", status: "succeeded", topics: 0, sources: { dataforseo: { status: "empty", found: 0 }, x: { status: "failed", found: 0, error: "x_rate_limited" } }, funnel: { raw: 28, unusable: 1, noDemand: 27, drops: [] }, ledger, decisions });
+    const { DiscoverySection, loadDiscoverySection } = await import("@/components/editorial/workspace/DiscoverySection");
+    const raw = { dperiod: "this_week", drun: "run-z" };
+    const html = renderToStaticMarkup(DiscoverySection({ data: await loadDiscoverySection(raw), raw, timeZone: "UTC" }));
+    expect(html).toContain("Why no new topic");
+    expect(html).toContain("DataForSEO: Found 27 candidates, all filtered: 27 no demand.");
+    expect(html).toContain("X: Provider limit: x_rate_limited");
+    expect(html).toContain("Every candidate (28)");
+    expect(html).toContain("Page 1 of 2");
+    expect(html).toContain('href="/admin/calendar?dperiod=this_week&amp;drun=run-z&amp;dpage=2&amp;panels=planner%2Cdiscovery#run"');
+    const page2Raw = { ...raw, dpage: "2" };
+    const p2 = renderToStaticMarkup(DiscoverySection({ data: await loadDiscoverySection(page2Raw), raw: page2Raw, timeZone: "UTC" }));
+    expect(p2).toContain("keyword 26");
+    expect(p2).not.toContain("keyword 00");
+    expect(p2).toContain("&lt;img src=x onerror=alert(1)&gt;"); // a title is text, never HTML
+    expect(p2).not.toContain("<img src=x");
+    const onlyRaw = { ...raw, ddec: "unusable" };
+    const only = await loadDiscoverySection(onlyRaw);
+    expect(only.decisions?.list).toMatchObject({ total: 1, pages: 1 });
+    expect((await loadDiscoverySection({ ...raw, ddec: "<script>" })).decisions?.decision).toBeNull();
+  });
 });
 
 describe("Review queue and Promotion are panels of the Calendar; the quality report is part of a row (D-314, Phase 03 D-342)", () => {
