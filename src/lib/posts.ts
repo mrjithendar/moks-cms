@@ -453,7 +453,7 @@ export async function updatePost(
   actor: Actor,
   id: string,
   patch: unknown,
-  opts: { baseVersion?: number; reason?: string; incompleteDrafts?: boolean; notifySearchEngines?: boolean; allowDuplicate?: boolean; approvalSource?: ApprovalSource; requestTextHash?: string | null } = {},
+  opts: { baseVersion?: number; reason?: string; incompleteDrafts?: boolean; notifySearchEngines?: boolean; allowDuplicate?: boolean; approvalSource?: ApprovalSource; requestTextHash?: string | null; inTransaction?: (tx: Db, row: PostRow) => Promise<void> } = {},
 ): Promise<SavedPost> {
   const current = await getPostRow(actor, id);
   if (current.deletedAt) throw new PostError("This post is in the trash. Restore it first.", 409);
@@ -501,6 +501,8 @@ export async function updatePost(
       const pinNote = pinChanged(current, updated) ? { pin: updated.pinnedAt ? (updated.pinnedUntil ? `until ${updated.pinnedUntil.toISOString()}` : "pinned") : "unpinned" } : {};
       await audit(actor, "post.update", id, { slug: updated.slug, status: updated.status, version: updated.version, ...pinNote, ...(dup.overridden.length ? { duplicateOf: dup.overridden } : {}) }, { db: within(tx) });
       if (calendarGate) await calendarGate.check(within(tx), updated);
+      // D-354: a caller's governance record commits with the change, or neither does.
+      if (opts.inTransaction) await opts.inTransaction(within(tx), updated);
       return updated;
     });
   } catch (error) {

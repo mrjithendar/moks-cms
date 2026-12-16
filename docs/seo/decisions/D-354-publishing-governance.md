@@ -46,7 +46,23 @@
   Rollback: `src/db/rollback/0104_publishing_governance.down.sql` (export the audit table first if it is needed).
 - **Citations and Lab evidence.** Phase 11's critical blockers (D-355: a claim without evidence, an invented citation,
   failed Lab output) hold an item in `publicationEligibility`, so every path above refuses them; nothing new here.
-- **Not in this change (left open, recorded in the tracker).** Row 25 (optimization drafts still publish through
-  `seo-intel/publish.ts`); sitemap inclusion, internal-link updates and promotion hand-off in the live check;
-  rollback to an earlier revision as one governed action (today: restore a revision in the editor, which makes the
-  approval stale, then approve and publish it).
+- **Optimization drafts and corrections (follow-up, migration 0107).** Row 25: changes to a live post (optimization
+  drafts, the links drafts made by rules, Phase 13's maintenance corrections, the v3 approve-and-publish path) now
+  leave the same records. `seo_publication_audit` gains `draft_id`; a record names a calendar item, or a draft and its
+  post. `approved` is written when a person approves (at scheduling time for a scheduled draft), `published` and
+  `rolled_back` inside the `updatePost` transaction through its new `inTransaction` hook (no change without its
+  record), `verified` / `verification_failed` from the after-publish check. Each record carries the live version and
+  content hash and `source` (the draft's trigger, so a correction reads `maintenance`). Approving and rolling back a
+  draft now take a person: an API key or the automation account is refused (AI never approves its own content);
+  the links drafts published by rules are recorded with `automatic: true`. `created_at` uses `clock_timestamp()` so
+  records from one transaction keep their order. The trigger is now stricter: an erasure may only set `actor` to
+  "erased user", clear `actor_id` together with it, and replace email addresses in `detail`; nothing else may change.
+  Rollback: `src/db/rollback/0107_publication_audit_drafts.down.sql` (it removes the draft records and
+  `rolled_back` records, so export them first if they are needed).
+- **Queued requests and images (intended).** A queued publish request approves the text; images that finish while it
+  waits do not withdraw it and publish with it (D-192: a missing image is a wait that clears itself, and the live
+  check confirms the published page). A text change still withdraws it.
+- **Not in this change (left open, recorded in the tracker).** Sitemap inclusion, internal-link updates and promotion
+  hand-off in the live check; rollback of a calendar post to an earlier revision as one governed action (today:
+  restore a revision in the editor, which makes the approval stale, then approve and publish it); governance statuses
+  are shown by the API only.
