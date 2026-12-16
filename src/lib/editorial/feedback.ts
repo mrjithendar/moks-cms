@@ -12,6 +12,7 @@ import { suggestOutcomeAction, type OutcomeAction, type Overlap } from "./outcom
 import { aiCitationsByArticle, type ArticleCitations } from "@/lib/seo-intel/ai-citations";
 import { calendarSourceSql } from "./source-sql";
 import { costOverview, lineageRunIdsSql, runCostSql, type CostOverview } from "./costs";
+import { roiView, type RoiView } from "./roi";
 
 /**
  * The SEO feedback loop (D-156). Every published editorial calendar article gets a `seo_topic_outcomes` row: what was
@@ -462,6 +463,8 @@ export type ResultsView = {
   models: TopicModelRow[];
   /** The period's AI cost by flow, model, crew agent, article and topic, failed work and LiteLLM drift (KAN-159, D-394). */
   cost: CostOverview;
+  /** Content ROI per article and per cohort: cost, 28/90-day clicks, GA4 key events, cost per organic click, decay (KAN-173, D-399). */
+  roi: RoiView;
 };
 
 /**
@@ -526,6 +529,7 @@ export async function resultsView(q: ResultsQuery, now = new Date(), db?: Db): P
     syncedThrough: s.syncedThrough,
     models: s.models,
     cost: await costOverview({ days: RESULT_PERIODS.find((p) => p.id === q.period)?.days ?? null, now }, db),
+    roi: await roiView(filtered, { sourcesOf, categoryOf }, db),
   };
 }
 
