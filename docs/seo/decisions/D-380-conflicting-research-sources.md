@@ -44,7 +44,8 @@
   7. *Calendar.* Editorial Calendar → Details → Research shows the claim as *Sources disagree* (filterable) and lists
      each conflict with its origin, both statements and the reason.
 - **With KAN-172 (D-379).** A claim the sources disagree on corroborates no source: its supporting excerpts do not
-  raise any page's credibility score.
+  raise any page's credibility score, while a host that contradicts it still lowers the score of the pages that state
+  it. KAN-172's supported-plus-contradicted test case now reads `conflicting_sources`.
 - **Behaviour change.** A claim with one supporting and one contradicting excerpt was `contradicted`; it is now
   `conflicting_sources` (both are unverified; the new status says why).
 - **Not changed.** No migration, no new service, queue or model call, no LiteLLM change, no production setting.

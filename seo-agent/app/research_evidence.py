@@ -968,12 +968,10 @@ def assess(
     # KAN-172: each source's credibility, from its own facts and from the other hosts that agree or disagree with it.
     supporters: dict[int, set[str]] = {}
     contradictors: dict[int, set[str]] = {}
-    # KAN-175: a claim the sources disagree on corroborates no source.
+    # KAN-175: a claim the sources disagree on corroborates no source (a host that contradicts it still counts against).
     disputed = {c["index"] for c in out_claims if c["support"] == CONFLICTING}
     for e in records:
-        if e["claimIndex"] in disputed:
-            continue
-        if e["status"] == SUPPORTED and not e.get("versionMismatch"):
+        if e["status"] == SUPPORTED and not e.get("versionMismatch") and e["claimIndex"] not in disputed:
             supporters.setdefault(e["claimIndex"], set()).add(_host(e["url"]) or e["url"])
         elif e["status"] == CONTRADICTED:
             contradictors.setdefault(e["claimIndex"], set()).add(_host(e["url"]) or e["url"])
@@ -982,8 +980,8 @@ def assess(
     for key, meta in sources.items():
         own = [e for e in records if url_key(e["url"]) == key]
         host = _host(meta["url"]) or meta["url"]
-        backed = {e["claimIndex"] for e in own if e["status"] == SUPPORTED and not e.get("versionMismatch") and e["claimIndex"] not in disputed}
-        agree = set().union(*(supporters.get(i, set()) for i in backed)) - {host} if backed else set()
+        backed = {e["claimIndex"] for e in own if e["status"] == SUPPORTED and not e.get("versionMismatch")}
+        agree = set().union(*(supporters.get(i, set()) for i in backed - disputed)) - {host} if backed - disputed else set()
         contra = set().union(*(contradictors.get(i, set()) for i in backed)) - {host} if backed else set()
         cred = credibility(
             meta,
