@@ -114,7 +114,8 @@ async function main() {
         const body = await page.locator("body").innerText();
         const ok = body.includes(arg);
         failed ||= !ok;
-        emit({ event: "action", verb, ok, ms: Date.now() - t0 });
+        // On a miss, keep the page title (capped) so a failure can be told apart from a challenge or error page.
+        emit({ event: "action", verb, ok, ...(ok ? {} : { title: (await page.title()).slice(0, 200) }), ms: Date.now() - t0 });
       } else if (verb === "expect_title") {
         const title = await page.title();
         const ok = title.includes(arg);

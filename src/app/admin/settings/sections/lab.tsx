@@ -4,7 +4,6 @@ import { LAB_NODE_SELECTOR, LAB_TOLERATION } from "@/lib/lab-targets/model";
 import { discover, listTargets, type TargetView } from "@/lib/lab-targets/store";
 import { AgentError, labSettings, type LabSettingRow, type LabSettings, type LabTargetsDiscovery } from "@/lib/seo-agent/client";
 import { LabTargetActions } from "./LabTargetActions";
-import { AgentError, labSettings, type LabSettingRow, type LabSettings } from "@/lib/seo-agent/client";
 import { loadLabLive } from "@/lib/lab/status";
 import { LabLiveView } from "./lab-status";
 

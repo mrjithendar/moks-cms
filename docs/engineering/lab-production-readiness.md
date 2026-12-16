@@ -1,6 +1,6 @@
 # Lab production readiness (Phase 25, KAN-198)
 
-Last updated: 2026-12-16 19:20 UTC. Decision: **NO-GO** for production Lab execution, today.
+Last updated: 2026-12-16 19:00 UTC. Decision: **NO-GO** for production Lab execution, today.
 
 This report follows epic KAN-188 and decisions D-405 to D-409. It keeps five levels apart, as the epic asks:
 implemented, tested, merged, deployed and production verified. A level is claimed only with the evidence named.

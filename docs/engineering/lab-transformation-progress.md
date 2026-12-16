@@ -25,7 +25,7 @@ Write "None" rather than leaving a field empty.
 below follow the new tickets. Phase 16 and the Phase 17 work merged under the old plan stay as history; what is kept,
 refactored or retired is listed under Phase 17.
 
-Last updated: 2026-12-16 19:20 UTC.
+Last updated: 2026-12-16 19:00 UTC.
 
 ## Summary
 

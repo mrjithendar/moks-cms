@@ -1518,6 +1518,8 @@ export const labTarget = pgTable("lab_target", {
   updatedBy: text("updated_by").references(() => user.id, { onDelete: "set null" }),
   updatedAt: ts("updated_at").notNull().defaultNow(),
 });
+
+/**
  * Signed Lab evidence v3 (KAN-195, D-408, migration 0120): one row per Lab run the CMS checked. `accepted` rows carry
  * the CMS countersignature (`cms_sig`) over the envelope's sha256 and subject; the reader's "signed" level needs one.
  * `rejected` rows keep the reason for the admin Lab page. At most one accepted row per Job attempt (replay guard).
