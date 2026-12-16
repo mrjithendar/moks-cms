@@ -37,7 +37,7 @@ Last updated: 2026-12-16 03:40 UTC.
 | 07 | Evidence-driven content research | In progress | #583, #597, #604; moks-rag #49 |
 | 08 | Engineering-grade content writing | In progress | #584 |
 | 09 | Content-aware visual generation | In progress | #586 |
-| 10 | Engineering Lab verification | Not started | None |
+| 10 | Engineering Lab verification | Deployed | #595, #602, #607, #629 |
 | 11 | Content quality and factual accuracy | In progress | #598 |
 | 12 | Enterprise publishing governance | In progress | #605 |
 | 13 | Self-maintaining technical content | Not started | None |
@@ -111,7 +111,7 @@ Last updated: 2026-12-16 03:40 UTC.
   - G-RUN-3: stuck items are notified, never recovered automatically. The 2026-12-18 item at `research_failed`
     needs a new research run, which spends model budget; not rerun, on the owner's call (2026-12-16).
 - **Related PR numbers:** #574, #577, #578, #581, #585, #588, #589, #591, #593, #596, #612, #624
-- **Commit SHA:** 043be1b7 (#574), 320d92bc (#577), a0d3d47a (#578), 3c691039 (#581), 4ffec5ef (#585), 03a0ff2d (#588), 3d047271 (#589), cb3c0d67 (#591), 0f2e3455 (#593), 5b8f0a00 (#596), 001fae32 (#612)
+- **Commit SHA:** 043be1b7 (#574), 320d92bc (#577), a0d3d47a (#578), 3c691039 (#581), 4ffec5ef (#585), 03a0ff2d (#588), 3d047271 (#589), cb3c0d67 (#591), 0f2e3455 (#593), 5b8f0a00 (#596), 001fae32 (#612), e1b93caa (#624)
 - **Tests executed:** #574: vitest full suite (3120 passed; 2 failures in `tests/admin-nav.test.tsx` that failed on
   master too and passed after rebase), `tsc`, eslint, `docs:check`, `next build`; seo-agent ruff, mypy, pytest (1809
   passed, 25 skipped, 1 failed: the Lab tool-cache test, fixed in #577). #577: the Lab test file, 52 passed with and
@@ -122,15 +122,16 @@ Last updated: 2026-12-16 03:40 UTC.
   Postgres-backed tests run only in CI (no pgvector locally).
 - **CI status:** #574 passed (run 49580757308). #577 passed (run 49632900316). #578 passed (runs 49632975858 and
   49632975987 on the PR). #581 passed. #585 passed (runs 49639936989, 49639936979 on the PR). #588 passed on the PR. #589 passed on the PR (test 1-4, seo-agent, check, website images). #591 passed on the PR
-  (run 49688065241). #593 passed on the PR. #596 passed on the PR. #612 passed on the PR (run 49699683925). #624: open
-  (`scripts/tests` 27 passed locally, actionlint clean).
+  (run 49688065241). #593 passed on the PR. #596 passed on the PR. #612 passed on the PR (run 49699683925). #624 passed on the PR
+  (run 49706650469; `scripts/tests` 27 passed locally, actionlint clean).
 - **Deployment status:** #574 deployed (run 49580757308: `publish` and `rollout` succeeded). #577 changed only a
   test: nothing to deploy. #578 deployed (run 49634604797: `publish` and `rollout` succeeded, rollout finished
   20:14 UTC). #585 deployed (run 49640966612: `publish` and `rollout` succeeded, rollout finished 20:42 UTC). #588 deployed (run 49645583181, rollout
   finished 21:07 UTC). #589 deployed (run 49687849575: `publish` and `rollout` succeeded, rollout finished
   2026-12-16 01:08 UTC). #591 deployed (run 49690137706, rollout finished 01:18 UTC). #593 deployed
   (run 49691715216, rollout finished 01:24 UTC). #596 deployed (run 49692731012, rollout finished 01:29 UTC). #612 deployed (run 49700512047, rollout finished
-  02:30 UTC).
+  02:30 UTC). #624 deployed (run 49707349286: `scope` found its commit the newest, `publish` moved
+  every `:latest` forward, rollout finished 03:19 UTC); it is the first release under its own rules (D-362).
 - **Production verification:** Not done beyond the rollouts. On 2026-12-15 around 19:55 UTC `list_flow_runs` showed
   no run in `queued`; at 20:20 UTC no run had started on the #578 build yet. #585: no alert email had reached the owner's Gmail by
   20:50 UTC, and no email from the site (weekly SEO reports included) reached it in the previous 60 days, so the
@@ -448,8 +449,11 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   this" section without an article-wide claim unless every runnable example passed; PostgreSQL backup and recovery
   flagship fixture, local demo and CI regression tests (#595). Re-verify starts no pod when nothing is due: peek on
   `/editorial/reverify/next`, slot recorded `skipped`, migration 0103 (G-PERF-3, D-349 addendum, #602, renumbered from 0102).
+  Phase 15 review fixes (#629, D-349 addendum): the reader section removes node, pod and host names and IP
+  addresses, shows no output for `k3s-ro` examples and says when examples read a live cluster; a stored pass counts
+  only from a trusted collector with a matching checksum; the whole command must still be in the article.
 - **Outstanding requirements:** None in code. Owner decisions below.
-- **Related PR numbers:** #595, #602 (G-PERF-3), #607 (migration renumbered 0102 to 0103)
+- **Related PR numbers:** #595, #602 (G-PERF-3), #607 (migration renumbered 0102 to 0103), #629 (Phase 15 review fixes)
 - **Commit SHA:** 08dc8030bdf8a3905968c80cbe0709ab1ea48496 (#595), 100129f6b6a3ebb44998d3ca351f0b5132e4e948 (#602),
   25e71b3f536eedeb61d00a3374c4ce73c4ad6d00 (#607)
 - **Tests executed:** #595: seo-agent ruff, mypy, full pytest 1906 passed 28 skipped, `tests/test_lab_flagship.py` 6
@@ -463,7 +467,7 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 - **Production verification:** None yet. Records start with the next lab run of each draft.
 - **Remaining risks:** The production lab image has no PostgreSQL programs, so the flagship runs in CI, not in the
   production lab. `k3s-ro` blocks run read-only against the site's own cluster, not a disposable one (existing D-202
-  behaviour). Posts verified before #595 show no "How we tested this" section until their next lab run.
+  behaviour); readers are told so and see none of their output. Posts verified before #595 show no "How we tested this" section until their next lab run.
 - **Owner decisions required:** Open, with the no-change default in place until the owner decides (coordinator,
   2026-12-16): PostgreSQL client and server stay out of the lab image, so the flagship runs in CI only; the two unused
   pool emulators stay (Phase 01 row 22).

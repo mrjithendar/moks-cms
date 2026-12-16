@@ -1,7 +1,8 @@
+import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { getDb, type Db } from "@/db";
 import { rowsOf } from "@/db/rows";
-import { shownLine, type ReverifyResult } from "./reverify";
+import { commandInBody, shownLines, type ReverifyResult } from "./reverify";
 
 /**
  * "How we tested this" (Phase 10, D-349): what a reader may see of the lab's verification of a published article.
@@ -18,11 +19,23 @@ import { shownLine, type ReverifyResult } from "./reverify";
  * - "All examples tested" (`allPassed`) only when every runnable code example in the article has a current pass. When
  *   only some were tested, the section says how many, and there is no article-wide claim.
  * - Nothing internal reaches the page: no image digest, run id, cluster address, scratch path, token or private log.
- *   Outputs are sanitized again here and cut short; collector, checksum and cleanup details stay in the editor.
+ *   Outputs are sanitized again here and cut short; collector, checksum and cleanup details stay in the editor. A
+ *   block that ran read-only against the site's own cluster (`k3s-ro`) shows no output at all: node, pod and host
+ *   names have no fixed shape a pattern could catch, so the only safe output is none.
+ * - A stored record is believed only after it is checked (`verifyRecord`): its collector must be a trusted one and
+ *   its checksum must match its content. Anything else is shown as "Needs a person to check", never as a pass.
+ * - A record counts only while its whole command is still in the article, not just its first line.
+ * - The page says where the examples ran, per mode: a disposable, isolated environment, or read-only against a live
+ *   cluster. It never claims isolation for a block that read the real cluster.
  */
 
 export const EVIDENCE_MAX_AGE_DAYS = 30;
 export const PUBLIC_OUTPUT_MAX = 600;
+/** The collectors whose records may be shown as passed (seo-agent verification_record.TRUSTED_COLLECTORS). */
+export const TRUSTED_COLLECTORS: ReadonlySet<string> = new Set(["lab-manager", "local-demo"]);
+/** Lab modes that read real infrastructure rather than a disposable environment (seo-agent lab_runner). */
+const LIVE_MODES: ReadonlySet<string> = new Set(["k3s-ro"]);
+export const LIVE_OUTPUT_WITHHELD = "Output not shown: this example read a live cluster, and its output names that cluster's machines.";
 export const OUTCOMES = ["passed", "failed", "skipped", "unsupported", "environment_unavailable", "evidence_expired", "needs_human_verification"] as const;
 export type Outcome = (typeof OUTCOMES)[number];
 
@@ -86,7 +99,7 @@ const isOutcome = (v: unknown): v is Outcome => typeof v === "string" && (OUTCOM
  * Remove what must never reach a reader from lab output. The lab already redacts secrets (seo-agent
  * verification_record.sanitize); this is the second, independent pass at the page.
  */
-export function publicText(text: string, limit = PUBLIC_OUTPUT_MAX): string {
+export function publicText(text: string, limit = PUBLIC_OUTPUT_MAX, opts: { infra?: boolean } = {}): string {
   let t = text
     .replace(/\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/g, "<redacted>")
     .replace(/\b(?:sk|pk|rk|ghp|gho|ghs|github_pat|xox[abprs]|glpat|AKIA|ASIA)[-_A-Za-z0-9]{8,}/g, "<redacted>")
@@ -98,9 +111,54 @@ export function publicText(text: string, limit = PUBLIC_OUTPUT_MAX): string {
     .replace(/\bseo-lab-[a-z0-9-]+/gi, "<lab-run>")
     .replace(/(?:\/srv\/lab-scratch|\/lab-scratch|\/scratch|\/var\/lab|\/tmp\/(?:lab|pytest|moks-lab)[^\s/]*)(?:\/[^\s'"]*)?/g, "<lab-workdir>")
     .replace(/\bsha256:[0-9a-f]{64}\b/g, "<digest>")
-    .replace(/\b(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}\b/g, "<private-address>");
+    .replace(/\b((?:[a-z][a-z0-9_]*)?(?:token|secret|password|passwd|pwd|api_key|apikey))\s*([=:])\s*\S+/gi, "$1$2<redacted>");
+  // Infrastructure names: lab output only. An article's own command is public text the page must show as written.
+  if (opts.infra !== false)
+    t = t
+      .replace(/\b(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:internal|local|localdomain|lan|corp|intranet|home\.arpa)\b/gi, "<internal-host>")
+      .replace(/\bip-\d{1,3}-\d{1,3}-\d{1,3}-\d{1,3}\b/gi, "<node>")
+      .replace(/(?<![\w.])(?!127\.|0\.0\.0\.0)(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}(?::\d{1,5})?(?![\w.])/g, "<address>")
+      .replace(/(?<![\w:])(?:(?:[0-9a-f]{1,4}:){3,7}[0-9a-f]{1,4}|(?:[0-9a-f]{1,4}:){1,6}(?::[0-9a-f]{1,4}){1,6})(?![\w:])/gi, "<address>")
+      .replace(/\b[a-z0-9](?:[a-z0-9-]*[a-z0-9])?-[a-z0-9]{9,10}-[a-z0-9]{5}\b/g, "<pod>");
   if (t.length > limit) t = `${t.slice(0, limit).trimEnd()}\n…`;
   return t;
+}
+
+/** Record fields the lab writes as Python floats: an integral value is serialized "2.0", not "2". */
+const FLOAT_KEYS: ReadonlySet<string> = new Set(["duration_s"]);
+
+/**
+ * The record's canonical JSON as seo-agent `verification_record.checksum` hashes it: `json.dumps(sort_keys=True,
+ * separators=(",", ":"), ensure_ascii=False)` without the `checksum` field.
+ */
+export function canonicalRecordJson(value: unknown, key = ""): string {
+  if (value === null || value === undefined) return "null";
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) return "null";
+    return FLOAT_KEYS.has(key) && Number.isInteger(value) ? `${value}.0` : JSON.stringify(value);
+  }
+  if (typeof value === "string" || typeof value === "boolean") return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map((v) => canonicalRecordJson(v)).join(",")}]`;
+  if (typeof value === "object") {
+    const entries = Object.entries(value as Rec)
+      .filter(([k]) => !(key === "" && k === "checksum"))
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalRecordJson(v, k)}`).join(",")}}`;
+  }
+  return JSON.stringify(String(value));
+}
+
+/**
+ * Whether a stored record may be believed: written by a trusted collector, with a checksum that matches its content.
+ * The reason says why not, for the editor; a reader only sees "Needs a person to check".
+ */
+export function verifyRecord(r: Rec): { ok: true } | { ok: false; reason: string } {
+  const collector = str(r.collector);
+  if (!TRUSTED_COLLECTORS.has(collector)) return { ok: false, reason: "not from a trusted collector" };
+  const sum = str(r.checksum);
+  if (!/^[0-9a-f]{64}$/.test(sum)) return { ok: false, reason: "no checksum" };
+  if (createHash("sha256").update(canonicalRecordJson(r), "utf8").digest("hex") !== sum) return { ok: false, reason: "checksum does not match" };
+  return { ok: true };
 }
 
 /** The runnable code examples of an article body: fenced blocks in a runnable language, or marked for the lab. */
@@ -121,7 +179,6 @@ export function countRunnableExamples(body: string): number {
   return n;
 }
 
-const tagFree = (command: string) => shownLine(command);
 const keyOf = (mode: string, command: string) => `${mode}\n${command.trim()}`;
 
 /**
@@ -146,16 +203,18 @@ export function summarizeVerification(input: {
   const environments = new Set<string>();
   const versions = new Map<string, string>();
   const conditions = new Set<string>();
+  const modes = new Set<string>();
   const limit = now.getTime() - EVIDENCE_MAX_AGE_DAYS * 86_400_000;
+  const bodyLines = shownLines(body);
   for (const r of list) {
     const command = str(r.command);
-    const line = tagFree(command);
-    if (!line || !body.includes(line)) continue; // removed or changed since it was tested
+    if (!commandInBody(bodyLines, command)) continue; // removed or changed since it was tested
     const mode = str(r.mode) || "sandbox";
     const key = keyOf(mode, command);
     if (seen.has(key)) continue;
     seen.add(key);
-    let outcome: Outcome = isOutcome(r.outcome) ? r.outcome : "needs_human_verification";
+    const trusted = verifyRecord(r).ok;
+    let outcome: Outcome = !trusted ? "needs_human_verification" : isOutcome(r.outcome) ? r.outcome : "needs_human_verification";
     let verifiedAt = str(r.verified_at) || null;
     let exitStatus = typeof r.exit_status === "number" ? r.exit_status : null;
     let output = str(r.output);
@@ -172,21 +231,23 @@ export function summarizeVerification(input: {
       }
     }
     if (outcome === "passed" && (!verifiedAt || !(Date.parse(verifiedAt) >= limit))) outcome = "evidence_expired";
-    const env = r.environment && typeof r.environment === "object" ? (r.environment as Rec) : {};
-    const name = str(env.name);
-    if (name) environments.add(name + (str(env.arch) ? ` (${str(env.arch)})` : ""));
+    const live = LIVE_MODES.has(mode);
+    modes.add(live ? "live" : "isolated");
+    const env = trusted && r.environment && typeof r.environment === "object" ? (r.environment as Rec) : {};
+    const name = live ? "Read-only access to a live Kubernetes cluster" : publicText(str(env.name), 80);
+    if (name) environments.add(name + (!live && str(env.arch) ? ` (${publicText(str(env.arch), 20)})` : ""));
     if (Array.isArray(env.conditions)) for (const c of env.conditions) if (typeof c === "string" && c.trim()) conditions.add(publicText(c, 200));
-    if (r.tool_versions && typeof r.tool_versions === "object") {
-      for (const [k, v] of Object.entries(r.tool_versions as Rec)) if (typeof v === "string" && v.trim()) versions.set(publicText(k, 60), publicText(v, 60));
+    if (trusted && r.tool_versions && typeof r.tool_versions === "object") {
+      for (const [k, v] of Object.entries(r.tool_versions as Rec)) if (typeof v === "string" && v.trim()) versions.set(publicText(k, 60, { infra: false }), publicText(v, 60, { infra: false }));
     }
     evidence.push({
       category: CATEGORY_LABEL[str(r.category)] ?? "Shell",
-      command: publicText(command.split("\n").filter((l) => !/^\s*#\s*lab:/.test(l)).join("\n").trim(), 2000),
+      command: publicText(command.split("\n").filter((l) => !/^\s*#\s*lab:/.test(l)).join("\n").trim(), 2000, { infra: false }),
       outcome,
       outcomeLabel: OUTCOME_LABEL[outcome],
       verifiedAt,
       exitStatus,
-      output: publicText(output),
+      output: live ? LIVE_OUTPUT_WITHHELD : publicText(output),
     });
   }
   if (!evidence.length) return null;
@@ -204,7 +265,15 @@ export function summarizeVerification(input: {
   const notPassed = tested - passed;
   if (notPassed > 0) limitations.push(`${notPassed} tested example${notPassed === 1 ? " did" : "s did"} not pass, or has no current result; see each one below.`);
   for (const c of conditions) limitations.push(c.endsWith(".") ? c : `${c}.`);
-  limitations.push("Examples ran in a disposable, isolated test environment, not on real or production systems. Your environment may differ.");
+  if (modes.has("live") && modes.has("isolated")) {
+    limitations.push(
+      "Some examples ran in a disposable, isolated test environment. Others ran read-only against a live Kubernetes cluster: they changed nothing, but they did read real systems, and their output is not shown. Your environment may differ.",
+    );
+  } else if (modes.has("live")) {
+    limitations.push("Examples ran read-only against a live Kubernetes cluster, not in an isolated test environment: they changed nothing, and their output is not shown. Your environment may differ.");
+  } else {
+    limitations.push("Examples ran in a disposable, isolated test environment, not on real or production systems. Your environment may differ.");
+  }
 
   return {
     verifiedAt,

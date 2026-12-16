@@ -74,7 +74,6 @@ export type ReverifyResult = {
 export type AcceptedOutputs = Record<string, { output: string; acceptedAt: string; acceptedBy: string | null }>;
 export type Verdict = "passed" | "broken" | "unchecked";
 
-const firstLine = (command: string) => command.split("\n").map((l) => l.trim()).find(Boolean) ?? "";
 export const goldenKey = (mode: string, command: string) => `${mode}\n${command.trim()}`;
 
 /** KAN-126's session tags, which the published article does not have (seo-agent lab_session.py strip_session_tags). */
@@ -84,6 +83,27 @@ const TAG_TRAILING = /[ \t]+#[ \t]*lab:(?:session|background|wait|export)\b.*$/;
 /** The first line of a command as readers see it: session tags left out. */
 export function shownLine(command: string): string {
   return command.split("\n").filter((l) => !TAG_LINE.test(l)).map((l) => l.replace(TAG_TRAILING, "").trim()).find(Boolean) ?? "";
+}
+
+/** All of a command's lines as readers see them: session tags left out, each trimmed, blank lines dropped. */
+export function shownLines(command: string): string[] {
+  return command.split("\n").filter((l) => !TAG_LINE.test(l)).map((l) => l.replace(TAG_TRAILING, "").trim()).filter(Boolean);
+}
+
+/**
+ * Whether the whole command is still in the article: every line, in order, as consecutive lines of the body
+ * (indentation, blank lines and session tags aside). Matching only the first line kept an edited block's old result.
+ * `body` may be given as `shownLines(body)` to match many commands against one body.
+ */
+export function commandInBody(body: string | readonly string[], command: string): boolean {
+  const lines = typeof body === "string" ? shownLines(body) : body;
+  const want = shownLines(command);
+  if (!want.length) return false;
+  outer: for (let i = 0; i + want.length <= lines.length; i++) {
+    for (let j = 0; j < want.length; j++) if (lines[i + j] !== want[j]) continue outer;
+    return true;
+  }
+  return false;
 }
 
 function labOf(r: Record<string, unknown>): ReverifyLab | null {
@@ -99,8 +119,8 @@ function labOf(r: Record<string, unknown>): ReverifyLab | null {
  * accepted output. Pure.
  *
  * - Recordings since D-301 (with `lab`): each block that passed the draft lab, and every block of its session before it
- *   (the shell it needs), once per block, in block order, while its first line (session tags left out) is still in the
- *   post's text. A block's own recording is its golden output when it passed with its expected output.
+ *   (the shell it needs), once per block, in block order, while the whole command (session tags left out) is still in
+ *   the post's text. A block's own recording is its golden output when it passed with its expected output.
  * - Older recordings: the `verify` recordings that exited 0, once per mode and command, still in the post's text; the
  *   flow runs them one at a time, as before D-301.
  */
@@ -109,6 +129,7 @@ export function reverifyCommands(evidence: unknown, body: string, accepted: Acce
   const seen = new Map<string, ReverifyCommand>();
   const out: ReverifyCommand[] = [];
   const blocks = new Map<number, ReverifyCommand & { lab: ReverifyLab }>();
+  const bodyLines = shownLines(body);
   for (const e of list) {
     if (!e || typeof e !== "object") continue;
     const r = e as Record<string, unknown>;
@@ -117,7 +138,7 @@ export function reverifyCommands(evidence: unknown, body: string, accepted: Acce
     if (r.via !== "verify" || !mode || !command) continue;
     const lab = labOf(r);
     if (lab) {
-      if (blocks.has(lab.block) || !body.includes(shownLine(command))) continue;
+      if (blocks.has(lab.block) || !commandInBody(bodyLines, command)) continue;
       const good = lab.outcome === "passed" && r.output_mismatch !== true;
       blocks.set(lab.block, {
         evidenceId: typeof r.id === "string" ? r.id : null, mode, command, lab,
@@ -126,7 +147,7 @@ export function reverifyCommands(evidence: unknown, body: string, accepted: Acce
       continue;
     }
     if (Number(r.exit_code) !== 0) continue;
-    if (!body.includes(firstLine(command))) continue;
+    if (!commandInBody(bodyLines, command)) continue;
     const key = goldenKey(mode, command);
     // A recording whose output missed its expected output (KAN-125) is not a good output: it is never the golden one.
     const good = r.output_mismatch !== true;
@@ -242,7 +263,7 @@ export function rewriteEvidence(evidence: unknown, body: string, fixes: unknown)
     const r = e as Record<string, unknown> & { command: string };
     let fixed = r.command;
     for (const f of list) fixed = fixed.split(f.from as string).join(f.to as string);
-    if (fixed === r.command || !body.includes(shownLine(fixed))) return e;
+    if (fixed === r.command || !commandInBody(body, fixed)) return e;
     const lab = r.lab && typeof r.lab === "object" ? Object.fromEntries(Object.entries(r.lab as Record<string, unknown>).filter(([k]) => k !== "expect")) : r.lab;
     return { ...r, command: fixed, stdout: null, output_mismatch: true, corrected: true, ...(lab ? { lab } : {}) };
   });

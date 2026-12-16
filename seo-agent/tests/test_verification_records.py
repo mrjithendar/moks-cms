@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -54,6 +56,10 @@ def test_seven_outcomes_and_only_one_is_a_pass() -> None:
         ("not_run", None, None, False, "lab-manager", "environment_unavailable"),
         ("not_verified", "environment_unavailable", 127, False, "lab-manager", "environment_unavailable"),
         ("", None, None, False, "lab-manager", "environment_unavailable"),
+        # A class of "passed" adds nothing: only the transcript's own pass can make one (Phase 15 review, 10 LOW).
+        ("skipped", "passed", None, False, "lab-manager", "skipped"),
+        ("not_run", "passed", 0, True, "lab-manager", "environment_unavailable"),
+        ("passed", "passed", 0, True, "lab-manager", "passed"),
     ],
 )
 def test_classify(transcript: str, cls: str | None, exit_status: int | None, exit_ok: bool, collector: str, want: str) -> None:
@@ -95,6 +101,42 @@ def test_sanitize_hides_secrets_and_cluster_internals() -> None:
         assert leak not in s, leak
     assert "<cluster-service>" in s and "<lab-run>" in s and "<lab-workdir>" in s and "<private-ip>" in s
     assert len(sanitize("x" * 10_000, limit=100)) == 100
+
+
+def test_sanitize_hides_node_pod_and_host_names_and_public_addresses() -> None:
+    """Phase 15 review (08-14), finding 1: what a reader could see of the site's own cluster."""
+    raw = (
+        "web-6d4cf56db6-x7k2p   1/1   Running   ip-10-0-1-23\n"
+        "connected to db.internal:5432 from 203.0.113.7 (2001:db8:85a3::8a2e:370:7334)\n"
+        "node ip-172-31-5-9.ec2.internal ready, password=abc, api_key: xyz123\n"
+        "listening on 127.0.0.1:8080 at 12:34:56\n"
+    )
+    s = sanitize(raw)
+    for leak in ("web-6d4cf56db6-x7k2p", "ip-10-0-1-23", "db.internal", "203.0.113.7", "2001:db8", "ip-172-31-5-9", "ec2.internal", "=abc", "xyz123"):
+        assert leak not in s, leak
+    assert "127.0.0.1:8080" in s and "12:34:56" in s
+    # An article's own command stays as the article shows it, so the page can still match it.
+    assert sanitize("curl -s http://203.0.113.10:8080/healthz", infra=False) == "curl -s http://203.0.113.10:8080/healthz"
+    r = _passed(command="curl -s http://203.0.113.10:8080/healthz")
+    assert r["command"] == "curl -s http://203.0.113.10:8080/healthz"
+
+
+FIXTURE = Path(__file__).parent / "fixtures" / "lab" / "verification-record.json"
+
+
+def test_shared_fixture_is_a_record_this_code_builds() -> None:
+    """The web page verifies the same file (tests/verification-summary.test.tsx): both sides hash records alike."""
+    stored = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    assert verify_checksum(stored)
+    assert stored["duration_s"] == 2.0 and "✓" in stored["output"]
+    rebuilt = build_record(
+        article_id="post-1", revision_id="draft-1", block=2, lang="bash", mode="sandbox", command="pg_restore --list shop.dump",
+        transcript={"outcome": "passed", "exit_code": 0, "stdout": "; Archive créé ✓\n; Format: CUSTOM\n", "stderr": "", "seconds": 2},
+        lab_class=None, exit_ok=True, expected="exit 0",
+        result={"exit_code": 0, "environment": {"image_digest": "sha256:" + "c" * 64, "arch": "arm64", "emulated": False}, "cleanup": {"job_deleted": True}},
+        tool_versions={"pg_restore": "17.2"}, conditions=["PostgreSQL 17 in a container"], verified_at="2026-12-15T10:00:00+00:00",
+    )
+    assert rebuilt == stored
 
 
 def test_digest_and_block_id() -> None:
