@@ -90,6 +90,10 @@ export async function startQualityRun(target: { postId: string; calendarId?: str
   let run = await insertRun(db, { calendarId: calendar?.id ?? null, postId: facts.post.id, contentHash: hash, postVersion: facts.post.version, trigger: opts.trigger, requestedBy: opts.actor.label, pending: sources });
   // Phase 11: the claims are judged once, stored for the report, and read by the claim checks.
   const claims = claimsOf(facts);
+  // KAN-161: each contradiction polarity found, by claim key and evidence reference (no article text in logs).
+  for (const c of claims.filter((x) => x.method.startsWith("polarity_"))) {
+    log.info("claim contradicted by evidence", { operation: "quality_claims", event: "claim_polarity_conflict", runId: run.id, claimKey: c.key, kind: c.method.slice("polarity_".length), confidence: c.confidence, evidenceRef: c.evidenceRef });
+  }
   await writeClaims(db, run.id, facts.post.id, claims);
   await writeChecks(db, run.id, ruleChecks(facts, claims));
   const agentOn = await (deps.agentOn ?? defaultAgentOn)();
