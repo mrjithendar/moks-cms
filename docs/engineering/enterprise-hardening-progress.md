@@ -491,6 +491,13 @@ Decision D-397. No migration.
   rollout finished 2026-12-16 10:06 UTC. Jira In Review with evidence.
 - Pending: production verification is the owner's read-only run (runbook in docs/seo/EDITORIAL_AUTOMATION.md
   "Editorial inventory").
+- Production reconciliation (independent review, section 5), 2026-12-16 11:00 to 11:14 UTC, read only through the
+  MCP read tools (`get_editorial_inventory` was not exposed on that connection yet). Nothing was changed. Report:
+  https://claude.ai/artifact/7KPYHR9DymXNSNah4wsjf9 (Jira comment 10291). Found: 112 published, 65 drafts, 127 Git
+  files, 179 active Calendar items, nothing queued or running. Owner decisions listed: 9 Git articles marked ready in
+  the repository but unscheduled in review; 2 topics published twice (the only orphans); 6 groups of overlapping
+  drafts; 7 items past their slot. Open question for engineering: the 35 Git items in review show pipeline state
+  `calendar_created`.
 
 ### KAN-173 (24) Measure content ROI, organic search performance, content decay, conversions and cost per organic click
 
