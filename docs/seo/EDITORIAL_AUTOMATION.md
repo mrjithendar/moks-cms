@@ -163,7 +163,13 @@ retry (a failed publication, or skip the wait after a failed attempt); cancel (b
 attempts cancelled, the post back to draft, the calendar date kept; refused while claimed); check live page.
 
 **Metrics** `moks_editorial_publications_total{outcome}`: published, waiting, held, ineligible, duplicate,
-failed, lost, cancelled, retrying, verified, verification_failed.
+failed, lost, cancelled, retrying, verified, verification_failed. `moks_editorial_publication_refused_total{path,
+reason}` (D-383): approvals and publications refused on the approve, quality, save, request, tick and draft paths, by
+reason (critical_blocker, approval_stale, an eligibility reason…); waits are not counted.
+
+**One approval (D-383).** Calendar's Approve and the quality review's Approve are the same function: both refuse a
+published or publishing item, a draft that is not ready, failed quality checks and a critical blocker (read the same
+way as every publish path reads it), and the approval, its publishing record and its audit entry commit together.
 
 **Reliability guarantees (D-340).**
 
@@ -239,8 +245,8 @@ once. Without the SEO agent (legacy mode) nothing is started.
 
 ## Emergency pause
 
-Settings, or Pause / Resume on the calendar (`POST /api/admin/editorial/pause`, admins, audit `editorial.pause` /
-`editorial.resume`). Records who and when.
+Settings, or Pause / Resume on the calendar (`POST /api/admin/editorial/pause`, admins, audit `editorial.pause`
+(warning) / `editorial.resume` (notice), written in the same transaction as the change, D-383). Records who and when.
 
 **While paused, also stop writing and images** (`pauseStopsWork`, off by default, D-184). Pause alone stops automatic
 scheduling and publishing; with this on, the work that spends model budget stops too:

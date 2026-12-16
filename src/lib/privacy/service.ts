@@ -438,6 +438,8 @@ async function runErasure(input: EraseInput, now: Date): Promise<ErasureOutcome>
     await tx.execute(sql`update audit_log set target = ${ERASED_LABEL} where lower(target) = ${email}${u ? sql` or target = ${u.id}` : sql``}`);
     const pattern = jsonEmailPattern(email);
     await tx.execute(sql`update audit_log set detail = regexp_replace(detail::text, ${pattern}, ${ERASED_LABEL}, 'gi')::jsonb where detail::text ~* ${pattern}`);
+    // D-383: the publishing record's trigger allows only this address to become "erased user" (migration 0110).
+    await tx.execute(sql`select set_config('moks.erased_address', ${email}, true)`);
     await tx.execute(sql`update seo_publication_audit set detail = regexp_replace(detail::text, ${pattern}, ${ERASED_LABEL}, 'gi')::jsonb where detail::text ~* ${pattern}`);
     // Who did what on the site's own records (created_by, decided_by, actor…): the address or account id is replaced.
     let attribution = 0;

@@ -59,7 +59,7 @@ Statuses: Fixed · Partly fixed · Verified open · Open · Owner decision.
 | G-QC-2 Quality review off | Partly fixed | #598 (D-355): with Quality review off, the rule-based critical blockers still hold approval, publishing and automation; model checks still follow the switch | 11 |
 | G-QC-3 Media keeps the best "safe" image when all are rejected | Partly fixed | #578: an `images_failed` run now ends `failed`. Keeping the best image when the reviewer rejects all is unchanged | 09 |
 | G-QC-4 Edits after a publish request skip approval | Partly fixed | #574: approval is checked inside the publishing transaction, and an admin's own publish approves exactly what it saves. Approving a content hash (backlog row 24) is not done | 12 |
-| G-QC-5 `approvalFromQualityReview` skips `approvePublication`'s checks | Fixed | #598 (D-355): both approval paths refuse while a critical quality blocker stands | 11 |
+| G-QC-5 `approvalFromQualityReview` skips `approvePublication`'s checks | Fixed | #598 (D-355): both approval paths refuse while a critical quality blocker stands. KAN-184 (D-383): the quality review's approval is `approvePublication`, with its state checks too (test) | 11 |
 | G-QC-6 No claim-to-evidence record | Fixed | #583 (D-347): each research claim keeps its support status and evidence records (source, retrieved excerpt, version, time); the draft's own claims are recorded with evidence, verdict and a person's decision in #598 (D-355) | 07, 11 |
 
 ## Events, metrics and observability
@@ -68,7 +68,7 @@ Statuses: Fixed · Partly fixed · Verified open · Open · Owner decision.
 | --- | --- | --- | --- |
 | G-EV-2 Triggers misattributed | Open | — | 15 |
 | G-EV-3 Validation counter not exported; topics gauge incomplete | Fixed | #621: `moks_editorial_topic_validation_total` exported; deleted, archived and trashed topics counted | 15 |
-| G-EV-4 Audit severities all info; audits outside the transaction | Partly fixed | Editorial warnings and notices mapped (test); the 13 calendar publication audits commit with the caller's transaction (test). Settings, pause and resume audits are still written after their change commits | 15 |
+| G-EV-4 Audit severities all info; audits outside the transaction | Fixed (KAN-184, pending merge) | Editorial warnings and notices mapped (test); the 13 calendar publication audits commit with the caller's transaction (test). KAN-184 (D-383): settings, pause and resume audits commit in the settings transaction, with severities for `editorial.*` (test) | 15 |
 | G-EV-5 Agent metric names collapsed; crew_test gaps | Partly fixed | #621: every agent of every crew has its own label (test). crew_test gaps not changed | 15 |
 | G-OBS-2 Two rules point at things that do not exist | Fixed | #615 removed the two `seo_llm_budget_used_ratio` rules (LiteLLM budgets are covered by #585) and pointed SeoFlowStale at the schedule settings and the dispatcher | 15 |
 | G-OBS-3 No notice after a final failure | Fixed: one email as soon as items enter a failed step (on by default, can be turned off under Stuck items) | #612 | 02 |

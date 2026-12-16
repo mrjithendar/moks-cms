@@ -6,6 +6,7 @@ import { audit } from "../audit";
 import { toIsoOffset } from "../dates-iso";
 import { enqueue, PermanentJobError } from "../jobs";
 import { log } from "../log";
+import { recordPublicationRefused } from "../metrics";
 import { extractFaq, faqItems } from "../mdx/faq-markup";
 import { previewPercentFor, sitePreviewPercent, splitForMembers } from "../members";
 import { pageNodeIds, parseCustomJsonLd } from "../seo/custom-jsonld";
@@ -90,9 +91,13 @@ export async function approveDraft(draftId: string, actor: Actor, opts: ApproveO
   const when = opts.publishAt ? new Date(opts.publishAt) : null;
   if (when && Number.isNaN(when.getTime())) throw new DraftError("Invalid publish time.", 400);
   if (when && when.getTime() > now.getTime() + 60_000) {
-    await db.execute(sql`update seo_drafts set status = 'scheduled', scheduled_for = ${when.toISOString()}, decided_by = ${actor.label}, decided_by_id = ${actor.id}, decided_at = now(), updated_at = now() where id = ${draftId}`);
-    await audit(actor, "seo.draft.schedule", d.article_id, { draftId, publishAt: when.toISOString(), accepted: accepted.length, total: d.changes.length });
-    await noteDraftAudit(db, { draftId, postId: d.article_id, event: "approved", actor, detail: { source: d.trigger, approvedVersion: d.base_version, publishAt: when.toISOString(), accepted: accepted.map((c) => c.id) } });
+    // KAN-184 (D-383): the schedule, its governance record and its security-log entry commit together. The record was
+    // best effort, so a change to a live post could be scheduled to publish with no approval on record.
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`update seo_drafts set status = 'scheduled', scheduled_for = ${when.toISOString()}, decided_by = ${actor.label}, decided_by_id = ${actor.id}, decided_at = now(), updated_at = now() where id = ${draftId}`);
+      await appendDraftAudit(tx, { draftId, postId: d.article_id, event: "approved", actor, detail: { source: d.trigger, approvedVersion: d.base_version, publishAt: when.toISOString(), accepted: accepted.map((c) => c.id) } });
+      await audit(actor, "seo.draft.schedule", d.article_id, { draftId, publishAt: when.toISOString(), accepted: accepted.length, total: d.changes.length }, { db: tx });
+    });
     return { status: "scheduled" as const, publishAt: when.toISOString() };
   }
   return publishDraft(db, draftId, actor, now, { approvedAtPublish: true });
@@ -105,7 +110,10 @@ export async function approveDraft(draftId: string, actor: Actor, opts: ApproveO
  */
 async function requirePerson(actor: Actor) {
   const { canApprove } = await import("../editorial/eligibility");
-  if (actor.role === "admin" && !canApprove(actor)) throw new DraftError("A person must approve this: sign in as yourself to approve it.", 403);
+  if (actor.role === "admin" && !canApprove(actor)) {
+    recordPublicationRefused("draft", "forbidden");
+    throw new DraftError("A person must approve this: sign in as yourself to approve it.", 403);
+  }
 }
 
 async function publishDraft(db: Db, draftId: string, actor: Actor, now: Date, opts: { orchestrated?: boolean; automatic?: boolean; approval?: { id: string; by: string } | null; approvedAtPublish?: boolean } = {}) {
@@ -399,18 +407,22 @@ export async function recordApproval(draftId: string, actor: Actor, opts: Approv
   if (when && Number.isNaN(when.getTime())) throw new DraftError("Invalid publish time.", 400);
   const later = when && when.getTime() > now.getTime() + 60_000 ? when : null;
   const expires = new Date((later ?? now).getTime() + APPROVAL_TTL_MS);
-  const [row] = rowsOf<{ id: string }>(
-    await db.execute(sql`
-      insert into seo_draft_approvals (draft_id, approved_by, approved_by_id, accepted_change_ids, publish_at, expires_at)
-      values (${draftId}, ${actor.label}, ${actor.id}, ${`{${accepted.map((c) => c.id).join(",")}}`}::text[], ${later?.toISOString() ?? null}, ${expires.toISOString()})
-      returning id`),
-  );
-  if (later) await db.execute(sql`update seo_drafts set status = 'scheduled', scheduled_for = ${later.toISOString()}, decided_by = ${actor.label}, decided_by_id = ${actor.id}, decided_at = now(), updated_at = now() where id = ${draftId}`);
-  await audit(actor, later ? "seo.draft.schedule" : "seo.draft.approve", d.article_id, { draftId, approvalId: row!.id, accepted: accepted.length, total: d.changes.length, publishAt: later?.toISOString() ?? null });
-  // A new article's approval is recorded on its calendar item when it publishes (calendarPublishGate); a change to a
-  // live post has no other record of it.
-  if (d.kind !== "new_article") await noteDraftAudit(db, { draftId, postId: d.article_id, event: "approved", actor, detail: { source: d.trigger, approvedVersion: d.base_version, approvalId: row!.id, publishAt: later?.toISOString() ?? null, accepted: accepted.map((c) => c.id) } });
-  return { approvalId: row!.id, acceptedChangeIds: accepted.map((c) => c.id), publishAt: later?.toISOString() ?? null };
+  // KAN-184 (D-383): the approval, its schedule, its governance record and its security-log entry commit together.
+  const approvalId = await db.transaction(async (tx) => {
+    const [row] = rowsOf<{ id: string }>(
+      await tx.execute(sql`
+        insert into seo_draft_approvals (draft_id, approved_by, approved_by_id, accepted_change_ids, publish_at, expires_at)
+        values (${draftId}, ${actor.label}, ${actor.id}, ${`{${accepted.map((c) => c.id).join(",")}}`}::text[], ${later?.toISOString() ?? null}, ${expires.toISOString()})
+        returning id`),
+    );
+    if (later) await tx.execute(sql`update seo_drafts set status = 'scheduled', scheduled_for = ${later.toISOString()}, decided_by = ${actor.label}, decided_by_id = ${actor.id}, decided_at = now(), updated_at = now() where id = ${draftId}`);
+    // A new article's approval is recorded on its calendar item when it publishes (calendarPublishGate); a change to a
+    // live post has no other record of it, so it is not stored without one.
+    if (d.kind !== "new_article") await appendDraftAudit(tx, { draftId, postId: d.article_id, event: "approved", actor, detail: { source: d.trigger, approvedVersion: d.base_version, approvalId: row!.id, publishAt: later?.toISOString() ?? null, accepted: accepted.map((c) => c.id) } });
+    await audit(actor, later ? "seo.draft.schedule" : "seo.draft.approve", d.article_id, { draftId, approvalId: row!.id, accepted: accepted.length, total: d.changes.length, publishAt: later?.toISOString() ?? null }, { db: tx });
+    return row!.id;
+  });
+  return { approvalId, acceptedChangeIds: accepted.map((c) => c.id), publishAt: later?.toISOString() ?? null };
 }
 
 /**

@@ -26,7 +26,7 @@ Several agents share master, so migration and decision numbers are reserved per 
 | 05  | [KAN-175](https://jithendardharmapuri.atlassian.net/browse/KAN-175) | P0       | 07 (KAN-149); 11 (KAN-153)               | KAN-161 and KAN-164.                                                                      | To Do  |        |     |           |     |          |                     |
 | 06  | [KAN-179](https://jithendardharmapuri.atlassian.net/browse/KAN-179) | P0       | 09 (KAN-151)                             | None.                                                                                     | Deployed | KAN-179-fake-evidence-images | [#672](https://github.com/mrjithendar/moks-cms/pull/672) | 2c0b941 | Green | 2026-12-16, release of master d054a6b | Pending: read media jobs after the next draft |
 | 07  | [KAN-182](https://jithendardharmapuri.atlassian.net/browse/KAN-182) | P0       | 10 (KAN-152)                             | None. KAN-132 runtime work stays separate (Phase 16).                                     | Deployed | claude/project-thread-ofxv3s | [#676](https://github.com/mrjithendar/moks-cms/pull/676) | 1400791 | Green | 2026-12-16 08:53 UTC | Pending: needs a post's next lab run (Re-verify) |
-| 08  | [KAN-184](https://jithendardharmapuri.atlassian.net/browse/KAN-184) | P0       | 12 (KAN-154); 02 (KAN-144)               | KAN-161 for contradicted blockers.                                                        | To Do  |        |     |           |     |          |                     |
+| 08  | [KAN-184](https://jithendardharmapuri.atlassian.net/browse/KAN-184) | P0       | 12 (KAN-154); 02 (KAN-144)               | KAN-161 for contradicted blockers.                                                        | Implemented | claude/project-thread-fduyr2 | [#675](https://github.com/mrjithendar/moks-cms/pull/675) |           |     |          |                     |
 | 09  | [KAN-185](https://jithendardharmapuri.atlassian.net/browse/KAN-185) | P0       | 15 (KAN-157)                             | Owner step: key access and namespace creation.                                            | Implemented | claude/project-thread-iiopud | [#667](https://github.com/mrjithendar/moks-cms/pull/667) |           |     |          | Blocked: owner restores the real archive (cluster key) |
 | 10  | [KAN-160](https://jithendardharmapuri.atlassian.net/browse/KAN-160) | P1       | 05 (KAN-147); 14 (KAN-156)               | KAN-163 for decision outcomes.                                                            | To Do  |        |     |           |     |          |                     |
 | 11  | [KAN-163](https://jithendardharmapuri.atlassian.net/browse/KAN-163) | P1       | 05 (KAN-147); 13 (KAN-155); 14 (KAN-156) | KAN-160.                                                                                  | To Do  |        |     |           |     |          |                     |
@@ -188,7 +188,20 @@ Not started.
 
 ### KAN-184 (08) Harden publishing approvals, version integrity, mandatory quality blockers and transactional audit records
 
-Not started.
+- **Implemented (D-383, migration 0110).** One approval function: the quality review's Approve is
+  `approvePublication` (state checks, quality checks, critical blockers read through `gates.critical`); approval,
+  record and audit entry in one transaction. Migration 0110: the publication record allows only the erasure of one
+  address at a time, no swap. Approve-later and the agent's approval fail closed on their governance record.
+  Settings, Pause and Resume audits commit in the settings transaction (G-EV-4), with severities.
+  `moks_editorial_publication_refused_total{path, reason}`.
+- **Tests.** `tests/publishing-approval-integrity.test.ts`: 20, of which 13 fail on master. A critical blocker is
+  refused on Calendar Approve, quality Approve, admin save (publish and schedule), API key save, the publish tick and
+  a Git push with and without publish rights. Full suite 3514 passed locally; typecheck, lint, docs check and build pass.
+- **Contradicted claims.** KAN-161 merged: a contradicted claim fails `claim_evidence`, a critical blocker, so every
+  path above refuses it; a test shows the chain.
+- **Not done here.** G-DUP-3 stays open. Rollback to a published version skips the blocker check by design
+  (`blockersChecked: false`).
+- **Rollback.** Revert, then run `src/db/rollback/0110_publication_audit_strict.down.sql`.
 
 ### KAN-185 (09) [Verify] Production backup restoration and disaster recovery test in an isolated environment
 

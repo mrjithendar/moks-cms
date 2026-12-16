@@ -353,10 +353,18 @@ const X_STATES = ["available", "rate_limited", "not_permitted", "needs_user_cont
 const TOPIC_SOURCES = new Set(["x_trend", "x_search", "news", "gsc_gap", "content_idea", "manual", "discovery", "calendar", "dataforseo", "git", "ml", "analytics", "x", "ai", "measured", "editorial"]);
 const oneOf = (v: string, allowed: readonly string[] | Set<string>) => ((Array.isArray(allowed) ? allowed.includes(v) : (allowed as Set<string>).has(v)) ? v : "other");
 
-type EditorialRegistry = { transitions: Counter; tick: Histogram; tickItems: Counter; held: Counter; images: Counter; xRequests: Counter; outcomes: Counter; validation: Counter; publications: Counter; outOfOrder: Counter };
+type EditorialRegistry = { transitions: Counter; tick: Histogram; tickItems: Counter; held: Counter; images: Counter; xRequests: Counter; outcomes: Counter; validation: Counter; publications: Counter; outOfOrder: Counter; refused: Counter };
 /** D-181: what one publication attempt of a calendar post ended as (lib/editorial/publication.ts). */
 export const PUBLICATION_OUTCOMES = ["published", "verified", "verification_failed", "waiting", "held", "ineligible", "duplicate", "failed", "retrying", "lost", "cancelled", "rolled_back"] as const;
 const LIFECYCLE_FIELDS = ["topic", "validation", "draft", "asset", "publication"];
+/** KAN-184 (D-383): where a publication or an approval was refused, and why (eligibility.ts ReasonCode, plus the approval's own refusals). */
+export const REFUSAL_PATHS = ["approve", "quality", "save", "request", "tick", "draft"] as const;
+const REFUSAL_REASONS = [
+  "critical_blocker", "quality_check", "state", "forbidden", "audit_failed",
+  "not_found", "cancelled", "already_published", "publication_in_progress", "topic_not_validated", "no_post", "article_incomplete", "images_pending",
+  "quality_failed", "quality_pending", "visual_audit_failed", "visual_audit_pending", "approval_missing", "approval_stale", "not_scheduled", "not_due", "paused", "backoff",
+  "request_text_changed",
+];
 const ged = globalThis as unknown as { __editorialMetrics?: EditorialRegistry };
 function editorialRegistry(): EditorialRegistry {
   ged.__editorialMetrics ??= {
@@ -370,6 +378,7 @@ function editorialRegistry(): EditorialRegistry {
     validation: new Counter("moks_editorial_topic_validation_total", "Topics the validation gate decided before planning, by outcome (valid, update_existing, technical, rejected)."),
     publications: new Counter("moks_editorial_publications_total", "Publication attempts of calendar posts and their checks, by outcome (published, verified, verification_failed, waiting, held, ineligible, duplicate, failed, retrying, lost, cancelled)."),
     outOfOrder: new Counter("moks_editorial_lifecycle_out_of_order_total", "Lifecycle changes of calendar items that did not follow the allowed transitions, by field (a publication outside publish_flow shows here)."),
+    refused: new Counter("moks_editorial_publication_refused_total", "Approvals and publications refused, by path (approve, quality, save, request, tick, draft) and reason (critical_blocker, approval_stale, an eligibility reason…)."),
   };
   return ged.__editorialMetrics;
 }
@@ -397,6 +406,10 @@ export function recordEditorialPublication(outcome: (typeof PUBLICATION_OUTCOMES
   editorialRegistry().publications.inc({ outcome: oneOf(outcome, PUBLICATION_OUTCOMES) });
 }
 
+export function recordPublicationRefused(path: (typeof REFUSAL_PATHS)[number], reason: string) {
+  editorialRegistry().refused.inc({ path: oneOf(path, REFUSAL_PATHS), reason: oneOf(reason, REFUSAL_REASONS) });
+}
+
 export function recordLifecycleOutOfOrder(field: string) {
   editorialRegistry().outOfOrder.inc({ field: oneOf(field, LIFECYCLE_FIELDS) });
 }
@@ -417,7 +430,7 @@ export function recordEditorialOutcomeWindow(window: string, n = 1) {
 function renderEditorial(): string[] {
   const r = editorialRegistry();
   // G-EV-3: validation was counted but never rendered.
-  return [r.transitions, r.tick, r.tickItems, r.held, r.images, r.xRequests, r.outcomes, r.validation, r.publications, r.outOfOrder].map((m) => m.render());
+  return [r.transitions, r.tick, r.tickItems, r.held, r.images, r.xRequests, r.outcomes, r.validation, r.publications, r.outOfOrder, r.refused].map((m) => m.render());
 }
 
 /**
