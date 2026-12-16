@@ -808,7 +808,7 @@ export async function scheduleCandidatesCallback(raw: unknown, now = new Date())
       const signals = withoutHistory(t.signals);
       const manual = manualOf(t);
       const category = manual?.category ?? categoryOf({ category: t.category, title: t.title, keywords, signals }, cats);
-      const v = (t.validation ?? {}) as { scores?: Record<string, number | null>; overlapPath?: string | null; override?: unknown };
+      const v = (t.validation ?? {}) as { scores?: Record<string, number | null>; overlapPath?: string | null; override?: unknown; format?: string | null };
       return {
         id: t.id,
         title: personsTopic(t) ? t.title : t.improved_title || t.title,
@@ -825,16 +825,20 @@ export async function scheduleCandidatesCallback(raw: unknown, now = new Date())
         validationScore: t.validation_score === null ? null : Number(t.validation_score),
         scores: v.scores ?? {},
         overlapPath: v.overlapPath ?? null,
+        // Phase 06 (D-350): the article format the validator suggested, one of the editorial strategy's rules.
+        format: typeof v.format === "string" ? v.format : null,
         vouched: chosenByPerson(t),
         keywordMetrics: queriesOf(t.improved_title ?? t.title, keywords).map((q) => metrics.get(q)).filter((m): m is KeywordMetricRow => Boolean(m)).slice(0, 8),
         // D-343: the explainable opportunity score under the owner's current weights (null: validated before Phase 05).
-        // Carried for the scheduler (Phase 06); schedule_topic_flow's own ranking does not use it yet.
+        // Phase 06 (D-350): schedule_topic_flow averages it into the SEO opportunity factor (method weights-v2).
         opportunity: opportunityOf(t.validation, opportunityWeights),
       };
     }),
     existingTitles: titles.slice(0, 500),
     priorities: settings.categories.priorities,
     maxPerRun: perRunCap(settings.selection.maxPerRun),
+    // Phase 06: with Spread categories on, the run's selection takes one topic per category first, as its slots do.
+    spreadCategories: settings.spreadCategories,
     weights: TOPIC_WEIGHTS,
     opportunityWeights,
   };
@@ -853,6 +857,10 @@ export function perRunCap(maxPerRun: number | typeof ALL_VALID_TOPICS | null): n
   return maxPerRun === ALL_VALID_TOPICS ? ALL_VALID_TOPICS : Math.min(MAX_SCHEDULED_PER_RUN, maxPerRun ?? MAX_SCHEDULED_PER_RUN);
 }
 
+/** Phase 06 (D-350): the editorial strategies schedule_topic_flow assigns by fixed rules (seo-agent app/topic_ranking.py). */
+export const EDITORIAL_STRATEGIES = ["breaking_news", "content_refresh", "product_announcement", "technical_tutorial", "cluster_completion", "evergreen"] as const;
+export type EditorialStrategy = (typeof EDITORIAL_STRATEGIES)[number];
+
 const factorRecord = z.partialRecord(z.enum(TOPIC_FACTORS), z.number().min(0).max(1).nullable());
 const commitBody = z.object({
   runId: z.string().min(1).max(100),
@@ -861,6 +869,8 @@ const commitBody = z.object({
     .array(
       z.object({
         candidateId: z.string().uuid(),
+        /** Phase 06: absent from runs of an older SEO agent. */
+        strategy: z.enum(EDITORIAL_STRATEGIES).optional(),
         score: z.number().min(0).max(1),
         factors: factorRecord,
         contributions: factorRecord,
@@ -919,11 +929,25 @@ export async function scheduleCommitCallback(raw: unknown, now = new Date()) {
   const db = await getDb();
   for (const x of ranked) {
     await db.execute(sql`
-      update seo_topic_candidates set score = ${x.score}, factors = ${JSON.stringify({ values: x.factors, contributions: x.contributions, penalties: x.penalties, weights: TOPIC_WEIGHTS })}::jsonb,
+      update seo_topic_candidates set score = ${x.score}, factors = ${JSON.stringify({ values: x.factors, contributions: x.contributions, penalties: x.penalties, weights: TOPIC_WEIGHTS, ...(x.strategy ? { strategy: x.strategy } : {}) })}::jsonb,
         explanation = ${x.explanation}, model_version = ${method}, updated_at = now()
       where id = ${x.candidateId} and status = 'new' and validation_status = 'valid'`);
   }
-  const want = selected.slice(0, MAX_SCHEDULED_PER_RUN);
+  const [{ getEditorialSettings }, pipeline, cal, { getRankingSettings }] = await Promise.all([import("./settings"), import("./pipeline"), import("../seo-intel/calendar"), import("./ranking")]);
+  const [editorial, ranking] = await Promise.all([getEditorialSettings(), getRankingSettings()]);
+  // Phase 06 (G-CFG-1): the owner's per-run limit holds here too, not only in the agent: a run's commits together
+  // schedule at most that many topics (counted from the calendar entries this run made). "All valid topics" has none.
+  const cap = perRunCap(ranking.selection.maxPerRun);
+  const before = await scheduledByRun(db, runId);
+  const room = cap === ALL_VALID_TOPICS ? MAX_SCHEDULED_PER_RUN : Math.max(0, cap - before);
+  const want = selected.slice(0, Math.min(MAX_SCHEDULED_PER_RUN, room));
+  const overCap = selected.slice(want.length, MAX_SCHEDULED_PER_RUN);
+  if (overCap.length) {
+    const why = ` Waiting: this run's limit of ${cap} topic${cap === 1 ? "" : "s"} was reached; it is considered again in the next run.`;
+    await db.execute(sql`update seo_topic_candidates set explanation = left(coalesce(explanation, '') || ${why}, 2400), updated_at = now()
+      where id = any(${uuidArray(overCap)}::uuid[]) and status = 'new' and validation_status = 'valid'`);
+    log.warn("selected topics over the run's limit were left waiting", { operation: "editorial_schedule", outcome: "over_cap", runId, count: overCap.length });
+  }
   const claimed = want.length
     ? new Set(
         rowsOf<{ id: string }>(
@@ -934,9 +958,10 @@ export async function scheduleCommitCallback(raw: unknown, now = new Date()) {
         ).map((x) => x.id),
       )
     : new Set<string>();
-  const skipped = want.filter((id) => !claimed.has(id)).map((id) => ({ candidateId: id, reason: "Another run or a person is scheduling it, or it is no longer valid and unscheduled." }));
-  const [{ getEditorialSettings }, pipeline, cal, { getRankingSettings }] = await Promise.all([import("./settings"), import("./pipeline"), import("../seo-intel/calendar"), import("./ranking")]);
-  const [editorial, ranking] = await Promise.all([getEditorialSettings(), getRankingSettings()]);
+  const skipped = [
+    ...want.filter((id) => !claimed.has(id)).map((id) => ({ candidateId: id, reason: "Another run or a person is scheduling it, or it is no longer valid and unscheduled." })),
+    ...overCap.map((id) => ({ candidateId: id, reason: `This run's limit of ${cap} topics was reached; it waits for the next run.` })),
+  ];
   const scheduled: { candidateId: string; calendarId: string; targetDate: string; targetTime: string; at: string }[] = [];
   const noSlot: { candidateId: string; reason: string }[] = [];
   const release = (id: string) => db.execute(sql`update seo_topic_candidates set schedule_claimed_by = null, schedule_claimed_at = null where id = ${id} and schedule_claimed_by = ${runId}`);
@@ -969,6 +994,7 @@ export async function scheduleCommitCallback(raw: unknown, now = new Date()) {
         const explanation = x?.explanation ?? "Scheduled by schedule_topic_flow.";
         const score = x?.score ?? 0;
         const brief = briefOf(t, explanation, score, method, runId);
+        if (x?.strategy) Object.assign(brief, { strategy: x.strategy });
         if (primaryKeyword) Object.assign(brief, { primaryKeyword, targetKeyword: primaryKeyword });
         // A person's topic keeps its title as written; a discovered one takes the validator's improved title (D-196).
         // D-280: the calendar item takes the post's limit (110). A longer title (stored before the limit) is fitted at a
@@ -1011,8 +1037,11 @@ export async function scheduleCommitCallback(raw: unknown, now = new Date()) {
       });
       if (!done) skipped.push({ candidateId: id, reason: "This run's claim was taken over." });
       else if (!done.slot) {
-        await release(id);
-        noSlot.push({ candidateId: id, reason: "No publication slot fits the publishing settings in the next 90 days; it stays valid for a later run." });
+        const reason = "No publication slot fits the publishing settings in the next 90 days; it stays valid for a later run.";
+        // Phase 06: the topic says why it waits, with its ranking (released in the same statement).
+        await db.execute(sql`update seo_topic_candidates set schedule_claimed_by = null, schedule_claimed_at = null, explanation = left(coalesce(explanation, '') || ${` Waiting: ${reason}`}, 2400), updated_at = now()
+          where id = ${id} and schedule_claimed_by = ${runId}`);
+        noSlot.push({ candidateId: id, reason });
       } else {
         scheduled.push({ candidateId: id, calendarId: done.calendarId, targetDate: done.targetDate, targetTime: done.targetTime, at: done.slot.toISOString() });
       }
@@ -1037,8 +1066,41 @@ export async function scheduleCommitCallback(raw: unknown, now = new Date()) {
     }
   }
   log.info("topics scheduled", { operation: "editorial_schedule", outcome: `${scheduled.length} scheduled of ${ranked.length} ranked`, runId });
-  const drafting = await draftScheduled(db, scheduled.map((x) => x.calendarId));
+  // Phase 06 (G-CFG-2): one run starts at most five drafts at once (with "all valid topics" it may schedule many); the
+  // rest are handed to the editorial tick, which writes them in its bounded rounds (one replica, 20 a round).
+  const startNow = Math.max(0, MAX_SCHEDULED_PER_RUN - before);
+  const now5 = scheduled.slice(0, startNow).map((x) => x.calendarId);
+  const later = scheduled.slice(startNow).map((x) => x.calendarId);
+  const drafting = [...(await draftScheduled(db, now5)), ...(await draftLater(db, later))];
   return { ranked: ranked.length, scheduled, skipped, noSlot, drafting };
+}
+
+/** Calendar entries this schedule run made so far (each scheduled topic's brief names its run). */
+async function scheduledByRun(db: Db, runId: string): Promise<number> {
+  const [r] = rowsOf<{ n: number }>(await db.execute(sql`select count(*)::int as n from seo_editorial_calendar where fingerprint like 'topic:%' and brief -> 'topic' ->> 'runId' = ${runId}`));
+  return Number(r?.n ?? 0);
+}
+
+/** Phase 06 (G-CFG-2): what the editorial tick writes in its next rounds instead of at once. */
+export const DRAFTING_LATER_NOTE = "Writing waits for the editorial tick: this scheduling run already started five drafts.";
+
+async function draftLater(db: Db, calendarIds: string[]): Promise<{ calendarId: string; started: boolean; error?: string }[]> {
+  if (!calendarIds.length) return [];
+  const [{ getEditorialSettings }, { shouldDraftNow }] = await Promise.all([import("./settings"), import("./pipeline")]);
+  const settings = await getEditorialSettings();
+  const rows = rowsOf<{ id: string; target_date: string | null; target_time: string | null; brief: Record<string, unknown> | null }>(
+    await db.execute(sql`select id, target_date::text as target_date, target_time::text as target_time, brief from seo_editorial_calendar where id = any(${uuidArray(calendarIds)}::uuid[]) and post_id is null`),
+  );
+  // An item whose preparation time has not come keeps waiting for it (the tick writes it then); the others are written
+  // in the tick's next rounds.
+  const due = rows.filter((r) => shouldDraftNow({ targetDate: r.target_date, targetTime: r.target_time ? r.target_time.slice(0, 5) : null, brief: r.brief }, settings)).map((r) => r.id);
+  if (due.length) {
+    await db.execute(sql`
+      update seo_editorial_calendar set brief = coalesce(brief, '{}'::jsonb) || '{"writingDeferred": true}'::jsonb, pipeline_note = ${DRAFTING_LATER_NOTE}
+      where id = any(${uuidArray(due)}::uuid[]) and post_id is null`);
+  }
+  log.info("scheduled topics left to the editorial tick", { operation: "editorial_schedule", outcome: `${calendarIds.length} later` });
+  return calendarIds.map((calendarId) => ({ calendarId, started: false, error: due.includes(calendarId) ? DRAFTING_LATER_NOTE : "Written at its preparation time." }));
 }
 
 /**

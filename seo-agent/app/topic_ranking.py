@@ -19,6 +19,15 @@ broken by the validator's score, then the newest, then the id, so the same input
 `select()` takes the best topics in allowed categories, at most `max_per_run` (never more than five), or every one of
 them when the owner chose "all valid topics" (D-189: `max_per_run` = ALL). Topics not taken stay valid and are ranked
 again next run.
+
+Phase 06 (D-350):
+- SEO opportunity also averages in the Phase 05 opportunity score (D-343) when the topic has one (method weights-v2).
+- Every topic gets an editorial strategy, decided by fixed rules (`strategy_of`): breaking news, content refresh,
+  product announcement, technical tutorial, topic cluster completion or evergreen. It is named in the explanation and
+  goes on the calendar entry's brief; breaking news takes the earliest publication slot, the rest leave the
+  preparation lead (the web app's slot rules).
+- With "spread categories" on, `select()` takes one topic per category first, then fills the run's limit best first.
+- `waiting()` says why each topic not selected waits: the run's limit, its category, or a person's own selection.
 """
 
 from __future__ import annotations
@@ -47,7 +56,7 @@ LABELS: dict[str, str] = {
     "search_intent": "search intent",
     "editorial_priority": "editorial priority",
 }
-METHOD = "weights-v1"
+METHOD = "weights-v2"  # D-350: SEO opportunity includes the Phase 05 opportunity score
 MAX_PER_RUN = 5  # per run, and per commit request when the owner chose ALL (the web app claims at most five a request)
 ALL = "all"  # Topic ranking → At most per run → All valid topics (D-189): no per-run cap
 NEWS_HALF_LIFE_HOURS = 24.0
@@ -208,7 +217,7 @@ def factors_of(t: Mapping[str, Any], batch: Batch, now: datetime, priorities: Ma
     category = t.get("category")
     priority = _num(priorities.get(category)) if isinstance(category, str) else None
     return {
-        "seo_opportunity": _mean([_unit(scores.get("seo_opportunity")), log_norm(_num(s.get("gsc_impressions")), batch.gsc_impressions), volume_part]),
+        "seo_opportunity": _mean([_unit(scores.get("seo_opportunity")), log_norm(_num(s.get("gsc_impressions")), batch.gsc_impressions), volume_part, _opportunity(t)]),
         "trending_potential": _mean(
             [
                 _unit(scores.get("trending_potential")),
@@ -225,6 +234,47 @@ def factors_of(t: Mapping[str, Any], batch: Batch, now: datetime, priorities: Ma
     }
 
 
+def _opportunity(t: Mapping[str, Any]) -> float | None:
+    """The Phase 05 opportunity score (D-343) under the owner's weights, when the topic has one."""
+    o = t.get("opportunity")
+    return _unit(o.get("score")) if isinstance(o, Mapping) else None
+
+
+# --- Editorial strategy (Phase 06) -----------------------------------------------------------------------------------
+
+STRATEGIES: dict[str, str] = {
+    "breaking_news": "breaking news",
+    "content_refresh": "content refresh",
+    "product_announcement": "product announcement",
+    "technical_tutorial": "technical tutorial",
+    "cluster_completion": "topic cluster completion",
+    "evergreen": "evergreen",
+}
+_ANNOUNCE = re.compile(r"\b(announc\w*|launch\w*|releas\w*|introduc\w*|unveil\w*|generally available|general availability|ga|preview|beta|deprecat\w*|v?\d+\.\d+(\.\d+)?)\b", re.I)
+_TUTORIAL = re.compile(r"\b(how to|how-to|tutorial|guide|step[- ]by[- ]step|walkthrough|hands[- ]on|set ?up|configur\w*|build\w*|deploy\w*|migrat\w*|troubleshoot\w*|debug\w*|explained)\b", re.I)
+CLUSTER_SIMILARITY = 0.3  # shares a subject with a calendar entry or article, but below the duplicate threshold
+
+
+def strategy_of(t: Mapping[str, Any], existing_titles: Sequence[str] = ()) -> str:
+    """The editorial strategy a topic serves, by fixed rules in this order (first match):
+    a time-sensitive topic is breaking news; one the validator said an article already covers is a content refresh;
+    a release, launch or deprecation is a product announcement; a how-to is a technical tutorial; one that shares a
+    subject with the calendar or recent articles completes a topic cluster; anything else is evergreen."""
+    title = str(t.get("title") or "")
+    fmt = str(t.get("format") or "").lower()
+    if t.get("timeSensitive"):
+        return "breaking_news"
+    if str(t.get("overlapPath") or "").strip():
+        return "content_refresh"
+    if _ANNOUNCE.search(title):
+        return "product_announcement"
+    if _TUTORIAL.search(title) or fmt in ("tutorial", "how_to", "how-to", "guide"):
+        return "technical_tutorial"
+    if len(title_tokens(title)) >= 2 and any(CLUSTER_SIMILARITY <= title_similarity(title, o) < DUPLICATE_SIMILARITY for o in existing_titles):
+        return "cluster_completion"
+    return "evergreen"
+
+
 # --- Ranking --------------------------------------------------------------------------------------------------------
 
 
@@ -239,10 +289,13 @@ class Ranked:
     penalties: list[dict[str, Any]] = field(default_factory=list)
     allowed: bool = True
     explanation: str = ""
+    category: str | None = None
+    strategy: str = "evergreen"
 
     def payload(self) -> dict[str, Any]:
         return {
             "candidateId": self.id,
+            "strategy": self.strategy,
             "score": round(self.score, 6),
             "factors": {k: (None if v is None else round(v, 6)) for k, v in self.factors.items()},
             "contributions": {k: round(v, 6) for k, v in self.contributions.items()},
@@ -259,7 +312,7 @@ def explain(r: Ranked, rank: int, total: int) -> str:
     parts = sorted(((k, v) for k, v in r.contributions.items() if v > 0), key=lambda kv: -kv[1])
     top = ", ".join(f"{LABELS[k]} {_pct(r.factors[k] or 0.0)} (+{round(v * 100, 1)})" for k, v in parts[:4])
     missing = [LABELS[k] for k, v in r.factors.items() if v is None]
-    out = f"Rank {rank} of {total}, score {_pct(r.score)}"
+    out = f"Rank {rank} of {total}, score {_pct(r.score)}, {STRATEGIES.get(r.strategy, r.strategy)}"
     out += f": {top}." if top else ": no factor had data."
     if missing:
         out += f" No data for {', '.join(missing)} (counted as 0)."
@@ -279,7 +332,8 @@ def rank(topics: Sequence[Mapping[str, Any]], *, now: datetime, priorities: Mapp
         f = factors_of(t, batch, now, pri)
         contrib = {k: WEIGHTS[k] * (f[k] or 0.0) for k in FACTORS}
         base = sum(contrib.values())
-        r = Ranked(id=str(t["id"]), title=str(t.get("title") or ""), score=base, base=base, factors=f, contributions=contrib, allowed=t.get("allowed", True) is not False)
+        category = t.get("category") if isinstance(t.get("category"), str) else None
+        r = Ranked(id=str(t["id"]), title=str(t.get("title") or ""), score=base, base=base, factors=f, contributions=contrib, allowed=t.get("allowed", True) is not False, category=category, strategy=strategy_of(t, existing_titles))
         dup = near_duplicate(r.title, existing_titles)
         if dup:
             r.penalties.append({"kind": "repeats_existing", "multiplier": PENALTY_EXISTING, "detail": f"It repeats “{dup[:120]}”, on the calendar or published"})
@@ -320,10 +374,56 @@ def _neg_time(ts: Any) -> str:
     return "".join(chr(ord("9") - ord(c) + ord("0")) if c.isdigit() else c for c in s)
 
 
-def select(ranked: Sequence[Ranked], max_per_run: int | str | None = None) -> list[Ranked]:
-    """The best topics in allowed categories, at most `max_per_run`, never more than MAX_PER_RUN; every one with ALL."""
-    allowed = [r for r in ranked if r.allowed]
+def cap_of(max_per_run: int | str | None) -> int | None:
+    """The run's limit: None for ALL (no per-run cap), else at most MAX_PER_RUN (five when unset)."""
     if max_per_run == ALL:
+        return None
+    return MAX_PER_RUN if max_per_run is None else max(0, min(MAX_PER_RUN, int(max_per_run)))
+
+
+def select(ranked: Sequence[Ranked], max_per_run: int | str | None = None, *, spread: bool = False) -> list[Ranked]:
+    """The best topics in allowed categories, at most `max_per_run`, never more than MAX_PER_RUN; every one with ALL.
+
+    With `spread` (Topic ranking → spread categories, Phase 06) one topic per category is taken first, best first, and
+    the rest of the run's limit is filled best first; the result stays in rank order. Topics without a category are
+    each their own. Without `spread` it is simply the best ones."""
+    allowed = [r for r in ranked if r.allowed]
+    cap = cap_of(max_per_run)
+    if cap is None:
         return allowed
-    cap = MAX_PER_RUN if max_per_run is None else max(0, min(MAX_PER_RUN, int(max_per_run)))
-    return allowed[:cap]
+    if not spread or cap >= len(allowed):
+        return allowed[:cap]
+    picked: list[Ranked] = []
+    seen: set[str] = set()
+    for r in allowed:
+        if len(picked) >= cap:
+            break
+        key = r.category or f"\x00{r.id}"
+        if key not in seen:
+            seen.add(key)
+            picked.append(r)
+    for r in allowed:
+        if len(picked) >= cap:
+            break
+        if r not in picked:
+            picked.append(r)
+    order = {r.id: i for i, r in enumerate(allowed)}
+    return sorted(picked, key=lambda r: order[r.id])
+
+
+def waiting(ranked: Sequence[Ranked], selected: Sequence[Ranked], max_per_run: int | str | None = None, *, spread: bool = False) -> dict[str, str]:
+    """Why each topic not selected waits, in a sentence (Phase 06: shown with its ranking)."""
+    chosen = {r.id for r in selected}
+    cap = cap_of(max_per_run)
+    out: dict[str, str] = {}
+    for r in ranked:
+        if r.id in chosen:
+            continue
+        if not r.allowed:
+            continue  # explain() already says its category is not allowed
+        if cap is not None and len(selected) >= cap:
+            more = " (one topic per category first)" if spread else ""
+            out[r.id] = f"Waiting: this run's limit of {cap} topic{'s' if cap != 1 else ''} was reached by better-ranked topics{more}; it is considered again in the next run."
+        else:
+            out[r.id] = "Waiting: it was not selected in this run; it is considered again in the next run."
+    return out

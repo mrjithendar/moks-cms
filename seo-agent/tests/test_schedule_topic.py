@@ -58,7 +58,7 @@ async def test_ranks_every_valid_topic_and_schedules_at_most_five(llm: Any) -> N
     r = await run(memory_container(settings(), llm=llm, web=web))
     assert r["status"] == "succeeded" and r["outputs"]["outcome"] == "scheduled"
     body = web.commits[0]
-    assert body["method"] == "weights-v1" and len(body["ranked"]) == 8
+    assert body["method"] == "weights-v2" and len(body["ranked"]) == 8
     assert len(body["selected"]) == 5
     # best first: higher audience relevance wins (everything else equal)
     assert body["selected"] == [t["id"] for t in sorted(topics, key=lambda t: -t["scores"]["audience_relevance"])][:5]
@@ -123,3 +123,136 @@ def test_a_persons_topics_get_their_own_schedule_run_while_another_is_active() -
     assert target({}) == "site"
     assert target({"candidate_ids": [a]}) != target({"candidate_ids": [b]})
     assert target({"candidate_ids": [a, b]}) == target({"candidate_ids": [b, a]}) != "site"
+
+
+# --- Phase 06 (D-350): intelligent editorial scheduling ----------------------------------------------------------------
+
+
+@dataclass
+class CalendarWeb(ScheduleWeb):
+    """A web app that keeps state between runs: a scheduled topic leaves the valid backlog, and each topic takes the
+    next free slot (one a day), so a second run sees only what the first left waiting."""
+
+    slots: int = 7
+    calendar: dict[str, str] = field(default_factory=dict)  # candidate id → slot
+
+    async def editorial_schedule_candidates(self, body: dict[str, Any]) -> dict[str, Any]:
+        out = await super().editorial_schedule_candidates(body)
+        out["topics"] = [t for t in self.topics if t["id"] not in self.calendar]
+        return out
+
+    async def editorial_schedule_commit(self, body: dict[str, Any]) -> dict[str, Any]:
+        self.commits.append(body)
+        assert len(body["selected"]) <= 5
+        scheduled, no_slot = [], []
+        for i in body["selected"]:
+            assert i not in self.calendar, "a topic is never scheduled twice"
+            if len(self.calendar) >= self.slots:
+                no_slot.append({"candidateId": i, "reason": "No publication slot fits."})
+                continue
+            day = f"2026-12-{7 + len(self.calendar):02d}"
+            self.calendar[i] = day
+            scheduled.append({"candidateId": i, "calendarId": f"cal-{i[-2:]}", "targetDate": day, "targetTime": "09:00", "at": f"{day}T03:30:00Z"})
+        return {"ranked": len(body["ranked"]), "scheduled": scheduled, "skipped": [], "noSlot": no_slot}
+
+
+async def test_mandatory_seven_valid_topics_five_per_run_then_the_remaining_two_without_new_topics(llm: Any) -> None:
+    """The Phase 06 brief's mandatory test: seven eligible valid topics, seven free slots, a limit of five a run. The
+    first run schedules five; the next eligible run schedules the remaining two although nothing new was found."""
+    topics = [valid(i, f"Distinct subject {i} alpha beta", scores={"audience_relevance": i / 10}) for i in range(1, 8)]
+    web = CalendarWeb(topics=topics, max_per_run=5)
+    c = memory_container(settings(), llm=llm, web=web)
+    first = await run(c)
+    assert first["outputs"]["result"]["scheduled"] == 5 and first["outputs"]["result"]["ranked"] == 7
+    left = {x["candidateId"]: x["explanation"] for x in web.commits[0]["ranked"] if x["candidateId"] not in web.calendar}
+    assert len(left) == 2 and all("Waiting: this run's limit of 5 topics was reached" in e for e in left.values())
+    # The next run: no new topic was discovered (the same seven topics, five of them now on the calendar).
+    second = await run(c)
+    assert second["outputs"]["result"] == {"ranked": 2, "selected": 2, "scheduled": 2, "no_slot": 0, "skipped": 0}
+    assert set(web.calendar) == {t["id"] for t in topics}
+    assert len(set(web.calendar.values())) == 7  # no two topics share a slot
+    third = await run(c)
+    assert third["outputs"]["outcome"] == "nothing_valid"
+
+
+async def test_an_unavailable_slot_leaves_the_topic_valid_for_a_later_run(llm: Any) -> None:
+    topics = [valid(i, f"Distinct subject {i} alpha beta", scores={"audience_relevance": i / 10}) for i in range(1, 4)]
+    web = CalendarWeb(topics=topics, slots=2)
+    r = await run(memory_container(settings(), llm=llm, web=web))
+    assert r["outputs"]["result"]["scheduled"] == 2 and r["outputs"]["result"]["no_slot"] == 1
+
+
+async def test_each_topic_gets_an_editorial_strategy_in_its_explanation_and_ranking() -> None:
+    from datetime import UTC, datetime
+
+    from app import topic_ranking as tr
+
+    now = datetime(2026, 12, 6, 6, tzinfo=UTC)
+    topics = [
+        valid(1, "Kubernetes 1.36 deprecates in-tree volume plugins", timeSensitive=True),
+        valid(2, "Terraform state locking with DynamoDB", overlapPath="/blog/terraform-state"),
+        valid(3, "OpenTofu 1.9 released with provider iteration"),
+        valid(4, "How to tune Prometheus remote write"),
+        valid(5, "Argo CD sync waves and hooks deep dive"),
+        valid(6, "Platform team charters that work"),
+    ]
+    ranked = {r.id: r for r in tr.rank(topics, now=now, existing_titles=["Argo CD sync waves for database migrations"])}
+    got = {int(i[-2:]): r.strategy for i, r in ranked.items()}
+    assert got == {1: "breaking_news", 2: "content_refresh", 3: "product_announcement", 4: "technical_tutorial", 5: "cluster_completion", 6: "evergreen"}
+    assert "breaking news" in ranked[topics[0]["id"]].explanation
+    assert ranked[topics[0]["id"]].payload()["strategy"] == "breaking_news"
+
+
+async def test_the_phase_05_opportunity_score_counts_in_seo_opportunity() -> None:
+    from datetime import UTC, datetime
+
+    from app import topic_ranking as tr
+
+    now = datetime(2026, 12, 6, 6, tzinfo=UTC)
+    a, b = valid(1, "Distinct subject one alpha"), valid(2, "Distinct subject two beta", opportunity={"score": 0.9})
+    ranked = {r.id: r for r in tr.rank([a, b], now=now)}
+    assert ranked[a["id"]].factors["seo_opportunity"] is None
+    assert ranked[b["id"]].factors["seo_opportunity"] == 0.9
+    assert ranked[b["id"]].score > ranked[a["id"]].score and tr.METHOD == "weights-v2"
+
+
+async def test_spread_categories_takes_one_per_category_first_then_fills_best_first() -> None:
+    from datetime import UTC, datetime
+
+    from app import topic_ranking as tr
+
+    now = datetime(2026, 12, 6, 6, tzinfo=UTC)
+    topics = [valid(i, f"Distinct subject {i} alpha beta", category="kubernetes" if i > 2 else "aws", scores={"audience_relevance": i / 10}) for i in range(1, 7)]
+    ranked = tr.rank(topics, now=now)
+    plain = [r.id for r in tr.select(ranked, 3)]
+    spread = tr.select(ranked, 3, spread=True)
+    assert plain == [topics[5]["id"], topics[4]["id"], topics[3]["id"]]  # all kubernetes
+    assert [r.id for r in spread] == [topics[5]["id"], topics[4]["id"], topics[1]["id"]]  # best aws joins, rank order kept
+    assert {r.category for r in spread} == {"kubernetes", "aws"}
+    why = tr.waiting(ranked, spread, 3, spread=True)
+    assert set(why) == {topics[0]["id"], topics[2]["id"], topics[3]["id"]} and all("one topic per category first" in w for w in why.values())
+    assert tr.select(ranked, "all", spread=True) == ranked  # ALL is never capped or reordered
+
+
+async def test_spread_categories_comes_from_the_web_app(llm: Any) -> None:
+    topics = [valid(i, f"Distinct subject {i} alpha beta", category="kubernetes" if i > 1 else "aws", scores={"audience_relevance": i / 10}) for i in range(1, 4)]
+
+    @dataclass
+    class SpreadWeb(ScheduleWeb):
+        async def editorial_schedule_candidates(self, body: dict[str, Any]) -> dict[str, Any]:
+            return {**await super().editorial_schedule_candidates(body), "spreadCategories": True}
+
+    web = SpreadWeb(topics=topics, max_per_run=2)
+    await run(memory_container(settings(), llm=llm, web=web))
+    assert set(web.commits[0]["selected"]) == {topics[2]["id"], topics[0]["id"]}
+
+
+def test_the_backlog_is_reconsidered_after_discovery_without_new_topics_but_not_when_discovery_is_disabled() -> None:
+    from app.workflows.catalogue import schedule_after_discovery
+
+    # Nothing new found, nothing to validate, two valid topics waiting: scheduling starts.
+    assert schedule_after_discovery({"outputs": {"outcome": "nothing_due", "result": {"valid_waiting": 2}}}) == {}
+    # Topics waiting for validation: scheduling follows that run instead.
+    assert schedule_after_discovery({"outputs": {"result": {"pending_validation": 3, "valid_waiting": 2}}}) is None
+    # A disabled discovery run reports nothing waiting (find_content_topics_flow), so disabled automation stays off.
+    assert schedule_after_discovery({"outputs": {"outcome": "disabled", "result": {}}}) is None

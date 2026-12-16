@@ -12,6 +12,10 @@
                 and committed five at a time (the web app's per-request cap), best first; the publishing settings
                 (times, per day, per week, minimum gap) still decide which of them get a slot
 
+Phase 06 (D-350): each topic is given an editorial strategy (breaking news, content refresh, product announcement,
+technical tutorial, topic cluster completion, evergreen), the ranking's SEO opportunity includes the Phase 05
+opportunity score, "spread categories" also spreads the run's selection, and every topic left waiting says why.
+
 Unselected valid topics remain eligible for the next run. Nothing is written or published here: the calendar entry is
 where the editorial pipeline takes over (drafting at its preparation time, D-148).
 """
@@ -90,7 +94,17 @@ class ScheduleTopicFlow(SeoFlow[ScheduleTopicState]):
         async with self.step("rank") as rec:
             d = self._data
             self._ranked = topic_ranking.rank(d["topics"], now=_now(d.get("now")), priorities=d.get("priorities") or {}, existing_titles=[str(x) for x in d.get("existingTitles") or []])
-            self._selected = topic_ranking.select(self._ranked, d.get("maxPerRun"))
+            spread = d.get("spreadCategories") is True
+            self._selected = topic_ranking.select(self._ranked, d.get("maxPerRun"), spread=spread)
+            # Phase 06: every topic left waiting says why, with its ranking (the web app stores the explanation).
+            why = topic_ranking.waiting(self._ranked, self._selected, d.get("maxPerRun"), spread=spread)
+            for x in self._ranked:
+                if x.id in why:
+                    x.explanation = f"{x.explanation} {why[x.id]}"
+            strategies: dict[str, int] = {}
+            for x in self._selected:
+                strategies[x.strategy] = strategies.get(x.strategy, 0) + 1
+            rec.detail["strategies"] = strategies
             rec.detail.update({"ranked": len(self._ranked), "selected": len(self._selected), "top": [{"title": r.title[:80], "score": round(r.score, 3)} for r in self._ranked[:5]]})
             for r in self._ranked[:10]:
                 log.info("“%s”: %s", r.title[:120], r.explanation[:600], extra={"event": "schedule_rank"})

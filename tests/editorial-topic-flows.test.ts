@@ -493,3 +493,123 @@ describe("migration 0082 (D-185: find-content-topics hourly)", () => {
     expect(await row()).toMatchObject({ cron: "*/15 * * * *", description: "Mine" });
   });
 });
+
+// --- Phase 06 (D-350): intelligent editorial scheduling ----------------------------------------------------------------
+
+describe("Phase 06: scheduling the valid backlog run after run", () => {
+  /** One schedule_topic_flow run as the SEO agent makes it: read the candidates, take the best up to the run's limit. */
+  async function scheduleRun(runId: string, now: Date) {
+    const c = await flows.scheduleCandidatesCallback({ runId }, now);
+    const ids = c.topics.map((t) => t.id);
+    const cap = c.maxPerRun === "all" ? ids.length : c.maxPerRun;
+    return flows.scheduleCommitCallback({ runId, method: "weights-v2", ranked: ranked(ids), selected: ids.slice(0, Math.min(cap, flows.MAX_SCHEDULED_PER_RUN)) }, now);
+  }
+  const oneADay = () => editorialSettings.saveEditorialSettings({ ...editorialSettings.DEFAULT_EDITORIAL_SETTINGS, times: ["09:00"], limits: { ...editorialSettings.DEFAULT_EDITORIAL_SETTINGS.limits, perDay: 1 } }, { id: "admin", label: "admin" });
+
+  it("mandatory: seven valid topics, seven free slots and a limit of five: five in the first run, the other two in the next with nothing new found", async () => {
+    const ids = await validTopics(7);
+    await oneADay();
+    await ranking.saveRankingSettings({ categories: { allowed: [], priorities: {} }, selection: { maxPerRun: 5 }, lookupKeywords: false, spreadCategories: false }, "admin");
+    const first = await scheduleRun("run-1", NOW);
+    expect(first.scheduled).toHaveLength(5);
+    // The two left stay valid and eligible, and the next discovery run reports them although it found nothing.
+    expect(await flows.scheduleWaiting(db, min(60))).toBe(2);
+    expect(await discovery.discoveryFinish({ runId: "r-idle", status: "skipped", topics: 0, sources: {} }, min(60))).toMatchObject({ pendingValidation: 0, validWaiting: 2 });
+    const second = await scheduleRun("run-2", min(60));
+    expect(second.scheduled).toHaveLength(2);
+    expect(await flows.scheduleWaiting(db, min(61))).toBe(0);
+    const all = [...first.scheduled, ...second.scheduled];
+    expect(all.map((x) => x.candidateId).sort()).toEqual([...ids].sort());
+    // Seven different days (one a day): no conflicting slot and no daily limit broken; one calendar entry per topic.
+    expect(new Set(all.map((x) => x.targetDate)).size).toBe(7);
+    expect(new Set(all.map((x) => x.at)).size).toBe(7);
+    const items = rowsOf<{ fingerprint: string; n: number }>(await db.execute(sql`select fingerprint, count(*)::int as n from seo_editorial_calendar where fingerprint like 'topic:%' group by fingerprint`));
+    expect(items).toHaveLength(7);
+    expect(items.every((x) => x.n === 1)).toBe(true);
+  });
+
+  it("concurrent workers on the remaining backlog never schedule a topic twice or share a slot", async () => {
+    const ids = await validTopics(7);
+    await oneADay();
+    await scheduleRun("run-1", NOW);
+    const left = rowsOf<{ id: string }>(await db.execute(sql`select id from seo_topic_candidates where status = 'new' and validation_status = 'valid'`)).map((x) => x.id);
+    expect(left).toHaveLength(2);
+    const [a, b] = await Promise.all([flows.scheduleCommitCallback({ runId: "w-a", method: "weights-v2", ranked: ranked(left), selected: left }, min(60)), flows.scheduleCommitCallback({ runId: "w-b", method: "weights-v2", ranked: ranked(left), selected: left }, min(60))]);
+    const done = [...a.scheduled, ...b.scheduled];
+    expect(done.map((x) => x.candidateId).sort()).toEqual([...left].sort());
+    expect(a.skipped.length + b.skipped.length).toBe(2);
+    const dates = rowsOf<{ d: string }>(await db.execute(sql`select target_date::text as d from seo_editorial_calendar where fingerprint like 'topic:%'`)).map((x) => x.d);
+    expect(dates).toHaveLength(ids.length);
+    expect(new Set(dates).size).toBe(ids.length);
+  });
+
+  it("skips a topic under another run's active claim and takes over an expired one", async () => {
+    const ids = await validTopics(2);
+    await db.execute(sql`update seo_topic_candidates set schedule_claimed_by = 'live-run', schedule_claimed_at = ${NOW.toISOString()}::timestamptz where id = ${ids[0]!}`);
+    await db.execute(sql`update seo_topic_candidates set schedule_claimed_by = 'dead-run', schedule_claimed_at = ${min(-(flows.SCHEDULE_LEASE_MINUTES + 1)).toISOString()}::timestamptz where id = ${ids[1]!}`);
+    const r = await commit("s", ids, ids);
+    expect(r.skipped.map((x) => x.candidateId)).toEqual([ids[0]]);
+    expect(r.scheduled.map((x) => x.candidateId)).toEqual([ids[1]]);
+    expect(await topic(ids[0]!)).toMatchObject({ status: "new", schedule_claimed_by: "live-run", calendar_id: null });
+    // Once the live run's lease runs out, the topic is eligible again.
+    const later = min(flows.SCHEDULE_LEASE_MINUTES + 1);
+    expect(await flows.scheduleWaiting(db, later)).toBe(1);
+    expect((await commit("s2", [ids[0]!], [ids[0]!], later)).scheduled).toHaveLength(1);
+  });
+
+  it("an unavailable publication slot leaves the topic valid and says why it waits", async () => {
+    const ids = await validTopics(1);
+    await editorialSettings.saveEditorialSettings({ ...editorialSettings.DEFAULT_EDITORIAL_SETTINGS, times: ["09:00"], limits: { ...editorialSettings.DEFAULT_EDITORIAL_SETTINGS.limits, perWeek: 1 } }, { id: "admin", label: "admin" });
+    for (let w = 0; w < 15; w++) {
+      const at = new Date(NOW.getTime() + w * 7 * 86_400_000).toISOString();
+      await db.insert(schema.post).values({ collection: "blog", slug: `q-${w}`, title: `Post ${w}`, description: "A fixture description that is comfortably longer than seventy characters for tests.", body: "x", category: "kubernetes", tags: ["kubernetes"], contentType: "tutorial", status: "scheduled", publishedAt: new Date(at), authorId: "admin" });
+    }
+    const r = await commit("s", ids, ids);
+    expect(r.noSlot).toHaveLength(1);
+    const t = await topic(ids[0]!);
+    expect(t).toMatchObject({ status: "new", validation_status: "valid", schedule_claimed_by: null, calendar_id: null });
+    expect(t.explanation).toBe("Rank 1 of 1 Waiting: No publication slot fits the publishing settings in the next 90 days; it stays valid for a later run.");
+  });
+
+  it("keeps the editorial strategy with the topic's ranking and on its calendar entry, and serves the format and spread setting", async () => {
+    const ids = await validTopics(1);
+    await ranking.saveRankingSettings({ categories: { allowed: [], priorities: {} }, selection: { maxPerRun: null }, lookupKeywords: false, spreadCategories: true }, "admin");
+    const c = await flows.scheduleCandidatesCallback({ runId: "s" }, NOW);
+    expect(c.spreadCategories).toBe(true);
+    expect(c.maxPerRun).toBe(5); // the default limit of five stays when nothing changes it
+    expect(c.topics[0]).toHaveProperty("format");
+    const r = await flows.scheduleCommitCallback({ runId: "s", method: "weights-v2", ranked: ranked(ids).map((x) => ({ ...x, strategy: "breaking_news" as const })), selected: ids }, NOW);
+    expect(r.scheduled).toHaveLength(1);
+    const [item] = rowsOf<{ brief: Record<string, unknown> }>(await db.execute(sql`select brief from seo_editorial_calendar where id = ${r.scheduled[0]!.calendarId}`));
+    expect(item!.brief).toMatchObject({ strategy: "breaking_news", topic: { method: "weights-v2" } });
+    const [row] = rowsOf<{ factors: { strategy?: string } }>(await db.execute(sql`select factors from seo_topic_candidates where id = ${ids[0]!}`));
+    expect(row!.factors.strategy).toBe("breaking_news");
+    await expect(flows.scheduleCommitCallback({ runId: "s2", method: "weights-v2", ranked: ranked(ids).map((x) => ({ ...x, strategy: "viral" })), selected: [] }, NOW)).rejects.toMatchObject({ status: 400 });
+  });
+});
+
+describe("Phase 06: the per-run limit on the web side and the drafting guard", () => {
+  it("enforces the owner's per-run limit across a run's commits, even when the agent sends more (G-CFG-1)", async () => {
+    const ids = await validTopics(4);
+    await ranking.saveRankingSettings({ categories: { allowed: [], priorities: {} }, selection: { maxPerRun: 1 }, lookupKeywords: false, spreadCategories: false }, "admin");
+    const r = await commit("run-x", ids, ids.slice(0, 3));
+    expect(r.scheduled.map((x) => x.candidateId)).toEqual([ids[0]]);
+    expect(r.skipped.map((x) => x.candidateId)).toEqual([ids[1], ids[2]]);
+    expect((await topic(ids[1]!)).explanation).toContain("Waiting: this run's limit of 1 topic was reached");
+    // A second request of the same run gets nothing more; a new run takes the next one.
+    expect((await commit("run-x", ids, [ids[1]!])).scheduled).toEqual([]);
+    expect((await commit("run-y", ids, [ids[1]!])).scheduled.map((x) => x.candidateId)).toEqual([ids[1]]);
+  });
+
+  it("with all valid topics, starts at most five drafts at once and leaves the rest to the editorial tick (G-CFG-2)", async () => {
+    const ids = await validTopics(7);
+    await ranking.saveRankingSettings({ categories: { allowed: [], priorities: {} }, selection: { maxPerRun: "all" }, lookupKeywords: false, spreadCategories: false }, "admin");
+    const a = await commit("run-all", ids, ids.slice(0, 5));
+    const b = await commit("run-all", ids, ids.slice(5));
+    expect(a.scheduled).toHaveLength(5);
+    expect(b.scheduled).toHaveLength(2);
+    expect(b.drafting.every((d) => !d.started && d.error === flows.DRAFTING_LATER_NOTE)).toBe(true);
+    const later = rowsOf<{ deferred: string | null; note: string | null }>(await db.execute(sql`select brief ->> 'writingDeferred' as deferred, pipeline_note as note from seo_editorial_calendar where id = any(${`{${b.scheduled.map((x) => x.calendarId).join(",")}}`}::uuid[])`));
+    expect(later.every((x) => x.deferred === "true" && x.note === flows.DRAFTING_LATER_NOTE)).toBe(true);
+  });
+});
