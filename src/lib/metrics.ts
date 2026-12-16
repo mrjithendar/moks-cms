@@ -356,7 +356,7 @@ function editorialRegistry(): EditorialRegistry {
     held: new Counter("moks_editorial_publish_held_total", "Calendar posts not published at their time because a publishing check failed."),
     images: new Counter("moks_editorial_pipeline_images_total", "Article images and infographics of calendar drafts, by kind and status (requested, inserted, failed)."),
     xRequests: new Counter("moks_editorial_x_requests_total", "Requests to the X API for topic discovery and the capability check, by endpoint and outcome."),
-    outcomes: new Counter("moks_editorial_outcome_windows_total", "Outcome windows of calendar articles measured, by window (d7, d28, d56)."),
+    outcomes: new Counter("moks_editorial_outcome_windows_total", "Outcome windows of calendar articles measured, by window (d7, d28, d56, d90)."),
     validation: new Counter("moks_editorial_topic_validation_total", "Topics the validation gate decided before planning, by outcome (valid, update_existing, technical, rejected)."),
     publications: new Counter("moks_editorial_publications_total", "Publication attempts of calendar posts and their checks, by outcome (published, verified, verification_failed, waiting, held, ineligible, duplicate, failed, retrying, lost, cancelled)."),
     outOfOrder: new Counter("moks_editorial_lifecycle_out_of_order_total", "Lifecycle changes of calendar items that did not follow the allowed transitions, by field (a publication outside publish_flow shows here)."),
@@ -401,7 +401,7 @@ export function recordXRequest(endpoint: string, outcome: string) {
 }
 
 export function recordEditorialOutcomeWindow(window: string, n = 1) {
-  if (n > 0) editorialRegistry().outcomes.inc({ window: oneOf(window, ["d7", "d28", "d56"]) }, n);
+  if (n > 0) editorialRegistry().outcomes.inc({ window: oneOf(window, ["d7", "d28", "d56", "d90"]) }, n);
 }
 
 function renderEditorial(): string[] {
@@ -473,12 +473,12 @@ async function editorialGauges(db: Awaited<ReturnType<typeof import("@/db").getD
       out.push(gauge("moks_editorial_topic_model_auc", "Held-out ROC AUC of the latest topic model and of the owner's weights on the same articles.", [{ labels: { scorer: "model" }, value: Number(m.auc_model) }, { labels: { scorer: "weights" }, value: Number(m.auc_weights) }]));
     // D-283: leave out deleted or trashed items and deleted posts, as Results does; D-295: and unpublished posts.
     const OUTCOME_LIVE = sql`exists (select 1 from seo_editorial_calendar c join post p on p.id = o.post_id and p.deleted_at is null and p.status = 'published' where c.id = o.calendar_id and c.status <> 'dropped')`;
-    const [w] = rowsOf<{ articles: number; d7: number; d28: number; d56: number }>(
-      await db.execute(sql`select count(*)::int as articles, count(d7)::int as d7, count(d28)::int as d28, count(d56)::int as d56 from seo_topic_outcomes o where ${OUTCOME_LIVE}`),
+    const [w] = rowsOf<{ articles: number; d7: number; d28: number; d56: number; d90: number }>(
+      await db.execute(sql`select count(*)::int as articles, count(d7)::int as d7, count(d28)::int as d28, count(d56)::int as d56, count(d90)::int as d90 from seo_topic_outcomes o where ${OUTCOME_LIVE}`),
     );
     out.push(
       gauge("moks_editorial_outcome_articles", "Published calendar articles tracked by the SEO feedback loop.", [{ value: Number(w?.articles ?? 0) }]),
-      gauge("moks_editorial_outcome_measured", "Calendar articles with a measured window, by window.", ["d7", "d28", "d56"].map((k) => ({ labels: { window: k }, value: Number(w?.[k as "d7"] ?? 0) }))),
+      gauge("moks_editorial_outcome_measured", "Calendar articles with a measured window, by window.", ["d7", "d28", "d56", "d90"].map((k) => ({ labels: { window: k }, value: Number(w?.[k as "d7"] ?? 0) }))),
     );
     const src = rowsOf<{ source: string; n: number; clicks: number }>(
       await db.execute(sql`

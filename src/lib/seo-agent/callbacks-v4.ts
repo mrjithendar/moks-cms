@@ -14,6 +14,7 @@ import { overview, parseFilters } from "../seo-intel/queries";
 import { generateReport, notifyReport, storeReportNarrative, storeReportPdf } from "../seo-intel/reports";
 import { addDays } from "../seo-intel/sqlutil";
 import { latestScan } from "../seo-intel/technical";
+import { keywordMetricsSql } from "../seo-intel/keyword-metrics-sql";
 import { siteOrigin } from "../seo-intel/urls";
 import { CallbackError } from "./callbacks";
 import { askGapClusters, clusterAskGaps } from "./gaps";
@@ -346,7 +347,7 @@ export async function data(name: string, q: URLSearchParams) {
       const queries = t.rows.map((r) => r.query);
       const serp = await serpHistory(queries);
       const metrics = queries.length
-        ? rowsOf<{ query: string; search_volume: number | null; keyword_difficulty: number | null; cpc: number | null; main_intent: string | null }>(await db.execute(sql`select query, search_volume, keyword_difficulty, cpc, main_intent from seo_keyword_metrics where query = any(${`{${queries.map((x) => `"${x.replace(/["\\]/g, "\\$&")}"`).join(",")}}`}::text[])`))
+        ? rowsOf<{ query: string; search_volume: number | null; keyword_difficulty: number | null; cpc: number | null; main_intent: string | null }>(await db.execute(sql`select query, search_volume, keyword_difficulty, cpc, main_intent from ${keywordMetricsSql()} km where query = any(${`{${queries.map((x) => `"${x.replace(/["\\]/g, "\\$&")}"`).join(",")}}`}::text[])`))
         : [];
       const m = new Map(metrics.map((x) => [x.query, x]));
       return {

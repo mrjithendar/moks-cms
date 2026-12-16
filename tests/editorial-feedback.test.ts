@@ -68,7 +68,7 @@ describe("calendar article outcomes (D-156)", () => {
     await gsc([a.url], "2027-03-01", "2027-03-30");
     expect(await feedback.captureTopicOutcomes(new Date("2027-04-02T00:00:00Z"))).toEqual({ tracked: 1, added: 0, measured: 2 });
     const o = (await outcome(a.id))!;
-    expect(o.d7).toEqual({ start: "2027-03-02", end: "2027-03-08", clicks: 14, impressions: 350, ctr: 0.04, position: 8, sessions: null, engagedSessions: null, keyEvents: null });
+    expect(o.d7).toEqual({ start: "2027-03-02", end: "2027-03-08", clicks: 14, impressions: 350, ctr: 0.04, position: 8, sessions: null, engagedSessions: null, keyEvents: null, rankingKeywords: 0 });
     expect(o.d28).toMatchObject({ start: "2027-03-02", end: "2027-03-29", clicks: 56, impressions: 1400 });
     expect(o.d56).toBeNull(); // days 29–56 end 2027-04-26: not synced yet
     expect(await feedback.captureTopicOutcomes(new Date("2027-04-02T00:00:00Z"))).toMatchObject({ measured: 0 }); // idempotent
@@ -237,6 +237,8 @@ function row(id: string, o: { publishedAt?: string; predicted?: number | null; c
     d7: null,
     d28: o.clicks28 === null || o.clicks28 === undefined ? null : w(o.clicks28),
     d56: null,
+    d90: null,
+    cost: { generationUsd: 0, refreshUsd: 0, runs: 0 },
   };
 }
 
@@ -291,6 +293,68 @@ describe("Results page helpers (D-216, KAN-64)", () => {
   });
 });
 
+describe("90-day results, ranking queries, cost and suggested actions (D-351)", () => {
+  it("measures the first 90 days with ranking queries, adds LiteLLM cost per article and suggests consolidating overlapping articles", async () => {
+    const a = await published("Kubernetes 1.36 removes in-tree volume plugins", "2027-03-01T09:00:00Z");
+    const b = await published("Migrating off in-tree volume plugins", "2027-03-01T09:00:00Z", null);
+    await gsc([a.url, b.url], "2027-03-01", "2027-06-01");
+    for (const q of ["in-tree volume plugins", "csi migration", "kubernetes 1.36 storage", "only a"]) {
+      await db.execute(sql`insert into seo_gsc_query_daily (date, query, page, search_type, device, country, clicks, impressions, ctr, position) values ('2027-05-01', ${q}, ${a.url}, 'web', 'DESKTOP', 'ind', 1, 10, 0.1, 8)`);
+      if (q !== "only a") await db.execute(sql`insert into seo_gsc_query_daily (date, query, page, search_type, device, country, clicks, impressions, ctr, position) values ('2027-05-01', ${q}, ${b.url}, 'web', 'DESKTOP', 'ind', 1, 10, 0.1, 9)`);
+    }
+    // Two linked flow runs: one before publication (generation), one after (a refresh); an unlinked site-wide run is not counted.
+    await db.execute(sql`insert into seo_flow_runs (run_id, flow_name, target_id, status, cost_usd, started_at, triggered_by, calendar_ids) values (gen_random_uuid(), 'draft_article_flow', 'x', 'succeeded', 0.42, '2027-02-28T10:00:00Z', 'manual', ${`{${a.id}}`}::text[])`);
+    await db.execute(sql`insert into seo_flow_runs (run_id, flow_name, target_id, status, cost_usd, started_at, triggered_by, article_ids) values (gen_random_uuid(), 'refresh_article_flow', 'y', 'succeeded', 0.1, '2027-04-10T10:00:00Z', 'manual', ${`{${a.postId}}`}::text[])`);
+    await db.execute(sql`insert into seo_flow_runs (run_id, flow_name, target_id, status, cost_usd, started_at, triggered_by) values (gen_random_uuid(), 'site_audit_flow', 'site', 'succeeded', 5, '2027-03-10T10:00:00Z', 'cron')`);
+
+    await feedback.captureTopicOutcomes(new Date("2027-06-02T00:00:00Z"));
+    const o = rowsOf<{ d90: OutcomeWindow | null }>(await db.execute(sql`select d90 from seo_topic_outcomes where calendar_id = ${a.id}`))[0]!;
+    expect(o.d90).toMatchObject({ start: "2027-03-02", end: "2027-05-30", clicks: 180, impressions: 4500, rankingKeywords: 4 });
+
+    const v = await feedback.resultsView(feedback.parseResultsQuery({}), new Date("2027-06-02T00:00:00Z"));
+    const row = v.rows.find((r) => r.calendarId === a.id)!;
+    expect(row.cost).toEqual({ generationUsd: 0.42, refreshUsd: 0.1, runs: 2 });
+    expect(v.rows.find((r) => r.calendarId === b.id)!.cost).toEqual({ generationUsd: 0, refreshUsd: 0, runs: 0 });
+    expect(v.actions[a.id]).toMatchObject({ action: "consolidate" });
+    expect(v.actions[a.id]!.reason).toContain("Shares 3 search queries with “Migrating off in-tree volume plugins”");
+
+    const { ResultsSection } = await import("@/components/editorial/workspace/ResultsSection");
+    const html = renderToStaticMarkup(ResultsSection({ data: { q: v.query, view: v }, raw: {}, timeZone: "UTC" }));
+    expect(html).toContain("First 90 days");
+    expect(html).toContain("Suggested: Consolidate");
+    expect(html).toContain("AI cost $0.42 to write, $0.10 on refreshes");
+  });
+});
+
+describe("suggested editorial actions (pure, D-351)", () => {
+  const w = (o: Partial<OutcomeWindow>): OutcomeWindow => ({ start: "2027-03-02", end: "2027-03-29", clicks: 0, impressions: 0, ctr: null, position: null, sessions: null, engagedSessions: null, keyEvents: null, ...o });
+  const base = { collection: "blog", d56: null, d90: null } as const;
+  let suggest: typeof import("@/lib/editorial/outcome-actions").suggestOutcomeAction;
+  beforeEach(async () => {
+    suggest = (await import("@/lib/editorial/outcome-actions")).suggestOutcomeAction;
+  });
+
+  it("suggests nothing before 28 days or on too little data", () => {
+    expect(suggest({ ...base, d28: null })).toBeNull();
+    expect(suggest({ ...base, d28: w({ clicks: 5, impressions: 80, ctr: 0.06, position: 12 }) })).toBeNull(); // under 100 impressions
+    expect(suggest({ ...base, d28: w({ clicks: 50, impressions: 900, ctr: 0.055, position: 4 }) })).toBeNull(); // doing fine
+    expect(suggest({ ...base, d28: w({ impressions: 100 }) }, { sharedQueries: 2, otherTitle: "x" })).toBeNull(); // 2 shared queries is not enough
+  });
+
+  it("maps each pattern to one editorial action", () => {
+    expect(suggest({ ...base, d28: w({ impressions: 900, clicks: 30, ctr: 0.03, position: 6 }) }, { sharedQueries: 3, otherTitle: null })?.action).toBe("consolidate");
+    expect(suggest({ ...base, d28: w({ clicks: 40, impressions: 800, ctr: 0.05, position: 5 }), d56: w({ clicks: 20, impressions: 600 }) })).toMatchObject({ action: "refresh", reason: expect.stringContaining("50% lower") });
+    expect(suggest({ ...base, collection: "news", d28: w({ clicks: 40, impressions: 800, ctr: 0.05, position: 5 }), d56: w({ clicks: 2, impressions: 60 }) })?.action).not.toBe("refresh"); // news is expected to fade
+    expect(suggest({ ...base, d28: w({ clicks: 15, impressions: 30, ctr: 0.5, position: 3 }), d56: w({ clicks: 1 }) })?.action).not.toBe("refresh"); // under 20 clicks
+    expect(suggest({ ...base, d28: w({ clicks: 2, impressions: 400, ctr: 0.005, position: 4 }) })?.action).toBe("review_intent");
+    expect(suggest({ ...base, d28: w({ clicks: 3, impressions: 300, ctr: 0.01, position: 13 }) })?.action).toBe("improve_article");
+    expect(suggest({ ...base, d28: w({ clicks: 0, impressions: 150, ctr: 0, position: 34 }) })?.action).toBe("add_internal_links");
+    expect(suggest({ ...base, d28: w({ impressions: 12, position: 40 }) })).toMatchObject({ action: "review_intent", reason: expect.stringContaining("Only 12 impressions") });
+    // The 90-day window, once measured, is what the position rules read.
+    expect(suggest({ ...base, d28: w({ clicks: 3, impressions: 300, ctr: 0.01, position: 13 }), d90: w({ clicks: 80, impressions: 2000, ctr: 0.04, position: 6 }) })).toBeNull();
+  });
+});
+
 describe("Results CSV export (D-216)", () => {
   it("exports the filtered articles with every window number, admins only, formula-safe", async () => {
     const a = await published("=HYPERLINK(\"x\") Article one", "2027-03-01T09:00:00Z");
@@ -307,10 +371,11 @@ describe("Results CSV export (D-216)", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("text/csv");
     const lines = (await res.text()).trim().split("\n");
-    expect(lines[0]).toContain("title,path,published_at,collection,category,sources,predicted,method,vs_prediction,d7_start,d7_end,d7_clicks");
+    expect(lines[0]).toContain("title,path,published_at,collection,category,sources,predicted,method,vs_prediction,suggested_action,generation_cost_usd,refresh_cost_usd,d7_start,d7_end,d7_clicks");
+    expect(lines[0]).toContain(",d90_start,d90_end,d90_clicks,d90_impressions,d90_ctr,d90_position,d90_sessions,d90_engaged_sessions,d90_key_events,d90_ranking_keywords");
     expect(lines).toHaveLength(2); // only the article found on X
     expect(lines[1]).toMatch(/^"'=HYPERLINK\(""x""\) Article one",/);
-    expect(lines[1]).toContain(",x_trend news,0.72,weights,,2027-03-02,2027-03-08,14,350,");
+    expect(lines[1]).toContain(",x_trend news,0.72,weights,,,0,0,2027-03-02,2027-03-08,14,350,");
     currentUser = null;
   });
 });

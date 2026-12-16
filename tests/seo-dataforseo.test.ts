@@ -204,6 +204,48 @@ describe("DataForSEO jobs", () => {
     expect(r).toEqual([{ query: "argo cd sync waves", position: 3, ai_overview: true }, { query: "gitops tutorial", position: null, ai_overview: false }]);
   });
 
+  it("keeps keyword metrics per market: a second market adds rows, never overwrites the first (D-351)", async () => {
+    await saveSeoSettings(on(), "admin");
+    const vol = (task: Record<string, unknown>) => (task.location_code === 2356 ? 7 : 1000);
+    const { fetchImpl, calls } = fakeDfs((_p, task) => ({ items: (task.keywords as string[]).map((k) => ({ keyword: k, keyword_info: { search_volume: vol(task) }, keyword_properties: { keyword_difficulty: 10 } })) }));
+    await runSeoJob({ type: "dataforseo_keywords", trigger: "manual" }, { env: ENV, fetchImpl, now: () => NOW });
+    await saveSeoSettings(on({ locationCode: 2356, languageCode: "en" }), "admin");
+    // The new market has no metrics yet, so they are bought for it even though the US ones are fresh.
+    const out = await runSeoJob({ type: "dataforseo_keywords", trigger: "manual" }, { env: ENV, fetchImpl, now: () => NOW });
+    expect(out.status).toBe("succeeded");
+    expect(calls.map((c) => c.task.location_code)).toEqual([2840, 2356]);
+    const m = rowsOf<{ location_code: number; n: number }>(await db.execute(sql`select location_code, count(*)::int as n from seo_keyword_metrics group by location_code order by location_code`));
+    expect(m).toEqual([{ location_code: 2356, n: 4 }, { location_code: 2840, n: 4 }]);
+    // Readers show the configured market's numbers.
+    const t = await keywordTable({ ...parseKwParams({ days: "90", q: "terraform" }) });
+    expect(t.rows[0]).toMatchObject({ query: "terraform state lock", volume: 7 });
+    // Back to the US: its stored rows are still there and fresh, so nothing is bought again.
+    await saveSeoSettings(on(), "admin");
+    expect(await runSeoJob({ type: "dataforseo_keywords", trigger: "manual" }, { env: ENV, fetchImpl, now: () => NOW })).toMatchObject({ errorCode: "up_to_date" });
+    expect(calls).toHaveLength(2);
+    expect((await keywordTable({ ...parseKwParams({ days: "90", q: "terraform" }) })).rows[0]).toMatchObject({ volume: 1000 });
+  });
+
+  it("checks mobile ranks only when switched on, one row per device a day (D-351)", async () => {
+    await saveSeoSettings(on(), "admin");
+    const { fetchImpl, calls } = fakeDfs((_p, task) => ({ item_types: ["organic"], items: [{ type: "organic", rank_group: task.device === "mobile" ? 5 : 3, domain: "jithendar.com", url: "https://jithendar.com/blog/a" }] }));
+    await runSeoJob({ type: "serp_ranks", trigger: "manual" }, { env: ENV, fetchImpl, now: () => NOW });
+    expect(calls.map((c) => c.task.device)).toEqual(["desktop", "desktop"]);
+    await saveSeoSettings(on({ rankTracking: { ...DEFAULT_SEO_SETTINGS.dataforseo.rankTracking, mobile: true } }), "admin");
+    const out = await runSeoJob({ type: "serp_ranks", trigger: "manual" }, { env: ENV, fetchImpl, now: () => NOW });
+    expect(out).toMatchObject({ status: "succeeded", rows: 4, detail: { devices: ["desktop", "mobile"] } });
+    // Each keyword's desktop check comes first, so a budget stop mid-run leaves desktop ranks complete.
+    const pairs = calls.slice(2).map((c) => `${c.task.keyword}:${c.task.device}`);
+    expect([...pairs].sort()).toEqual(["argo cd sync waves:desktop", "argo cd sync waves:mobile", "gitops tutorial:desktop", "gitops tutorial:mobile"]);
+    expect(pairs.filter((_, i) => i % 2 === 0).every((p) => p.endsWith(":desktop"))).toBe(true);
+    // The same day again replaces each device's row rather than adding one.
+    const r = rowsOf<{ device: string; position: number }>(await db.execute(sql`select device, position from seo_serp_ranks where query = 'argo cd sync waves' order by device`));
+    expect(r).toEqual([{ device: "desktop", position: 3 }, { device: "mobile", position: 5 }]);
+    const { serpHistory } = await import("@/lib/seo-intel/dataforseo");
+    expect((await serpHistory(["argo cd sync waves"], 120, { device: "mobile" })).get("argo cd sync waves")?.latest).toMatchObject({ position: 5 });
+    expect((await serpHistory(["argo cd sync waves"])).get("argo cd sync waves")?.latest).toMatchObject({ position: 3 });
+  });
+
   it("diffs referring domains between snapshots", async () => {
     await saveSeoSettings(on({ backlinks: { enabled: true, weekday: 0, hourUtc: 5 } }), "admin");
     let domains = [{ domain: "a.example", rank: 300, backlinks: 2 }, { domain: "b.example", rank: 100, backlinks: 1 }];

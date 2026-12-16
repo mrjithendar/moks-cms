@@ -5,6 +5,7 @@ import { rowsOf } from "@/db/rows";
 import { log } from "../log";
 import { CallbackError } from "../seo-agent/callbacks";
 import { docsHosts } from "../seo-agent/docs-hosts";
+import { keywordMetricsSql } from "../seo-intel/keyword-metrics-sql";
 import { siteOrigin } from "../seo-intel/urls";
 import { isTimeSensitive } from "./pipeline";
 import { getResearchSettings, type ResearchSettings } from "./research";
@@ -460,12 +461,12 @@ export async function researchSearchCallback(body: unknown) {
   if (!gsc.length) notes.push("Search Console has no queries with these words in the last 28 days.");
   const metrics = wanted.length
     ? rowsOf<{ query: string; search_volume: number | null; keyword_difficulty: number | null; cpc: number | null; main_intent: string | null; fetched_at: string }>(
-        await db.execute(sql`select query, search_volume, keyword_difficulty, cpc, main_intent, fetched_at::text from seo_keyword_metrics where lower(query) = any(${textArray(wanted)}::text[])`),
+        await db.execute(sql`select query, search_volume, keyword_difficulty, cpc, main_intent, fetched_at::text from ${keywordMetricsSql()} km where lower(query) = any(${textArray(wanted)}::text[])`),
       ).map((r) => ({ query: r.query, searchVolume: r.search_volume, keywordDifficulty: r.keyword_difficulty, cpc: r.cpc === null ? null : Number(r.cpc), intent: r.main_intent, fetchedAt: r.fetched_at, source: "DataForSEO (stored)" }))
     : [];
   if (!metrics.length) notes.push("DataForSEO has no stored keyword metrics for these queries (the Keyword volume and difficulty job buys them for Search Console queries and tracked keywords).");
   const [serpRow] = keyword
-    ? rowsOf<{ checked_on: string; ai_overview: boolean; top_results: unknown }>(await db.execute(sql`select checked_on::text, ai_overview, top_results from seo_serp_ranks where lower(query) = ${keyword} order by checked_on desc limit 1`))
+    ? rowsOf<{ checked_on: string; ai_overview: boolean; top_results: unknown }>(await db.execute(sql`select checked_on::text, ai_overview, top_results from seo_serp_ranks where lower(query) = ${keyword} and device = 'desktop' order by checked_on desc limit 1`))
     : [];
   const serp = serpRow ? { keyword, checkedOn: serpRow.checked_on, aiOverview: Boolean(serpRow.ai_overview), top: arr<{ position: number; domain: string; url?: string; title?: string }>(serpRow.top_results).slice(0, 10), source: "DataForSEO SERP (stored)" } : null;
   if (!serp && keyword) notes.push("No stored Google results for this keyword: track it under SEO → Tracked keywords for the Live Google ranks job to check it.");

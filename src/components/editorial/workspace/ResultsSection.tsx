@@ -24,6 +24,7 @@ import {
   type TopicModelRow,
   type WindowKey,
 } from "@/lib/editorial/feedback";
+import { actionHref } from "@/lib/editorial/outcome-actions";
 import { sourceLabel } from "@/lib/editorial/source-labels";
 import { calendarSectionHref, RESULTS_KEYS } from "@/lib/editorial/calendar-address-keys";
 
@@ -64,7 +65,8 @@ function exportHref(q: ResultsQuery) {
 
 /** Every number of a window: its hover title, and the lines a tap opens under the number (D-335: a phone has no hover). */
 const windowParts = (w: OutcomeWindow) =>
-  [`${dayLabel(w.start)} – ${dayLabel(w.end)}`, `${n(w.clicks)} clicks`, `${n(w.impressions)} impressions`, w.position !== null ? `position ${n(w.position, 1)}` : "", w.sessions !== null ? `${n(w.sessions)} sessions` : ""].filter(Boolean);
+  [`${dayLabel(w.start)} – ${dayLabel(w.end)}`, `${n(w.clicks)} clicks`, `${n(w.impressions)} impressions`, w.position !== null ? `position ${n(w.position, 1)}` : "", w.sessions !== null ? `${n(w.sessions)} sessions` : "", w.keyEvents ? `${n(w.keyEvents)} key events` : "", w.rankingKeywords ? `${n(w.rankingKeywords)} ranking queries` : ""].filter(Boolean);
+const usd = (v: number) => `$${v.toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const windowTitle = (w: OutcomeWindow) => windowParts(w).join(" · ");
 
 function WindowCell({ row, k, metric, today }: { row: OutcomeRow; k: WindowKey; metric: ResultMetric; today: string }) {
@@ -295,6 +297,22 @@ export function ResultsSection({ data, raw, timeZone: tz }: { data: ResultsData;
                           {r.candidateId && <Link className="link" href={`/admin/calendar?status=all&q=${encodeURIComponent(r.title)}`}>Topic</Link>}
                           {r.postId && <Link className="link" href={`/admin/posts/${r.postId}`}>Edit</Link>}
                         </span>
+                        {v.actions[r.calendarId] && (() => {
+                          const a = v.actions[r.calendarId]!;
+                          const href = actionHref(a.action, r.postId);
+                          return (
+                            <span className="mt-2 block text-xs text-fg-muted">
+                              <span className="mr-2 inline-block rounded-full bg-accent-soft px-2 py-0.5 font-medium text-accent-text">Suggested: {a.label}</span>
+                              {a.reason}
+                              {href && <> <Link className="link" href={href}>Open</Link></>}
+                            </span>
+                          );
+                        })()}
+                        {r.cost.runs > 0 && (
+                          <span className="mt-1 block text-xs text-fg-subtle" title="Model spend LiteLLM reported on the flow runs linked to this item; site-wide jobs are not counted.">
+                            AI cost {usd(r.cost.generationUsd)} to write{r.cost.refreshUsd > 0 ? `, ${usd(r.cost.refreshUsd)} on refreshes` : ""}
+                          </span>
+                        )}
                       </td>
                       <td className={`${td} whitespace-nowrap`}>{date(r.publishedAt, tz)}</td>
                       <td className={`${td} whitespace-nowrap tabular-nums`}>
@@ -311,7 +329,7 @@ export function ResultsSection({ data, raw, timeZone: tz }: { data: ResultsData;
                     </tr>
                   ))}
                 </Table>
-                <p className="text-xs text-fg-subtle">Tap or click a number for the whole window: its dates, clicks, impressions, position and sessions. The CSV export has every number.</p>
+                <p className="text-xs text-fg-subtle">Tap or click a number for the whole window: its dates, clicks, impressions, position, sessions, key events and ranking queries. A suggested action shows once an article has enough Search Console data; it changes nothing until you act. The CSV export has every number.</p>
               </section>
 
               {(v.bySource.length > 1 || v.byCategory.length > 1) && (

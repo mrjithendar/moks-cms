@@ -82,6 +82,7 @@ export const FIELD_HELP: Record<string, string> = {
   "dataforseo.keywordMetrics.maxKeywords": "Top Search Console queries by impressions (tracked keywords always included) that get volume and difficulty.",
   "dataforseo.keywordMetrics.refreshDays": "A query's metrics are bought again only after this many days.",
   "dataforseo.rankTracking.depth": "Results checked per tracked keyword; billed per 10. A keyword below this depth shows as not ranking.",
+  "dataforseo.rankTracking.mobile": "Also check every tracked keyword on Google's mobile results. Each check is billed again, so this doubles the cost of rank tracking.",
   "dataforseo.backlinks.enabled": "The Backlinks API has its own DataForSEO subscription; switch on only once it is active.",
   "google.gscProperty": "sc-domain:example.com for a domain property, or the URL-prefix form with a trailing slash. Empty = SEO_GSC_PROPERTY.",
   "google.ga4PropertyId": "Numeric GA4 property id (Admin → Property details). Empty = SEO_GA4_PROPERTY_ID.",
