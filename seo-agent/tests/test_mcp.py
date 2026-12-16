@@ -576,6 +576,12 @@ async def test_cms_and_user_tools(llm, web) -> None:
         mcp_group = payload(await s.call_tool("get_settings", {"group": "agent.mcp"}))
         assert {f["env"] for f in mcp_group["fields"]} >= {"ADMIN_MCP_ENABLED", "MCP_ADMIN_TOOLS_OFF"}
         assert (await s.call_tool("get_settings", {"group": "agent.nope"})).isError
+        # every group list_settings_groups returns can be read, the agent's hyphenated ids included (G-DEP-5)
+        for gid in (g for g in groups if g.startswith("agent.")):
+            r = await s.call_tool("get_settings", {"group": gid})
+            assert not r.isError, (gid, r.content[0].text)
+        assert "agent.agent-limits" in groups
+        assert (await s.call_tool("get_settings", {"group": "agent.../x"})).isError
         jobs = payload(await s.call_tool("list_media_jobs", {"status": "active"}))
         assert "untrusted_content" in json.dumps(jobs["jobs"][0]["title"])
         pr = await s.call_tool("purge_cache", {"paths": ["/blog/x", "/blog/x", "/"]})
