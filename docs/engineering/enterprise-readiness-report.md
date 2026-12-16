@@ -1,0 +1,331 @@
+# Enterprise readiness report: epic KAN-158
+
+KAN-181 (requirement 27, D-402). Version 1, 2026-12-16 11:40 UTC, checked on master `28850bf` (includes KAN-172's `4f8b482`; its release run
+49783887486 was still running). The last finished release is master `979313d`, run
+[49779300547](https://github.com/mrjithendar/moks-cms/actions/runs/49779300547), rollout finished 11:10 UTC.
+
+This report sorts every acceptance criterion of the 27 tickets in epic
+[KAN-158](https://jithendardharmapuri.atlassian.net/browse/KAN-158) by how far its evidence goes, lists every
+remaining defect, incomplete ticket, production dependency and owner action, and states pass or fail for each final
+acceptance criterion. Evidence is a pull request, a merge commit, a CI run, a test run recorded here, a Jira comment
+or a read-only production reading. Nothing that could not be checked is marked as passed. Writing this report changed
+no production resource, setting, schedule, budget or content.
+
+Other threads are working on the independent review of 2026-12-16 11:08 UTC (sections 1 to 5: quantity association in
+KAN-164, PRs #700, #701 and #703, the dataset in KAN-176, end-to-end failure scenarios in KAN-167, production
+reconciliation in KAN-170). This report reads their tickets and is refreshed as their work lands.
+
+## Verdict
+
+**Not ready.** Verdict: Not ready.
+
+The code of 23 of the 27 tickets is merged, and every merged change passed CI. All but KAN-172 (merged 11:16 UTC,
+release run 49783887486 in progress) is deployed. The platform is
+not ready to be called enterprise production ready, because:
+
+1. **Open P0 defects.** Review cases 1 to 3 (a quantity matched to the wrong property or component) still give
+   *supported, high confidence, not blocking* on master `28850bf` (section 4, D1). KAN-172 (PR #700) merged at 11:16 UTC as `4f8b482`;
+   KAN-175 (PR #703) is not merged. KAN-185 (P0) has no real-archive restore yet.
+2. **Nothing new is production verified** except KAN-164's read-only baseline. Every other production check waits on
+   a production run (the topic finder is paused by the owner) or on an owner step.
+3. **Owner-only steps are open:** isolated restore of the real archive, alert delivery (token, terraform apply,
+   test email), the GitHub ruleset, the 20-draft human evaluation and the 72-hour observation (KAN-178), which needs
+   the owner's explicit OK before it starts.
+
+## 1. Final acceptance criteria
+
+State is one of Pass, Fail, Open (not yet measurable or not yet done) or Blocked (waits on the owner or on a
+production run). A criterion is Pass only with linked evidence; `tests/enterprise-readiness-report.test.ts` refuses
+a Pass row without a link. A1 to A9 are the review's section 7. B1 to B14 are the targets in KAN-181's own
+description.
+
+| Id | Criterion | Metric and method | Current evidence | State | What is missing |
+| --- | --- | --- | --- | --- | --- |
+| A1 | All critical factual regression cases pass | Dataset run (`npm run quality:regression -- --check`) plus the review's cases 1 to 3 | Dataset on master `28850bf`, run in this review: 117 cases, 115 pass, 2 expected fail (contradiction-08, KAN-175; writing-quality-10, KAN-171), 0 fail. Review cases 1 to 3 reproduced on `28850bf`: all three *supported, high, not blocking* | Fail | KAN-164 subject-property-value-unit association; KAN-175 (#703) and KAN-171 (#701) merged; dataset expanded with the review's cases (KAN-176) and 0 expected fail on critical cases |
+| A2 | No unresolved P0 defects | Jira P0 tickets in a Done-ready state and no open P0 finding | P0 tickets: KAN-161, 164, 169, 179, 182, 184, 185 merged and deployed; KAN-172 merged `4f8b482`, deploy in progress; KAN-175 not merged; KAN-185 owner restore open; review case 1 marked CRITICAL against KAN-164 | Fail | D1, D2, D3 in section 4; KAN-185 restore |
+| A3 | Complete CI verification | Every check green on the last commit of every merged PR; release and rollout green | Every merged ticket PR has a green head (Jira comments per ticket). Release run [49779300547](https://github.com/mrjithendar/moks-cms/actions/runs/49779300547) for master `979313d`: tests 1 to 4, check, seo-agent, publish and rollout success. Not complete: two ticket PRs open (#701, #703); master has no required checks, and several PRs were merged by the shared account before their last CI finished (all later passed: D7) | Open | #701, #703 merged green; owner imports `docs/engineering/master-ruleset.json` (O6) |
+| A4 | Responsive browser tests pass | CI job `e2e (Calendar, six widths)` | Green on the latest PR head, run [49780013599](https://github.com/mrjithendar/moks-cms/actions/runs/49780013599) (#703), and on every merged ticket head since #666 ([run 49747981900](https://github.com/mrjithendar/moks-cms/actions/runs/49747981900): 18 of 18 at 375, 390, 768, 1024, 1440, 1920 px) | Pass | Calendar only. The job runs on pull requests, not on master pushes; it is not a required check; screenshots are CI artifacts, not attached to KAN-167; no production smoke at 375 and 1440 px yet (O9) |
+| A5 | Successful isolated disaster recovery rehearsal | `npm run rehearsal:report` exit 0 on the real archive restored in namespace `restore-rehearsal` | In code: passes in CI ([KAN-185 merge a8ac433](https://github.com/mrjithendar/moks-cms/commit/a8ac4332184f9877c4c9d3e46af95817fd4e1207)). Archive `jithendar-com-backup-2026-12-16-054642-full.zip` (305 MB, R2) completed and verified 2026-12-16. Real-archive restore not run | Blocked | Owner step O1 |
+| A6 | Verified alert delivery | Owner confirms the admin test alert and the amtool test email; Prometheus lists the moks-cms groups | Code merged ([7abdeac](https://github.com/mrjithendar/moks-cms/commit/7abdeace030a70c6ba8596539772adb69fd6b73c)), cluster rules merged (k8s-deployments #136, #139). Token, terraform apply and test emails not done | Blocked | Owner step O2 |
+| A7 | Historical content reconciliation | Read-only inventory in production with every finding owned and a recommended action | Inventory code deployed (KAN-170, 4468b0a, 10:06 UTC). Production run not done; the review's section 5 reconciliation is in progress in the KAN-170 thread | Open | KAN-170 reconciliation report; owner decisions on each owner-resolved finding (O3) |
+| A8 | Human evaluation of 20 technical drafts | 20 AI drafts scored by a person against a written rubric, results recorded | None. No draft has been written since the hardening changes went live, and no rubric or record exists | Open | Owner OK to produce drafts (spends LiteLLM budget) and the owner's review (O10) |
+| A9 | Controlled 72-hour production observation | KAN-178 plan approved by the owner, window run in Human approval only mode, report with real numbers | KAN-178 is To Do. No plan, no window | Blocked | Owner's explicit OK (O11). Must not start from an agent |
+| B1 | Zero P0 | Same as A2 | See A2 | Fail | See A2 |
+| B2 | Zero unexplained discovery outcomes | Sum of decisions equals raw candidates on every discovery run | Code and tests deployed (KAN-169, ed2d846); no discovery run since: the finder is paused by the owner | Blocked | One owner-approved manual run (O4) |
+| B3 | Zero duplicate publications on retry | Duplicate-address count on published posts; replay tests | Tests pass in CI (Phase 02, D-340). Production reading in Phase 15: the 100 newest posts have no duplicate address. Not re-read since the hardening releases | Open | The KAN-170 reconciliation's duplicate kinds read in production |
+| B4 | Zero unauthorized publications | Every publish path refuses a critical blocker; publication record per publish | 21 tests ([KAN-184 #675](https://github.com/mrjithendar/moks-cms/pull/675)); no publication since the release to read | Open | Audit and approval record of the next real approval (O5) |
+| B5 | Zero accepted contradictions in the dataset | Dataset contradiction and numerical categories, 0 fail and 0 expected fail | contradiction-08 is an expected fail; review cases 1 to 3 not yet in the dataset | Fail | KAN-175, KAN-164, KAN-176 |
+| B6 | Zero fabricated Lab evidence | Lab attestation v2 failures; v1 records shown as partial | Tests deployed (KAN-182, 1400791). No lab run or Re-verify since | Open | Next Re-verify, read the post's How we tested box (O5) |
+| B7 | Traceability | Every run of a Calendar item shown with stage, cost and trace | Timeline deployed (KAN-180, eb73de2); AI cost per article deployed (KAN-159, 94ad09c) | Open | Owner opens one published item's Timeline and AI cost (O5) |
+| B8 | Isolated restore | Same as A5 | See A5 | Blocked | O1 |
+| B9 | Alert delivery | Same as A6 | See A6 | Blocked | O2 |
+| B10 | Responsive Calendar | Same as A4 | See A4 | Pass | See A4 ([run 49780013599](https://github.com/mrjithendar/moks-cms/actions/runs/49780013599)) |
+| B11 | Interruption recovery | Resume from the failed stage reuses research; replay runs once | Tests deployed (KAN-177, [d054a6b](https://github.com/mrjithendar/moks-cms/commit/d054a6b8ec74859969e38a2d000734b6925d5944)); no production resume | Open | Owner-approved resume of a real failed draft (O5) |
+| B12 | At least 20 human-reviewed AI articles | Same as A8 | See A8 | Open | O10 |
+| B13 | 72-hour validation | Same as A9 | See A9 | Blocked | O11 |
+| B14 | Limitations written down | Every ticket lists what it did not do | Section 6 of this report and each ticket's section in the tracker | Pass | Kept current as tickets land ([tracker](enterprise-hardening-progress.md)) |
+
+## 2. Tickets by evidence stage
+
+Stages, in order: Implemented (code on a branch), CI verified (all checks green), Merged, Deployed (rollout finished),
+Production verified (acceptance checked against production with evidence). "Owner" names the owner step that the
+next stage waits on (section 5). Jira status as read at 11:15 UTC.
+
+| Req | Key | P | Jira | Highest stage reached | Merge | Next stage waits on |
+| --- | --- | --- | --- | --- | --- | --- |
+| 01 | [KAN-161](https://jithendardharmapuri.atlassian.net/browse/KAN-161) | P0 | In Review | Deployed (08:19 UTC) | 695fcdc | A new crew draft whose evidence contradicts a claim (O5) |
+| 02 | [KAN-164](https://jithendardharmapuri.atlassian.net/browse/KAN-164) | P0 | In Review | Production verified for the original criteria; review defect D1 open | edd4e6d, d967718 | D1 fix in the KAN-164 thread |
+| 03 | [KAN-169](https://jithendardharmapuri.atlassian.net/browse/KAN-169) | P0 | In Review | Deployed (08:35) | ed2d846 | Owner-approved manual discovery run (O4) |
+| 04 | [KAN-172](https://jithendardharmapuri.atlassian.net/browse/KAN-172) | P0 | In Progress | Merged `4f8b482` (#700, CI green on 544d2cf, run 49782953777) | 4f8b482 | Release run 49783887486, then production check |
+| 05 | [KAN-175](https://jithendardharmapuri.atlassian.net/browse/KAN-175) | P0 | In Progress | CI verified on PR #703 (run 49780013599), draft | none | Rebase on 4f8b482, green CI, merge (review section 2) |
+| 06 | [KAN-179](https://jithendardharmapuri.atlassian.net/browse/KAN-179) | P0 | In Review | Deployed | 2c0b941 | Next draft's media jobs (O5) |
+| 07 | [KAN-182](https://jithendardharmapuri.atlassian.net/browse/KAN-182) | P0 | In Review | Deployed (08:53) | 1400791 | Next lab run or Re-verify (O5) |
+| 08 | [KAN-184](https://jithendardharmapuri.atlassian.net/browse/KAN-184) | P0 | In Review | Deployed (09:51) | 88fa371 | Next real approval (O5) |
+| 09 | [KAN-185](https://jithendardharmapuri.atlassian.net/browse/KAN-185) | P0 | In Review | Deployed (report script; release run 49747454064) | a8ac433 | Real-archive restore (O1) |
+| 10 | [KAN-160](https://jithendardharmapuri.atlassian.net/browse/KAN-160) | P1 | In Review | Deployed (09:51; intent-v2 10:56) | 5eb5a0e, 2d72e1c | Next validation of a manual topic (O4) |
+| 11 | [KAN-163](https://jithendardharmapuri.atlassian.net/browse/KAN-163) | P1 | In Progress | Deployed (run 49779300547, 11:10) | 8fb06ba | Read decisions after the daily maintenance scan |
+| 12 | [KAN-166](https://jithendardharmapuri.atlassian.net/browse/KAN-166) | P1 | In Review | Deployed (10:26) | 124e06b | Owner OK to read the next scheduling run (O5) |
+| 13 | [KAN-168](https://jithendardharmapuri.atlassian.net/browse/KAN-168) | P1 | In Review | Deployed (09:37); site style file live (jithendar.com #118) | c88763b | Owner adds an approved experience (O5) |
+| 14 | [KAN-171](https://jithendardharmapuri.atlassian.net/browse/KAN-171) | P1 | In Progress | CI verified on PR #701, draft; conflicts with master | none | Rebase, green CI, merge (review section 2) |
+| 15 | [KAN-174](https://jithendardharmapuri.atlassian.net/browse/KAN-174) | P1 | In Review | Deployed (10:41) | c4359d1 | Owner OK for a draft with images (O5) |
+| 16 | [KAN-177](https://jithendardharmapuri.atlassian.net/browse/KAN-177) | P1 | In Review | Deployed (run 49757808285) | d054a6b | Owner-approved resume (O5) |
+| 17 | [KAN-180](https://jithendardharmapuri.atlassian.net/browse/KAN-180) | P1 | In Review | Deployed (10:41) | eb73de2 | Owner opens a Timeline (O5) |
+| 18 | [KAN-183](https://jithendardharmapuri.atlassian.net/browse/KAN-183) | P1 | In Review | Deployed (08:53) | 42642d7 | Owner opens Your skills, Versions (O5) |
+| 19 | [KAN-159](https://jithendardharmapuri.atlassian.net/browse/KAN-159) | P1 | In Review | Deployed (09:04) | 94ad09c | Owner compares one article's AI cost (O5) |
+| 20 | [KAN-162](https://jithendardharmapuri.atlassian.net/browse/KAN-162) | P1 | In Review | Deployed (10:41) | 17424c4 | Owner OK to set Drain briefly (O7); alert rule to cluster (O8) |
+| 21 | [KAN-165](https://jithendardharmapuri.atlassian.net/browse/KAN-165) | P1 | In Review | Deployed with master d054a6b (run 49757808285) and every release since; cluster PRs merged, not applied | 7abdeac | O2, O6 |
+| 22 | [KAN-167](https://jithendardharmapuri.atlassian.net/browse/KAN-167) | P1 | In Review | Deployed (run 49753395703, 08:53) | 0284f80 | Required check (O6), production smoke (O9); review section 4 in progress |
+| 23 | [KAN-170](https://jithendardharmapuri.atlassian.net/browse/KAN-170) | P1 | In Review | Deployed (10:06) | 4468b0a | Production inventory and reconciliation (O3); review section 5 in progress |
+| 24 | [KAN-173](https://jithendardharmapuri.atlassian.net/browse/KAN-173) | P2 | In Review | Deployed (09:50) | a63893b | Owner opens Content ROI (O5) |
+| 25 | [KAN-176](https://jithendardharmapuri.atlassian.net/browse/KAN-176) | P2 | In Review | Merged; no runtime change | c9f5ba7 | Dataset expansion (review section 3) |
+| 26 | [KAN-178](https://jithendardharmapuri.atlassian.net/browse/KAN-178) | P2 | To Do | Not started | none | Owner's explicit OK (O11) |
+| 27 | [KAN-181](https://jithendardharmapuri.atlassian.net/browse/KAN-181) | P2 | In Progress | Implemented (this report) | none | Every A criterion Pass |
+
+## 3. Acceptance criteria per ticket
+
+Each criterion of each ticket's Jira description, at the highest stage its evidence reaches. "CI" means a test that
+fails on the old master and passes now runs in CI; for a criterion about code behaviour that is the strongest stage
+until production exercises it.
+
+### KAN-185 (09, P0) Isolated restore
+
+| Criterion | Stage | Evidence or what is missing |
+| --- | --- | --- |
+| Report shows all tables and uploads match | Implemented, CI, deployed in code | `tests/backup-rehearsal-report.test.ts` (13) and the code rehearsal; the real archive is not restored (O1) |
+| No production resource changed | By design, not yet exercised | Runbook isolates the namespace with a NetworkPolicy and a read-only R2 profile; holds once O1 is run as written |
+| Evidence attached to Jira | Not done | KAN-185 has no attachment (Jira, 11:15 UTC); comes from O1 step 6 |
+
+### KAN-165 (21, P1) Monitoring and alert delivery
+
+| Criterion | Stage | Evidence or what is missing |
+| --- | --- | --- |
+| Test alert email received (owner confirms) | Owner action | Send test alert button deployed; webhook off until the token is set (O2) |
+| Rules visible in Prometheus | Owner action | 30 editorial rules merged in k8s-deployments #136 and #139 (promtool SUCCESS); not applied until `terraform apply` (O2) |
+| Ruleset blocks merge without checks | Owner action | `docs/engineering/master-ruleset.json` written and tested (`tests/master-ruleset.test.ts`); not imported (O6) |
+
+### KAN-167 (22, P1) Responsive and end-to-end browser tests
+
+| Criterion | Stage | Evidence or what is missing |
+| --- | --- | --- |
+| Job green on master | CI on pull requests | The job runs on pull requests only, by design; green on every merged head since #666 and on #703 (run 49780013599). It does not run on master pushes and is not required |
+| Screenshots at six widths attached to Jira | Not done | Screenshots are uploaded as CI artifacts; none attached to KAN-167 |
+| Production smoke at 375 and 1440 px | Owner action | O9 |
+| Review section 4 (full workflow with failure scenarios) | In progress | KAN-167 thread |
+
+### KAN-170 (23, P1) Reconciliation
+
+| Criterion | Stage | Evidence or what is missing |
+| --- | --- | --- |
+| Inventory runs read-only against a copy and lists categories with ids | Implemented, CI, deployed | Run locally against PostgreSQL 16 through a SELECT-only role (tracker); not yet against a production copy |
+| Calendar GET performs no writes | CI, deployed | `tests/editorial-inventory.test.ts` |
+| Owner runs inventory read-only in production; report attached | Open | Review section 5 in progress in the KAN-170 thread; O3. `get_editorial_inventory` was not in the MCP tool list this session read |
+
+### KAN-178 (26, P2) 72-hour validation
+
+| Criterion | Stage | Evidence or what is missing |
+| --- | --- | --- |
+| Owner-approved plan | Not started | No plan document yet; outline in O11 |
+| Report with real numbers | Not started | Needs the window |
+| No auto-publication | Ready to hold | Human approval only mode deployed (KAN-162); the owner sets it before the window |
+
+### KAN-181 (27, P2) This report
+
+| Criterion | Stage | Evidence or what is missing |
+| --- | --- | --- |
+| No criterion marked passed without linked evidence | Implemented | `tests/enterprise-readiness-report.test.ts` fails without this report and refuses a Pass row without a link |
+
+### All other tickets
+
+| Key | Criterion | Stage | Evidence or what is missing |
+| --- | --- | --- | --- |
+| KAN-161 | Tests 1 and 2 contradicted and blocking | CI, deployed | 47 shared polarity cases; production draft pending |
+| KAN-161 | Polarity pairs in TypeScript and Python | CI, deployed | `claim_polarity.json` in both suites |
+| KAN-161 | Negative controls stay supported | CI, deployed | Same fixture |
+| KAN-161 | Existing claim tests pass | CI | Every check green on #670 |
+| KAN-164 | Tests 3, 4, 5 extract a quantity claim, unsupported and blocking with no evidence | Production verified | Read-only baseline over the site repository: 737 quantity claims, was 0 (Jira, 15:21 IST) |
+| KAN-164 | MB vs GB, seconds vs minutes, percent vs points, GiB vs GB | CI, deployed | `quantities.json` (83 cases) in both suites |
+| KAN-164 | Claim-pattern fixture green in both languages | CI | #679 green |
+| KAN-164 | Review: quantity tied to its subject, property, component, environment, version, period and bound | Fail | Cases 1 to 3 supported on `28850bf` (D1); KAN-164 thread |
+| KAN-169 | Decisions add up to raw candidates; mismatch fails the run | CI, deployed | Production blocked: finder paused (O4) |
+| KAN-169 | Zero-result run shows a reason per source | CI, deployed | Same |
+| KAN-169 | No decision dropped beyond 20 | CI, deployed | Server-side paging |
+| KAN-172 | Low-credibility-only material claim blocked | CI verified, merged 4f8b482 | Deploy pending |
+| KAN-172 | attribute() without support cannot mark verified | CI verified, merged 4f8b482 | Deploy pending |
+| KAN-172 | Gate-off no longer hides missing mandatory evidence | CI verified, merged 4f8b482 | Deploy pending; KAN-176's audit (11:13 UTC) found no weakened assertion in #700's four dataset edits |
+| KAN-175 | Opposite polarity or different quantities across sources recorded as a conflict | CI on #703 | Not merged |
+| KAN-175 | A draft stating either side blocked until reviewed | CI on #703 | Not merged |
+| KAN-175 | Other product or major version is not support | CI on #703 | Not merged |
+| KAN-179 | Test 6 refused with an actionable reason | CI, deployed | Rule `artefact_badge` |
+| KAN-179 | Agent visual crew refuses the same fixture | CI, deployed | `test_fake_evidence.py` |
+| KAN-179 | Legitimate diagrams pass | CI, deployed | 60-case fixture |
+| KAN-182 | Editing stored output flips to unverified | CI, deployed | Next Re-verify pending |
+| KAN-182 | Imported unsigned record never shows pass | CI, deployed | Same |
+| KAN-182 | v1 records render as partial attestation | CI, deployed | Same |
+| KAN-184 | Every publish path refuses a critical blocker | CI, deployed | 21 tests, one per path |
+| KAN-184 | UPDATE on audit rows fails | CI, deployed | Migration 0110 |
+| KAN-184 | Pause and resume audit rolls back with a failed change | CI, deployed | Settings transaction |
+| KAN-160 | 10 overlapping pairs found, 10 distinct not | CI, deployed | Shared fixture; production pending (O4) |
+| KAN-163 | Every decision is one enum value with a reason | CI, deployed | `tests/editorial-decision.test.ts` |
+| KAN-163 | No URL change or unpublish without a person | CI, deployed | Merge and retire only propose |
+| KAN-166 | Review queue at its limit schedules nothing, with a reason | CI, deployed | Production read needs owner OK |
+| KAN-166 | Two commits at once cannot exceed the cap | CI, deployed | Lock test |
+| KAN-168 | First-person claim blocking without a matching approved experience | CI, deployed | Owner adds an experience |
+| KAN-168 | Style guide per site via config | Deployed | jithendar.com #118 merged 09:35 UTC, deploy run succeeded |
+| KAN-171 | Copied paragraph blocked | CI on #701 | Not merged, conflicts |
+| KAN-171 | Generic intro flagged | CI on #701 | writing-quality-10 still expected fail on master |
+| KAN-171 | Original Lab-backed article scores high | CI on #701 | Not merged |
+| KAN-174 | Every writer requirement maps to an entry or a reason | CI, deployed | Production needs image budget (owner OK) |
+| KAN-174 | Reused assets do not regenerate | CI, deployed | Same |
+| KAN-177 | Resume after research makes zero new research calls | CI, deployed | `test_stage_checkpoints.py` |
+| KAN-177 | Replayed relay request runs once | CI, deployed | `callback-idempotency.test.ts` |
+| KAN-180 | Every run of the item appears with cost | CI, deployed | Owner opens a Timeline |
+| KAN-180 | Renders at 375 px without sideways scroll | CI (browser) | Calendar e2e opens Timeline at every width |
+| KAN-183 | Rollback restores text and the next run uses it | CI, deployed | Production blocked: no MCP skills tool |
+| KAN-183 | No duplicate skill store for new edits | CI, deployed | Registry skills still change by code review |
+| KAN-159 | Article cost covers its runs, failed included | CI, deployed | Per-article view needs admin sign-in |
+| KAN-159 | Drift against LiteLLM reported | Deployed | First comparable drift point after the second daily reading (2026-12-17) |
+| KAN-162 | Drain starts nothing new; running runs finish | CI, deployed | Owner OK to set Drain briefly (O7) |
+| KAN-162 | Human approval only blocks auto-publish | CI, deployed | Same |
+| KAN-173 | Cost per click only when clicks > 0 | CI, deployed | Results needs admin sign-in |
+| KAN-176 | At least 100 cases, honest results, known failures linked | Merged | 117 cases; 115 pass, 2 expected fail on `28850bf` |
+
+## 4. Remaining defects
+
+| Id | Defect | Severity | Ticket | State |
+| --- | --- | --- | --- | --- |
+| D1 | A quantity is accepted as support when the number matches but the property (memory vs storage) or the component (server vs client) differs; the review's cases 1 to 3 give *supported, high confidence, not blocking* | Critical (P0) | KAN-164 with KAN-175 | Reproduced on `979313d` and again on `28850bf` in this review; fix in progress in the KAN-164 thread |
+| D2 | Source credibility and mandatory evidence not enforced on master | P0 | KAN-172, PR #700 | Fixed on master `4f8b482` (11:16 UTC); open until deployed |
+| D3 | Conflicting research sources not detected on master; an unquantified contradiction is not extracted (contradiction-08) | P0 | KAN-175, PR #703 | PR green, draft, waits for #700 |
+| D4 | Generic filler not flagged (writing-quality-10); copied paragraphs not blocked on master | P1 | KAN-171, PR #701 | PR conflicts with master |
+| D5 | The 30 editorial rules (with `SeoDiscoveryAccountingError`, k8s-deployments #139) are merged in the cluster repository but not applied; Prometheus does not evaluate them until `terraform apply`. The KAN-165 tracker section still says #139 is a follow-up | P1 | KAN-165 | Owner step O2 |
+| D6 | moks-cms now generates 31 editorial rules (`docs/seo/alerts-for-minikube-repo.yaml`); the cluster copy has 30 and lacks `EditorialEmergencyModeNotNormal` (KAN-162) | P2 | KAN-162 | Owner step O8 |
+| D7 | Master has no required checks; the shared account merged #687, #693, #694 and #698 (and k8s-deployments #139) before CI on their last commit finished. All passed afterwards, but nothing stops a red merge | P1 (process) | KAN-165 | Owner step O6 |
+| D8 | Tracker rows lag Jira and git: KAN-163 (row Implemented, merged 8fb06ba and deployed; tracker PR #709 open), KAN-165 (row Implemented, merged 7abdeac), KAN-167 (row CI verified, merged 0284f80 and deployed), KAN-177 (row Implemented, merged d054a6b and deployed), KAN-185 (row Implemented, merged a8ac433 and deployed), KAN-171, KAN-175 (rows To Do, PRs #701, #703 open), KAN-172 (row To Do, merged 4f8b482) | P2 (docs) | Each ticket | Each ticket owns its row; this report holds the correct state |
+
+## 5. Owner actions
+
+Each step is for the owner. No agent runs them. Steps that create content or spend budget need the owner's own
+decision first; they are marked.
+
+**O1. Restore the real archive in isolation (KAN-185, A5).** Full commands are in docs/BACKUPS.md, "Recovery
+rehearsal". From a workstation with `kubectl` (production context), `jq`, `openssl`, the AWS CLI with a read-only R2
+profile, `mc`, and a checkout of moks-cms with `npm ci` done:
+1. Step 1 of the runbook: set `ARCHIVE=jithendar-com-backup-2026-12-16-054642-full.zip` and `STARTED=$(date -u +%FT%TZ)`,
+   create namespace `restore-rehearsal`, the `rehearsal-store` secret, and copy only `SETTINGS_ENCRYPTION_KEY`,
+   `BETTER_AUTH_SECRET` and `ADMIN_BOOTSTRAP_TOKEN` into `rehearsal-env`.
+2. Step 2: apply the NetworkPolicy and the postgres, minio and site pods; wait for Ready.
+3. Step 3: copy the archive and its `.json` sidecar from R2 with the read-only profile into the rehearsal MinIO.
+4. Step 4: open http://localhost:3000/setup through the port-forward, create the admin, turn the backup destination
+   on with bucket `jithendar`, then Admin → Backups → the archive → Restore… (database and files, type RESTORE). The
+   Details page must say Verified, signature valid, no error.
+5. Step 5: download the plain copy, then run `npx tsx scripts/restore-rehearsal-report.ts --archive plain-copy.zip
+   --database-url … --s3-endpoint http://localhost:9000 --bucket jithendar --started-at "$STARTED" --out
+   rehearsal-report`. Exit 0 is a pass.
+6. Step 6: attach `rehearsal-report/report.md` and `report.json` to KAN-185; copy archive, tables, files, RTO and RPO
+   into production-readiness-report.md section 8.
+7. Step 7: delete the namespace and the local copies (the plain copy holds personal data).
+
+**O2. Turn on alert delivery (KAN-165, A6).** From k8s-deployments, as in
+deploy/minikube/observability/prometheus/README.md, "Turn it on":
+1. Put one random token in both Secrets without printing it:
+   ```sh
+   token="$(openssl rand -hex 32)"
+   kubectl -n monitoring create secret generic alertmanager-webhook --from-literal=token="$token"
+   kubectl -n jithendar create secret generic jithendar-com-alertmanager --from-literal=token="$token"
+   unset token
+   ```
+2. `terraform -chdir=minikube-infrastructure apply -var-file=vars/mk4.tfvars`. This applies Alertmanager, the 30
+   editorial rules (#136, #139) and the discard route for rules the web worker already emails.
+3. `kubectl -n jithendar rollout restart deployment/jithendar-com` (the site reads the token).
+4. Admin → Settings → Email & notifications → Send a test → **Send test alert**. Expect
+   `[FIRING:1] MoksCmsTestAlert (test)` at the editorial alert recipients. If the answer names a problem (webhook
+   off, token refused, no mail provider, no recipients), fix it and send again (three tests per ten minutes).
+5. `kubectl -n monitoring exec deploy/alertmanager -- amtool alert add MoksCmsDeliveryTest severity=warning
+   --annotation=summary="Delivery test" --alertmanager.url=http://localhost:9093`; expect
+   `[FIRING:1] MoksCmsDeliveryTest (warning)` after about 30 seconds. If not,
+   `kubectl -n monitoring logs deploy/alertmanager | grep -i notify` (401: the Secrets differ; 404: the site has no
+   token or was not restarted; 503: mail provider failed).
+6. Prometheus → Alerts lists the `jithendar-com-seo*`, `jithendar-com-news` and `jithendar-com-cache-bus` groups.
+7. Reply on KAN-165 that both emails arrived.
+
+**O3. Read the historical content inventory (KAN-170, A7).** Read only. Either over MCP
+(`get_editorial_inventory`, seo:read), or by hand per docs/seo/EDITORIAL_AUTOMATION.md, "Editorial inventory": a
+SELECT-only role, then `DATABASE_URL=postgres://inventory_ro:…@host/db npm run inventory:editorial -- --site-dir
+../jithendar.com --out editorial-inventory`. Attach `report.md` to KAN-170 and decide each `owner` finding in the
+admin. No code applies the plan.
+
+**O4. One manual discovery or validation run (KAN-169, KAN-160).** Creates topics: owner's decision. The finder
+stays paused. If the owner starts one manual refresh, its Details list every candidate and the counts add up; a
+manual topic that overlaps a published article shows `intent_overlap`.
+
+**O5. Production reads after the next real draft (KAN-161, 168, 174, 177, 179, 182, 184, 159, 173, 180, 183).**
+Producing a draft spends LiteLLM budget: owner's decision. After the next calendar draft: read its quality run
+(polarity and quantity verdicts, first-person claims with `experience:<id>`), `list_media_jobs` (no artefact-like
+image, unmet requirements with reasons), the How we tested box after a Re-verify (no "partial attestation"), and, on
+the next real approval, the audit entry `seo.calendar.approve` with `blockersChecked: true`. Signed in as admin:
+open one published item's Timeline and AI cost, compare its cost with Results → AI cost, open Results → Content
+ROI, and open Your skills → "Versions, preview and roll back" on one skill (version 1 present). A resume of a real
+failed draft (KAN-177) needs the owner's OK. Adding an approved experience (KAN-168) is the owner's own data.
+
+**O6. Import the master ruleset (KAN-165, KAN-167, A3).** GitHub → mrjithendar/moks-cms → Settings → Rules →
+Rulesets → New ruleset → Import a ruleset → `docs/engineering/master-ruleset.json`. Add `e2e (Calendar, six
+widths)` as required once it has stayed green. Then a merge without green checks is refused.
+
+**O7. Brief Drain test (KAN-162).** Owner's OK. Calendar → Emergency control → Drain (with a reason); a manual kickoff
+is refused with 409 and a running run finishes; then set Normal.
+
+**O8. Bring the cluster rules up to 31 (KAN-162, D6).** In k8s-deployments, replace the editorial block at the end
+of `deploy/minikube/observability/prometheus/files/alerts.yml` with moks-cms `docs/seo/alerts-for-minikube-repo.yaml`
+(as its README, "Editorial rules", says), let its promtool tests pass, merge, and apply with the `terraform apply` of
+O2. Agents in this epic open no k8s-deployments pull requests.
+
+**O9. Production smoke at 375 and 1440 px (KAN-167).** Read only: open the public home page and one article, and the
+admin Calendar, at 375 px and 1440 px widths; confirm no sideways scroll. Attach two screenshots to KAN-167.
+
+**O10. Human evaluation of 20 technical drafts (A8).** Needs 20 drafts, which spends budget: owner's decision on how
+many runs and the cap. For each draft, score: factual accuracy against its evidence, first-hand claims backed,
+commands and versions correct, originality, images honest. Record the scores on KAN-178 or a new linked subtask.
+
+**O11. Approve and start the 72-hour observation (KAN-178, A9).** Must not start without the owner's explicit OK. A
+plan for approval holds: scope (which flows run), a LiteLLM cap, number of topics, success criteria (no auto
+publication, no unexplained discovery outcome, no duplicate publication, no critical blocker bypassed, alerts
+delivered), abort conditions (any of those fails, spend reaches the cap), and the rollback (Emergency control →
+Drain or Stop). Before the window: O2 done, mode set to Human approval only. During: read runs, spend and alerts over
+MCP at fixed times. After: a report with the real numbers on KAN-178.
+
+## 6. Production dependencies and limits
+
+- The topic finder is paused by the owner (2026-12-15); discovery and scheduling checks wait on O4.
+- The live per-run cap stays 1 and automatic retries stay off (owner's choices).
+- Automatic publishing stays off; no agent may turn it on.
+- Production verification of most tickets needs a new draft, which spends LiteLLM budget (O5).
+- Phase 07 evaluation numbers arrive 2026-12-20 (routine); KAN-149 stays open until then.
+- The site's MCP server has no skills tool and does not return the verification summary or per-article cost, so
+  several checks need an admin sign-in.
+- Browser tests run in CI only; the agent sandbox cannot download Playwright browsers.
+- Model-judged quality cases (Editorial Quality Reviewer, Visual Auditor) are not in CI; a runner would be
+  owner-triggered under a LiteLLM limit and is not built.
+
+## 7. Change log of this report
+
+- Version 1, 2026-12-16 11:40 UTC, checked on master `28850bf`.
