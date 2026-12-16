@@ -412,6 +412,57 @@ class SkillRegistry:
             "issues": [i.as_dict() for i in self.issues if i.skill == name],
         }
 
+    async def preview_admin(self, raw: Any, agent: Any) -> dict[str, Any]:
+        """`preview` for one of the web app's admin skills (D-96; KAN-183, D-393): the same answer shape, so the Skills
+        page shows one kind of preview. The skill comes in the request (the current text or a stored version the
+        admin may roll back to), is parsed exactly as a run parses it (app/crews/skills.py `parse`), and is matched
+        against the agent as a run would: its agents (successor refs included), its tags (a tagged skill applies only
+        on a run that carries one of them), a registry skill of the same name (which wins), and the agent's registry
+        skills beside it. No model call, nothing stored."""
+        from ..crews.skills import MAX_PER_AGENT as ADMIN_MAX
+        from ..crews.skills import SKILLS_RULE, parse
+
+        ref = str(agent or "").strip()
+        crew, _, key = ref.partition(".")
+        if not crew or not key:
+            raise AssignmentError(f"unknown agent {ref!r}: use <crew>.<agent>")
+        parsed = parse([raw] if isinstance(raw, dict) else [])
+        if not parsed:
+            raise ValueError("the skill is not valid as a run would read it (name, description, instructions and agents are needed; no <skill> tags)")
+        s = parsed[0]
+        try:
+            view: dict[str, Any] | None = await self.agent_view(ref) if ref in self.assignable_agents() else None
+        except Exception:  # the registry view is context; the admin skill's own answer does not depend on it
+            view = None
+        names_agent = s.applies(crew, key, frozenset(s.tags))  # its own tags given: only the agent decides here
+        shadowed = s.name in self.found
+        if not names_agent:
+            decision: dict[str, str | None] = {"status": "not_assigned", "reason": f"{s.name} is not for {ref} (it names {', '.join(s.agents)})"}
+        elif shadowed:
+            decision = {"status": "skipped", "reason": "a registry skill has the same name and is used instead"}
+        elif isinstance(raw, dict) and raw.get("enabled") is False:
+            decision = {"status": "skipped", "reason": "the skill is disabled"}
+        elif s.tags:
+            decision = {"status": "conditional", "reason": f"loaded on runs that carry one of: {', '.join(s.tags)}"}
+        else:
+            decision = {"status": "loaded", "reason": None}
+        return {
+            "skill": s.name,
+            "agent": ref,
+            "source": "admin",
+            "valid": True,
+            "version": s.version,
+            "sha256": _admin_sha(s),
+            "assigned": names_agent,
+            "decision": decision,
+            "rule": SKILLS_RULE,
+            "block": f'<skill name="{s.name}">\n{s.instructions}\n</skill>',
+            "chars": len(s.instructions),
+            "agent_skills": view,
+            "limits": {"skills": ADMIN_MAX, "chars": MAX_CHARS_PER_AGENT},
+            "issues": [],
+        }
+
     # --- one crew run -------------------------------------------------------------------------------------------------
 
     async def _verified(self, pkg: SkillPackage) -> bool:

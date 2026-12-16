@@ -340,6 +340,10 @@ export const setSkillAssignment = (name: string, agent: string, assigned: boolea
 export const resetSkillAssignment = (name: string, agent: string, actor: string, reason: string | null, deps?: AgentDeps) =>
   call<AgentSkillSet>("POST", `${skillPath(name)}/assignments/${encodeURIComponent(agent)}/reset`, { actor, reason }, deps);
 export const previewSkill = (name: string, agent: string, deps?: AgentDeps) => call<SkillPreview>("POST", `${skillPath(name)}/preview`, { agent }, deps, 8_000);
+/** KAN-183 (D-393): the registry's preview for one of the web app's admin skills (the current text or a stored version). */
+export type AdminSkillPreview = Omit<SkillPreview, "version" | "agent_skills"> & { source: "admin"; version: number; sha256: string; agent_skills: AgentSkillSet | null; limits: { skills: number; chars: number } };
+export const previewAdminSkill = (agent: string, skill: { name: string; description: string; instructions: string; agents: string[]; tags: string[]; version: number; enabled: boolean }, deps?: AgentDeps) =>
+  call<AdminSkillPreview>("POST", "/skills/admin/preview", { agent, skill }, deps, 8_000);
 export const skillAudit = (q: { skill?: string; limit?: number }, deps?: AgentDeps) => call<{ items: SkillAuditRow[] }>("GET", `/skills/registry/audit${qs(q)}`, undefined, deps, 8_000);
 export const skillVersions = (q: { skill?: string }, deps?: AgentDeps) => call<{ items: SkillVersionRow[] }>("GET", `/skills/registry/versions${qs(q)}`, undefined, deps, 8_000);
 export const skillExecutions = (q: { skill?: string; run_id?: string; limit?: number }, deps?: AgentDeps) => call<{ items: SkillExecutionRow[] }>("GET", `/skills/registry/executions${qs(q)}`, undefined, deps, 8_000);

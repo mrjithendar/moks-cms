@@ -30,6 +30,7 @@ Every endpoint except /healthz, /readyz and /metrics needs `Authorization: Beare
                                         the database wins over skill_assignments.yaml)
     POST /skills/registry/{name}/assignments/{agent}/reset   {actor, reason?} → back to the YAML (audited)
     POST /skills/registry/{name}/preview   {agent} → whether the agent gets the skill now, why, and its exact text
+    POST /skills/admin/preview   {agent, skill} → the same preview for one of the web app's admin skills (KAN-183)
     GET  /agents                        the three crews and seven agents (app/agents): role, tools, tier and alias,
                                         limits, input/output schemas, skills (D-183)
     GET  /skills/registry/audit         ?skill=&limit=   the audit trail, newest first
@@ -936,6 +937,22 @@ def create_app(container: Container | None = None) -> FastAPI:
         except ValueError as e:  # AssignmentError included: a dependency, a per-agent limit, an unknown agent
             return JSONResponse({"error": str(e)}, status_code=422)
         return {"name": name, **st.as_dict()}
+
+    @app.post("/skills/admin/preview", dependencies=[Depends(auth)])
+    async def skills_admin_preview(request: Request) -> Any:
+        """KAN-183 (D-393): the registry's preview for one of the web app's admin skills {agent, skill}: whether the
+        agent gets it, why, and the exact block in its instructions. The web app sends the skill (the current text or a
+        stored version); nothing is read from or written to the web app here, and no model is called."""
+        try:
+            body = await request.json()
+        except ValueError:
+            body = None
+        if not isinstance(body, dict) or not isinstance(body.get("skill"), dict):
+            return JSONResponse({"error": "send a JSON object {agent, skill}"}, status_code=422)
+        try:
+            return await skill_registry().preview_admin(body["skill"], body.get("agent"))
+        except ValueError as e:  # AssignmentError included
+            return JSONResponse({"error": str(e)}, status_code=422)
 
     @app.post("/skills/registry/{name}/assignments/{agent}/reset", dependencies=[Depends(auth)])
     async def skills_registry_reset(name: str, agent: str, request: Request) -> Any:

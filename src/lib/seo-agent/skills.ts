@@ -398,6 +398,53 @@ function toSkill(r: Row): Skill {
 
 const COLS = sql.raw("id, name, description, instructions, agents, tags, enabled, builtin, version, created_at, updated_at, updated_by");
 
+// --- version history (KAN-183, D-393) ---------------------------------------------------------------------------------
+
+/** Why a version was written (seo_agent_skill_versions.change; 'backfill' is migration 0115's). */
+export type SkillChange = "backfill" | "default" | "create" | "update" | "reset" | "rollback";
+
+/**
+ * A CTE that writes the version row of every skill row the CTE `u` returned, in the same statement as the change
+ * itself, so a skill never has a content version without its history (statement-level atomicity, no transaction).
+ * The sha256 is of the instructions, the same hash the SEO agent records per run for an admin skill
+ * (crew_skill_executions.sha256, app/skill_registry/registry.py _admin_sha), so a run can be matched to its text.
+ */
+const versionOf = (change: SkillChange, rolledBackFrom: number | null = null) => sql`v as (
+    insert into seo_agent_skill_versions (skill_id, name, version, description, instructions, agents, tags, sha256, change, rolled_back_from, created_by)
+    select id, name, version, description, instructions, agents, tags, encode(sha256(convert_to(instructions, 'UTF8')), 'hex'), ${change}, ${rolledBackFrom}::integer, updated_by from u
+  )`;
+
+type Content = { description: string; instructions: string; agents: string[]; tags: string[]; enabled: boolean };
+
+/**
+ * Change a skill's row, optimistically: only while it is still at the version `cur` was read at, so two admins (or an
+ * edit and a rollback) cannot overwrite each other unseen. A content change bumps the version and writes its version
+ * row; the version being replaced is kept too when it has no row yet (a skill last changed before migration 0115 ran,
+ * or by an older release during a rolling deploy).
+ */
+async function writeContent(d: Db, cur: Skill, next: Content, actor: Actor, version: { change: SkillChange; rolledBackFrom?: number } | null): Promise<Skill> {
+  const bump = version ? 1 : 0;
+  const keep = version
+    ? sql`, k as (
+        insert into seo_agent_skill_versions (skill_id, name, version, description, instructions, agents, tags, sha256, change, created_at, created_by)
+        select id, name, version, description, instructions, agents, tags, encode(sha256(convert_to(instructions, 'UTF8')), 'hex'), 'backfill', updated_at, updated_by
+        from seo_agent_skills where id = ${cur.id} and version = ${cur.version}
+        on conflict (skill_id, version) do nothing
+      ), ${versionOf(version.change, version.rolledBackFrom ?? null)}`
+    : sql``;
+  const [r] = rowsOf<Row>(
+    await d.execute(sql`
+      with u as (
+        update seo_agent_skills set description = ${next.description}, instructions = ${next.instructions}, agents = ${pgText(next.agents)}::text[],
+          tags = ${pgText(next.tags)}::text[], enabled = ${next.enabled}, version = version + ${bump}, updated_at = now(), updated_by = ${actor.label}
+        where id = ${cur.id} and version = ${cur.version} returning ${COLS}
+      )${keep}
+      select ${COLS} from u`),
+  );
+  if (!r) throw new SkillError(`${cur.name} was changed by someone else meanwhile (it is no longer version ${cur.version}). Reload the page and try again.`, 409);
+  return toSkill(r);
+}
+
 /** Insert the shipped defaults that are missing. A name an admin's own skill already uses is left to that skill. */
 export async function ensureDefaultSkills(db?: Db): Promise<number> {
   const d = db ?? (await getDb());
@@ -406,9 +453,12 @@ export async function ensureDefaultSkills(db?: Db): Promise<number> {
   for (const s of DEFAULT_SKILLS) {
     if (have.has(s.name)) continue;
     const r = await d.execute(sql`
-      insert into seo_agent_skills (name, description, instructions, agents, tags, builtin, updated_by)
-      values (${s.name}, ${s.description}, ${s.instructions}, ${pgText(s.agents)}::text[], ${pgText(s.tags)}::text[], true, 'system')
-      on conflict (name) do nothing returning id`);
+      with u as (
+        insert into seo_agent_skills (name, description, instructions, agents, tags, builtin, updated_by)
+        values (${s.name}, ${s.description}, ${s.instructions}, ${pgText(s.agents)}::text[], ${pgText(s.tags)}::text[], true, 'system')
+        on conflict (name) do nothing returning ${COLS}
+      ), ${versionOf("default")}
+      select id from u`);
     added += rowsOf(r).length;
   }
   return added;
@@ -459,9 +509,12 @@ export async function createSkill(actor: Actor, raw: unknown, db?: Db): Promise<
   await ensureDefaultSkills(d);
   const rows = rowsOf<Row>(
     await d.execute(sql`
-      insert into seo_agent_skills (name, description, instructions, agents, tags, enabled, builtin, updated_by)
-      values (${s.name}, ${s.description}, ${s.instructions}, ${pgText(s.agents)}::text[], ${pgText(s.tags)}::text[], ${s.enabled}, false, ${actor.label})
-      on conflict (name) do nothing returning ${COLS}`),
+      with u as (
+        insert into seo_agent_skills (name, description, instructions, agents, tags, enabled, builtin, updated_by)
+        values (${s.name}, ${s.description}, ${s.instructions}, ${pgText(s.agents)}::text[], ${pgText(s.tags)}::text[], ${s.enabled}, false, ${actor.label})
+        on conflict (name) do nothing returning ${COLS}
+      ), ${versionOf("create")}
+      select ${COLS} from u`),
   );
   if (!rows[0]) throw new SkillError(`A skill named ${s.name} already exists.`, 409);
   await audit(actor, "seo.skill.create", s.name, { agents: s.agents, tags: s.tags, enabled: s.enabled }, { db: d });
@@ -477,15 +530,10 @@ export async function updateSkill(actor: Actor, id: string, raw: unknown, db?: D
   const next = { description: patch.description ?? cur.description, instructions: patch.instructions ?? cur.instructions, agents: patch.agents ?? cur.agents, tags: patch.tags ?? cur.tags, enabled: patch.enabled ?? cur.enabled };
   const content = next.description !== cur.description || next.instructions !== cur.instructions || !sameList(next.agents, cur.agents) || !sameList(next.tags, cur.tags);
   if (!content && next.enabled === cur.enabled) return cur;
-  const [r] = rowsOf<Row>(
-    await d.execute(sql`
-      update seo_agent_skills set description = ${next.description}, instructions = ${next.instructions}, agents = ${pgText(next.agents)}::text[],
-        tags = ${pgText(next.tags)}::text[], enabled = ${next.enabled}, version = version + ${content ? 1 : 0}, updated_at = now(), updated_by = ${actor.label}
-      where id = ${id} returning ${COLS}`),
-  );
+  const r = await writeContent(d, cur, { ...next, enabled: next.enabled }, actor, content ? { change: "update" } : null);
   const changed = [...(content ? ["content"] : []), ...(next.enabled !== cur.enabled ? [next.enabled ? "enabled" : "disabled"] : [])];
-  await audit(actor, "seo.skill.update", cur.name, { changed, builtin: cur.builtin }, { db: d });
-  return toSkill(r!);
+  await audit(actor, "seo.skill.update", cur.name, { changed, builtin: cur.builtin, ...(content ? { version: r.version } : {}) }, { db: d });
+  return r;
 }
 
 /**
@@ -507,14 +555,9 @@ export async function resetSkill(actor: Actor, id: string, db?: Db): Promise<Ski
   const def = cur.builtin ? DEFAULT_BY_NAME.get(cur.name) : undefined;
   if (!def) throw new SkillError("Only a default skill can be reset.", 409);
   if (!cur.edited) return cur;
-  const [r] = rowsOf<Row>(
-    await d.execute(sql`
-      update seo_agent_skills set description = ${def.description}, instructions = ${def.instructions}, agents = ${pgText(def.agents)}::text[],
-        tags = ${pgText(def.tags)}::text[], version = version + 1, updated_at = now(), updated_by = ${actor.label}
-      where id = ${id} returning ${COLS}`),
-  );
-  await audit(actor, "seo.skill.reset", cur.name, {}, { db: d });
-  return toSkill(r!);
+  const r = await writeContent(d, cur, { description: def.description, instructions: def.instructions, agents: def.agents, tags: def.tags, enabled: cur.enabled }, actor, { change: "reset" });
+  await audit(actor, "seo.skill.reset", cur.name, { version: r.version }, { db: d });
+  return r;
 }
 
 /** GET /internal/seo-agent/skills: the enabled skills, for the crews to match against each run. */
@@ -523,4 +566,120 @@ export async function agentSkills(db?: Db) {
   await ensureDefaultSkills(d);
   const rows = rowsOf<Row>(await d.execute(sql`select ${COLS} from seo_agent_skills where enabled order by builtin desc, name limit 200`)).map(toSkill);
   return { skills: rows.map((s) => ({ name: s.name, description: s.description, instructions: s.instructions, agents: s.agents, tags: s.tags, version: s.version, builtin: s.builtin })) };
+}
+
+// --- version history, rollback and preview (KAN-183, D-393) -----------------------------------------------------------
+
+type VersionRow = { skill_id: string; name: string; version: number; description: string; instructions: string; agents: unknown; tags: unknown; sha256: string; change: SkillChange; rolled_back_from: number | null; created_at: unknown; created_by: string | null };
+export type SkillVersion = { version: number; change: SkillChange; rolledBackFrom: number | null; createdAt: string; createdBy: string | null; sha256: string; description: string; instructions: string; agents: string[]; tags: string[]; /** The skill's content now. */ current: boolean };
+
+const toVersion = (r: VersionRow, currentVersion: number): SkillVersion => ({
+  version: Number(r.version),
+  change: r.change,
+  rolledBackFrom: r.rolled_back_from == null ? null : Number(r.rolled_back_from),
+  createdAt: new Date(String(r.created_at)).toISOString(),
+  createdBy: r.created_by,
+  sha256: r.sha256,
+  description: r.description,
+  instructions: r.instructions,
+  agents: arr(r.agents),
+  tags: arr(r.tags),
+  current: Number(r.version) === currentVersion,
+});
+const VCOLS = sql.raw("skill_id, name, version, description, instructions, agents, tags, sha256, change, rolled_back_from, created_at, created_by");
+
+export const VERSION_PAGE = { default: 20, max: 50 } as const;
+
+/**
+ * A skill's stored versions, newest first, a page at a time (`before`: the oldest version of the previous page).
+ * Versions written before migration 0115 were never stored: the first one listed may be later than 1.
+ */
+export async function listSkillVersions(id: string, q: { before?: number; limit?: number } = {}, db?: Db): Promise<{ skill: Skill; items: SkillVersion[]; next: number | null }> {
+  const d = db ?? (await getDb());
+  const skill = await getSkill(d, id);
+  const limit = Math.min(Math.max(Math.trunc(q.limit ?? VERSION_PAGE.default), 1), VERSION_PAGE.max);
+  const before = q.before !== undefined && Number.isInteger(q.before) && q.before > 0 ? q.before : null;
+  const rows = rowsOf<VersionRow>(
+    await d.execute(sql`select ${VCOLS} from seo_agent_skill_versions where skill_id = ${id} ${before === null ? sql`` : sql`and version < ${before}`}
+      order by version desc limit ${limit + 1}`),
+  );
+  const items = rows.slice(0, limit).map((r) => toVersion(r, skill.version));
+  return { skill, items, next: rows.length > limit ? items.at(-1)!.version : null };
+}
+
+async function getVersion(d: Db, id: string, version: number): Promise<VersionRow | undefined> {
+  return rowsOf<VersionRow>(await d.execute(sql`select ${VCOLS} from seo_agent_skill_versions where skill_id = ${id} and version = ${version}`))[0];
+}
+
+export const skillRollbackSchema = z
+  .object({
+    version: z.number().int().min(1),
+    /** The version the admin saw when choosing; a skill changed since is refused rather than overwritten unseen. */
+    expectedVersion: z.number().int().min(1).optional(),
+    reason: z.string().trim().max(500).optional(),
+  })
+  .strict();
+
+/**
+ * Roll a skill back to one of its stored versions: the earlier description, instructions, agents and tags become a new
+ * version (history only grows; enabled or disabled stays as it is). The SEO agent fetches the enabled skills at the
+ * start of every crew run (GET /internal/seo-agent/skills), so a run already going on keeps the version it loaded and
+ * records it (crew_skill_executions: name, version and sha256); the next run gets the rolled-back text.
+ *
+ * An earlier version is checked against today's rules before it is restored: an agent that no longer exists (a crew
+ * made in the admin that was deleted, an agent removed from the code) or a tag no longer accepted refuses the rollback
+ * with the reason, instead of serving a skill no agent can match. Rolling back to the content the skill has now is a
+ * no-op (idempotent: a double click writes one version).
+ */
+export async function rollbackSkill(actor: Actor, id: string, raw: unknown, db?: Db): Promise<{ skill: Skill; changed: boolean; restored: number }> {
+  const d = db ?? (await getDb());
+  const b = parse(skillRollbackSchema, raw);
+  const cur = await getSkill(d, id);
+  if (b.expectedVersion !== undefined && b.expectedVersion !== cur.version) {
+    throw new SkillError(`${cur.name} changed since you opened it: it is now version ${cur.version}. Reload the page and choose again.`, 409);
+  }
+  if (b.version >= cur.version) throw new SkillError(`Choose an earlier version than the current one (version ${cur.version}).`, 400);
+  const target = await getVersion(d, id, b.version);
+  if (!target) throw new SkillError(`Version ${b.version} of ${cur.name} is not stored (versions before the history began cannot be restored).`, 404);
+  const content = { description: target.description, instructions: target.instructions, agents: arr(target.agents), tags: arr(target.tags) };
+  const checked = skillUpdateSchema.safeParse(content);
+  if (!checked.success) {
+    throw new SkillError(`Version ${b.version} cannot be restored as it was. Edit the skill instead.`, 409, checked.error.issues.map((i) => `${i.path.map(String).join(".") || "skill"}: ${i.message}`).slice(0, 20));
+  }
+  try {
+    await checkSpecAgents(d, content.agents);
+  } catch (e) {
+    if (e instanceof SkillError) throw new SkillError(`Version ${b.version} cannot be restored as it was. Edit the skill instead.`, 409, e.issues);
+    throw e;
+  }
+  if (cur.description === content.description && cur.instructions === content.instructions && sameList(cur.agents, content.agents) && sameList(cur.tags, content.tags)) {
+    return { skill: cur, changed: false, restored: b.version };
+  }
+  const r = await writeContent(d, cur, { ...content, enabled: cur.enabled }, actor, { change: "rollback", rolledBackFrom: b.version });
+  await audit(actor, "seo.skill.rollback", cur.name, { from: cur.version, to: r.version, restored: b.version, sha256: target.sha256, ...(b.reason ? { reason: b.reason } : {}) }, { db: d });
+  return { skill: r, changed: true, restored: b.version };
+}
+
+export const skillPreviewSchema = z
+  .object({
+    agent: z.string().trim().regex(/^[a-z][a-z0-9_]{0,39}\.[a-z][a-z0-9_]{0,39}$/, "an agent as <crew>.<agent>"),
+    /** A stored version to preview instead of the current text (for example before rolling back to it). */
+    version: z.number().int().min(1).optional(),
+  })
+  .strict();
+
+/**
+ * The admin skill (current or one stored version) as the SEO agent's registry would preview it for one agent: the
+ * body sent to its preview (POST /skills/admin/preview, SkillRegistry.preview_admin). No model call.
+ */
+export async function skillPreviewInput(id: string, raw: unknown, db?: Db): Promise<{ agent: string; skill: { name: string; description: string; instructions: string; agents: string[]; tags: string[]; version: number; enabled: boolean } }> {
+  const d = db ?? (await getDb());
+  const b = parse(skillPreviewSchema, raw);
+  const cur = await getSkill(d, id);
+  if (b.version === undefined || b.version === cur.version) {
+    return { agent: b.agent, skill: { name: cur.name, description: cur.description, instructions: cur.instructions, agents: cur.agents, tags: cur.tags, version: cur.version, enabled: cur.enabled } };
+  }
+  const v = await getVersion(d, id, b.version);
+  if (!v) throw new SkillError(`Version ${b.version} of ${cur.name} is not stored.`, 404);
+  return { agent: b.agent, skill: { name: cur.name, description: v.description, instructions: v.instructions, agents: arr(v.agents), tags: arr(v.tags), version: Number(v.version), enabled: cur.enabled } };
 }
