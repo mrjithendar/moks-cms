@@ -60,3 +60,13 @@ def test_versions_and_hints() -> None:
     assert not versions_differ([], ["1.35"])
     hint = overlap_hint("Karpenter on EKS", "EKS autoscaling")
     assert hint["overlap"] and hint["score"] >= 0.75 and "autoscaling" in hint["reason"]
+
+
+def test_cost_and_saving_words_are_one_need() -> None:
+    a = intent_signature("Reduce EKS costs with Spot instances")
+    b = intent_signature("Cutting Amazon EKS spend using Spot capacity")
+    assert a.expanded == b.expanded == ["cost", "eks", "reduce", "spot"]
+    c = compare_intent(a, b)
+    assert (c.overlap, c.rule, c.score) == (True, "same_intent", 1.0)
+    assert compare_intent(intent_signature("How to reduce EKS costs"), intent_signature("Lowering your Amazon EKS spend")).score == 0.88
+    assert not compare_intent(intent_signature("Reduce EKS costs"), intent_signature("Reduce EKS pod startup latency")).overlap

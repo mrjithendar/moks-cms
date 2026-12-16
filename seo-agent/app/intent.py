@@ -11,7 +11,7 @@ import math
 import re
 from dataclasses import dataclass, field
 
-INTENT_VERSION = "intent-v1"
+INTENT_VERSION = "intent-v2"
 OVERLAP_THRESHOLD = 0.75
 
 INTENT_LABELS = {
@@ -74,6 +74,7 @@ PHRASES: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\bopen telemetry\b"), "opentelemetry"),
     (re.compile(r"\bself hosted\b"), "self-hosted"),
     (re.compile(r"\b(auto[- ]scaling|autoscale|autoscales|autoscaler|autoscalers)\b"), "autoscaling"),
+    (re.compile(r"\bspot (instances?|capacity|nodes?|vms?|fleets?)\b"), "spot"),
 ]
 
 # Single words that name the same thing.
@@ -85,6 +86,26 @@ ALIASES = {
     "otel": "opentelemetry",
     "llms": "llm",
     "tf": "terraform",
+    # intent-v2: cost and saving words ("Reduce EKS costs" asks what "Cutting Amazon EKS spend" asks).
+    "spend": "cost",
+    "spending": "cost",
+    "expense": "cost",
+    "reducing": "reduce",
+    "reduction": "reduce",
+    "cut": "reduce",
+    "cutting": "reduce",
+    "lower": "reduce",
+    "lowering": "reduce",
+    "trim": "reduce",
+    "trimming": "reduce",
+    "slash": "reduce",
+    "slashing": "reduce",
+    "save": "reduce",
+    "saving": "reduce",
+    "minimize": "reduce",
+    "minimise": "reduce",
+    "minimizing": "reduce",
+    "minimising": "reduce",
 }
 
 # Products, platforms and named technologies: the entities a title is about.

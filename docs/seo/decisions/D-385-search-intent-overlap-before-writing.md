@@ -33,6 +33,12 @@
   5. Discovery (`saveCandidates`) compares a new candidate's title with the calendar and recent published titles too:
      an overlap is kept as an invalid topic (check `intent_overlap`) and recorded through D-378's decision accounting as
      `already_covered` with the rule `same_search_intent` (detail: score, intent, version). No second mechanism.
+- **Follow-up, intent-v2 (2026-12-16).** The KAN-176 regression dataset found duplicate-topic-09: "Reduce EKS costs
+  with Spot instances" and "Cutting Amazon EKS spend using Spot capacity" shared only EKS and Spot (score 0.67 with
+  Search Console evidence). Cost words (spend, spending, expense) now read as `cost`, saving words (reduce, cut, lower,
+  trim, slash, save, minimize and their forms) as `reduce`, and "Spot instances/capacity/nodes/VMs/fleet" as `spot`, in
+  both languages; the version is `intent-v2`. The pair now scores 1.00 on titles alone; the ten distinct fixture pairs
+  stay apart. Older stored overlaps keep `intent-v1`.
 - **Compatibility.** No migration (JSON on the topic). `overlaps` is optional: an older seo-agent sends none and titles
   alone are compared; an older web app drops the field. An older web app has no `intentOverlap` to show.
 - **Not changed.** The finder stays paused (the owner's choice); no paid data (Search Console and moks-rag only, both

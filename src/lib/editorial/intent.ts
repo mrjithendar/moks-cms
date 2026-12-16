@@ -17,7 +17,7 @@
  * a looser match needs the RAG or Search Console evidence that validation adds.
  */
 
-export const INTENT_VERSION = "intent-v1";
+export const INTENT_VERSION = "intent-v2";
 export const OVERLAP_THRESHOLD = 0.75;
 
 export type IntentClass = "how_to" | "troubleshooting" | "comparison" | "news" | "list" | "informational";
@@ -62,10 +62,39 @@ const PHRASES: [RegExp, string][] = [
   [/\bopen telemetry\b/g, "opentelemetry"],
   [/\bself hosted\b/g, "self-hosted"],
   [/\b(auto[- ]scaling|autoscale|autoscales|autoscaler|autoscalers)\b/g, "autoscaling"],
+  [/\bspot (instances?|capacity|nodes?|vms?|fleets?)\b/g, "spot"],
 ];
 
 /** Single words that name the same thing. */
-const ALIASES: Record<string, string> = { k8s: "kubernetes", kube: "kubernetes", postgresql: "postgres", fluxcd: "flux", otel: "opentelemetry", llms: "llm", tf: "terraform" };
+const ALIASES: Record<string, string> = {
+  k8s: "kubernetes",
+  kube: "kubernetes",
+  postgresql: "postgres",
+  fluxcd: "flux",
+  otel: "opentelemetry",
+  llms: "llm",
+  tf: "terraform",
+  // intent-v2: cost and saving words ("Reduce EKS costs" asks what "Cutting Amazon EKS spend" asks).
+  spend: "cost",
+  spending: "cost",
+  expense: "cost",
+  reducing: "reduce",
+  reduction: "reduce",
+  cut: "reduce",
+  cutting: "reduce",
+  lower: "reduce",
+  lowering: "reduce",
+  trim: "reduce",
+  trimming: "reduce",
+  slash: "reduce",
+  slashing: "reduce",
+  save: "reduce",
+  saving: "reduce",
+  minimize: "reduce",
+  minimise: "reduce",
+  minimizing: "reduce",
+  minimising: "reduce",
+};
 
 /** Products, platforms and named technologies: the entities a title is about. */
 const PRODUCTS = new Set(

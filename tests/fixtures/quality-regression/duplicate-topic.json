@@ -183,10 +183,6 @@
       },
       "expected": {
         "overlap": true
-      },
-      "knownFailure": {
-        "ticket": "KAN-160",
-        "explanation": "Found after KAN-160 merged: the intent check has no shared meaning for reduce/cutting, costs/spend or instances/capacity, so only EKS and Spot match (term containment 0.4). Even with the existing article already getting Search Console impressions for the topic's queries the score is 0.67, under the 0.75 limit. Needs a KAN-160 follow-up (synonyms for cost and saving terms)."
       }
     },
     {
