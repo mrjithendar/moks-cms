@@ -94,6 +94,8 @@ RUN set -eu; \
 WORKDIR /srv
 COPY app/lab_runner.py /srv/app/lab_runner.py
 COPY app/execution/lab.py /srv/app/execution/lab.py
+# Where a Lab Job may run (KAN-193, D-406): the linux-lab nodeSelector, toleration and worker check; stdlib only.
+COPY app/execution/lab_placement.py /srv/app/execution/lab_placement.py
 # The shared shell session across a draft's blocks, background blocks and readiness waits (KAN-126); stdlib only.
 COPY app/execution/lab_session.py /srv/app/execution/lab_session.py
 # lab.py's qemu failover layer (D-264); stdlib only.
