@@ -8,5 +8,7 @@ D-397. Enterprise hardening requirement 22 (epic KAN-158). No migration.
 - Docs: `docs/seo/OPERATIONS.md` (E2E section), decision D-397, enterprise hardening tracker row 22.
 - Local checks: seed on a fresh PGlite, `npm run build`, `scripts/e2e-ci.sh … --list` (seed, fakes and server start;
   18 tests listed). No browser runs in the sandbox, so browser results come from the CI job only.
+- CI found the Calendar list 34 px wider than its box at 768 px: `src/app/admin/(growth)/calendar/page.tsx` moves
+  Priority under the title and lets the date wrap below 1024 px.
 - Open: making the job required is an owner step (master ruleset).
 - Rollback: delete the `e2e` job or revert.

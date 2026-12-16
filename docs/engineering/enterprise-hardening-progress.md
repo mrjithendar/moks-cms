@@ -190,6 +190,8 @@ Decision D-397. No migration.
 - **Change.** Six projects from `e2e/viewports.ts`; `e2e/calendar-responsive.spec.ts` (list, keyboard, approve, a
   screenshot per width); seed adds a long title and one draft to approve per width; `scripts/e2e-ci.sh`; CI job `e2e`
   (GitHub-hosted, cached Chromium, artifacts), non-blocking.
+- **Found and fixed.** At 768 px the Calendar list was 34 px wider than its box (first CI run). Below 1024 px Priority now
+  shows under the title and the date may wrap.
 - **Tests.** `tests/e2e-browser-coverage.test.ts` fails on master and passes on the branch. Browser results: CI job only
   (none ran in the sandbox).
 - **Owner step.** Make `e2e (Calendar, six widths)` a required check once it has been green on master.

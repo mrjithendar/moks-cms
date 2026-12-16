@@ -81,11 +81,13 @@ test("list: every width fits the screen, long titles wrap", async ({ page }) => 
   await withinScreen(page, detailsLink(page, LONG_TITLE), "the long title's Details link");
   // The list box itself does not scroll sideways either (a table wider than its box would).
   const listBox = page.locator("[data-list-box]");
-  const inner = await listBox.evaluate((el) => {
+  const { inner, columns } = await listBox.evaluate((el) => {
     const scroller = el.querySelector<HTMLElement>(".overflow-x-auto");
-    return scroller ? scroller.scrollWidth - scroller.clientWidth : 0;
+    // The drawn column widths go into the failure message, so a report shows which column is too wide.
+    const columns = [...el.querySelectorAll<HTMLElement>("thead th")].filter((th) => th.offsetWidth > 0).map((th) => `${th.textContent?.trim() || "select"} ${th.offsetWidth}px`);
+    return { inner: scroller ? scroller.scrollWidth - scroller.clientWidth : 0, columns: `${columns.join(", ")} in ${scroller?.clientWidth ?? 0}px` };
   });
-  expect(inner, "the list scrolls sideways inside its box").toBeLessThanOrEqual(1);
+  expect(inner, `the list scrolls sideways inside its box (${columns})`).toBeLessThanOrEqual(1);
 
   // One Calendar entry in the admin menu, with no sub-items (Phase 03).
   const nav = page.locator("#admin-nav");

@@ -21,6 +21,11 @@
      refuses to run with `DATABASE_URL` set or `APP_ENV=production`, and makes throwaway secrets when none are given.
   5. CI job `e2e` in `ci-moks-cms.yml` (GitHub-hosted runner, cached Chromium) runs the Calendar spec on every pull
      request and uploads screenshots, the HTML report, traces and server logs as artifact `e2e-calendar-<PR>-<attempt>`.
+- **What the first runs found.** At 768 px, beside the 256 px menu, the Calendar list was 34 px wider than its box, so
+  the list scrolled sideways inside it. Below 1024 px the Priority column now moves under the title with type,
+  category, source and validation ("High priority"), and the scheduled date may wrap; from 1024 px the columns are as
+  before. The spec also signed in for every test and met the sign-in limit (5 a minute); it now signs in once per
+  width. The limit is unchanged.
 - **Non-blocking first.** `scope` doesn't wait for `e2e`, so a failure shows on the PR without stopping a release.
   Making it required is an owner step: add `e2e (Calendar, six widths)` to the master ruleset once it has been green
   on a few PRs.
