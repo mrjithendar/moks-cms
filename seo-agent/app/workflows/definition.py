@@ -14,7 +14,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict
 
 # How a run ended without succeeding (seo_flow_runs.error_type). The retry policy names the ones that may be retried.
-ERROR_TYPES = ("error", "outcome", "timeout", "lost", "cancelled", "budget", "output")
+ERROR_TYPES = ("error", "outcome", "timeout", "lost", "cancelled", "budget", "output", "needs_reconciliation")
 # A step raised, its pod was lost (killed, evicted, out of memory, node gone), or a time limit was reached: the kinds of
 # failure a second attempt can fix. "outcome" (the flow ran and reported a failed result) is not retried by default.
 RETRY_ON_DEFAULT = frozenset({"error", "lost", "timeout"})

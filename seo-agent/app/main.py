@@ -91,7 +91,7 @@ from .index import MemoryRetriever
 from .lab_research import ResearchGate, build_research_mcp
 from .langfuse import LangfuseConfig
 from .llm import MemorySpendStore, PgSpendStore, UsageLedger
-from .llm_gateway import Gateway, GatewayLlm, gateway_status, list_aliases
+from .llm_gateway import Gateway, GatewayLlm, Resilience, gateway_status, list_aliases
 from .logs import configure_logging
 from .moks_rag import RagClient, RagError, RagWriteRefused
 from .news.store import MemoryNewsStore, PgNewsStore
@@ -116,6 +116,7 @@ from .tools import ToolContext
 from .tracing import setup_tracing
 from .webapp import WEBAPP_TIMEOUT_S, HttpWebApp
 from .workflows.registry import default_registry
+from .workflows.stages import Recovery, WebCheckpointStore
 
 log = logging.getLogger("seo_agent")
 ALIAS_REFRESH_SECONDS = 600  # how often the crew editor's alias list is read again from LiteLLM
@@ -131,6 +132,15 @@ class Kickoff(BaseModel):
 
 class RetryBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    actor: str | None = Field(default=None, max_length=200)
+
+
+class ReplayBody(BaseModel):
+    """KAN-206 (D-411): replay one stage of an ended run. `key`: the web app's replay id (a repeat opens the same run)."""
+
+    model_config = ConfigDict(extra="forbid")
+    stage: str = Field(min_length=1, max_length=80, pattern=r"^[a-z0-9_.:-]+$")
+    key: str = Field(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9_-]+$")
     actor: str | None = Field(default=None, max_length=200)
 
 
@@ -303,7 +313,7 @@ async def build_container(settings: Settings, *, pool_max: int = 6, sync_pool_ma
     ledger = UsageLedger(PgSpendStore(pool))
     web = HttpWebApp(settings.callback_url, settings.callback_token)
     history = RunHistory(PgHistorySink(pool), web.run_history_settings)
-    llm = RecordingLlm(GatewayLlm(gateway, ledger), history)
+    llm = RecordingLlm(GatewayLlm(gateway, ledger, resilience=Resilience.from_settings(settings)), history)
     crew_config.remember_aliases(own=(gateway.model_default, gateway.model_fast))
     if gateway.configured:
         log.info("llm gateway: litellm", extra={"event": "llm_gateway", "base_url": gateway.base_url, "ask_key": bool(gateway.ask_api_key), "default_alias": gateway.model_default, "fast_alias": gateway.model_fast})
@@ -347,6 +357,7 @@ async def build_container(settings: Settings, *, pool_max: int = 6, sync_pool_ma
     _rag(deps, rag, PgRagDocStore(pool))
     runner = FlowRunner(SPECS, store, PgAdvisoryLocks(settings.database_url), lambda: PgFlowPersistence().bind(sync_pool), deps, timeout_s=settings.flow_timeout_s, policy=check_kickoff, workflows=default_registry())
     runner.switches = FlowSwitches(web)
+    runner.recovery = Recovery.from_settings(settings, WebCheckpointStore(web))  # D-411: None unless FLOW_RECOVERY
     runner.isolated = settings.flow_execution == "kubernetes"  # D-114: this service only records runs
     deps.runner = runner
     # The admin's Ask the Blog settings (web app → `setting` row "ask_blog") apply on top of the environment's switch.
@@ -377,6 +388,7 @@ def memory_container(settings: Settings, *, llm: Any, web: Any, retriever: Any =
     _rag(deps, None, MemoryRagDocStore())
     runner = FlowRunner(SPECS, store, MemoryLocks(), lambda: MemoryFlowPersistence().bind(store), deps, timeout_s=settings.flow_timeout_s, policy=check_kickoff, workflows=default_registry())
     runner.switches = FlowSwitches(web)
+    runner.recovery = Recovery.from_settings(settings, WebCheckpointStore(web))  # D-411: None unless FLOW_RECOVERY
     runner.isolated = settings.flow_execution == "kubernetes"
     deps.runner = runner
     ledger = getattr(llm, "ledger", None) or UsageLedger(MemorySpendStore())
@@ -813,6 +825,11 @@ def create_app(container: Container | None = None) -> FastAPI:
     @app.post("/flows/runs/{run_id}/retry", dependencies=[Depends(auth)])
     async def retry_run(run_id: str, body: RetryBody, request: Request) -> JSONResponse:
         r = await ctr(request).runner.retry(run_id, actor=body.actor)
+        return JSONResponse(r, status_code=200 if r.get("existing") else 202)
+
+    @app.post("/flows/runs/{run_id}/replay", dependencies=[Depends(auth)])
+    async def replay_run(run_id: str, body: ReplayBody, request: Request) -> JSONResponse:
+        r = await ctr(request).runner.replay(run_id, body.stage, key=body.key, actor=body.actor)
         return JSONResponse(r, status_code=200 if r.get("existing") else 202)
 
     @app.post("/review/{draft_id}/decision", dependencies=[Depends(auth)])

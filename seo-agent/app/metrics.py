@@ -112,6 +112,19 @@ FLOW_RETRIES = Counter("seo_flow_retries_total", "Flow run attempts that will be
 # KAN-177 (D-391): stage checkpoints. result: written (a complete stage recorded), reused (a resumed run skipped the
 # stage), no_checkpoint / inputs_changed / brief_not_complete / unavailable (a resumed run ran the stage again).
 STAGE_CHECKPOINTS = Counter("seo_flow_stage_checkpoints_total", "Stage checkpoints written and looked up by resumed runs, by result.", ["flow", "stage", "result"], registry=REGISTRY)
+# KAN-206 (D-411): recovery. Failures by kind (transient | terminal | ambiguous); reconciliations of uncertain effects by
+# result (committed: the effect was found, absent: the reconciler showed it never happened, manual: nobody can tell);
+# orphaned runs resumed from their last valid checkpoint; attempts waiting for a person to reconcile them (from the
+# stage ledger, set by the sweep). A resumed or retried attempt is never counted in seo_flow_runs_total: only the run's
+# final end is.
+FLOW_FAILURES = Counter("seo_flow_failures_classified_total", "Flow run attempts that failed, by kind of failure (D-411).", ["flow", "kind"], registry=REGISTRY)
+FLOW_RECONCILIATIONS = Counter("seo_flow_reconciliations_total", "Uncertain side effects reconciled by idempotency key, by result (D-411).", ["result"], registry=REGISTRY)
+FLOW_RESUMES = Counter("seo_flow_resumes_total", "Interrupted runs resumed from their last valid checkpoint (D-411).", ["flow"], registry=REGISTRY)
+FLOW_NEEDS_RECONCILIATION = Gauge("seo_flow_needs_reconciliation", "Stage attempts whose side effect nobody could confirm or rule out: a person reconciles them (D-411).", registry=REGISTRY)
+FLOW_RETRY_BUDGET_EXHAUSTED = Counter("seo_flow_retry_budget_exhausted_total", "Model calls not retried because their run used its retry budget (D-411).", registry=REGISTRY)
+LLM_CIRCUIT_OPEN = Gauge("seo_llm_circuit_open", "1 while the circuit of a model alias is open (calls fail fast), D-411.", ["provider"], registry=REGISTRY)
+LLM_CIRCUIT_TRANSITIONS = Counter("seo_llm_circuit_transitions_total", "Circuit breaker state changes per model alias, by the state entered (D-411).", ["provider", "to"], registry=REGISTRY)
+LLM_FAILOVERS = Counter("seo_llm_failovers_total", "Model calls sent to an approved failover alias while the first one's circuit was open (D-411).", ["provider", "to"], registry=REGISTRY)
 WORKFLOW_EVENTS = Counter("seo_workflow_events_total", "Event triggers fired when a run ended, by outcome.", ["workflow", "outcome"], registry=REGISTRY)
 STEP_DURATION = Histogram("seo_flow_step_duration_seconds", "Flow step duration.", ["flow", "step"], buckets=_BUCKETS, registry=REGISTRY)
 CREW_RUNS = Counter("seo_crew_runs_total", "Crew runs by result.", ["crew", "status"], registry=REGISTRY)
@@ -202,6 +215,21 @@ def purpose_label(purpose: str) -> str:
 
 def flow_label(flow: str) -> str:
     return flow if flow in FLOWS else "other"
+
+
+_PROVIDERS: set[str] = set()
+PROVIDERS_MAX = 20
+
+
+def provider_label(alias: str) -> str:
+    """A model alias as a label: the first PROVIDERS_MAX distinct aliases as they are, any later one "other"."""
+    a = (alias or "").strip()[:80] or "default"
+    if a in _PROVIDERS:
+        return a
+    if len(_PROVIDERS) < PROVIDERS_MAX:
+        _PROVIDERS.add(a)
+        return a
+    return "other"
 
 
 def crew_label(crew: str) -> str:

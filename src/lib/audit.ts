@@ -57,6 +57,9 @@ const SEVERITY: [string, Severity][] = [
   ["editorial.pause", "warning"],
   ["editorial.resume", "notice"],
   ["editorial.settings.update", "notice"],
+  // KAN-206 (D-411): a person's stage replay of a flow run, and a person's reconciliation of an unconfirmed side effect.
+  ["editorial.run.replay", "notice"],
+  ["editorial.run.reconcile", "warning"],
   ["seo.calendar.unpublished", "warning"],
   ["seo.calendar.publish_refused", "warning"],
   ["seo.calendar.publication_verification_failed", "warning"],

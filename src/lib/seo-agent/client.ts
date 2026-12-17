@@ -202,6 +202,10 @@ export const cancelRun = (runId: string, deps?: AgentDeps) => call<{ status: str
 /** D-176: a run waiting to retry starts its next attempt now; a failed, timed-out or cancelled run starts once more as a new run. */
 export const retryRun = (runId: string, actor: string | null, deps?: AgentDeps) =>
   call<{ run_id: string; status: string; existing?: boolean; retry?: string }>("POST", `/flows/runs/${encodeURIComponent(runId)}/retry`, { actor }, deps);
+/** KAN-206 (D-411): a new run of an ended run that re-runs `stage` and the stages after it (their checkpoints were
+ * invalidated first by lib/editorial/stage-checkpoints.ts requestStageReplay). `key`: the replay id; a repeat opens the same run. */
+export const replayRun = (runId: string, body: { stage: string; key: string; actor: string | null }, deps?: AgentDeps) =>
+  call<{ run_id: string; status: string; existing?: boolean }>("POST", `/flows/runs/${encodeURIComponent(runId)}/replay`, body, deps);
 export const decide = (draftId: string, d: Decision, deps?: AgentDeps) => call<{ run_id?: string; status: string; existing?: boolean }>("POST", `/review/${encodeURIComponent(draftId)}/decision`, d, deps);
 /**
  * D-181: start publish_flow for a calendar post's publication attempt (lib/editorial/publication.ts). The agent starts

@@ -86,6 +86,9 @@ const ROUTES: [method: string, pattern: RegExp, handler: (m: RegExpExecArray, bo
   // add_images_to_draft_flow plans and follows the draft's images. Never publishes or schedules.
   ["POST", /^\/editorial\/research$/, async (_m, b) => (await import("../editorial/research-briefs")).researchSaveCallback(b)],
   ["POST", /^\/editorial\/research\/([^/]+)\/checkpoint$/, async (m, b) => (await import("../editorial/checkpoints")).checkpointReuseCallback(m[1]!, b)],
+  // KAN-206 (D-411): the agent's stage ledger (seo-agent app/workflows/stages.py WebCheckpointStore): start, commit,
+  // mark, latest, invalidate, effect, count_uncertain. Records stage attempts; never publishes or changes a post.
+  ["POST", /^\/flows\/stage-checkpoints$/, async (_m, b) => (await import("../editorial/stage-checkpoints")).stageCheckpointCallback(b)],
   ["POST", /^\/editorial\/research\/search$/, async (_m, b) => (await import("../editorial/research-briefs")).researchSearchCallback(b)],
   // Web research (D-191): live Google searches through DataForSEO for the researcher, recorded per run.
   ["POST", /^\/editorial\/research\/web-search$/, async (_m, b) => (await import("../editorial/web-research")).webSearchCallback(b)],

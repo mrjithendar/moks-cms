@@ -171,6 +171,8 @@ async def test_every_client_call_hits_a_server_route() -> None:
     await web.news_site_signals()
     await web.news_notify({})
     await web.news_collect_performance()
+    # KAN-206 / D-411 stage ledger
+    await web.stage_checkpoint({"op": "count_uncertain"})
     await web.close()
     called = {m for m in dir(HttpWebApp) if not m.startswith("_") and m != "close"}
     assert len(seen) >= len(called), "a client method is not exercised by this contract test"

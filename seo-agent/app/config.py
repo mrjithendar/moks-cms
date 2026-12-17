@@ -258,6 +258,16 @@ class Settings:
     flow_retry_attempts: int = 0
     flow_retry_backoff_s: int = 60  # before the second attempt; doubled for each next one
     flow_retry_backoff_max_s: int = 3600  # the longest wait between two attempts
+    # KAN-206 (D-411, app/workflows/stages.py, app/workflows/circuit.py). Every default keeps the behaviour before D-411.
+    flow_auto_retry: bool = True  # False: no automatic retry or resume at all (the rollback's first step)
+    flow_recovery: bool = False  # classify failures, resume interrupted runs from checkpoints, reconcile side effects
+    flow_resume_attempts: int = 3  # attempts (the first included) an interrupted run may have through resumes
+    llm_circuit_breaker: bool = False  # per model alias: open after llm_circuit_failures in llm_circuit_window_s
+    llm_circuit_failures: int = 5
+    llm_circuit_window_s: int = 60
+    llm_circuit_cooldown_s: int = 60  # open this long, then one probe
+    llm_failover: str = ""  # approved failover aliases "from=to,from2=to2"; empty: never fail over
+    llm_retry_budget_per_run: int = 0  # retries of model calls per flow run; 0 = unlimited
     flow_job_keep_s: int = 30  # a finished Job and its pod are removed this long after they end
     flow_job_ttl_s: int = 600  # Kubernetes removes a finished Job after this if the manager did not
     # Ephemeral lab verification (namespace jithendar): short-lived Jobs spawned via seo-agent-manager for
@@ -583,6 +593,15 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         flow_retry_attempts=min(10, max(0, _int("FLOW_RETRY_ATTEMPTS", 0, env))),
         flow_retry_backoff_s=max(1, _int("FLOW_RETRY_BACKOFF_SECONDS", Settings.flow_retry_backoff_s, env)),
         flow_retry_backoff_max_s=max(1, _int("FLOW_RETRY_BACKOFF_MAX_SECONDS", Settings.flow_retry_backoff_max_s, env)),
+        flow_auto_retry=_bool("FLOW_AUTO_RETRY", True, env),
+        flow_recovery=_bool("FLOW_RECOVERY", False, env),
+        flow_resume_attempts=min(10, max(1, _int("FLOW_RESUME_ATTEMPTS", Settings.flow_resume_attempts, env))),
+        llm_circuit_breaker=_bool("LLM_CIRCUIT_BREAKER", False, env),
+        llm_circuit_failures=min(100, max(1, _int("LLM_CIRCUIT_FAILURES", Settings.llm_circuit_failures, env))),
+        llm_circuit_window_s=min(3600, max(5, _int("LLM_CIRCUIT_WINDOW_SECONDS", Settings.llm_circuit_window_s, env))),
+        llm_circuit_cooldown_s=min(3600, max(5, _int("LLM_CIRCUIT_COOLDOWN_SECONDS", Settings.llm_circuit_cooldown_s, env))),
+        llm_failover=env.get("LLM_FAILOVER", "").strip()[:1000],
+        llm_retry_budget_per_run=min(1000, max(0, _int("LLM_RETRY_BUDGET_PER_RUN", 0, env))),
         flow_job_keep_s=_int("FLOW_JOB_KEEP_SECONDS", Settings.flow_job_keep_s, env),
         flow_job_ttl_s=max(60, _int("FLOW_JOB_TTL_SECONDS", Settings.flow_job_ttl_s, env)),
         lab_verification_enabled=_bool("SEO_LAB_VERIFICATION_ENABLED", False, env),

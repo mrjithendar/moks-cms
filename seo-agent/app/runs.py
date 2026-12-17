@@ -61,7 +61,9 @@ from crewai.flow.persistence.base import FlowPersistence
 from pydantic import BaseModel, ConfigDict, PrivateAttr
 
 from . import lineage, metrics, narrate, tracing
+from .workflows import failures
 from .workflows.retry import backoff_s, max_attempts, should_retry
+from .workflows.stages import CURRENT_LEDGER, NeedsReconciliation, classify_end
 
 log = logging.getLogger("seo_agent.runs")
 
@@ -775,6 +777,10 @@ class FlowRunner:
         self._stop_reason: dict[str, str] = {}
         # Runs whose end is a retry: the time limit or the error is not "the end" of the run.
         self._attempt_started: dict[str, datetime] = {}
+        # KAN-206 (D-411, app/workflows/stages.py Recovery): with FLOW_RECOVERY on, failures are classified, interrupted
+        # runs resume from their last valid checkpoint and unconfirmed side effects are reconciled before any retry.
+        # None (the default): runs end, retry and are swept exactly as before.
+        self.recovery: Any = None
 
     @staticmethod
     def lock_key(flow: str, target_id: str) -> str:
@@ -970,6 +976,30 @@ class FlowRunner:
             trigger_run_id=run_id,
         )
 
+    async def replay(self, run_id: str, stage: str, *, key: str, actor: str | None = None) -> dict[str, Any]:
+        """KAN-206 (D-411): a person's replay of one stage of an ended run (POST /flows/runs/{id}/replay, from the web app's
+        admin route, which checks the person, invalidates the stage and every later one in the run's ledger and writes the
+        audit row first). A new run with the same inputs, in the same lineage: its stages before `stage` reuse their
+        checkpoints, `stage` and the later ones run again. `key` (the web app's replay id) makes a repeated request open
+        the same run. Never a run that is still going."""
+        run = await self.store.get(run_id)
+        if not run:
+            raise RunError(404, "run not found")
+        status = str(run.get("status"))
+        if status in ACTIVE:
+            raise RunError(409, "the run is still going; replay a stage once it has ended")
+        if self.recovery is None:
+            raise RunError(409, "stage replay needs FLOW_RECOVERY (D-411)")
+        return await self.kickoff(
+            str(run["flow_name"]),
+            dict(run.get("inputs") or {}),
+            triggered_by="manual",
+            actor=actor,
+            correlation_id=str(run.get("correlation_id") or "") or None,
+            idempotency_key=f"replay:{run_id}:{key}"[:200],
+            trigger_run_id=run_id,
+        )
+
     async def cancel_for_draft(self, draft_id: str, flows: tuple[str, ...]) -> list[str]:
         out = []
         for r in await self.store.list_runs(draft_id=draft_id, limit=10):
@@ -986,6 +1016,7 @@ class FlowRunner:
         self._ended_elsewhere.pop(run_id, None)
         self._stop_reason.pop(run_id, None)
         self._attempt_started.pop(run_id, None)
+        failures.clear(run_id)
 
     async def wait(self, run_id: str, limit_s: float | None = None) -> dict[str, Any]:
         t = self.tasks.get(run_id)
@@ -1101,6 +1132,11 @@ class FlowRunner:
         if rows:
             log.info("orphaned flow runs failed", extra={"event": "flow_runs_swept", "count": len(rows)})
         await self.reconcile_drafts()
+        if self.recovery is not None:
+            try:  # the gauge behind SeoFlowNeedsReconciliation
+                metrics.FLOW_NEEDS_RECONCILIATION.set(await self.recovery.store.count_uncertain())
+            except Exception as e:  # the next sweep tries again
+                log.warning(f"Could not count the attempts waiting for reconciliation: {type(e).__name__}", extra={"event": "reconciliation_count_failed"})
         return [str(r["run_id"]) for r in rows]
 
     async def reconcile_drafts(self) -> list[str]:
@@ -1176,7 +1212,17 @@ class FlowRunner:
         if row is None or row.get("status") not in (("queued",) if only_queued else LIVE):
             return False
         flow = str(row["flow_name"])
-        if not only_queued and status in RETRIABLE_ENDS and await self._retry(run_id, flow, status, None, error, error_type, row=row):
+        manual = False
+        if self.recovery is not None and not only_queued and error_type == "lost":
+            # D-411: an interrupted attempt resumes from its last valid checkpoint once its unconfirmed effects are
+            # reconciled; one whose effect nobody can confirm waits for a person instead of being retried.
+            decision = await self.recovery.decide(row)
+            if decision == "resume" and await self._resume(run_id, flow, status, None, error, error_type, row=row):
+                return True
+            if decision == "manual":
+                manual, error_type = True, failures.NEEDS_RECONCILIATION
+                error = f"{error}; a side effect of this run could not be confirmed or ruled out: reconcile it before running it again"
+        if not manual and not only_queued and status in RETRIABLE_ENDS and await self._retry(run_id, flow, status, None, error, error_type, row=row):
             return True
         engine = await self._engine()
         wants = engine and self._wants_events(flow, status)
@@ -1216,11 +1262,32 @@ class FlowRunner:
         to be ended here: it will be retried, or another process ended it meanwhile (its status stands)."""
         if not await self._engine():
             return False
+        if not bool(getattr(getattr(self.deps, "settings", None), "flow_auto_retry", True)):
+            return False  # D-411 rollback: FLOW_AUTO_RETRY=false stops every automatic retry
         wf = self.workflows.get(flow)
         row = row if row is not None else (await self.store.get(run_id) or {})
         attempt, attempts = int(row.get("attempt") or 1), int(row.get("max_attempts") or 1)
         if not should_retry(wf, error_type, attempt, attempts):
             return False
+        return await self._schedule_next(run_id, flow, status, state, error, error_type, row, attempt, attempts)
+
+    async def _resume(self, run_id: str, flow: str, status: str, state: Any, error: str | None, error_type: str, *, row: dict[str, Any]) -> bool:
+        """D-411: the next attempt of an interrupted run, which resumes from its last valid checkpoint (app/workflows/stages.py
+        Recovery.decide said it is safe). Counted as an attempt like a retry; the run's end is counted once, when it ends."""
+        if not await self._engine():
+            return False
+        attempt = int(row.get("attempt") or 1)
+        attempts = max(int(row.get("max_attempts") or 1), attempt + 1)
+        if not await self._schedule_next(run_id, flow, status, state, error, error_type, row, attempt, attempts):
+            return False
+        await self.store.update(run_id, max_attempts=attempts)
+        metrics.FLOW_RESUMES.labels(flow=metrics.flow_label(flow)).inc()
+        log.info(f"Attempt {attempt + 1} resumes from the last valid checkpoint", extra={"event": "flow_resume_scheduled", "flow": flow, "run_id": run_id, "attempt": attempt + 1})
+        if self.isolated:
+            self.wake()
+        return True
+
+    async def _schedule_next(self, run_id: str, flow: str, status: str, state: Any, error: str | None, error_type: str, row: dict[str, Any], attempt: int, attempts: int) -> bool:
         st = _state_dict(state) if state is not None else {}
         entry = {
             "attempt": attempt,
@@ -1253,9 +1320,27 @@ class FlowRunner:
             await history.run_finished(run_id, "failed")
         return True
 
-    async def _end(self, run_id: str, spec: FlowSpec, status: str, state: Any, *, error: str | None, error_type: str | None, inputs: dict[str, Any], draft_why: str | None = None) -> None:
-        """The end of an attempt: a retry when the workflow allows one, else the run's end."""
-        if status in RETRIABLE_ENDS and error_type and await self._retry(run_id, spec.name, status, state, error, error_type):
+    async def _end(self, run_id: str, spec: FlowSpec, status: str, state: Any, *, error: str | None, error_type: str | None, inputs: dict[str, Any], draft_why: str | None = None, exc: BaseException | None = None) -> None:
+        """The end of an attempt: a retry when the workflow allows one, else the run's end. With FLOW_RECOVERY on (D-411) the
+        failure is classified first: terminal is never retried; ambiguous (a side effect in flight) is reconciled, then
+        resumed or left for a person."""
+        retry = True
+        if self.recovery is not None and status in RETRIABLE_ENDS:
+            kind = classify_end(exc, run_id, error_type=None if exc is not None else error_type)
+            if isinstance(exc, NeedsReconciliation):
+                kind = failures.AMBIGUOUS
+            metrics.FLOW_FAILURES.labels(flow=metrics.flow_label(spec.name), kind=kind).inc()
+            if kind == failures.AMBIGUOUS or error_type == "lost":
+                row = await self.store.get(run_id) or {}
+                decision = await self.recovery.decide(row)
+                if decision == "resume" and await self._resume(run_id, spec.name, status, state, error, error_type or "error", row=row):
+                    return
+                if decision == "manual":
+                    retry, error_type = False, failures.NEEDS_RECONCILIATION
+                    error = f"{error or 'failed'}; a side effect of this run could not be confirmed or ruled out: reconcile it before running it again"
+            elif kind == failures.TERMINAL:
+                retry = False
+        if retry and status in RETRIABLE_ENDS and error_type and await self._retry(run_id, spec.name, status, state, error, error_type):
             return
         await self._finish(run_id, spec.name, status, state, error=error, error_type=error_type, inputs=inputs)
         if draft_why:
@@ -1358,6 +1443,8 @@ class FlowRunner:
                 return  # cancelled (or claimed) since it was read
             self._attempt_started[run_id] = datetime.now(UTC)
             CURRENT_RUN_ID.set(run_id)  # this task's context only; CrewAI's step tasks inherit it
+            if self.recovery is not None:  # D-411: the stages of this attempt checkpoint through its ledger
+                CURRENT_LEDGER.set(self.recovery.ledger(await self.store.get(run_id) or {"run_id": run_id}, spec.name))
             flow = spec.factory(self.deps, self.persistence())
             await asyncio.wait_for(flow.kickoff_async(inputs={**inputs, "id": run_id, "triggered_by": triggered_by}), limit)
             st = flow.state
@@ -1385,7 +1472,7 @@ class FlowRunner:
                 raise
             why = self._stop_reason.get(run_id)
             if why:  # the pod is being ended, nobody cancelled the run: a lost attempt, which a retry policy may repeat
-                await self._end(run_id, spec, "failed", flow.state if flow else None, error=why, error_type="lost", inputs=inputs, draft_why="The run was stopped; regenerate to try again.")
+                await self._end(run_id, spec, "failed", flow.state if flow else None, error=why, error_type="lost", inputs=inputs, draft_why="The run was stopped; regenerate to try again.", exc=None)
             else:
                 await self._finish(run_id, spec.name, "cancelled", flow.state if flow else None, error="cancelled", error_type="cancelled", inputs=inputs)
                 await self._draft_failed(spec.name, spec.draft_of(inputs), "The run was cancelled; regenerate to try again.")
@@ -1398,10 +1485,10 @@ class FlowRunner:
         except TimeoutError:
             # wait_for cancelled the flow task first (same path as above inside the step), then raised TimeoutError here.
             what = f"waited {limit:.0f}s for a slot ({narrate.count(int(wf.max_concurrent or 0), 'run')} of {spec.name} at once)" if waiting else f"flow time limit {limit:.0f}s reached"
-            await self._end(run_id, spec, "timed_out", flow.state if flow else None, error=what, error_type="timeout", inputs=inputs, draft_why="The run took too long; regenerate to try again.")
+            await self._end(run_id, spec, "timed_out", flow.state if flow else None, error=what, error_type="timeout", inputs=inputs, draft_why="The run took too long; regenerate to try again.", exc=TimeoutError(what))
         except Exception as e:  # a step raised: the attempt failed; a rerun or retry starts from the beginning
             log.exception("flow run failed", extra={"event": "flow_failed", "flow": spec.name})
-            await self._end(run_id, spec, "failed", flow.state if flow else None, error=run_error_text(e), error_type="error", inputs=inputs, draft_why="The run failed; regenerate to try again.")
+            await self._end(run_id, spec, "failed", flow.state if flow else None, error=run_error_text(e), error_type="error", inputs=inputs, draft_why="The run failed; regenerate to try again.", exc=e)
         finally:
             if slot is not None:
                 await self.locks.release(slot)
