@@ -105,7 +105,7 @@ const ROUTES: [method: string, pattern: RegExp, handler: (m: RegExpExecArray, bo
   ["POST", /^\/lab\/evidence$/, async (_m, b) => (await import("../lab/evidence-ingest")).labEvidenceCallback(b)],
   // Lab media (KAN-215, D-420, lib/lab-experiments/media/callback.ts): the Lab Manager posts recipe-runner captures and
   // offline FFmpeg renders; the CMS runs the same safety checks as the admin route. Never approves or copies to R2.
-  ["POST", /^\/lab\/experiments\/([a-z0-9-]{3,48})\/media$/, async (m, b) => (await import("../lab-experiments/media/callback")).labMediaCallback(m[1]!, b)],
+  ["POST", /^\/lab\/experiments\/([a-z0-9][a-z0-9-]+)\/media$/, async (m, b) => (await import("../lab-experiments/media/callback")).labMediaCallback(m[1]!, b)],
   // Weekly re-verification of published posts (D-291, lib/editorial/reverify.ts): the next due post and its stored
   // lab-verified commands, then the results. The live post is never changed.
   ["POST", /^\/editorial\/reverify\/next$/, async (_m, b) => (await import("../editorial/reverify")).reverifyNextCallback(b)],
