@@ -68,7 +68,11 @@ registerSeoHandler("backlinks", async (ctx) => (await import("./dataforseo")).ru
 registerSeoHandler("x_topic_counts", async (ctx) => (await import("./x-topics")).runXTopicCounts(ctx));
 registerSeoHandler("ai_visibility", async (ctx) => (await import("./ai-visibility")).runAiVisibility(ctx));
 registerSeoHandler("content_maintenance", async (ctx) => {
-  const r = await (await import("../editorial/maintenance")).runContentMaintenance({ db: ctx.db, now: ctx.now });
+  const maint = await import("../editorial/maintenance");
+  // D-439: under the emergency control's Drain or Stop the scan waits (no Lab check queued, no correction to review).
+  const held = await maint.maintenanceHold();
+  if (held) return { status: "skipped", rows: 0, detail: { held } };
+  const r = await maint.runContentMaintenance({ db: ctx.db, now: ctx.now });
   return { status: r.failed && r.failed === r.posts ? "failed" : r.failed ? "partial" : "succeeded", rows: r.scanned, detail: r as unknown as Record<string, unknown> };
 });
 

@@ -44,4 +44,4 @@
   refresh; no model writes a refresh.
 - **Rollback.** Revert the code; `src/db/rollback/0105_content_maintenance.down.sql` drops the three tables. The
   migration is additive, so the old code runs on the new schema.
-- **Later.** D-438: a tested correction waits while another draft is open and never fills another flow's draft.
+- **Later.** D-438: a tested correction waits while another draft is open and never fills another flow's draft. D-439: under the emergency control's Drain and Stop, Check now and the daily scan wait.
