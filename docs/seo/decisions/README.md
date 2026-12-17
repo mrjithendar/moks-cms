@@ -315,3 +315,12 @@ Numbers D-125, D-129, D-133, D-135–D-137, D-186 and D-187 have no entry (taken
   verdict. User guide.
 - Tests: `seo-agent/tests/test_source_conflicts.py`, `seo-agent/tests/test_claim_polarity.py`,
   `tests/quality-claims.test.ts`, `tests/research-evidence-view.test.tsx`.
+
+## Indexing protection: approval-gated submissions, receipts apart from indexing, an indexing audit with fixes (D-426, 2026-12-17)
+
+- `src/lib/indexing/` (new): eligibility, approval queue with dedupe, quotas and backoff, IndexNow and Bing Webmaster
+  adapters (Bing off unless configured), receipts and inspection-only indexing state, the indexing audit report.
+- Migration 0135 (`seo_indexing_submission`, `seo_indexing_receipt`, `seo_indexing_status`) with rollback that keeps
+  receipts. Hooks in `seo-intel/submission.ts` (routing setting, inspection state, job kind) and `technical.ts`.
+- Settings → AI & SEO → IndexNow: Indexing protection sections; `/api/admin/seo/indexing`; alerts
+  `SeoIndexingSubmissionsFailing`, `SeoIndexingQuotaExhausted`. Tests: `tests/indexing-protection.test.ts`.

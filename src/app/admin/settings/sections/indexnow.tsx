@@ -7,7 +7,9 @@ import { audit } from "@/lib/audit";
 import { flash } from "@/lib/flash";
 import { queueSitemapForIndexNow } from "@/lib/indexnow";
 import { indexNowSummary, setIndexNow } from "@/lib/integrations";
+import { loadIndexingProtection } from "@/lib/indexing/view";
 import { settingsHref } from "@/lib/settings-areas";
+import { IndexingProtectionView } from "./indexing-protection";
 import { SOURCE } from "./source";
 
 async function indexNowAction(form: FormData) {
@@ -29,6 +31,7 @@ async function indexNowAction(form: FormData) {
 export default async function IndexNowSection() {
   const indexNow = await indexNowSummary();
   const origin = siteUrl();
+  const protection = await loadIndexingProtection(); // KAN-221 (D-426): approval queue, receipts, indexing audit
   return (
     <section aria-labelledby="indexnow-title" className="space-y-4">
       <SectionHeading
@@ -72,6 +75,7 @@ export default async function IndexNowSection() {
           <form action={indexNowAction} className="mt-3"><Button type="submit" name="intent" value="submit-all" variant="secondary">Submit all pages now</Button></form>
         )}
       </Card>
+      <IndexingProtectionView data={protection} />
     </section>
   );
 }

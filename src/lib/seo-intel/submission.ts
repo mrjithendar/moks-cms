@@ -62,6 +62,12 @@ export async function ensureIndexNowKey(actor: Actor | null): Promise<string | n
 /** Queue one URL for the next batched IndexNow POST (deduplicated while queued). */
 export async function queueIndexNowUrl(db: Db, t: SubmitTarget, deps: SubmitDeps = {}): Promise<string | null> {
   const url = absolute(t.path);
+  // KAN-221 (D-426): when the admin routes automatic submissions through approval (off by default, today's behaviour
+  // otherwise), the URL waits in the approval queue instead; the log here says so.
+  if (await routedThroughApproval(db)) {
+    await holdForApproval(db, t, url);
+    return null;
+  }
   const [dup] = rowsOf<{ id: string }>(await db.execute(sql`select id from seo_search_submissions where engine = 'indexnow' and url = ${url} and status = 'queued' limit 1`));
   if (dup) {
     await insertRow(db, { url, engine: "indexnow", kind: "url", articleId: t.articleId, draftId: t.draftId, reason: t.reason, status: "deduplicated", error: "Already queued in the next batch." });
@@ -71,6 +77,25 @@ export async function queueIndexNowUrl(db: Db, t: SubmitTarget, deps: SubmitDeps
   const now = deps.now ?? new Date();
   await enqueue(SUBMIT_JOB_KIND, { kind: "indexnow" }, { dedupeKey: "seo_submit:indexnow", runAt: new Date(now.getTime() + DEBOUNCE_MS), maxAttempts: 6 });
   return id;
+}
+
+const HELD = "Held: automatic submissions need an admin's approval (Settings → AI & SEO → IndexNow → Indexing protection).";
+
+/** KAN-221 (D-426): whether automatic submissions go to the approval queue (Indexing protection setting, default off). */
+async function routedThroughApproval(db: Db): Promise<boolean> {
+  const { getProtectionSettings } = await import("../indexing/settings");
+  return (await getProtectionSettings(db)).routeAutoSubmissions;
+}
+
+async function holdForApproval(db: Db, t: SubmitTarget, url: string) {
+  const { requestSubmissions } = await import("../indexing/queue");
+  try {
+    const r = await requestSubmissions(db, { id: null, label: "seo-submit" }, { urls: [url], providers: ["indexnow"], reason: t.reason });
+    const why = r.excluded[0] ? ` Not queued: ${r.excluded[0].detail}` : r.providersSkipped[0] ? ` Not queued: ${r.providersSkipped[0].why}` : "";
+    await insertRow(db, { url, engine: "indexnow", kind: "url", articleId: t.articleId, draftId: t.draftId, reason: t.reason, status: "skipped", error: `${HELD}${why}`.slice(0, 500) });
+  } catch (error) {
+    log.warn("could not hold an IndexNow submission for approval", { err: error });
+  }
 }
 
 /** After a verified publish or rollback: IndexNow + sitemap resubmission + a delayed URL Inspection check. */
@@ -89,7 +114,9 @@ export async function submitAfterPublish(db: Db, t: SubmitTarget, deps: SubmitDe
     if (key) await queueIndexNowUrl(db, t, deps);
     else await insertRow(db, { url, engine: "indexnow", kind: "url", articleId: t.articleId, draftId: t.draftId, reason: t.reason, status: "skipped", error: "IndexNow is turned off in Admin → Integrations." });
   }
-  if (s.submission.googleSitemap) {
+  if (s.submission.googleSitemap && (await routedThroughApproval(db))) {
+    await insertRow(db, { url: `${siteUrl()}/sitemap.xml`, engine: "google", kind: "sitemap", articleId: t.articleId, draftId: t.draftId, reason: t.reason, status: "skipped", error: HELD });
+  } else if (s.submission.googleSitemap) {
     const collection = t.path.split("/")[1];
     for (const sitemap of [`${siteUrl()}/sitemap.xml`, ...(collection === "news" ? [`${siteUrl()}/news-sitemap.xml`] : [])]) {
       await insertRow(db, { url: sitemap, engine: "google", kind: "sitemap", articleId: t.articleId, draftId: t.draftId, reason: t.reason, status: "queued" });
@@ -201,6 +228,9 @@ export async function runInspection(db: Db, id: string, deps: SubmitDeps = {}): 
     const st = r.inspectionResult?.indexStatusResult ?? {};
     const inspection: Inspection = { verdict: st.verdict, coverageState: st.coverageState, indexingState: st.indexingState, robotsTxtState: st.robotsTxtState, lastCrawlTime: st.lastCrawlTime, googleCanonical: st.googleCanonical, userCanonical: st.userCanonical, pageFetchState: st.pageFetchState };
     await db.execute(sql`update seo_search_submissions set status = 'done', response_code = 200, inspection = ${JSON.stringify(inspection)}::jsonb, inspected_at = now(), sent_at = now(), attempts = attempts + 1 where id = ${id}`);
+    // KAN-221 (D-426): Search Console's observation is the only kind of source that sets a page's indexing state.
+    const { recordIndexingObservation, stateFromInspection } = await import("../indexing/queue");
+    await recordIndexingObservation(db, { url: row.url, source: "search_console", state: stateFromInspection(inspection.verdict), detail: { verdict: inspection.verdict, coverageState: inspection.coverageState, lastCrawlTime: inspection.lastCrawlTime } }).catch((err) => log.warn("could not record the indexing state", { err }));
     return inspection;
   } catch (e) {
     const err = e as GoogleApiError;
@@ -215,6 +245,7 @@ export const submissionJobHandler = async (payload: Record<string, unknown>) => 
   if (payload.kind === "indexnow") await sendIndexNowBatch(db);
   else if (payload.kind === "sitemap") await sendSitemapResubmits(db);
   else if (payload.kind === "inspect" && typeof payload.id === "string") await runInspection(db, payload.id);
+  else if (payload.kind === "indexing") await (await import("../indexing/queue")).processIndexingQueue(db); // KAN-221 (D-426)
   else throw new PermanentJobError("unknown submission job");
 };
 

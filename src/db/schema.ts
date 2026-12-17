@@ -1835,4 +1835,71 @@ export const labRecipeProposal = pgTable(
     uniqueIndex("lab_recipe_proposal_one_draft").on(t.problemKey).where(sql`${t.status} = 'draft'`),
     index("lab_recipe_proposal_created").on(t.createdAt),
   ],
+ * Approval-gated search engine submissions (KAN-221, D-426, migration 0135). One row per URL, provider and content
+ * revision; a row is sent only after an admin approved it (`approved_by`, `approved_at`; CHECK in the migration). A
+ * provider's acceptance makes the row `submitted`, never "indexed": indexing state lives in `seoIndexingStatus`.
+ */
+export const seoIndexingSubmission = pgTable(
+  "seo_indexing_submission",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    url: text("url").notNull(),
+    path: text("path").notNull(),
+    /** indexnow | bing */
+    provider: text("provider").notNull(),
+    /** The content revision the request is for (an article's version, or the day for other pages): dedupe key part. */
+    revision: text("revision").notNull(),
+    articleId: uuid("article_id").references(() => post.id, { onDelete: "set null" }),
+    reason: text("reason").notNull(),
+    /** pending_approval | approved | sending | retry | submitted | rejected | failed | cancelled */
+    status: text("status").notNull().default("pending_approval"),
+    requestedBy: text("requested_by").notNull(),
+    requestedAt: ts("requested_at").notNull().defaultNow(),
+    approvedBy: text("approved_by"),
+    approvedAt: ts("approved_at"),
+    cancelledBy: text("cancelled_by"),
+    cancelledReason: text("cancelled_reason"),
+    cancelledAt: ts("cancelled_at"),
+    attempts: integer("attempts").notNull().default(0),
+    nextAttemptAt: ts("next_attempt_at"),
+    lastHttpStatus: integer("last_http_status"),
+    lastError: text("last_error"),
+    submittedAt: ts("submitted_at"),
+  },
+  (t) => [
+    uniqueIndex("seo_indexing_submission_dedupe").on(t.provider, t.url, t.revision).where(sql`${t.status} <> 'cancelled'`),
+    index("seo_indexing_submission_due").on(t.provider, t.status, t.nextAttemptAt),
+  ],
+);
+
+/** Every provider answer to a submission (KAN-221, D-426): a receipt, never proof of indexing. No foreign key: kept on rollback. */
+export const seoIndexingReceipt = pgTable(
+  "seo_indexing_receipt",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    submissionId: uuid("submission_id").notNull(),
+    provider: text("provider").notNull(),
+    url: text("url").notNull(),
+    httpStatus: integer("http_status"),
+    /** accepted | rejected | throttled | error */
+    outcome: text("outcome").notNull(),
+    detail: text("detail"),
+    receivedAt: ts("received_at").notNull().defaultNow(),
+  },
+  (t) => [index("seo_indexing_receipt_provider").on(t.provider, t.receivedAt), index("seo_indexing_receipt_submission").on(t.submissionId)],
+);
+
+/** Indexing state observed by Search Console or Bing URL inspection only (KAN-221, D-426; CHECK on `source`). */
+export const seoIndexingStatus = pgTable(
+  "seo_indexing_status",
+  {
+    url: text("url").notNull(),
+    /** search_console | bing_url_inspection */
+    source: text("source").notNull(),
+    /** indexed | not_indexed | unknown */
+    state: text("state").notNull(),
+    detail: jsonb("detail").$type<Record<string, unknown>>().notNull().default({}),
+    checkedAt: ts("checked_at").notNull(),
+  },
+  (t) => [primaryKey({ name: "seo_indexing_status_pk", columns: [t.url, t.source] })],
 );

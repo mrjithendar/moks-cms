@@ -584,7 +584,7 @@ async function databaseGauges(): Promise<string> {
       gauge("jithendar_jobs", "Background jobs by status.", jobs.map((j) => ({ labels: { status: j.status }, value: Number(j.n) }))),
       gauge("jithendar_database_up", "1 when the database answered the last metrics query.", [{ value: 1 }]),
     ].join("\n");
-    const full = [text, await seoGauges(db, sql, rowsOf), await mediaGauges(db, sql, rowsOf), await editorialGauges(db, sql, rowsOf), await llmSpendGauges(db), await costDriftGauges(db), await inventoryGauges(db), await agentHealthGauges(db), await backupHealthGauges(db), await dispatchHealthGauges(db), await labCloudGauges(db)].filter(Boolean).join("\n");
+    const full = [text, await seoGauges(db, sql, rowsOf), await mediaGauges(db, sql, rowsOf), await editorialGauges(db, sql, rowsOf), await llmSpendGauges(db), await costDriftGauges(db), await inventoryGauges(db), await agentHealthGauges(db), await backupHealthGauges(db), await dispatchHealthGauges(db), await labCloudGauges(db), await indexingGauges(db)].filter(Boolean).join("\n");
     dbCache = { at: Date.now(), text: full };
     return full;
   } catch {
@@ -760,6 +760,19 @@ async function labCloudGauges(db: Awaited<ReturnType<typeof import("@/db").getDb
     // migration 0126 not applied yet
   }
   return out.join("\n");
+}
+
+/** KAN-221 (D-426): the approval-gated submission queue by status, from the database. Empty before migration 0135. */
+const INDEXING_STATUSES = ["pending_approval", "approved", "sending", "retry", "submitted", "rejected", "failed", "cancelled"];
+async function indexingGauges(db: Awaited<ReturnType<typeof import("@/db").getDb>>): Promise<string> {
+  try {
+    const { sql } = await import("drizzle-orm");
+    const { rowsOf } = await import("@/db/rows");
+    const rows = rowsOf<{ s: string; n: number }>(await db.execute(sql`select status as s, count(*)::int as n from seo_indexing_submission group by 1`));
+    return gauge("moks_seo_indexing_submissions", "Search engine submissions in the approval queue, by status.", INDEXING_STATUSES.map((s) => ({ labels: { status: s }, value: Number(rows.find((r) => r.s === s)?.n ?? 0) })));
+  } catch {
+    return "";
+  }
 }
 
 /** Phase 15 (D-357): schedules the dispatcher missed or could not start at the last round (lib/seo-agent/dispatcher-alert.ts). */
@@ -956,6 +969,25 @@ export function recordLabCloudApplyCheck(result: "allowed" | "blocked", reason: 
   labCloudApplyCounter().inc({ result, reason: LAB_CLOUD_GATE_REASONS.includes(reason) ? reason : "policy_denied" });
 }
 
+// KAN-221 (D-426): search engine submission receipts by provider (indexnow, bing) and outcome (accepted, rejected,
+// throttled, error), and URLs held back because a provider's daily quota was used up. A receipt is never indexing.
+const gix = globalThis as unknown as { __indexingReceipts?: Counter; __indexingQuota?: Counter };
+export const INDEXING_OUTCOMES = ["accepted", "rejected", "throttled", "error"] as const;
+function indexingReceiptCounter(): Counter {
+  gix.__indexingReceipts ??= new Counter("moks_seo_indexing_receipts_total", "Search engine submission receipts (URLs), by provider and outcome. A receipt is not indexing.");
+  return gix.__indexingReceipts;
+}
+function indexingQuotaCounter(): Counter {
+  gix.__indexingQuota ??= new Counter("moks_seo_indexing_quota_deferred_total", "Approved URLs held back because the provider's daily submission quota was used up, by provider.");
+  return gix.__indexingQuota;
+}
+export function recordIndexingReceipt(provider: string, outcome: string, count = 1) {
+  indexingReceiptCounter().inc({ provider: oneOf(provider, ["indexnow", "bing"]), outcome: oneOf(outcome, INDEXING_OUTCOMES) }, count);
+}
+export function recordIndexingQuotaDeferred(provider: string, count = 1) {
+  indexingQuotaCounter().inc({ provider: oneOf(provider, ["indexnow", "bing"]) }, count);
+}
+
 // KAN-163 (D-386): content decisions made (topics at validation, articles at the daily maintenance scan) and the
 // proposals people made, confirmed or dismissed from the Calendar.
 function contentDecisionCounter(): Counter {
@@ -1007,6 +1039,8 @@ export async function renderMetrics(): Promise<string> {
     labCloudApplyCounter().render(),
     labCloudSpendCounter().render(),
     labCloudCleanupCounter().render(),
+    indexingReceiptCounter().render(),
+    indexingQuotaCounter().render(),
     contentDecisionCounter().render(),
     contentDecisionProposalCounter().render(),
     await databaseGauges(),
