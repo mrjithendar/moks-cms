@@ -107,7 +107,7 @@ jobs:
               python3 -m app.execution.lab_media manifest --evidence /tmp/out/ev.json --out /tmp/out --run-id ci --captured-at 2026-01-01T00:00:00Z > /tmp/m.json
               rec=$(python3 -c "import json; m=json.load(open(\"/tmp/m.json\")); print(next(c[\"file\"] for c in m[\"captures\"] if c[\"kind\"] == \"recording\"))")
               before=$(sha256sum "$rec" | cut -d" " -f1)
-              ffmpeg -nostdin -loglevel error -y -f lavfi -i "color=c=white@0.6:s=120x32,format=rgba" -frames:v 1 /tmp/mark.png
+              ffmpeg -nostdin -loglevel error -y -f lavfi -i "color=c=0xd03030@0.8:s=120x32,format=rgba" -frames:v 1 /tmp/mark.png
               for plan in "{\"width\": 640, \"height\": 360, \"band\": null, \"overlay\": {\"left\": 508, \"top\": 320}}" \
                           "{\"width\": 640, \"height\": 360, \"band\": {\"edge\": \"bottom\", \"height\": 40, \"colour\": 18}, \"overlay\": {\"left\": 508, \"top\": 364}}"; do
                 python3 -m app.execution.lab_brand_motion check --recording "$rec" --mark /tmp/mark.png --plan "$plan" --out /tmp/branded
