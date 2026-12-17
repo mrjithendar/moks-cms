@@ -1,3 +1,4 @@
+import { runtimeEnv } from "@/lib/runtime-env";
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { getDb, type Db } from "@/db";
@@ -65,7 +66,7 @@ async function store(db: Db, env: Envelope, raw: unknown, status: "accepted" | "
 }
 
 export async function ingestLabEvidence(body: unknown, deps: IngestDeps = {}): Promise<IngestResult> {
-  const env = deps.env ?? process.env;
+  const env = await runtimeEnv(deps.env, { fresh: true });
   const now = deps.now ?? new Date();
   const b = body && typeof body === "object" && !Array.isArray(body) ? (body as Record<string, unknown>) : {};
   const draftId = typeof b.draftId === "string" ? b.draftId.slice(0, 80) : "";

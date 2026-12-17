@@ -58,7 +58,9 @@ describe("the catalogue (lib/integration-catalogue.ts)", () => {
       else expect(i.configure.length, i.id).toBeGreaterThan(0);
     }
     // The ones the brief names that the site cannot use are listed as unavailable, never as connections.
-    for (const id of ["gtm", "linkedin", "bedrock", "news-api", "web-search"]) expect(catalogue.integrationDef(id)?.unavailable, id).toBeTruthy();
+    for (const id of ["gtm", "bedrock", "news-api", "web-search"]) expect(catalogue.integrationDef(id)?.unavailable, id).toBeTruthy();
+    // LinkedIn posts through Distribution since KAN-224; its accounts and switches are in Integrations (D-435).
+    for (const id of ["linkedin", "bing-webmaster", "lab-github", "alertmanager"]) expect(catalogue.integrationDef(id)?.unavailable, id).toBeUndefined();
     for (const id of ["gsc", "ga4", "x-api", "litellm", "seo-agent", "rag", "cloudflare", "media-storage", "email", "razorpay", "calcom"]) expect(catalogue.integrationDef(id)?.unavailable, id).toBeUndefined();
   });
 

@@ -1,3 +1,4 @@
+import { runtimeEnv } from "@/lib/runtime-env";
 import { sql } from "drizzle-orm";
 import { getDb, type Db } from "@/db";
 import { rowsOf } from "@/db/rows";
@@ -99,7 +100,7 @@ export async function providerReadiness(cfg: IndexingConfig): Promise<Record<Pro
 
 export async function requestSubmissions(db: Db, who: Who, input: RequestInput, deps: { snapshot?: Snapshot; env?: Env; now?: Date; ready?: Record<Provider, { configured: boolean; why: string | null }> } = {}): Promise<RequestResult> {
   const now = deps.now ?? new Date();
-  const cfg = indexingConfig(deps.env);
+  const cfg = indexingConfig(await runtimeEnv(deps.env));
   const ready = deps.ready ?? (await providerReadiness(cfg));
   const wanted = [...new Set(input.providers?.length ? input.providers : PROVIDERS.filter((p) => ready[p].configured))];
   const providersSkipped = wanted.filter((p) => !ready[p].configured).map((p) => ({ provider: p, why: ready[p].why ?? "Not configured." }));
@@ -194,7 +195,7 @@ async function usedInWindow(db: Db, provider: Provider, now: Date): Promise<{ us
 
 export async function processIndexingQueue(db: Db, deps: ProcessDeps = {}): Promise<ProcessResult> {
   const now = deps.now ?? new Date();
-  const env = deps.env ?? process.env;
+  const env = await runtimeEnv(deps.env, { fresh: true });
   const cfg = indexingConfig(env);
   const settings = await getProtectionSettings(db);
   const paused = settings.paused || cfg.pausedByEnv;
@@ -336,9 +337,9 @@ export type IndexingOverview = {
   quota: Record<Provider, { dailyQuota: number; usedLast24h: number }>;
 };
 
-export async function indexingOverview(db?: Db, env: Env = process.env, now = new Date()): Promise<IndexingOverview> {
+export async function indexingOverview(db?: Db, given?: Env, now = new Date()): Promise<IndexingOverview> {
   const d = db ?? (await getDb());
-  const cfg = indexingConfig(env);
+  const cfg = indexingConfig(await runtimeEnv(given));
   const counts = Object.fromEntries(rowsOf<{ status: string; n: number }>(await d.execute(sql`select status, count(*)::int as n from seo_indexing_submission group by status`)).map((r) => [r.status, Number(r.n)]));
   const list = async (where: ReturnType<typeof sql>, order: ReturnType<typeof sql>, limit: number) => rowsOf<Record<string, unknown>>(await d.execute(sql`select * from seo_indexing_submission where ${where} order by ${order} limit ${limit}`)).map(toRow);
   const receipts = rowsOf<Record<string, unknown>>(await d.execute(sql`select * from seo_indexing_receipt order by received_at desc limit 20`)).map((r) => ({

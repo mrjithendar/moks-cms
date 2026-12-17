@@ -1,3 +1,4 @@
+import { runtimeEnv } from "@/lib/runtime-env";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { schema, type Db } from "@/db";
@@ -79,7 +80,8 @@ const stored = z.object({ paused: z.boolean().optional(), thresholds: thresholds
 
 export const envPaused = (env: Record<string, string | undefined> = process.env) => /^(1|true|on|yes)$/i.test((env.SEO_ATTENTION_PAUSED ?? "").trim());
 
-export async function getAttentionSettings(db: Db, env: Record<string, string | undefined> = process.env): Promise<AttentionSettings> {
+export async function getAttentionSettings(db: Db, given?: Record<string, string | undefined>): Promise<AttentionSettings> {
+  const env = await runtimeEnv(given);
   const [row] = await db.select().from(schema.setting).where(eq(schema.setting.key, SETTING_KEY));
   const parsed = stored.safeParse(row?.value ?? {});
   const v = parsed.success ? parsed.data : {};

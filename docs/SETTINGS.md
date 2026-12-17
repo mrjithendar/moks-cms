@@ -359,3 +359,24 @@ its sections, each heading once, no duplicate element ids, `?section=` flash, re
 | Backups (`backups`), Cache purging (`cloudflare-purge`), Data sync (`data`) | System & operations | System & operations, then the Tools pages | stacked |
 | Python practice (`practice`) | Python practice | Python practice | stacked (one section) |
 | Settings overview (`/admin/settings`: pinned sections, category cards, search) | its own page | `/admin/settings` opens General; the search is in the list | — |
+
+## 6. KAN-188 settings (D-435, 2026-12-17)
+
+| Setting (environment name) | Where in Admin settings |
+|---|---|
+| `LAB_CLOUD_PLANNING`, `LAB_EVIDENCE_DRAFTS`, `LAB_MEDIA`, `LAB_MEDIA_KINDS`, `LAB_EVIDENCE_INGEST`, `LAB_LEARNING_SUGGESTIONS`, `LAB_EVIDENCE_REUSE`, `LAB_COST_FORECAST`, `MODEL_OPT_TRIALS` | AI & SEO → Lab switches |
+| `LAB_EVIDENCE_REUSE_MAX_AGE_HOURS`, `LAB_LEARNING_MIN_SAMPLE`, `LAB_LEARNING_WINDOW_DAYS`, `LAB_COST_MIN_HISTORY`, `LAB_COST_WINDOW_DAYS`, `MODEL_OPT_MIN_PAIRS`, `MODEL_OPT_MIN_HELD_OUT` | AI & SEO → Lab learning and cost limits |
+| `LAB_PUBLISH`, `LAB_PUBLISH_REPO` | AI & SEO → Experiment code publishing |
+| `LAB_PUBLISH_GITHUB_TOKEN` | Integrations → GitHub (Lab experiment code) |
+| `SEO_ATTENTION_PAUSED`, `SEO_AI_GEO_RECOMMENDATIONS_PAUSED`, `SEO_AI_VISIBILITY_DISABLED_PROVIDERS` | AI & SEO → SEO intelligence pauses |
+| `INDEXING_SUBMISSIONS_PAUSED`, `INDEXING_MAX_ATTEMPTS`, `INDEXNOW_DAILY_QUOTA`, `BING_WEBMASTER_DAILY_QUOTA` | AI & SEO → Indexing submissions |
+| `BING_WEBMASTER_API_KEY` | Integrations → Bing Webmaster |
+| `DISTRIBUTION_LIVE_ADAPTERS`, `DISTRIBUTION_PAUSED`, `DISTRIBUTION_MAX_ATTEMPTS`, `DISTRIBUTION_TIMEOUT_MS`, `DISTRIBUTION_RATE_*` | Integrations → LinkedIn (distribution) → Distribution delivery |
+| `LINKEDIN_ACCESS_TOKEN`, `LINKEDIN_AUTHOR_URN`, `LINKEDIN_API_VERSION`, `X_USER_ACCESS_TOKEN`, `X_ACCOUNT_HANDLE`, `GITHUB_CROSSLINK_TOKEN`, `GITHUB_CROSSLINK_REPO` | Integrations → LinkedIn (distribution) → Distribution channels |
+| `EDITORIAL_TIMELINE_STAGE_DETAILS` | System & operations → Editorial timeline |
+| `ALERTMANAGER_WEBHOOK_TOKEN` | Integrations → Alertmanager |
+| SLO targets, windows and alerts; evaluation thresholds | System & operations → Agent SLOs and alert thresholds (read-only; changed in Git) |
+| `LAB_CLOUD_CREDENTIALS`, `LAB_CLOUD_PROVISIONING`, `LAB_TF_STATE_BUCKET`, `LINEAGE_EXPORT_ENABLED` | Deployment only (shown read-only in Lab where they apply) |
+
+Brand colours, logos and watermarks (D-431), the attention and AI-GEO thresholds and the provisioning kill switch were
+already admin settings.

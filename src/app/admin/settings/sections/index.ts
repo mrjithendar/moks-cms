@@ -1,5 +1,6 @@
 import { AI_SEO_RENDERS, type SectionRender } from "@/app/admin/(growth)/automation/sections";
 import { ContentFetchingSection, CrewaiRepositorySection } from "./agent-extras";
+import AgentSlosSection from "./agent-slos";
 import BackupsSection from "./backups";
 import CalendarsSection from "./calendars";
 import DataForSeoSection from "./dataforseo";
@@ -92,6 +93,11 @@ export const SECTION_RENDERS: Record<string, SectionImpl> = {
   "search-console": { render: SearchConsoleSection },
   analytics: { render: runtimeSection("analytics") },
   "x-api": { render: runtimeSection("x-api") },
+  "distribution-channels": { render: runtimeSection("distribution-channels") },
+  "distribution-settings": { render: runtimeSection("distribution-settings") },
+  "bing-webmaster": { render: runtimeSection("bing-webmaster") },
+  "lab-github": { render: runtimeSection("lab-github") },
+  "alertmanager": { render: runtimeSection("alertmanager") },
   llm: { render: LiteLlmSection },
   "rag-connection": { render: runtimeSection("rag-connection") },
   "seo-agent": { render: SeoAgentSection },
@@ -116,6 +122,11 @@ export const SECTION_RENDERS: Record<string, SectionImpl> = {
   indexnow: { render: IndexNowSection, ownHeading: true },
   rag: { render: RagSection, ownHeading: true },
   lab: { render: LabSection },
+  "lab-switches": { render: runtimeSection("lab-switches"), ownHeading: true },
+  "lab-limits": { render: runtimeSection("lab-limits", { fold: true }), ownHeading: true },
+  "lab-publishing": { render: runtimeSection("lab-publishing"), ownHeading: true },
+  "seo-intel-pauses": { render: runtimeSection("seo-intel-pauses"), ownHeading: true },
+  "indexing-settings": { render: runtimeSection("indexing-settings"), ownHeading: true },
 
   // Email & notifications
   "email-sender": { render: EmailSenderSection, ownHeading: true },
@@ -133,6 +144,8 @@ export const SECTION_RENDERS: Record<string, SectionImpl> = {
   // System & operations
   backups: { render: BackupsSection, ownHeading: true },
   "cloudflare-purge": { render: runtimeSection("cloudflare-purge"), ownHeading: true },
+  "editorial-timeline": { render: runtimeSection("editorial-timeline"), ownHeading: true },
+  "agent-slos": { render: () => AgentSlosSection(), ownHeading: true },
 
   // Python practice
   practice: { render: PracticeSection, ownHeading: true },

@@ -1,3 +1,4 @@
+import { runtimeEnv } from "@/lib/runtime-env";
 import type { ReactNode } from "react";
 import { Card, StatusPill, Table, td, th } from "@/components/admin/ui";
 import { costConfig } from "@/lib/lab-cost/config";
@@ -188,7 +189,7 @@ export function LabCostView({ data: d }: { data: LabCostData }) {
 }
 
 export async function loadLabCost(): Promise<LabCostData> {
-  const forecasting = costConfig().forecasting;
+  const forecasting = costConfig(await runtimeEnv()).forecasting;
   try {
     return { data: await costOverview(), forecasting, error: null };
   } catch {

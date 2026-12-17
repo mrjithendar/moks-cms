@@ -74,6 +74,25 @@ const notConfigured = (detail: string): Partial0 => ({ state: "not configured", 
 
 /** The non-editorial integrations, each from what is stored or set (cheap: no network unless noted). */
 const CHECKS: Record<string, (c: Ctx) => Promise<Partial0>> = {
+  // KAN-188 settings in the admin (D-435): these say whether a credential is saved, never its value, and test nothing.
+  async linkedin({ env }) {
+    const { distributionConfig } = await import("./distribution/config");
+    const live = distributionConfig(env).liveAdapters;
+    const accounts = [set(env.LINKEDIN_ACCESS_TOKEN) && set(env.LINKEDIN_AUTHOR_URN) ? "LinkedIn" : null, set(env.X_USER_ACCESS_TOKEN) ? "X" : null, set(env.GITHUB_CROSSLINK_TOKEN) && set(env.GITHUB_CROSSLINK_REPO) ? "GitHub" : null].filter(Boolean);
+    if (!accounts.length) return notConfigured(`No account set up.${live ? "" : " Outside delivery is off."}`);
+    return { state: live ? "configured" : "off", detail: `${accounts.join(", ")} set up. Outside delivery is ${live ? "on: each post still needs an admin's approval" : "off: nothing is sent"}.`, lastSuccessAt: null, testable: false };
+  },
+  async "bing-webmaster"({ env }) {
+    return set(env.BING_WEBMASTER_API_KEY) ? { state: "configured", detail: "API key set.", lastSuccessAt: null, testable: false } : notConfigured("No API key: approved URLs go to IndexNow only.");
+  },
+  async "lab-github"({ env }) {
+    if (!set(env.LAB_PUBLISH_GITHUB_TOKEN)) return notConfigured("No token: approved experiment code is not published.");
+    const paused = env.LAB_PUBLISH?.trim().toLowerCase() === "off";
+    return { state: paused ? "off" : "configured", detail: `Token set${set(env.LAB_PUBLISH_REPO) ? ` for ${env.LAB_PUBLISH_REPO!.trim()}` : ""}.${paused ? " Publishing is paused." : ""}`, lastSuccessAt: null, testable: false };
+  },
+  async alertmanager({ env }) {
+    return set(env.ALERTMANAGER_WEBHOOK_TOKEN) ? { state: "configured", detail: "Webhook token set.", lastSuccessAt: null, testable: false } : notConfigured("No webhook token: alerts from Alertmanager are refused.");
+  },
   async adsense({ env }) {
     const { DEFAULT_ADSENSE_CLIENT_ID } = await import("@/config/integrations");
     const raw = env.ADSENSE_CLIENT_ID?.trim() || DEFAULT_ADSENSE_CLIENT_ID;

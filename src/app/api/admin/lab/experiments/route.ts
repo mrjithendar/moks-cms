@@ -1,3 +1,4 @@
+import { runtimeEnv } from "@/lib/runtime-env";
 import { createExperiment, listExperiments, planningEnabled } from "@/lib/lab-experiments/planner";
 import { RECIPES } from "@/lib/lab-experiments/spec";
 import { json, seoRoute } from "@/lib/seo-intel/http";
@@ -12,7 +13,7 @@ export const dynamic = "force-dynamic";
  */
 export const GET = seoRoute("lab-experiments", {}, async () =>
   json({
-    planning: planningEnabled(),
+    planning: planningEnabled(await runtimeEnv()),
     recipes: Object.values(RECIPES).map((r) => ({ id: r.id, version: r.version, title: r.title, researchQuestion: r.researchQuestion })),
     experiments: await listExperiments(),
   }),

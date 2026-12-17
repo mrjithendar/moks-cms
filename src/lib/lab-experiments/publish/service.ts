@@ -1,3 +1,4 @@
+import { runtimeEnv } from "@/lib/runtime-env";
 import { createHash } from "node:crypto";
 import { and, desc, eq, inArray, ne } from "drizzle-orm";
 import { z } from "zod";
@@ -234,7 +235,7 @@ async function supersedeOthers(experimentId: string, currentId: string, now: Dat
  */
 export async function preparePublication(actor: Actor, experimentId: string, raw: z.input<typeof prepareInput>, deps: PublishDeps = {}): Promise<Prepared> {
   const input = prepareInput.parse(raw);
-  const env = deps.env ?? process.env;
+  const env = await runtimeEnv(deps.env);
   const now = deps.now ?? new Date();
   const db = await getDb();
   const [exp] = await db.select().from(schema.labExperiment).where(eq(schema.labExperiment.experimentId, experimentId));
@@ -343,7 +344,7 @@ export type Submitted = { status: "waiting" | "submitted" | "failed"; publicatio
  */
 export async function submitPublication(actor: Actor, experimentId: string, raw: z.input<typeof submitInput>, deps: PublishDeps = {}): Promise<Submitted> {
   const input = submitInput.parse(raw);
-  const env = deps.env ?? process.env;
+  const env = await runtimeEnv(deps.env);
   const now = deps.now ?? new Date();
   assertNotPaused(env);
   const row = await rowFor(experimentId, input.publicationId);
@@ -450,7 +451,7 @@ export async function recordPrEvent(actor: Actor, experimentId: string, raw: z.i
 /** Read the pull request from GitHub and apply its state as an event (for when no callback arrives). */
 export async function syncPublication(actor: Actor, experimentId: string, raw: z.input<typeof syncInput>, deps: PublishDeps = {}): Promise<EventResult> {
   const input = syncInput.parse(raw);
-  const env = deps.env ?? process.env;
+  const env = await runtimeEnv(deps.env);
   assertNotPaused(env);
   const row = await rowFor(experimentId, input.publicationId);
   if (!row.prNumber) throw new PostError("The publication has no pull request yet.", 409);
@@ -480,7 +481,7 @@ export async function linkArticle(actor: Actor, experimentId: string, raw: z.inp
 export async function publicationView(experimentId: string) {
   const db = await getDb();
   const rows = await db.select().from(schema.labPublication).where(eq(schema.labPublication.experimentId, experimentId)).orderBy(desc(schema.labPublication.createdAt));
-  const cfg = gitConfig();
+  const cfg = gitConfig(await runtimeEnv());
   return { repo: cfg.repo, paused: cfg.paused, configured: Boolean(cfg.token), publications: rows.map(view) };
 }
 

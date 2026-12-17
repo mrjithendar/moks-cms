@@ -216,7 +216,7 @@ describe("AI settings' pages of their own (lib/settings-areas.ts SETTINGS_PARTS)
   it("lets the search find every section at its page, also without the SEO agent", () => {
     for (const seoAgent of [true, false]) {
       const listed = areas.visibleCategories({ seoAgent }).find((c) => c.id === "ai-seo")!.sections;
-      expect(listed.map((s) => s.id), String(seoAgent)).toEqual(seoAgent ? areas.SETTINGS_SECTIONS.filter((s) => s.category === "ai-seo").map((s) => s.id) : ["robots", "verification", "indexnow", "rag"]);
+      expect(listed.map((s) => s.id), String(seoAgent)).toEqual(seoAgent ? areas.SETTINGS_SECTIONS.filter((s) => s.category === "ai-seo").map((s) => s.id) : ["lab-switches", "lab-limits", "lab-publishing", "seo-intel-pauses", "robots", "verification", "indexnow", "indexing-settings", "rag"]);
     }
     const found = areas.searchSettings(areas.SETTINGS_SECTIONS, "indexnow").map((s) => areas.settingsHref(s.id));
     expect(found).toContain("/admin/settings/ai-seo/search-engines?section=indexnow");

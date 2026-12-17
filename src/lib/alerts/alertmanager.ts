@@ -1,3 +1,4 @@
+import { runtimeEnv } from "@/lib/runtime-env";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
@@ -204,7 +205,7 @@ export async function deliverNotification(raw: string, deps: Deps = {}): Promise
  * `token` overrides the environment (tests); undefined reads ALERTMANAGER_WEBHOOK_TOKEN.
  */
 export async function handleWebhookRequest(req: Request, deps: Deps & { token?: string | null } = {}): Promise<WebhookResult> {
-  const token = deps.token === undefined ? webhookToken() : deps.token;
+  const token = deps.token === undefined ? webhookToken(await runtimeEnv()) : deps.token;
   if (!token) return { status: 404, body: "Not found.", outcome: "disabled" };
   if (!authorized(req.headers.get("authorization"), token)) return finish({ status: 401, body: "Unauthorized.", outcome: "unauthorized" });
   // Authorised, but still stop reading at the limit, with or without a Content-Length.

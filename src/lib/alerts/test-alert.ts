@@ -1,3 +1,4 @@
+import { runtimeEnv } from "@/lib/runtime-env";
 import { randomUUID } from "node:crypto";
 import { audit } from "../audit";
 import { log } from "../log";
@@ -117,7 +118,7 @@ export async function sendTestAlert(actor: Actor, deps: Deps = {}): Promise<Test
     return result;
   }
 
-  const token = deps.token === undefined ? webhookToken() : deps.token;
+  const token = deps.token === undefined ? webhookToken(await runtimeEnv()) : deps.token;
   const body = JSON.stringify(testAlertPayload((deps.now ?? (() => new Date()))(), (deps.id ?? randomUUID)()));
   const req = new Request("http://localhost/api/alerts/alertmanager", {
     method: "POST",
