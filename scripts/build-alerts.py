@@ -2,7 +2,7 @@
 """Combine the SEO, news and cache-bus alert rules into one file for the miniKube repository (docs/seo/alerts-for-minikube-repo.yaml).
 
 Sources (edit these, never the output):
-  docs/seo/prometheus-alerts.yml   groups jithendar-com-seo, jithendar-com-seo-agent, jithendar-com-seo-ml
+  docs/seo/prometheus-alerts.yml   groups jithendar-com-seo, jithendar-com-seo-agent, jithendar-com-seo-ml, jithendar-com-lab-cloud
   docs/news/prometheus-alerts.yml  group  jithendar-com-news
   docs/cache-bus/prometheus-alerts.yml  group  jithendar-com-cache-bus
 

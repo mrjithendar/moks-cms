@@ -95,9 +95,9 @@ describe("Needs attention (D-212)", () => {
 describe("the top of Editorial → Calendar (D-306)", () => {
   it("draws the header actions, the informational summary, Needs Attention, the planner panel and the list, in that order (Phase 03, D-342)", async () => {
     const soon = (await cal.createItemWithMeta({ title: "A dated article about etcd backups" }, { source: "manual" }))!;
-    await db.execute(sql`update seo_editorial_calendar set target_date = (now() + interval '2 days')::date where id = ${soon}`);
+    await db.execute(sql`update seo_editorial_calendar set target_date = (now() at time zone 'Asia/Kolkata')::date where id = ${soon}`);
     const late = (await cal.createItemWithMeta({ title: "A late article about CSI drivers" }, { source: "manual" }))!;
-    await db.execute(sql`update seo_editorial_calendar set target_date = (now() - interval '3 days')::date where id = ${late}`);
+    await db.execute(sql`update seo_editorial_calendar set target_date = (now() at time zone 'Asia/Kolkata')::date - 8 where id = ${late}`);
     const broken = (await cal.createItemWithMeta({ title: "An article whose cover failed" }, { source: "manual" }))!;
     await pipeline.moveTo(broken, "article_drafted", { actor: "test" });
     await pipeline.moveTo(broken, "image_generation_failed", { actor: "test", note: "refused" });
