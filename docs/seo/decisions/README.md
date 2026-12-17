@@ -46,6 +46,14 @@ The old file grouped the first decisions under version headings; they are kept h
 The old file also held D-128 twice, word for word (a restore after a conflict resolution, #280); it is one file here.
 Numbers D-125, D-129, D-133, D-135–D-137, D-186 and D-187 have no entry (taken by work that recorded none).
 
+## Model and recipe optimisation: paired comparison against a pinned baseline, review, versioned rollout (D-425, 2026-12-17)
+
+- `src/lib/model-optimisation/` (new): `families.json` (task families and their configuration owners), `compare.ts`
+  (hard gates, sample size, ranking), `adapters.ts` (pairs from Phase 28 fixtures and Phase 39 Lab outcomes),
+  `store.ts` (baselines, measurements, reviews, rollouts, reversal, stop trials); `setRuntimeValue` in runtime settings.
+- Migration 0134 (`model_opt_baseline`, `model_opt_measurement`, `model_opt_recommendation`, `model_opt_rollout`) with
+  rollback; LiteLLM settings section and `/api/admin/model-optimisation`. `MODEL_OPT_TRIALS` off by default.
+
 ## Lab cost per successful verification: reconciled ledger, forecasts against a baseline, pre-approval panel (D-424, 2026-12-17)
 
 - `src/lib/lab-cost/` (new): ledger (accrued, settled and forecast kept apart; partial invoice lines counted once),

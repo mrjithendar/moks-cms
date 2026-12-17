@@ -1,0 +1,30 @@
+{
+  "schema": "moks.model-optimisation.families/1",
+  "about": "Task families whose model and recipe configuration can be compared against a pinned baseline (KAN-220, D-425), and the existing configuration owner each change goes through. A runtime_setting owner is changed by an admin action through runtime settings (only the model, a LiteLLM alias); a git owner is changed by a reviewed pull request that the admin records by reference, and nothing here writes Git. allowedRegions lists the regions a candidate may run in; empty means the pinned baseline's own region only. Adding or changing a family is a reviewed pull request; nothing writes this file at run time.",
+  "families": [
+    {
+      "id": "editorial.fact_check",
+      "title": "Fact-check review (the model, prompt and skill Phase 28 compares)",
+      "owner": { "kind": "git", "ref": "docs/slo/eval-baseline.json", "how": "Replace the baseline in docs/slo/eval-baseline.json in the pull request that changes the version (D-412); revert that pull request to restore the pinned version." },
+      "allowedRegions": []
+    },
+    {
+      "id": "editorial.drafting",
+      "title": "Drafting and crews (the SEO agent's default alias)",
+      "owner": { "kind": "git", "ref": "site repository: ConfigMap seo-agent-config, key LITELLM_MODEL", "how": "Change LITELLM_MODEL in the site repository's seo-agent-config in a pull request (the agent reads it at start, docs/LLM_GATEWAY.md); revert that pull request to restore the pinned alias." },
+      "allowedRegions": []
+    },
+    {
+      "id": "media.alt_text",
+      "title": "Alt text suggestions (vision model)",
+      "owner": { "kind": "runtime_setting", "ref": "MEDIA_ALT_TEXT_MODEL", "how": "Applied by an admin action through runtime settings (Editorial → Settings → Images & media → AI alt text); reversal restores the value that was saved before, or the deployment's value when none was." },
+      "allowedRegions": []
+    },
+    {
+      "id": "lab.recipe",
+      "title": "Lab verification recipes",
+      "owner": { "kind": "git", "ref": "seo-agent/app/data/lab_recipes/", "how": "A new recipe version in a pull request (D-407); revert that pull request to restore the pinned recipe version." },
+      "allowedRegions": []
+    }
+  ]
+}

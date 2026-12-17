@@ -45,6 +45,12 @@ anywhere.
 | `LITELLM_UI_URL` | web | LiteLLM's Admin UI, for links only (`https://jithendar.com/llm/ui`) |
 | `MEDIA_ALT_TEXT_MODEL` | web (also Editorial → Settings → Images & media → AI alt text) | the vision alias for alt text suggestions (D-132). Default: `LITELLM_MODEL`. Used only when LiteLLM's model info says `supports_vision` |
 
+Changing an alias to a cheaper or faster model goes through Settings → Integrations → LiteLLM → Model and recipe
+optimisation (D-425): candidates are compared with a pinned baseline on recorded paired measurements, a person approves,
+and the change is rolled out (and can be reversed) through the alias's owner: `MEDIA_ALT_TEXT_MODEL` by an admin action
+in runtime settings, the environment variables above by a pull request recorded by reference. Nothing switches a model
+on its own, and no evaluation is run or paid for there.
+
 Without `LITELLM_BASE_URL` and `LITELLM_API_KEY` no model is called. Drafting, enrichment, AI visibility and the tutor
 say what to set, flows fail with `not_configured`, and the rule-based parts of the site keep working. There is no
 fallback to a provider.

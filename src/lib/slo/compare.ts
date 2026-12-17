@@ -64,7 +64,7 @@ export type Measured = { value: number | null; n: number; failing?: string[] };
 export type VersionResult = { label: string; version: z.infer<typeof versionId>; cases: number; metrics: Record<string, Measured> };
 
 /** Deterministic spread of a case's latency around the fixture's default, so a p95 has something to rank. */
-const jitter = (id: string) => [...id].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 997, 7) / 997;
+export const jitter = (id: string) => [...id].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 997, 7) / 997;
 
 export const band = (score: number, bands: HumanScoredDrafts["bands"]) => (bands.publish.includes(score) ? "publish" : bands.revise.includes(score) ? "revise" : "reject");
 

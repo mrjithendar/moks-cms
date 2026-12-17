@@ -79,6 +79,10 @@ const SEVERITY: [string, Severity][] = [
   ["seo.draft.", "notice"],
   ["seo.links.auto_publish", "notice"],
   ["seo.mcp.grant_revoked", "warning"],
+  // KAN-220 (D-425): model and recipe optimisation. Reversing a rollout or stopping every trial restores configuration.
+  ["model_opt.rollout.reverse", "warning"],
+  ["model_opt.trials.stop", "warning"],
+  ["model_opt.", "notice"],
   ["post.delete", "warning"],
   ["post.publish.scheduled", "notice"],
   ["news.job.rollback", "warning"],

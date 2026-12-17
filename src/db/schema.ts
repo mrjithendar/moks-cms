@@ -2330,3 +2330,107 @@ export const contentDistributionSuppression = pgTable(
   },
   (t) => [uniqueIndex("content_distribution_suppression_once").on(t.channel, t.recipientHash)],
 );
+
+/**
+ * KAN-220 / D-425 (migration 0134): the pinned configuration of a task family (model, prompt, toolchain, region,
+ * resource size), versioned. A promotion or a reversal adds a version and supersedes the previous one; rows are never
+ * deleted, so every model reference a family has used stays on record. One pinned (not superseded) row per family.
+ */
+export const modelOptBaseline = pgTable(
+  "model_opt_baseline",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    family: text("family").notNull(),
+    version: integer("version").notNull(),
+    config: jsonb("config").$type<Record<string, unknown>>().notNull(),
+    configDigest: text("config_digest").notNull(),
+    /** initial | promotion | reversal */
+    source: text("source").notNull(),
+    reason: text("reason").notNull(),
+    rolloutId: uuid("rollout_id"),
+    pinnedBy: text("pinned_by").notNull(),
+    pinnedAt: ts("pinned_at").notNull().defaultNow(),
+    supersededAt: ts("superseded_at"),
+  },
+  (t) => [uniqueIndex("model_opt_baseline_version").on(t.family, t.version), uniqueIndex("model_opt_baseline_pinned").on(t.family).where(sql`superseded_at IS NULL`)],
+);
+
+/** KAN-220 / D-425: a recorded set of paired measurements (baseline and one candidate on the same cases). Immutable evidence. */
+export const modelOptMeasurement = pgTable(
+  "model_opt_measurement",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    family: text("family").notNull(),
+    label: text("label").notNull(),
+    source: text("source").notNull(),
+    baselineConfig: jsonb("baseline_config").$type<Record<string, unknown>>().notNull(),
+    baselineDigest: text("baseline_digest").notNull(),
+    candidateConfig: jsonb("candidate_config").$type<Record<string, unknown>>().notNull(),
+    candidateDigest: text("candidate_digest").notNull(),
+    pairs: jsonb("pairs").$type<unknown[]>().notNull(),
+    pairCount: integer("pair_count").notNull(),
+    contentDigest: text("content_digest").notNull(),
+    recordedBy: text("recorded_by").notNull(),
+    recordedAt: ts("recorded_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("model_opt_measurement_once").on(t.contentDigest), index("model_opt_measurement_family").on(t.family, t.recordedAt)],
+);
+
+/** KAN-220 / D-425: a qualified candidate put up for a person's review, with the comparison snapshot it was proposed on. */
+export const modelOptRecommendation = pgTable(
+  "model_opt_recommendation",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    family: text("family").notNull(),
+    baselineVersion: integer("baseline_version").notNull(),
+    measurementId: uuid("measurement_id")
+      .notNull()
+      .references(() => modelOptMeasurement.id),
+    candidateConfig: jsonb("candidate_config").$type<Record<string, unknown>>().notNull(),
+    candidateDigest: text("candidate_digest").notNull(),
+    /** qualified | rejected | insufficient_sample | needs_evidence | no_benefit | stale_baseline (only qualified is ever stored by the app) */
+    state: text("state").notNull(),
+    result: jsonb("result").$type<Record<string, unknown>>().notNull(),
+    thresholdsVersion: text("thresholds_version").notNull(),
+    /** proposed | approved | rejected | superseded */
+    status: text("status").notNull().default("proposed"),
+    createdBy: text("created_by").notNull(),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    reviewedBy: text("reviewed_by"),
+    reviewedAt: ts("reviewed_at"),
+    reviewReason: text("review_reason"),
+  },
+  (t) => [index("model_opt_recommendation_family").on(t.family, t.createdAt), uniqueIndex("model_opt_recommendation_open").on(t.measurementId, t.baselineVersion).where(sql`status IN ('proposed', 'approved')`)],
+);
+
+/**
+ * KAN-220 / D-425: the versioned change request an approved recommendation becomes, applied through the family's
+ * configuration owner by an admin: prepared → applied → promoted, or reversed / stopped. One open rollout per family.
+ */
+export const modelOptRollout = pgTable(
+  "model_opt_rollout",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    recommendationId: uuid("recommendation_id")
+      .notNull()
+      .references(() => modelOptRecommendation.id),
+    family: text("family").notNull(),
+    fromVersion: integer("from_version").notNull(),
+    fromConfig: jsonb("from_config").$type<Record<string, unknown>>().notNull(),
+    toConfig: jsonb("to_config").$type<Record<string, unknown>>().notNull(),
+    /** runtime_setting | git */
+    ownerKind: text("owner_kind").notNull(),
+    ownerRef: text("owner_ref").notNull(),
+    /** prepared | applied | promoted | reversed | stopped */
+    stage: text("stage").notNull().default("prepared"),
+    priorValue: text("prior_value"),
+    appliedValue: text("applied_value"),
+    changeRef: text("change_ref"),
+    revertRef: text("revert_ref"),
+    history: jsonb("history").$type<{ stage: string; at: string; by: string; note: string }[]>().notNull().default([]),
+    createdBy: text("created_by").notNull(),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("model_opt_rollout_open").on(t.family).where(sql`stage IN ('prepared', 'applied')`), index("model_opt_rollout_recommendation").on(t.recommendationId)],
+);

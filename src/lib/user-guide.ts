@@ -1003,6 +1003,23 @@ const guides: GuideEntry[] = [
     ],
   },
   {
+    id: "model-optimisation",
+    kind: "guide",
+    section: "SEO agent, AI & ML",
+    title: "Cheaper or faster models without losing accuracy",
+    summary: "Settings → Integrations → LiteLLM → Model and recipe optimisation: candidates compared with a pinned baseline, reviewed by a person, rolled out and reversed through the setting that owns them.",
+    href: "/admin/settings/integrations?section=llm",
+    adminOnly: true,
+    keywords: ["model optimisation", "model optimization", "cheaper model", "faster model", "recipe optimisation", "pinned baseline", "candidate", "paired measurements", "held-out", "sample size", "insufficient sample", "needs evidence", "no benefit", "qualified", "propose for review", "approve", "reject", "rollout", "start rollout", "apply", "promote to pinned", "reverse", "stop trials and restore pinned", "trials off", "residency", "region", "privacy", "reproducibility", "evidence coverage", "critical facts", "model history"],
+    body: [
+      "Model and recipe optimisation (admins only) sits under the LiteLLM card in Settings → Integrations → LiteLLM, and opens and closes like the other sections. It helps you move a task to a cheaper or faster model, prompt, toolchain, region or resource size only when nothing that matters gets worse. Nothing there calls a model or runs an evaluation: it compares measurements that were already recorded, so it costs nothing.",
+      "Each task family (fact-check review, drafting, alt text suggestions, Lab recipes) has a pinned baseline: the configuration in force, with its version. Open a family to see its versions (every model it has used stays listed, also after a reversal), who owns the setting and how a change is made there, and each recorded candidate compared with the pinned version on the same cases, some of them held out. The first baseline is pinned, and measurements are recorded, through the admin API.",
+      "A candidate is Rejected, however cheap, when it gets a case wrong that the baseline got right, gets a critical fact wrong, loses signed evidence, stops reproducing a case, shows any privacy violation or runs outside the allowed regions (the pinned region when none are listed), or when its reliability, latency or cost worsens beyond the Phase 28 evaluation thresholds. Insufficient sample means too few paired cases (30) or held-out cases (10): there is no recommendation, and the row says how many more are needed. Needs evidence means a check could not be measured (privacy unknown is not privacy passed). No benefit means no saving of at least 1 % in cost per success or p95 latency. Qualified candidates are ranked by saving, with their tradeoffs and sample size; an unknown cost is shown as unknown, never as 0.",
+      "Propose for review puts a qualified candidate up for review. Under Recommendations under review, Approve (with an optional note) checks again that it still qualifies against the same pinned version; Reject needs a reason. Neither changes any setting.",
+      "Rollouts happen only with MODEL_OPT_TRIALS on (off by default; with it off the pinned configuration stays in force). Start rollout turns an approved recommendation into a versioned change request. Apply makes the change through its owner: the alt text model is set in runtime settings by that click (the earlier value is kept); for a setting kept in Git (an environment variable, the evaluation baseline file, a recipe), make the change as a reviewed pull request first and enter its reference. Promote to pinned makes the candidate the next pinned version; the previous one is kept. Reverse (with a reason) restores the pinned configuration at any stage, also with trials off: the runtime setting goes back to its earlier value, a Git change needs the reference of the revert pull request, and a promoted change re-pins what it replaced as a new version. Stop trials and restore pinned does this for every open rollout; a Git change shows Revert pending until you record its revert with Reverse. Every step is audit-logged, and the measurements and reviews are kept.",
+    ],
+  },
+  {
     id: "seo-agent",
     kind: "guide",
     section: "SEO agent, AI & ML",

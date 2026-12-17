@@ -4,6 +4,7 @@ import { SectionHeading } from "@/components/admin/SettingsParts";
 import { Card } from "@/components/admin/ui";
 import { Alert } from "@/components/ui/form";
 import { loadLlmStatus, type LlmStatusLoad } from "@/lib/llm/status";
+import { loadModelOptimisation, ModelOptimisationView } from "./model-optimisation";
 
 /**
  * Settings → Integrations → LiteLLM (D-110; "LLM providers & budget" before it). LiteLLM is the site's only LLM gateway:
@@ -182,11 +183,14 @@ export function LiteLlmCard({ load }: { load: LlmStatusLoad }) {
 }
 
 export default async function LiteLlmSection() {
+  const optimisation = loadModelOptimisation(); // KAN-220: model and recipe optimisation recommendations
   const load = await loadLlmStatus();
   return (
     <section aria-labelledby="litellm-title" className="space-y-4">
       <SectionHeading id="litellm-title" title="LiteLLM" description="The site's LLM gateway: whether the web app and the SEO agent reach it, the aliases they ask for, and their keys' budgets and spend. Read only: change models, keys and budgets in LiteLLM." />
       <LiteLlmCard load={load} />
+      {/* KAN-220 (D-425): candidates against pinned baselines, reviews and rollouts through the configuration owner. */}
+      <ModelOptimisationView data={await optimisation} />
     </section>
   );
 }
