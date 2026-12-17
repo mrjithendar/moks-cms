@@ -52,6 +52,15 @@ Numbers D-125, D-129, D-133, D-135–D-137, D-186 and D-187 have no entry (taken
   units and cost per success, baseline and candidate forecasts with time-separated error, pre-approval panel.
 - Migration 0133 (`lab_cost_run_link`, `lab_cost_invoice`, `lab_cost_invoice_line`, `lab_cost_forecast`) with
   rollback; Lab settings page sections and `/api/admin/lab/costs`. `LAB_COST_FORECAST` off by default.
+## Measured AI search visibility and reviewed GEO / AEO suggestions (D-428, 2026-12-17)
+
+- `src/lib/seo-intel/ai-geo/`: `classify.ts` (mention types, canonical citations, invented citations, ambiguous names),
+  `visibility.ts` (recomputed rates with denominators), `recommend.ts` (suggestions, ranking-promise guard),
+  `store.ts` (query sets, budget approvals, observations), `settings.ts`.
+- Migration 0137 (`seo_ai_query_set`, `seo_ai_query_set_item`, `seo_ai_budget_approval`, `seo_ai_collection_run`,
+  `seo_ai_observation`); rollback `src/db/rollback/0137_seo_ai_geo.down.sql` keeps observations.
+- `ai-visibility.ts` job needs a reviewed query set and an approved budget; API `/api/admin/seo/ai-visibility/geo`;
+  AI visibility page section "Measured visibility". Tests: `tests/seo-ai-geo.test.ts`.
 
 ## Pages that need attention: ranking changes, content decay and overlapping search intent (D-427, 2026-12-17)
 

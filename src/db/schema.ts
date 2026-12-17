@@ -2113,3 +2113,142 @@ export const labCostForecast = pgTable(
   },
   (t) => [index("lab_cost_forecast_experiment").on(t.experimentId, t.createdAt)],
 );
+
+/**
+ * KAN-223 / D-428 (migration 0137): a versioned AI visibility query set. Activating a draft is its editorial review
+ * (`reviewed_by`); the active version is the one paid collection asks; an earlier version can be restored. One active.
+ */
+export const seoAiQuerySet = pgTable(
+  "seo_ai_query_set",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    version: integer("version").notNull(),
+    label: text("label").notNull(),
+    note: text("note"),
+    /** draft | active | retired */
+    status: text("status").notNull().default("draft"),
+    createdBy: text("created_by"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    reviewedBy: text("reviewed_by"),
+    reviewedAt: ts("reviewed_at"),
+    activatedAt: ts("activated_at"),
+    retiredAt: ts("retired_at"),
+    restoredFrom: integer("restored_from"),
+  },
+  (t) => [uniqueIndex("seo_ai_query_set_version_key").on(t.version)],
+);
+
+/** KAN-223 / D-428: one query of a query set version, with its intent, locale, market and the verified page meant to answer it. */
+export const seoAiQuerySetItem = pgTable("seo_ai_query_set_item", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  setId: uuid("set_id")
+    .notNull()
+    .references(() => seoAiQuerySet.id, { onDelete: "cascade" }),
+  position: integer("position").notNull().default(0),
+  query: text("query").notNull(),
+  /** informational | how_to | comparison | troubleshooting | navigational | commercial */
+  intent: text("intent").notNull(),
+  locale: text("locale").notNull().default("en"),
+  market: text("market").notNull().default("global"),
+  targetPath: text("target_path"),
+  /** seo_ai_prompts.id (raw SQL table, migration 0031) the job asks this query through. */
+  promptId: uuid("prompt_id"),
+});
+
+/** KAN-223 / D-428: an admin's budget approval for paid queries of one query set version (estimate, cap, validity). */
+export const seoAiBudgetApproval = pgTable(
+  "seo_ai_budget_approval",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    querySetId: uuid("query_set_id")
+      .notNull()
+      .references(() => seoAiQuerySet.id, { onDelete: "cascade" }),
+    queryVersion: integer("query_version").notNull(),
+    providers: jsonb("providers").$type<string[]>().notNull().default([]),
+    unitCosts: jsonb("unit_costs").$type<Record<string, unknown>>().notNull().default({}),
+    runs: integer("runs").notNull(),
+    estimateUsd: doublePrecision("estimate_usd").notNull(),
+    maxUsd: doublePrecision("max_usd").notNull(),
+    spentUsd: doublePrecision("spent_usd").notNull().default(0),
+    validFrom: ts("valid_from").notNull(),
+    validUntil: ts("valid_until").notNull(),
+    /** pending | approved | rejected | revoked */
+    status: text("status").notNull().default("pending"),
+    note: text("note"),
+    requestedBy: text("requested_by"),
+    requestedAt: ts("requested_at").notNull().defaultNow(),
+    decidedBy: text("decided_by"),
+    decidedAt: ts("decided_at"),
+    decisionNote: text("decision_note"),
+  },
+  (t) => [index("seo_ai_budget_approval_set_idx").on(t.querySetId, t.status)],
+);
+
+/** KAN-223 / D-428: one paid collection run: planned and collected answers (sampling coverage), estimate and spend. */
+export const seoAiCollectionRun = pgTable(
+  "seo_ai_collection_run",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    querySetId: uuid("query_set_id").references(() => seoAiQuerySet.id, { onDelete: "set null" }),
+    queryVersion: integer("query_version"),
+    approvalId: uuid("approval_id").references(() => seoAiBudgetApproval.id, { onDelete: "set null" }),
+    trigger: text("trigger"),
+    runOn: date("run_on", { mode: "string" }).notNull(),
+    providers: jsonb("providers").$type<string[]>().notNull().default([]),
+    notCollected: jsonb("not_collected").$type<unknown[]>().notNull().default([]),
+    planned: integer("planned").notNull().default(0),
+    collected: integer("collected").notNull().default(0),
+    unavailable: integer("unavailable").notNull().default(0),
+    estimateUsd: doublePrecision("estimate_usd").notNull().default(0),
+    spentUsd: doublePrecision("spent_usd").notNull().default(0),
+    status: text("status").notNull().default("running"),
+    note: text("note"),
+    startedAt: ts("started_at").notNull().defaultNow(),
+    finishedAt: ts("finished_at"),
+  },
+  (t) => [index("seo_ai_collection_run_day_idx").on(t.runOn)],
+);
+
+/**
+ * KAN-223 / D-428: one dated observation of one query in one assistant (API answer or reviewed manual entry). No foreign
+ * keys on purpose: observations are kept when query sets, runs or answers are rolled back or removed.
+ */
+export const seoAiObservation = pgTable(
+  "seo_ai_observation",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    observedOn: date("observed_on", { mode: "string" }).notNull(),
+    /** api | manual */
+    method: text("method").notNull(),
+    provider: text("provider").notNull(),
+    model: text("model"),
+    querySetId: uuid("query_set_id"),
+    queryVersion: integer("query_version"),
+    itemId: uuid("item_id"),
+    promptId: uuid("prompt_id"),
+    query: text("query").notNull(),
+    intent: text("intent"),
+    locale: text("locale"),
+    market: text("market"),
+    runId: uuid("run_id"),
+    answerId: uuid("answer_id"),
+    /** linked_citation | unlinked_mention | absent | unavailable */
+    mentionType: text("mention_type").notNull(),
+    canonicalCitedUrls: jsonb("canonical_cited_urls").$type<string[]>().notNull().default([]),
+    citedUrlsRaw: jsonb("cited_urls_raw").$type<string[]>().notNull().default([]),
+    rejectedCitations: jsonb("rejected_citations").$type<unknown[]>().notNull().default([]),
+    sources: jsonb("sources").$type<unknown[]>().notNull().default([]),
+    mention: jsonb("mention").$type<Record<string, unknown>>().notNull().default({}),
+    unavailableReason: text("unavailable_reason"),
+    answerExcerpt: text("answer_excerpt"),
+    evidence: text("evidence"),
+    /** accepted | pending_review | rejected */
+    reviewState: text("review_state").notNull().default("accepted"),
+    enteredBy: text("entered_by"),
+    reviewedBy: text("reviewed_by"),
+    reviewedAt: ts("reviewed_at"),
+    reviewNote: text("review_note"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("seo_ai_observation_day_idx").on(t.observedOn, t.provider), index("seo_ai_observation_item_idx").on(t.itemId, t.observedOn)],
+);

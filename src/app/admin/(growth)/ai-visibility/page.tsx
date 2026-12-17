@@ -1,11 +1,14 @@
 import Link from "@/components/admin/AdminLink";
 import { AdminHeader, Card, Table, td, th } from "@/components/admin/ui";
 import { AddPromptForm } from "@/components/seo/AddPromptForm";
+import { AiGeoSection } from "@/components/seo/AiGeoSection";
 import { ApiButton } from "@/components/seo/ApiButton";
 import { Badge } from "@/components/seo/badges";
 import { TrendLine } from "@/components/seo/Charts";
 import { Empty, Section } from "@/components/seo/ui";
 import { AI_PROVIDER_LABEL, AI_PROVIDERS, aiVisibilityOverview, NO_AI_OVERVIEW, providerReadiness, type AiProvider } from "@/lib/seo-intel/ai-visibility";
+import { getDb } from "@/db";
+import { geoOverview } from "@/lib/seo-intel/ai-geo/store";
 import { getSeoSettings } from "@/lib/seo-intel/settings";
 
 export const metadata = { title: "AI visibility" };
@@ -27,6 +30,7 @@ function CellView({ c }: { c: Cell }) {
 export default async function AiVisibilityPage() {
   const s = await getSeoSettings();
   const [o, ready] = [await aiVisibilityOverview(), providerReadiness(s)];
+  const geo = await geoOverview(await getDb(), { maxPrompts: s.aiVisibility.maxPrompts });
   const active = ready.filter((r) => r.ready);
   const shown = AI_PROVIDERS.filter((id) => active.some((a) => a.id === id) || o.prompts.some((p) => p.cells[id]));
   const gaps = o.prompts.filter((p) => p.gap && p.active);
@@ -44,7 +48,7 @@ export default async function AiVisibilityPage() {
         description={`Each week the prompts below are asked to the enabled AI assistants with web search on; a prompt is "cited" when a source in the answer is on ${o.host}, "mentioned" when the answer names the site. These are API answers: the consumer apps can differ (models, memory, location), so read them as a trend for the same prompts.`}
         actions={
           s.aiVisibility.enabled && active.length ? (
-            <ApiButton url="/api/admin/seo/ai-visibility" body={{ action: "run" }} label="Run now" confirm={`Ask ${o.prompts.filter((p) => p.active).length} prompt(s) to ${active.length} assistant(s)? Spend so far this month: $${o.spentUsd.toFixed(2)}; it counts against the LLM budget. Answers already collected today are not bought again.`} />
+            <ApiButton url="/api/admin/seo/ai-visibility" body={{ action: "run" }} label="Run now" confirm={`Ask the active query set's queries to the assistants in its approved budget (up to ${active.length} assistant(s))? Spend so far this month: $${o.spentUsd.toFixed(2)}; it is booked against the approved budget and LiteLLM's. Without a reviewed query set and an approved budget nothing is asked. Answers already collected today are not bought again.`} />
           ) : undefined
         }
       />
@@ -61,6 +65,9 @@ export default async function AiVisibilityPage() {
         </ul>
         <p className="mt-2 text-xs text-fg-subtle">Switches, models and the monthly cap: Settings → AI &amp; drafts → AI visibility. API keys: the site&apos;s Secret (docs/seo/AI_VISIBILITY.md).</p>
       </Card>
+
+      {/* KAN-223 (D-428): versioned query sets, budget approvals for paid queries, observations and the recomputed visibility. */}
+      <AiGeoSection data={geo} />
 
       {/* One compact table of the assistants and one trend for all of them, not a box and a small chart each (UI plan
           phase 5, D-336). A week with no answers is a gap in the line, never a zero. */}

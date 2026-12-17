@@ -14,7 +14,8 @@ import type { SeoSettings } from "./settings";
 /** `basis` (D-182): actual (measured), estimate (a yardstick, DataForSEO volume, an intent label) or missing (no data for the period). */
 export type Evidence = { metric: string; period: string; value: number | null; valueText?: string; source: "gsc" | "ga4" | "cms" | "crawl" | "rule" | "model" | "dataforseo"; basis?: "actual" | "estimate" | "missing"; detail?: Record<string, unknown> };
 /** content_update and cannibalization come from topic validation (lib/editorial/validation.ts, D-161), not from these rules. */
-export type Category = "low_ctr" | "striking_distance" | "content_decay" | "content_gap" | "internal_links" | "outdated_tech" | "quality" | "cornerstone_stale" | "content_update" | "cannibalization";
+/** ai_answer: KAN-223 (D-428) suggestions to answer a tracked AI question more clearly; for editorial review only (no draft category acts on it). */
+export type Category = "low_ctr" | "striking_distance" | "content_decay" | "content_gap" | "internal_links" | "outdated_tech" | "quality" | "cornerstone_stale" | "content_update" | "cannibalization" | "ai_answer";
 
 export type Candidate = {
   fingerprint: string;

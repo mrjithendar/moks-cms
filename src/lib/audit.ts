@@ -72,6 +72,9 @@ const SEVERITY: [string, Severity][] = [
   ["seo.calendar.publication_cancel", "notice"],
   ["seo.calendar.publication_retry", "notice"],
   ["seo.calendar.reject", "notice"],
+  // KAN-223 (D-428): a budget for paid AI visibility queries, and the query set version they ask, are approvals.
+  ["seo.ai_visibility.budget.", "notice"],
+  ["seo.ai_visibility.query_set.", "notice"],
   ["seo.draft.rollback", "warning"],
   ["seo.draft.", "notice"],
   ["seo.links.auto_publish", "notice"],
