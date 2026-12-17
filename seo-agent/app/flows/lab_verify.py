@@ -28,6 +28,7 @@ from ..execution.lab import (
     LARGE_CPU,
     LARGE_MEMORY,
     LabCommandRefused,
+    LabRestarting,
     LabUnavailable,
     extract_verifiable_blocks,
     lab_run_token,
@@ -1026,9 +1027,26 @@ class LabVerification:
         return dict(await (lab_fn(blk) if lab_fn is not None else self._call_lab_manager(blk)))
 
     async def _call_lab_manager(self, blk: Any, attest: str = "") -> dict[str, Any]:
-        """POST the command to the seo-agent's lab endpoint. A flow-run pod has no agent token, so it sends the lab run
-        token derived from the callback token (execution/lab.py lab_run_token). Raises LabCommandRefused (422) or
-        LabUnavailable (any other error, or no answer)."""
+        """POST the command to the seo-agent's lab endpoint, and once more if the seo-agent restarted under the first
+        request (KAN-188, review finding 7): a rollout used to leave the block "not checked". The second try waits
+        SEO_LAB_RESTART_RETRY_SECONDS for the new pod first. A timeout or any other error is not retried."""
+        import asyncio
+
+        try:
+            return await self._post_lab_run(blk, attest)
+        except LabRestarting as e:
+            wait = max(0, int(getattr(self.deps.settings, "lab_restart_retry_s", 20) or 0))
+            logging.getLogger(__name__).warning(
+                f"lab run: the seo-agent went away ({e}); asking once more in {wait} s",
+                extra={"event": "lab_restart_retry", "run_id": str(getattr(self.state, "id", "")), "wait_s": wait},
+            )
+            await asyncio.sleep(wait)
+            return await self._post_lab_run(blk, attest)
+
+    async def _post_lab_run(self, blk: Any, attest: str = "") -> dict[str, Any]:
+        """One POST to the seo-agent's lab endpoint. A flow-run pod has no agent token, so it sends the lab run token
+        derived from the callback token (execution/lab.py lab_run_token). Raises LabCommandRefused (422), LabRestarting
+        (the seo-agent went away under the request) or LabUnavailable (any other error, or no answer)."""
         import httpx
 
         st = self.deps.settings
@@ -1074,6 +1092,8 @@ class LabVerification:
                     },
                     headers=headers,
                 )
+        except (httpx.ConnectError, httpx.RemoteProtocolError, httpx.ReadError) as e:
+            raise LabRestarting(f"no answer from the seo-agent: {type(e).__name__}") from e
         except httpx.HTTPError as e:
             raise LabUnavailable(f"no answer from the seo-agent: {type(e).__name__}") from e
         detail = ""
@@ -1088,6 +1108,10 @@ class LabVerification:
             detail = str(d or "")[:200]
         if r.status_code == 422:
             raise LabCommandRefused(detail or "it fails the lab's safety rules")
+        # A 502/503/504 with no answer of the seo-agent's own (the mesh's "no healthy upstream" during a rollout). The
+        # seo-agent's own 503 ("not configured") carries a detail and is not a restart.
+        if r.status_code in (502, 503, 504) and not detail:
+            raise LabRestarting(f"HTTP {r.status_code}" + (f": {detail}" if detail else ""))
         if r.is_error:
             raise LabUnavailable(f"HTTP {r.status_code}" + (f": {detail}" if detail else ""))
         return dict(r.json())

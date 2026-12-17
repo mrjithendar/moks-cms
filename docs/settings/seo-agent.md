@@ -293,6 +293,7 @@ same file as the CM). Checked live against the running pods on 2026-12-14: every
 | Sandbox pod CPU / memory | Limits of the lab container in a sandbox run | — | 1 CPU / 512Mi (`seo-agent-lab-jobs` sandbox-job.yaml) | D-273 |
 | SEO_LAB_JOB_TIMEOUT_SECONDS | The command's own time | 45 (5-180) | not set | first lab (no decision file) |
 | SEO_LAB_START_TIMEOUT_SECONDS | Pod start (pull, sidecars) before the command's time | 0 = job timeout | 180 (CM) | D-226 |
+| SEO_LAB_RESTART_RETRY_SECONDS | Wait before asking once more for a lab run the seo-agent dropped while restarting (0 to 120) | 20 | unset | KAN-188 |
 | SEO_LAB_INSTALL_TIMEOUT_SECONDS | Installs' own time (Python sets, npm tools, providers, brew) | 0 = start timeout while the cache is on | 300 (CM) | D-254, D-273 |
 | SEO_LAB_INSTALL_ATTEMPTS | Tries per install | 1 | 2 (CM) | D-225 (owner values KAN-91) |
 | SEO_LAB_INSTALL_WAIT_SECONDS | Wait between tries | 0 | 10 (CM) | D-225 (owner values KAN-91) |
