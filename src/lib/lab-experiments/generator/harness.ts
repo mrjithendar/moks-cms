@@ -7,6 +7,9 @@ import { banner, GENERATOR_VERSION } from "./templates";
  *   parse-report  REPORT lines → records (duration, billed duration, max memory, init duration);
  *   run           invokes the functions Terraform reported, checks every output against the expected fixture output
  *                 before any timing is kept, and writes raw records. Without --execute it only prints the steps.
+ * Since lab-gen/v2 (KAN-214, D-419) every request also records its client latency, status (ok, error, throttled,
+ * mismatch) and output digest; failures are kept as records instead of being dropped, and an output that differs from
+ * the expected fixture is written once as a mismatch record before the run stops, so the analysis can reject it.
  */
 export function harnessPy(experimentId: string): string {
   return `#!/usr/bin/env python3
@@ -19,6 +22,7 @@ ${banner("#", experimentId)}"""Benchmark harness of the Python vs Go experiment 
 
 import argparse
 import base64
+import hashlib
 import json
 import os
 import random
@@ -26,6 +30,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -86,16 +91,28 @@ def read_json(path):
         return json.load(f)
 
 
+def digest(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
 def invoke(function_name, payload_path):
+    """Returns (status, output, log, client_ms). Throttling and function errors are results, not crashes."""
     with tempfile.TemporaryDirectory() as tmp:
         out = os.path.join(tmp, "out.json")
-        meta = subprocess.run(
+        started = time.perf_counter()
+        proc = subprocess.run(
             ["aws", "lambda", "invoke", "--function-name", function_name, "--log-type", "Tail", "--cli-binary-format", "raw-in-base64-out", "--payload", "fileb://" + payload_path, out],
-            check=True,
             capture_output=True,
             text=True,
         )
-        return read_json(out), base64.b64decode(json.loads(meta.stdout).get("LogResult", "")).decode("utf-8", "replace")
+        client_ms = round((time.perf_counter() - started) * 1000, 3)
+        if proc.returncode != 0:
+            status = "throttled" if "TooManyRequestsException" in proc.stderr else "error"
+            return status, None, "", client_ms
+        meta = json.loads(proc.stdout)
+        log = base64.b64decode(meta.get("LogResult", "")).decode("utf-8", "replace")
+        output = read_json(out)
+        return ("error" if meta.get("FunctionError") else "ok"), output, log, client_ms
 
 
 def run(args):
@@ -112,11 +129,14 @@ def run(args):
             name = functions[str(step["memoryMb"])][step["runtime"]]
             payload = os.path.join(ROOT, "fixtures", "payloads", step["payload"] + ".json")
             expected = read_json(os.path.join(ROOT, "fixtures", "expected", step["payload"] + ".json"))
-            result, log = invoke(name, payload)
-            if result != expected:
+            status, result, log, client_ms = invoke(name, payload)
+            base = {**step, "function": name, "status": status, "clientMs": client_ms, "expectedDigest": digest(expected)}
+            if status == "ok" and result != expected:
+                out.write(json.dumps({**base, "status": "mismatch", "outputDigest": digest(result)}, sort_keys=True) + "\\n")
                 sys.exit("output of " + name + " differs from the expected output for " + step["payload"] + ": no timing is kept")
-            for record in parse_report(log):
-                out.write(json.dumps({**step, **record, "function": name}, sort_keys=True) + "\\n")
+            records = parse_report(log) or [{}]
+            for record in records:
+                out.write(json.dumps({**base, **record, "outputDigest": digest(result) if result is not None else None}, sort_keys=True) + "\\n")
 
 
 def main():

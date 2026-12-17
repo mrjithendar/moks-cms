@@ -1,0 +1,49 @@
+{
+  "build": {
+    "flags": {
+      "go": "-trimpath -ldflags=-s -w -buildvcs=false",
+      "py": "none"
+    },
+    "generator": "lab-gen/v2",
+    "packages": {
+      "go": {
+        "bytes": 4200000,
+        "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "py": {
+        "bytes": 1800,
+        "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      }
+    },
+    "sourceDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "matrix": {
+    "architecture": "arm64",
+    "concurrency": 1,
+    "excluded": [
+      {
+        "memoryMb": 1024,
+        "reason": "lab-infra/v1 allows memory_size 128 to 512 MB for aws_lambda_function: 1024 MB is left out, not run."
+      }
+    ],
+    "experimentId": "lambda-py-go-1",
+    "memoryMb": [
+      128,
+      512
+    ],
+    "payloads": [
+      "small-1kib",
+      "medium-64kib"
+    ],
+    "region": "eu-central-1",
+    "repeats": {
+      "coldStartsPerCell": 6,
+      "independentRounds": 2,
+      "warmRequestsPerCell": 20
+    },
+    "runtimes": {
+      "go": "provided.al2023 (Go 1.22)",
+      "py": "python3.13"
+    }
+  }
+}
