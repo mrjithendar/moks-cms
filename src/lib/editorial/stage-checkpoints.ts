@@ -15,7 +15,8 @@ import { AgentError, replayRun, type AgentDeps } from "../seo-agent/client";
  * The agent (seo-agent app/workflows/stages.py) records each stage attempt through the callback below: started, then
  * committed with what it made (output_ref, never content). A resumed attempt reuses a committed stage whose input digest
  * is unchanged; a changed digest invalidates that stage and every later one (rows are kept, marked invalidated), and the
- * Lab evidence recorded for the article is marked invalidated too (lab/evidence-ingest.ts then reads it as not accepted).
+ * Lab evidence signed for the revision those stages made is marked invalidated too (lab/evidence-ingest.ts then reads it
+ * as not accepted); evidence of the article's other revisions is kept.
  * A side effect is committed once per idempotency key (a partial unique index): a callback delivered twice, or a retried
  * attempt, records it once. An effect that started and was never confirmed is `uncertain` until a person reconciles it.
  *
@@ -153,20 +154,30 @@ export async function latestStages(db: Db, lineage: string): Promise<StageRow[]>
 }
 
 /**
- * Marks a lineage's stages from `fromOrder` on invalidated (kept, never deleted), and the Lab evidence of their articles.
- * Returns how many stage rows it marked.
+ * Marks a lineage's stages from `fromOrder` on invalidated (kept, never deleted), and the Lab evidence they make stale.
+ * Evidence is invalidated per revision: where the invalidated stages name the draft they made (output_ref.draftId, the
+ * revision id Lab evidence is signed for), only that article's evidence for those drafts, and its evidence signed for no
+ * revision, is marked; evidence of the article's other revisions stays accepted. Where no invalidated stage names a draft,
+ * the article's evidence is marked as a whole. Returns how many stage rows it marked.
  */
 export async function invalidateFrom(db: Db, lineage: string, fromOrder: number, reason: string): Promise<number> {
-  const marked = rowsOf<{ article_id: string | null }>(
+  const marked = rowsOf<{ article_id: string | null; draft_id: string | null }>(
     await db.execute(sql`
       update seo_flow_stage_checkpoints set status = 'invalidated', invalidated_reason = ${reason.slice(0, 120)}, invalidated_at = now(), updated_at = now()
-      where lineage = ${lineage} and stage_order >= ${fromOrder} and status <> 'invalidated' returning article_id`),
+      where lineage = ${lineage} and stage_order >= ${fromOrder} and status <> 'invalidated' returning article_id, output_ref->>'draftId' as draft_id`),
   );
-  const articles = [...new Set(marked.map((m) => m.article_id).filter((x): x is string => Boolean(x)))];
-  if (articles.length) {
+  const revisions = new Map<string, Set<string>>();
+  for (const m of marked) {
+    if (!m.article_id) continue;
+    const set = revisions.get(m.article_id) ?? new Set<string>();
+    if (m.draft_id) set.add(m.draft_id);
+    revisions.set(m.article_id, set);
+  }
+  for (const [article, drafts] of revisions) {
+    const scope = drafts.size ? sql` and (revision_id is null or revision_id in (${sql.join([...drafts].map((x) => sql`${x}`), sql`, `)}))` : sql``;
     await db.execute(sql`
       update lab_signed_evidence set invalidated_at = now(), invalidated_reason = ${reason.slice(0, 120)}
-      where article_id in (${sql.join(articles.map((x) => sql`${x}`), sql`, `)}) and invalidated_at is null`);
+      where article_id = ${article} and invalidated_at is null${scope}`);
   }
   if (marked.length) log.info("stage checkpoints invalidated", { operation: "flow_stage_ledger", outcome: "invalidated", count: marked.length });
   return marked.length;

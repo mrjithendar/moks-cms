@@ -9,3 +9,5 @@
   effect, "It happened" / "It didn't happen", through the audited admin routes. No migration.
 - Tests: `seo-agent/tests/test_flow_recovery_live.py` (real drafting flows, fixtures only) and
   `tests/stage-replay-panel.test.tsx`. Nothing deployed.
+- Follow-up: invalidated stages now mark only the Lab evidence of the revision (draft) they made, not the whole
+  article's (`src/lib/editorial/stage-checkpoints.ts` invalidateFrom; tested in `tests/flow-recovery.test.ts`).
