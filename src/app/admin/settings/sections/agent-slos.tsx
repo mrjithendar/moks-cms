@@ -63,7 +63,7 @@ export default async function AgentSlosSection({ root = process.cwd() }: { root?
                   <td className={td}><span className="text-fg">{s.name}</span><span className="block text-xs text-fg-subtle">{s.id} v{s.version} · at least {s.min_samples} samples</span></td>
                   <td className={`${td} tabular-nums`}>{target(s)}</td>
                   <td className={td}>{s.window}</td>
-                  <td className={`${td} [overflow-wrap:anywhere]`}>{alertText(s)}</td>
+                  <td className={`${td} min-w-40 [overflow-wrap:anywhere]`}>{alertText(s)}</td>
                 </tr>
               ))}
             </Table>
