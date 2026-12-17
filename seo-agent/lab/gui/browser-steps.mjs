@@ -13,7 +13,7 @@
 // it). Added here: a fresh, empty profile per step (never a personal one), no permissions granted (no clipboard, no
 // camera, no notifications), requests to internal and private addresses aborted, screenshots capped in number and
 // size. Prints one JSON line per action and a final {"event":"browser_done"} line; never prints the proxy password.
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { isIP } from "node:net";
 import path from "node:path";
 import { createRequire } from "node:module";
@@ -127,6 +127,11 @@ async function main() {
         const file = path.join(step.artifactsDir, arg);
         await page.screenshot({ path: file, fullPage: false });
         shots += 1;
+        // The page's text, written beside the screenshot (KAN-215, D-420): the CMS checks it for sensitive details
+        // before the screenshot is stored. It covers the whole page, more than the viewport shows, so a check on it
+        // errs on the safe side. Capped; never sent anywhere by this helper.
+        const pageText = await page.evaluate(() => (document.body ? document.body.innerText : "")).catch(() => "");
+        writeFileSync(`${file}.text.txt`, String(pageText).slice(0, 200000));
         const size = statSync(file).size;
         const ok = size <= step.maxScreenshotBytes;
         failed ||= !ok;

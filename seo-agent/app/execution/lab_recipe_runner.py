@@ -294,11 +294,16 @@ def _artifacts(ws: Workspace, names: Sequence[str], cap: int, out_dir: Path | No
             continue
         data = p.read_bytes()
         entry = {"name": name, "present": True, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+        text_layer = p.with_name(p.name + ".text.txt")  # a screenshot's page text (KAN-215): checked by the CMS, not shown
+        if text_layer.is_file():
+            entry["textLayer"] = {"name": text_layer.name, "sha256": hashlib.sha256(text_layer.read_bytes()).hexdigest()}
         if len(data) > cap:
             entry["overLimit"] = True
         elif out_dir is not None:
             out_dir.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(p, out_dir / name)
+            if text_layer.is_file():
+                shutil.copyfile(text_layer, out_dir / text_layer.name)
         out.append(entry)
     for video in sorted(ws.artifacts.glob("*.webm")):  # Playwright names recordings itself
         data = video.read_bytes()
@@ -306,6 +311,14 @@ def _artifacts(ws: Workspace, names: Sequence[str], cap: int, out_dir: Path | No
         if out_dir is not None:
             shutil.copyfile(video, out_dir / video.name)
     return out
+
+
+def display_record(display: str | None) -> dict[str, Any]:
+    """Which display the run's captures came from (KAN-215): the Job's own Xvfb (":90" and up) or none (headless)."""
+    if display is None:
+        return {"kind": "headless", "number": None, "session": "lab-job"}
+    num = display[1:] if display.startswith(":") else ""
+    return {"kind": "job-xvfb" if num.isdigit() else "other", "number": int(num) if num.isdigit() else None, "session": "lab-job"}
 
 
 def _cleanup(ctx: Context | None, ws: Workspace | None, display_stack: contextlib.ExitStack) -> list[str]:
@@ -376,6 +389,7 @@ def execute(
         if recipe.display == "headed":
             disp = stack.enter_context((display or lab_probes.virtual_display)())
         ctx = Context(recipe, p.inputs, ws, disp, env, lab_probes.isolation_findings(env))
+        evidence["display"] = display_record(disp)
         for step in recipe.steps:
             if time.monotonic() > deadline:
                 results.append(StepResult(step["id"], step["kind"], "error", detail=f"recipe time limit ({recipe.limits['timeout_s']}s) reached"))
