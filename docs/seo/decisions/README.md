@@ -414,3 +414,11 @@ Numbers D-125, D-129, D-133, D-135–D-137, D-186 and D-187 have no entry (taken
   lineage export stay deploy-time. Tests: `tests/kan188-admin-settings.test.ts`.
 - D-436 (2026-12-17): Lab settings get a page of their own, AI & automation → AI settings → Lab settings
   (`/admin/settings/ai-seo/lab`), holding Lab switches, limits, publishing and the read-only Lab section.
+
+## Git articles recorded at Published keep the post's publication time (D-437, 2026-12-17)
+
+- `src/lib/editorial/git-import.ts` `recordPublishedGitItem`: `pipeline_at` and the `published` event use the post's
+  `published_at`.
+- `src/lib/post-files.ts` `pushPostFile`: a live update from a file records the post as a Git article.
+- `src/db/migrations/0140_git_recorded_dates.sql` and its rollback: the D-373 items move to their publication time.
+- Tests: `tests/editorial-git-parked.test.ts`.
