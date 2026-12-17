@@ -84,15 +84,18 @@ export async function audienceInfo(cfg: MailchimpConfig, fetchImpl?: Fetch): Pro
 export type CampaignInput = { title: string; subject: string; previewText: string; fromName: string; replyTo: string; html: string };
 export type Campaign = { id: string; webId: number | null };
 
-/** Create a regular campaign to the whole audience. It is a draft until `sendCampaign`. */
-export async function createCampaign(cfg: MailchimpConfig, c: Omit<CampaignInput, "html">, fetchImpl?: Fetch): Promise<Campaign> {
+/**
+ * Create a regular campaign to the whole audience, or (KAN-224, D-429) to one saved segment of it. It is a draft until
+ * `sendCampaign`.
+ */
+export async function createCampaign(cfg: MailchimpConfig, c: Omit<CampaignInput, "html">, fetchImpl?: Fetch, segmentId?: number): Promise<Campaign> {
   const r = await call<{ id: string; web_id?: number }>(
     cfg,
     "POST",
     "/campaigns",
     {
       type: "regular",
-      recipients: { list_id: cfg.audienceId },
+      recipients: { list_id: cfg.audienceId, ...(segmentId === undefined ? {} : { segment_opts: { saved_segment_id: segmentId } }) },
       settings: { subject_line: c.subject.slice(0, 150), preview_text: c.previewText.slice(0, 150), title: c.title.slice(0, 100), from_name: c.fromName.slice(0, 100), reply_to: c.replyTo },
     },
     fetchImpl,
@@ -106,6 +109,35 @@ export async function setCampaignContent(cfg: MailchimpConfig, id: string, html:
 
 export async function sendCampaign(cfg: MailchimpConfig, id: string, fetchImpl?: Fetch): Promise<void> {
   await call(cfg, "POST", `/campaigns/${encodeURIComponent(id)}/actions/send`, undefined, fetchImpl);
+}
+
+// --- KAN-224 (D-429): the newsletter distribution channel ------------------------------------------------------------
+
+export type MemberStatus = "subscribed" | "unsubscribed" | "cleaned" | "pending" | "transactional" | "archived";
+
+/**
+ * The audience's members with their status, one page at a time, for the distribution channel's consent and
+ * suppression filter. Addresses stay in memory for the send that asked for them: never stored, never logged.
+ */
+export async function listMembers(cfg: MailchimpConfig, opts: { offset?: number; count?: number; fetchImpl?: Fetch } = {}): Promise<{ members: { email: string; status: MemberStatus }[]; total: number }> {
+  const q = new URLSearchParams({ fields: "members.email_address,members.status,total_items", count: String(opts.count ?? 1000), offset: String(opts.offset ?? 0) });
+  const r = await call<{ members?: { email_address?: string; status?: string }[]; total_items?: number }>(cfg, "GET", `/lists/${encodeURIComponent(cfg.audienceId)}/members?${q}`, undefined, opts.fetchImpl);
+  return { members: (r.members ?? []).filter((m) => m.email_address).map((m) => ({ email: String(m.email_address), status: String(m.status ?? "pending") as MemberStatus })), total: Number(r.total_items ?? 0) };
+}
+
+/** A static segment holding exactly these addresses (members already in the audience), for one campaign. */
+export async function createStaticSegment(cfg: MailchimpConfig, name: string, emails: string[], fetchImpl?: Fetch): Promise<number> {
+  const r = await call<{ id: number }>(cfg, "POST", `/lists/${encodeURIComponent(cfg.audienceId)}/segments`, { name: name.slice(0, 100), static_segment: emails }, fetchImpl);
+  return Number(r.id);
+}
+
+/** The newest campaigns whose title contains `marker`, with their status (save, paused, schedule, sending, sent). */
+export async function findCampaigns(cfg: MailchimpConfig, marker: string, fetchImpl?: Fetch): Promise<{ id: string; webId: number | null; status: string; title: string }[]> {
+  const q = new URLSearchParams({ fields: "campaigns.id,campaigns.web_id,campaigns.status,campaigns.settings.title", count: "100", sort_field: "create_time", sort_dir: "DESC" });
+  const r = await call<{ campaigns?: { id: string; web_id?: number; status?: string; settings?: { title?: string } }[] }>(cfg, "GET", `/campaigns?${q}`, undefined, fetchImpl);
+  return (r.campaigns ?? [])
+    .filter((c) => String(c.settings?.title ?? "").includes(marker))
+    .map((c) => ({ id: c.id, webId: typeof c.web_id === "number" ? c.web_id : null, status: String(c.status ?? ""), title: String(c.settings?.title ?? "") }));
 }
 
 /** Where an admin opens a campaign in Mailchimp (the web id, not the API id). */

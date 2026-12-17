@@ -61,6 +61,15 @@ Numbers D-125, D-129, D-133, D-135–D-137, D-186 and D-187 have no entry (taken
   `seo_ai_observation`); rollback `src/db/rollback/0137_seo_ai_geo.down.sql` keeps observations.
 - `ai-visibility.ts` job needs a reviewed query set and an approved budget; API `/api/admin/seo/ai-visibility/geo`;
   AI visibility page section "Measured visibility". Tests: `tests/seo-ai-geo.test.ts`.
+## Distribution of approved content across channels, with per-channel approval and attribution (D-429, 2026-12-17)
+
+- `src/lib/distribution/`: `config.ts` (availability, off unless configured), `channels.ts` (previews, campaign links,
+  safe media, digest), `adapters.ts` (LinkedIn, X, newsletter, RSS, GitHub over injected `fetch`), `store.ts`
+  (approval, dispatch, reconciliation, rollback), `attribution.ts` (receipts, GA4 referrals, limits), `view.ts`.
+- Migration 0138 (`content_distribution`, `content_distribution_receipt`, `content_distribution_suppression`); rollback
+  `src/db/rollback/0138_content_distribution.down.sql` keeps receipts.
+- Promotion settings → Distribution; API `/api/admin/seo/distribution` (+ `/deliveries`, `/attribution`); job
+  `content_distribution`. Tests: `tests/content-distribution.test.ts`.
 
 ## Pages that need attention: ranking changes, content decay and overlapping search intent (D-427, 2026-12-17)
 

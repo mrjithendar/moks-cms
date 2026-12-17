@@ -574,6 +574,26 @@ const guides: GuideEntry[] = [
       "- Newsletter digest: a ready issue with this week's articles and one evergreen pick, links tagged utm_source=newsletter. Copy it into your newsletter tool.",
     ],
   },
+  {
+    id: "content-distribution",
+    kind: "guide",
+    section: "Editorial & AI",
+    title: "Distribution: sending approved posts to channels",
+    summary: "Send a published article to LinkedIn, X, the newsletter, RSS or a GitHub issue, only after an admin approves each exact post, and see what came back.",
+    href: "/admin/calendar/settings?section=promotion",
+    adminOnly: true,
+    keywords: ["distribution", "distribute", "linkedin", "x", "twitter", "newsletter", "mailchimp", "rss", "github", "cross-link", "campaign", "utm", "attribution", "referrals", "receipts", "suppression", "unsubscribe", "rollback", "approval"],
+    body: [
+      "Distribution is the last part of Editorial → Editorial Settings → Promotion (D-429). It sends a published article to one channel at a time, and only what an admin approved: the exact text, link, image, audience, account and time. Nothing is sent by itself.",
+      "- Channels: LinkedIn, X, newsletter (Mailchimp), RSS and GitHub cross-links (a comment on one issue). A channel shows as disabled, with the settings it still needs, until it is configured; every channel but RSS also needs DISTRIBUTION_LIVE_ADAPTERS=true on the deployment (requires manual configuration). RSS sends nothing: the site's own feed lists a published article, and the delivery only records that.",
+      "- Prepare preview: pick the published article, the channel, the audience and Send at (empty: as soon as it is approved). The preview is built from the article as published: its canonical address with campaign tags (utm_source, utm_medium, utm_campaign, utm_id), text cut to the channel's limit, the cover only from the site's own address with its alternative text, and checks. An unpublished, scheduled, deleted, redirected or changed-since-approval article, or one whose canonical address is elsewhere, is refused with the reason.",
+      "- Edit changes the title, text or image alternative text; saving makes a new version, so an approval of the old version no longer counts. Approve this exact post approves what you see; it is refused if the post changed since you opened it, the channel is disabled, the account changed or a check blocks it. Editing the article afterwards makes every unsent delivery of it stale: prepare a new one.",
+      "- Sending: each approved delivery is sent once, even when the job runs twice. A provider that says to wait is retried later; an expired or refused credential parks that channel's deliveries until you renew it and press Resume <channel>; other channels go on. A send that timed out or got no clear answer is marked as unknown and is never retried by itself: Ask the provider (newsletter and GitHub can be looked up), or say It was sent / It was not sent after checking yourself. Each channel also has an hourly limit.",
+      "- Newsletter: goes only to subscribed members of the Mailchimp audience who are not suppressed (unsubscribed, cleaned and pending members never). Suppress newsletter recipients takes addresses or Mailchimp member hashes; only the hash is kept, and receipts keep counts, never addresses. An article the new-post announcement already emailed is not sent again.",
+      "- Pause dispatch stops every send (DISTRIBUTION_PAUSED=true on the deployment does the same). Pause and cancel unsent, with a Rollback reason, pauses, cancels everything not yet sent, keeps every receipt and marks what already went out for follow-up; nothing is deleted at a provider or posted again. Mark followed up when you have dealt with one.",
+      "- Results per article: receipts per channel, GA4 sessions by channel group since the first send, and key events, with their limits written next to them. GA4 never sees the campaign tags (the site strips the query before sending a page view), several channels share one GA4 group, and dark social, visitors without analytics consent and copied links without tags cannot be measured.",
+    ],
+  },
 
   // Insights
   {

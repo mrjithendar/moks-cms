@@ -2252,3 +2252,81 @@ export const seoAiObservation = pgTable(
   },
   (t) => [index("seo_ai_observation_day_idx").on(t.observedOn, t.provider), index("seo_ai_observation_item_idx").on(t.itemId, t.observedOn)],
 );
+
+/** KAN-224 / D-429: one delivery of an approved, published article to a channel, audience and account. */
+export const contentDistribution = pgTable(
+  "content_distribution",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    postId: uuid("post_id").notNull(),
+    postVersion: integer("post_version").notNull(),
+    sourceHash: text("source_hash").notNull(),
+    /** linkedin | x | newsletter | rss | github */
+    channel: text("channel").notNull(),
+    audience: text("audience").notNull(),
+    account: text("account").notNull(),
+    scheduleAt: ts("schedule_at").notNull(),
+    title: text("title"),
+    body: text("body").notNull(),
+    link: text("link").notNull(),
+    media: jsonb("media").$type<Record<string, unknown> | null>(),
+    campaign: jsonb("campaign").$type<Record<string, string>>().notNull().default({}),
+    checks: jsonb("checks").$type<unknown[]>().notNull().default([]),
+    digest: text("digest").notNull(),
+    /** draft | approved | sending | retry | ambiguous | parked | sent | stale | failed | cancelled */
+    status: text("status").notNull().default("draft"),
+    approvedBy: text("approved_by"),
+    approvedByLabel: text("approved_by_label"),
+    approvedAt: ts("approved_at"),
+    approvedDigest: text("approved_digest"),
+    idempotencyKey: text("idempotency_key"),
+    attempts: integer("attempts").notNull().default(0),
+    nextAttemptAt: ts("next_attempt_at"),
+    lastError: text("last_error"),
+    providerRef: text("provider_ref"),
+    providerUrl: text("provider_url"),
+    sentAt: ts("sent_at"),
+    statusReason: text("status_reason"),
+    followUpRequired: boolean("follow_up_required").notNull().default(false),
+    followUpNote: text("follow_up_note"),
+    createdBy: text("created_by").notNull(),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [index("content_distribution_due").on(t.status, t.scheduleAt), index("content_distribution_post").on(t.postId, t.createdAt)],
+);
+
+/** KAN-224 / D-429: every attempt and provider answer of a delivery (no address, no credential). Kept on rollback. */
+export const contentDistributionReceipt = pgTable(
+  "content_distribution_receipt",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    deliveryId: uuid("delivery_id").notNull(),
+    postId: uuid("post_id").notNull(),
+    channel: text("channel").notNull(),
+    event: text("event").notNull(),
+    idempotencyKey: text("idempotency_key"),
+    httpStatus: integer("http_status"),
+    providerRef: text("provider_ref"),
+    providerUrl: text("provider_url"),
+    detail: jsonb("detail").$type<Record<string, unknown>>().notNull().default({}),
+    actor: text("actor").notNull(),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("content_distribution_receipt_delivery").on(t.deliveryId, t.createdAt), index("content_distribution_receipt_channel").on(t.channel, t.event, t.createdAt)],
+);
+
+/** KAN-224 / D-429: newsletter recipients excluded from distribution, by Mailchimp member hash (no address stored). */
+export const contentDistributionSuppression = pgTable(
+  "content_distribution_suppression",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    channel: text("channel").notNull(),
+    recipientHash: text("recipient_hash").notNull(),
+    /** unsubscribed | bounced | complaint | manual */
+    reason: text("reason").notNull(),
+    createdBy: text("created_by").notNull(),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("content_distribution_suppression_once").on(t.channel, t.recipientHash)],
+);
