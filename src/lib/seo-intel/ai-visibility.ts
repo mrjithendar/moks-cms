@@ -41,7 +41,8 @@ const MAX_ANSWER_CHARS = 8000;
 export const NO_AI_OVERVIEW = "no_ai_overview";
 
 export type Source = { url: string; title: string; domain: string };
-export type Answer = { text: string; sources: Source[]; model: string; costUsd: number; error?: string };
+/** costKnown false: LiteLLM answered without a cost, so the run books the approved unit cost instead of $0 (KAN-188 item 43). */
+export type Answer = { text: string; sources: Source[]; model: string; costUsd: number; costKnown?: boolean; error?: string };
 export type AiDeps = { fetchImpl?: typeof fetch; env?: Record<string, string | undefined>; llm?: LlmConfig | null };
 
 // --- Matching (pure) ---------------------------------------------------------------------------------------------
@@ -152,7 +153,7 @@ async function askThroughLiteLlm(id: LlmAssistant, prompt: string, c: Ctx): Prom
   const res = await chat({ caller: "seo", model: alias, user: prompt, maxTokens: 4000, webSearch: true, timeoutMs: 120_000, retries: 1, tags: ["moks-cms", "purpose:ai_visibility", `assistant:${id}`] }, { config: c.llm, fetchImpl: c.fetchImpl });
   const { cited, consulted } = sourcesOf(res);
   // Sources are what the answer cites; when it cites nothing, what it read.
-  return { text: res.text, sources: dedupeSources(cited.length ? cited : consulted), model: res.model, costUsd: res.costUsd ?? 0 };
+  return { text: res.text, sources: dedupeSources(cited.length ? cited : consulted), model: res.model, costUsd: res.costUsd ?? 0, costKnown: res.costUsd != null };
 }
 
 type SerpItem = { type: string; markdown?: string | null; text?: string | null; items?: unknown[] | null; references?: { url?: string; title?: string; domain?: string }[] | null };
@@ -264,8 +265,10 @@ export async function runAiVisibility(ctx: RunContext, deps: AiDeps = {}): Promi
         continue;
       }
       const a: Answer = r.status === "fulfilled" ? r.value : { text: "", sources: [], model: THROUGH_LITELLM(id) ? s.aliases[id] : "google_serp", costUsd: 0, error: errorText(r.reason) };
-      spent += a.costUsd;
-      remaining -= a.costUsd;
+      // An answer whose cost LiteLLM did not report is booked at the approved unit cost, so the cap still holds.
+      const booked = a.costKnown === false ? Math.max(a.costUsd, unit(id)) : a.costUsd;
+      spent += booked;
+      remaining -= booked;
       if (a.error && a.error !== NO_AI_OVERVIEW) errors++;
       const m = analyzeAnswer(a.text, a.sources, host, names);
       const [ans] = rowsOf<{ id: string }>(
@@ -283,7 +286,7 @@ export async function runAiVisibility(ctx: RunContext, deps: AiDeps = {}): Promi
       const cls = classifyAnswer({ text: a.text, sources: a.sources, error: a.error ?? null, brand, redirects, noAnswerCode: NO_AI_OVERVIEW });
       if (cls.mentionType === "unavailable") unavailable++;
       await geo.recordApiObservation(ctx.db, { answerId: ans!.id, runId, set: { id: active.set.id, version: active.set.version }, item, promptId: item.prompt_id, provider: id, model: a.model, day, query: item.query, c: cls, sources: a.sources, text: a.text });
-      await geo.addSpend(ctx.db, approval.id, runId, a.costUsd);
+      await geo.addSpend(ctx.db, approval.id, runId, booked);
       rows++;
     }
     await ctx.heartbeat();

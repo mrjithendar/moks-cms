@@ -25,7 +25,7 @@ const on = (over: Partial<typeof AV> = {}) => settingsInput({ aiVisibility: { ..
  * cites jithendar.com for prompts about Argo CD; nobody cites it otherwise. `refuseAfter`: LiteLLM refuses every
  * call after that many for its budget (HTTP 422 budget_exceeded).
  */
-function vendors(opts: { refuseAfter?: number } = {}) {
+function vendors(opts: { refuseAfter?: number; noCost?: boolean } = {}) {
   const calls: string[] = [];
   const asked: Record<string, unknown>[] = [];
   const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -37,7 +37,7 @@ function vendors(opts: { refuseAfter?: number } = {}) {
       if (opts.refuseAfter !== undefined && asked.length > opts.refuseAfter) return Response.json({ error: { message: "Budget has been exceeded! Key=abc Current cost: 2.01, Max budget: 2.0", type: "budget_exceeded", code: "422" } }, { status: 422 });
       const prompt = String((body.messages as { content: string }[]).at(-1)!.content);
       const argo = /argo/i.test(prompt);
-      const head = (cost: string, target: string) => ({ headers: { "x-litellm-response-cost": cost, "x-litellm-model-name": target, "x-litellm-call-id": `call-${asked.length}` } });
+      const head = (cost: string, target: string) => ({ headers: { ...(opts.noCost ? {} : { "x-litellm-response-cost": cost }), "x-litellm-model-name": target, "x-litellm-call-id": `call-${asked.length}` } });
       if (body.model === "moks-cms-visibility-claude") {
         const message = {
           role: "assistant",
@@ -180,6 +180,20 @@ describe("AI visibility job", () => {
     expect(r!.n).toBe(1);
     const usage = rowsOf<{ provider: string; model: string; purpose: string; cost_usd: number }>(await db.execute(sql`select provider, model, purpose, cost_usd from seo_llm_usage`));
     expect(usage).toEqual([{ provider: "litellm", model: "sonar", purpose: "ai_visibility", cost_usd: 0.005 }]);
+  });
+
+  it("books the approved unit cost when LiteLLM reports no cost, so the budget cap holds (KAN-188 item 43)", async () => {
+    await saveSeoSettings(on({ providers: { ...AV.providers, claude: false, perplexity: true, google_ai_overview: false } }), "admin");
+    const { fetchImpl } = vendors({ noCost: true });
+    await approvePaidQueries(db, ["perplexity"]);
+    const out = await runSeoJob({ type: "ai_visibility", trigger: "manual" }, { env: ENV, fetchImpl, now: () => NOW });
+    expect(out.status).toBe("succeeded");
+    // Two answers at the stated $0.10 each, not $0: the cost is unknown, the approved unit is what the budget spends.
+    const [a] = rowsOf<{ spent_usd: number }>(await db.execute(sql`select spent_usd::float8 as spent_usd from seo_ai_budget_approval`));
+    expect(a!.spent_usd).toBeCloseTo(0.2, 8);
+    // What LiteLLM reported stays as reported on each answer.
+    const costs = rowsOf<{ cost_usd: number }>(await db.execute(sql`select cost_usd from seo_ai_answers`));
+    expect(costs.map((c) => c.cost_usd)).toEqual([0, 0]);
   });
 
   it("suggests question-like Search Console queries that are not prompts yet", async () => {
