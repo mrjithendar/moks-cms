@@ -1,0 +1,49 @@
+{
+  "schema": "moks.lab.experiment-recipe/1",
+  "id": "aws-lambda-python-vs-go",
+  "version": 1,
+  "title": "AWS Lambda: Python versus Go",
+  "about": "A versioned recipe for one cloud experiment (KAN-211, D-416). It fixes what is compared and how; an experiment made from it adds who owns it, where it runs, its budget and deadline. A change to this file is a reviewed pull request and a new version: experiments keep the version and digest they were planned with.",
+  "researchQuestion": "For the same small workload on AWS Lambda, how do a Python handler and a Go handler compare in observed cold-start initialization, warm request duration, billed duration, memory used and deployment package size, across memory sizes?",
+  "hypothesis": "There is a measurable difference between the two runtimes in observed cold-start initialization at equal memory size, in either direction; warm request duration may or may not differ. The experiment measures this and does not presuppose a winner: an interval that overlaps zero is reported as inconclusive.",
+  "controls": [
+    "Same AWS region and the same instruction set architecture (arm64) for both handlers.",
+    "Identical workload in both handlers: parse the JSON payload, compute SHA-256 over it a fixed number of rounds, return the digest and a count; identical error behaviour on the same invalid input.",
+    "Identical payloads from versioned fixtures; the outputs of both handlers are compared before any timing is used.",
+    "Same memory size, timeout, concurrency, packaging (zip) and log settings for both handlers in a cell; no VPC, no layers, no provisioned concurrency.",
+    "Runs of the two runtimes are interleaved in a seeded order, never one runtime's batch after the other's.",
+    "Cold starts are counted only where the platform reports an initialization duration; warm requests only where it does not."
+  ],
+  "matrix": {
+    "runtimes": [
+      { "id": "python", "runtime": "python3.13", "handler": "handler.handler" },
+      { "id": "go", "runtime": "provided.al2023", "handler": "bootstrap" }
+    ],
+    "architectures": ["arm64"],
+    "memoryMb": [128, 256, 512, 1024],
+    "payloads": ["small-1kib", "medium-64kib"],
+    "concurrency": [1]
+  },
+  "repeats": { "independentRounds": 3, "coldStartsPerCell": 20, "warmRequestsPerCell": 200 },
+  "requiredTools": ["terraform", "go", "python3", "zip", "git"],
+  "cloudCapabilities": [
+    { "id": "credentials.broker", "about": "Short-lived sandbox session from the Lab credential broker (Phase 29), at most one hour." },
+    { "id": "egress.aws", "about": "HTTPS from the Lab Job on linux-lab to the region's Lambda, Logs and STS endpoints only." },
+    { "id": "lambda.invoke", "about": "Invoke the experiment's own functions, read their REPORT lines." },
+    { "id": "logs.read", "about": "Read the experiment's own CloudWatch log groups." }
+  ],
+  "quotas": [
+    { "service": "lambda", "name": "Concurrent executions", "minimum": 10 },
+    { "service": "lambda", "name": "Function and layer storage (GB)", "minimum": 1 }
+  ],
+  "identity": { "provider": "aws", "federation": "workload-identity", "boundary": "moks-lab-boundary" },
+  "defaults": { "region": "eu-central-1", "budgetUsd": 5, "deadlineDays": 14 },
+  "evidence": [
+    "Approved specification and its digest",
+    "Generated source manifest with file hashes",
+    "Terraform plan digest and the approval it was applied under",
+    "Raw invocation records with REPORT lines (duration, billed duration, max memory, init duration)",
+    "Inventory of the sandbox account before and after, and the cleanup verification",
+    "Signed Lab evidence of the run"
+  ]
+}
