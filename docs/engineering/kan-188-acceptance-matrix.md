@@ -73,6 +73,7 @@ nothing in this section is verified in production.
 | D2 | P2 | Lab Jobs are created in namespace `jithendar`, with no `priorityClassName` or `moks.io/lab-role`, so they do not meet the moks-lab admission rules (#122) once applied | KAN-193 | Open; needs the lab group applied first |
 | D3 | P3 | The Lab wait queue is held in memory, so a seo-agent restart drops queued Lab runs instead of re-queueing them | KAN-193 | Open |
 | D4 | P3 | The desktop's egress NetworkPolicy allows 0.0.0.0/0 minus RFC 1918, which does not exclude worker-4's own public address | KAN-191 | Open |
+| D5 | P3 | One seo-flow-dispatcher tick (Job 29958814, worker-4, 17:34 UTC Dec 17) failed with a bare `JSONDecodeError`: seo-agent's reply to `POST /schedules/dispatch` was not JSON, and the trigger did not log its status, so the cause is not visible. The next tick succeeded; it was the only failed tick in the hour of events kept (about 60 ticks) | This PR (seo-agent `app/trigger.py`) | The trigger now logs the status, content type, server and the first 200 characters of a non-JSON reply. Watch for repeats in the 72h observation |
 
 ## Sources and definitions
 

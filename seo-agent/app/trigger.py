@@ -44,9 +44,18 @@ def main(argv: list[str]) -> int:
             r = httpx.post(f"{url}/schedules/dispatch", headers=headers, timeout=60)
         else:
             r = httpx.post(f"{url}/flows/{name}/kickoff", json={"inputs": inputs, "triggered_by": "cron"}, headers=headers, timeout=60)
-        body = r.json() if r.content else None
-        print(json.dumps({"event": "trigger", "flow": name, "status": r.status_code, "result": body}))
-        code = 0 if r.status_code in (200, 202) else 1
+        try:
+            body = r.json() if r.content else None
+        except ValueError:
+            # Not seo-agent's own answer: the sidecar's or a proxy's (a 503 "upstream connect error", a timeout page).
+            # Log what came back, so a failed tick shows its cause instead of a bare JSONDecodeError (KAN-188 D5).
+            print(json.dumps({"event": "trigger", "flow": name, "status": r.status_code, "error": "reply is not JSON",
+                              "content_type": r.headers.get("content-type", ""), "server": r.headers.get("server", ""),
+                              "reply": r.text[:200]}))
+            code = 1
+        else:
+            print(json.dumps({"event": "trigger", "flow": name, "status": r.status_code, "result": body}))
+            code = 0 if r.status_code in (200, 202) else 1
     except (httpx.HTTPError, ValueError) as e:
         print(json.dumps({"event": "trigger", "flow": name, "error": type(e).__name__}))
         code = 1
