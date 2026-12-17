@@ -103,6 +103,9 @@ const ROUTES: [method: string, pattern: RegExp, handler: (m: RegExpExecArray, bo
   ["POST", /^\/editorial\/calendar\/([^/]+)\/git-lab\/report$/, async (m, b) => (await import("../editorial/git-import")).gitLabReportCallback(m[1]!, b)],
   // Signed Lab evidence v3 (KAN-195, D-408, lib/lab/evidence-ingest.ts): the CMS checks and countersigns a Lab run's evidence.
   ["POST", /^\/lab\/evidence$/, async (_m, b) => (await import("../lab/evidence-ingest")).labEvidenceCallback(b)],
+  // Lab media (KAN-215, D-420, lib/lab-experiments/media/callback.ts): the Lab Manager posts recipe-runner captures and
+  // offline FFmpeg renders; the CMS runs the same safety checks as the admin route. Never approves or copies to R2.
+  ["POST", /^\/lab\/experiments\/([a-z0-9][a-z0-9-]+)\/media$/, async (m, b) => (await import("../lab-experiments/media/callback")).labMediaCallback(m[1]!, b)],
   // Weekly re-verification of published posts (D-291, lib/editorial/reverify.ts): the next due post and its stored
   // lab-verified commands, then the results. The live post is never changed.
   ["POST", /^\/editorial\/reverify\/next$/, async (_m, b) => (await import("../editorial/reverify")).reverifyNextCallback(b)],
@@ -270,8 +273,8 @@ export async function handleCallback(method: string, rawUrl: string, authorizati
 }
 
 const MAX_BODY = 1_000_000;
-/** Report PDFs and news cover uploads (base64) are the large bodies: up to ~10 MB. */
-const maxBody = (url: string | undefined) => (/^\/internal\/seo-agent\/((site-)?reports\/[^/]+\/pdf|news\/media)$/.test((url ?? "").split("?")[0]!) ? 17_000_000 : MAX_BODY);
+/** Report PDFs, news cover uploads and Lab captures (base64) are the large bodies. */
+const maxBody = (url: string | undefined) => (/^\/internal\/seo-agent\/lab\/experiments\/[a-z0-9-]{3,48}\/media$/.test((url ?? "").split("?")[0]!) ? 31_000_000 : /^\/internal\/seo-agent\/((site-)?reports\/[^/]+\/pdf|news\/media)$/.test((url ?? "").split("?")[0]!) ? 17_000_000 : MAX_BODY);
 
 /** Start the listener once per process (instrumentation.ts). Returns the port, or null when off. */
 export async function startCallbackServer(env: Record<string, string | undefined> = process.env): Promise<number | null> {

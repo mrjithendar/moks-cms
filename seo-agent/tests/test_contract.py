@@ -65,6 +65,7 @@ async def test_every_client_call_hits_a_server_route() -> None:
     await web.git_lab_source(UUID, {})  # D-201
     await web.git_lab_report(UUID, {})
     await web.lab_evidence({})  # D-408: the CMS countersigns a run's signed Lab evidence
+    await web.lab_media(UUID, {})  # KAN-215: the Lab Manager sends a run's captures and renders
     await web.reverify_next({"runId": "r"})  # D-291
     await web.reverify_report({"runId": "r", "postId": UUID, "results": []})
     # v4

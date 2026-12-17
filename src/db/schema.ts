@@ -2590,3 +2590,62 @@ export const labMediaAsset = pgTable(
     index("lab_media_asset_experiment").on(t.experimentId, t.createdAt),
   ],
 );
+
+/**
+ * Publication of an experiment's reproducible code and sanitised results (KAN-216, D-421, migration 0131): one
+ * bundle per digest, its files as checked, findings, the owner's approval of that digest, the review branch and pull
+ * request in the experiment code repository, the immutable merge commit, applied callbacks and the linked article
+ * revision.
+ */
+export const labPublication = pgTable(
+  "lab_publication",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    experimentId: text("experiment_id")
+      .notNull()
+      .references(() => labExperiment.experimentId, { onDelete: "restrict" }),
+    runId: uuid("run_id")
+      .notNull()
+      .references(() => labExperimentRun.id, { onDelete: "restrict" }),
+    summaryId: uuid("summary_id")
+      .notNull()
+      .references(() => labBenchmarkSummary.id, { onDelete: "restrict" }),
+    bundleDigest: text("bundle_digest").notNull(),
+    publishVersion: text("publish_version").notNull(),
+    files: jsonb("files").$type<{ path: string; content: string; mode?: "0644" | "0755" }[]>().notNull(),
+    findings: jsonb("findings").$type<{ code: string; path: string; detail: string }[]>().notNull().default([]),
+    /** blocked | ready | approved | submitted | merged | closed | failed | superseded */
+    status: text("status").notNull(),
+    repo: text("repo").notNull(),
+    branch: text("branch").notNull(),
+    directory: text("directory").notNull(),
+    baseBranch: text("base_branch"),
+    prNumber: integer("pr_number"),
+    prUrl: text("pr_url"),
+    headSha: text("head_sha"),
+    mergeSha: text("merge_sha"),
+    approvedDigest: text("approved_digest"),
+    approvedBy: text("approved_by"),
+    approvedAt: ts("approved_at"),
+    submittedAt: ts("submitted_at"),
+    mergedAt: ts("merged_at"),
+    attempts: integer("attempts").notNull().default(0),
+    lastError: text("last_error"),
+    lastErrorCode: text("last_error_code"),
+    alertedFingerprint: text("alerted_fingerprint"),
+    alertedAt: ts("alerted_at"),
+    deliveries: jsonb("deliveries").$type<string[]>().notNull().default([]),
+    articlePostId: uuid("article_post_id").references(() => post.id, { onDelete: "restrict" }),
+    articleRevisionId: uuid("article_revision_id").references(() => revision.id, { onDelete: "restrict" }),
+    linkedBy: text("linked_by"),
+    linkedAt: ts("linked_at"),
+    createdBy: text("created_by").notNull(),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("lab_publication_once").on(t.experimentId, t.bundleDigest),
+    index("lab_publication_experiment").on(t.experimentId, t.createdAt),
+    index("lab_publication_pr").on(t.repo, t.prNumber).where(sql`${t.prNumber} IS NOT NULL`),
+  ],
+);

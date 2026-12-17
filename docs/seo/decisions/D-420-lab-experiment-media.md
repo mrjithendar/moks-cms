@@ -53,6 +53,11 @@
   files, SVG script, chart against the Phase 35 fixture and a tampered summary, approve, quarantine, regenerate, kill
   switch, routes, migration) and `seo-agent/tests/test_lab_media.py` (display record, manifest, bounded FFmpeg
   arguments, missing FFmpeg, failed and timed-out encoding, size cap, a real GIF where FFmpeg is installed).
-- **Open.** The GUI image has no FFmpeg, so clip and GIF renders fail cleanly ("FFmpeg is not available") until a
-  pinned FFmpeg is added to an image. The Lab Manager does not yet post captures to the CMS; the runner's evidence
-  and the manifest are the hand-off. No capture has been taken on linux-lab and nothing has been copied to R2.
+- **Open.** (Updated with D-421.) FFmpeg `7:6.1.1-3ubuntu5` (Ubuntu noble) is now pinned in the GUI image, and the
+  image workflow renders a clip and a GIF from a real recording made in the image. The Lab Manager now posts captures
+  and renders to the CMS: `POST /internal/seo-agent/lab/experiments/:id/media` (callback token, 31 MB body limit)
+  records them through the same checks as the admin route, as "Lab Manager (seo-agent)"; `LabManager.send_media`
+  and `python -m app.execution.lab_media upload` send a run's manifest, render clips and GIFs only from recordings
+  that were not blocked, and keep going when one item fails. Still open: nothing yet calls `send_media`
+  automatically after a GUI recipe Job finishes; no capture has been taken on linux-lab and nothing has been copied
+  to R2.

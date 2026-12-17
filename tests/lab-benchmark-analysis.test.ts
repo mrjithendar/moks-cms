@@ -301,6 +301,9 @@ describe("storage, routes and rollback (KAN-214)", () => {
     const DOWN = path.resolve(migrationsDir(), "..", "rollback", "0129_lab_benchmark.down.sql");
     expect(existsSync(DOWN)).toBe(true);
     const hasTable = async (n: string) => rowsOf(await db.execute(sql`select 1 from information_schema.tables where table_name = ${n}`)).length > 0;
+    // A later migration that references summaries is rolled back first (0131, D-421).
+    const later = path.resolve(migrationsDir(), "..", "rollback", "0131_lab_publication.down.sql");
+    if (existsSync(later)) await exec(later);
     await exec(UP);
     await exec(DOWN);
     expect(await hasTable("lab_benchmark_raw")).toBe(false);

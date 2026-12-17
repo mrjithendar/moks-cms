@@ -19,6 +19,8 @@ Nothing here draws, edits or generates a picture: a missing capture stays missin
 from __future__ import annotations
 
 import argparse
+import asyncio
+import base64
 import contextlib
 import hashlib
 import json
@@ -29,9 +31,10 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 MEDIA_SCHEMA = "moks.lab.media/1"
 JOB_DISPLAYS = range(90, 140)  # lab_probes.virtual_display starts at :90 and looks at 50 numbers
@@ -193,6 +196,120 @@ def _fail(result: dict[str, Any], work: Path, reason: str) -> dict[str, Any]:
     return {**result, "status": "failed", "reason": reason[:500]}
 
 
+class MediaSink(Protocol):
+    """The CMS callback the Lab Manager posts media to (app.webapp.WebApp.lab_media)."""
+
+    async def lab_media(self, experiment_id: str, body: dict[str, Any]) -> dict[str, Any]: ...
+
+
+def capture_bodies(manifest: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The CMS capture bodies for a manifest (POST /internal/seo-agent/lab/experiments/:id/media, action "capture").
+
+    Reads each captured file again and drops one whose bytes no longer match the manifest: what is sent is exactly what
+    the runner captured. Terminal captures send their text; the CMS redacts it and renders the terminal image."""
+    recipe = manifest.get("recipe") or {}
+    bodies: list[dict[str, Any]] = []
+    for c in manifest.get("captures") or []:
+        body: dict[str, Any] = {
+            "action": "capture",
+            "runId": manifest["runId"],
+            "kind": c["kind"],
+            "capturedAt": manifest["capturedAt"],
+            "display": c.get("display"),
+            "recipe": {"id": str(recipe.get("id") or "unknown"), "version": str(recipe.get("version") or "unknown"), "step": str(c.get("step") or c["name"])},
+            "artifact": {"name": c["name"], "sha256": c["sha256"]},
+        }
+        if c["kind"] == "terminal":
+            body["text"] = c["text"]
+        else:
+            data = Path(c["file"]).read_bytes() if c.get("file") and Path(c["file"]).is_file() else b""
+            if not data or sha256_bytes(data) != c["sha256"]:
+                continue
+            body["contentBase64"] = base64.b64encode(data).decode()
+            layer = c.get("textLayerFile")
+            if layer and Path(layer).is_file():
+                body["textLayer"] = Path(layer).read_text(errors="replace")[:400_000]
+        bodies.append(body)
+    return bodies
+
+
+def render_body(run_id: str, source_asset_id: str, res: Mapping[str, Any], rendered_at: str) -> dict[str, Any]:
+    """The CMS render body for one ``render`` result: the clip or GIF, or the reason it failed."""
+    limits = {k: v for k, v in (res.get("limits") or {}).items() if isinstance(v, (int, float))}
+    argv_sha = res.get("argvSha256") or hashlib.sha256(b"").hexdigest()
+    if res.get("status") == "ok" and res.get("file") and Path(res["file"]).is_file():
+        result: dict[str, Any] = {"status": "ok", "contentBase64": base64.b64encode(Path(res["file"]).read_bytes()).decode()}
+    else:
+        result = {"status": "failed", "reason": str(res.get("reason") or "the render failed")[:500]}
+    return {
+        "action": "render",
+        "runId": run_id,
+        "kind": res["kind"],
+        "sourceAssetId": source_asset_id,
+        "renderedAt": rendered_at,
+        "job": {"tool": str(res.get("tool") or "ffmpeg"), "argvSha256": argv_sha, "limits": limits},
+        "result": result,
+    }
+
+
+async def send_captures(
+    sink: MediaSink,
+    experiment_id: str,
+    manifest: Mapping[str, Any],
+    *,
+    renders: Sequence[str] = ("clip", "gif"),
+    work_dir: Path | None = None,
+    ffmpeg: str | None = None,
+    now: Callable[[], str] | None = None,
+) -> dict[str, Any]:
+    """Send a run's captures to the CMS, then render the optional clip and GIF of each recording the CMS kept.
+
+    One failed send is recorded and the rest go on; a recording the CMS quarantined is never rendered. Renders are
+    sent as failed when FFmpeg is missing or fails, so the CMS shows why there is no clip; the raw evidence is unchanged."""
+    stamp = now or (lambda: datetime.now(UTC).isoformat(timespec="seconds"))
+    sent: list[dict[str, Any]] = []
+    errors: list[dict[str, Any]] = []
+    recordings: list[tuple[str, Path]] = []
+    files = {c["name"]: c.get("file") for c in manifest.get("captures") or []}
+    for body in capture_bodies(manifest):
+        name = body["artifact"]["name"]
+        try:
+            out = await sink.lab_media(experiment_id, body)
+        except Exception as exc:  # one capture's failure must not stop the others
+            errors.append({"name": name, "error": str(exc)[:300]})
+            continue
+        asset = (out or {}).get("asset") or {}
+        sent.append(
+            {"name": name, "kind": body["kind"], "assetId": asset.get("id"), "status": asset.get("status"), "blocked": bool((out or {}).get("blocked"))}
+        )
+        if (
+            body["kind"] == "recording"
+            and asset.get("id")
+            and not (out or {}).get("blocked")
+            and asset.get("status") not in ("quarantined", "failed")
+            and files.get(name)
+        ):
+            recordings.append((str(asset["id"]), Path(str(files[name]))))
+    rendered: list[dict[str, Any]] = []
+    base = work_dir or Path(tempfile.mkdtemp(prefix="lab-media-"))
+    for asset_id, path in recordings:
+        for kind in renders:
+            res = await asyncio.to_thread(render, kind, path, base / asset_id, ffmpeg=ffmpeg)
+            try:
+                out = await sink.lab_media(experiment_id, render_body(str(manifest["runId"]), asset_id, res, stamp()))
+                rendered.append({"kind": kind, "source": asset_id, "status": res["status"], "assetId": ((out or {}).get("asset") or {}).get("id")})
+            except Exception as exc:  # a failed send is recorded, the other renders go on
+                errors.append({"name": f"{path.name}:{kind}", "error": str(exc)[:300]})
+    return {
+        "experimentId": experiment_id,
+        "runId": manifest.get("runId"),
+        "sent": sent,
+        "rendered": rendered,
+        "refused": list(manifest.get("refused") or []),
+        "errors": errors,
+    }
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="lab_media", description="Lab experiment media: manifest of captures, bounded renders.")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -205,7 +322,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     r.add_argument("--kind", choices=sorted(LIMITS), required=True)
     r.add_argument("--recording", required=True, type=Path)
     r.add_argument("--out", required=True, type=Path)
+    u = sub.add_parser("upload", help="send a manifest's captures to the CMS, then the clip and GIF of each recording (Lab Manager)")
+    u.add_argument("--manifest", required=True, type=Path)
+    u.add_argument("--experiment-id", required=True)
+    u.add_argument("--no-render", action="store_true", help="send the captures only")
     a = ap.parse_args(argv)
+    if a.cmd == "upload":
+        return asyncio.run(_upload(json.loads(a.manifest.read_text()), a.experiment_id, () if a.no_render else ("clip", "gif")))
     if a.cmd == "manifest":
         evidence = json.loads(a.evidence.read_text())
         print(json.dumps(capture_manifest(evidence, a.out, run_id=a.run_id, captured_at=a.captured_at)))
@@ -213,6 +336,23 @@ def main(argv: Sequence[str] | None = None) -> int:
     res = render(a.kind, a.recording, a.out)
     print(json.dumps(res))
     return 0 if res["status"] == "ok" else 1
+
+
+async def _upload(manifest: Mapping[str, Any], experiment_id: str, renders: Sequence[str]) -> int:
+    """The CLI's upload: the seo-agent's own CMS client (SEO_AGENT_CALLBACK_URL and SEO_AGENT_CALLBACK_TOKEN)."""
+    from app.webapp import HttpWebApp
+
+    url, token = os.environ.get("SEO_AGENT_CALLBACK_URL", "").strip(), os.environ.get("SEO_AGENT_CALLBACK_TOKEN", "").strip()
+    if not url or not token:
+        print(json.dumps({"error": "SEO_AGENT_CALLBACK_URL and SEO_AGENT_CALLBACK_TOKEN must be set"}))
+        return 2
+    web = HttpWebApp(url, token)
+    try:
+        out = await send_captures(web, experiment_id, manifest, renders=renders)
+    finally:
+        await web.close()
+    print(json.dumps(out))
+    return 0 if not out["errors"] else 1
 
 
 if __name__ == "__main__":
