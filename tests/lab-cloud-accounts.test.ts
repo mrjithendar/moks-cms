@@ -169,6 +169,13 @@ describe("the credential broker (KAN-208)", () => {
     expect(policy.Statement[0]!.Condition).toEqual({ StringEquals: { "aws:RequestedRegion": "eu-central-1" } });
     const byId = Object.fromEntries((policy.Statement as unknown as { Sid: string }[]).map((st) => [st.Sid, st])) as unknown as Record<string, { Effect: string; Action: string[]; Resource: string; Condition?: Record<string, Record<string, string>> }>;
     expect(byId.ExperimentRolesOnly!.Resource).toBe(`arn:aws:iam::${SANDBOX}:role/moks-lab-exp-lambda-1-*`);
+    // Lambda and its logs only on this experiment's own functions and log groups (D-441), never on "*".
+    const fns = `arn:aws:lambda:eu-central-1:${SANDBOX}:function:moks-lab-exp-lambda-1-*`;
+    expect(byId.ExperimentInRegion!.Resource).toEqual(expect.arrayContaining([fns, `${fns}:*`, `arn:aws:logs:eu-central-1:${SANDBOX}:log-group:/aws/lambda/moks-lab-exp-lambda-1-*`]));
+    for (const st of policy.Statement.filter((x) => x.Effect === "Allow" && x.Resource === "*")) {
+      expect(st.Action.every((act) => /^(lambda:(List|Get)|logs:Describe|tag:Get|sts:GetCallerIdentity)/.test(act))).toBe(true);
+    }
+    expect(byId.TagOnCreate).toMatchObject({ Effect: "Deny", Action: ["lambda:CreateFunction", "logs:CreateLogGroup", "iam:CreateRole"], Condition: { StringNotEquals: { "aws:RequestTag/moks:owner": "moks-lab" } } });
     const allowed = policy.Statement.flatMap((s) => (s.Effect === "Allow" ? s.Action : []));
     expect(allowed).not.toContain("iam:*");
     expect(allowed).not.toContain("iam:PutRolePolicy");
@@ -222,6 +229,25 @@ describe("the credential broker (KAN-208)", () => {
     await updateAccount(WHO, a.id, { action: "revoke" }, REGISTRY);
     expect(await issueCredentials(WHO, { accountId: a.id, ...exp, experimentId: "exp-new-1" }, deps())).toMatchObject({ ok: false, reason: "account_not_enabled" });
     await expect(updateAccount(WHO, a.id, { action: "enable" }, REGISTRY)).rejects.toThrow(/stays revoked/);
+  });
+
+  it("still issues a delete-only cleanup session after a revocation or a quarantine, never for a revoked account (D-441)", async () => {
+    const a = await enabledAccount();
+    await revokeExperiment(WHO, exp.experimentId, "hard limit reached");
+    await db.update(schema.labCloudAccount).set({ quarantinedAt: new Date(), quarantineReason: "test failure" }).where(eq(schema.labCloudAccount.id, a.id));
+    expect(await issueCredentials(WHO, { accountId: a.id, ...exp }, deps())).toMatchObject({ ok: false, reason: "experiment_revoked" });
+    expect(await issueCredentials(WHO, { accountId: a.id, ...exp, experimentId: "exp-other-1" }, deps())).toMatchObject({ ok: false, reason: "account_quarantined" });
+    const sts = fakeSts();
+    const out = await issueCredentials(WHO, { accountId: a.id, ...exp, purpose: "cleanup" }, deps(sts));
+    expect(out.ok).toBe(true);
+    const policy = JSON.parse(sts.calls[0]!.sessionPolicy!) as { Statement: { Sid: string; Effect: string; Action: string[] }[] };
+    const allowed = policy.Statement.flatMap((st) => (st.Effect === "Allow" ? st.Action : []));
+    for (const act of ["lambda:CreateFunction", "lambda:UpdateFunctionCode", "lambda:InvokeFunction", "logs:CreateLogGroup", "iam:CreateRole", "iam:AttachRolePolicy", "iam:PassRole", "lambda:*"]) expect(allowed).not.toContain(act);
+    expect(allowed).toEqual(expect.arrayContaining(["lambda:DeleteFunction", "logs:DeleteLogGroup", "iam:DetachRolePolicy", "iam:DeleteRole", "s3:DeleteObject"]));
+    expect(policy.Statement.find((st) => st.Sid === "NeverCreate")).toMatchObject({ Effect: "Deny", Action: expect.arrayContaining(["lambda:CreateFunction", "iam:PassRole", "sts:AssumeRole"]) });
+    expect((await audits("lab.cloud.session.issue")).at(-1)!.detail).toMatchObject({ purpose: "cleanup" });
+    await updateAccount(WHO, a.id, { action: "revoke" }, REGISTRY);
+    expect(await issueCredentials(WHO, { accountId: a.id, ...exp, purpose: "cleanup" }, deps())).toMatchObject({ ok: false, reason: "account_not_enabled" });
   });
 
   it("refuses production accounts, from the registry or as reported by STS, and an identity mismatch", async () => {

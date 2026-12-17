@@ -204,7 +204,11 @@ describe("remote state (KAN-213)", () => {
 describe("run lifecycle (KAN-213)", () => {
   it("applies, runs the approved workload, saves evidence, destroys and verifies by inventory; scoped to its experiment", async () => {
     const f = fake();
-    const r = done(await runExperiment(LAB, EXP, f.deps()));
+    const purposes: (string | undefined)[] = [];
+    const issue = f.deps().issue!;
+    const r = done(await runExperiment(LAB, EXP, f.deps({ issue: async (a, q) => (purposes.push(q.purpose), issue(a, q)) })));
+    // The apply runs on an experiment session; destroy asks for a delete-only cleanup session (D-441).
+    expect(purposes).toEqual([undefined, "cleanup"]);
     expect(r).toMatchObject({ phase: "completed", outcome: "succeeded", approvalId, sourceDigest: SRC, stateKey: `experiments/${EXP}/terraform.tfstate`, destroyAttempts: 1, takeovers: 0 });
     for (const t of ["applyStartedAt", "appliedAt", "workloadStartedAt", "workloadEndedAt", "destroyStartedAt", "destroyedAt", "verifiedAt"] as const) expect(r[t]).toBeInstanceOf(Date);
     expect(r.evidence).toMatchObject({ invocations: 40, outcome: "succeeded" });

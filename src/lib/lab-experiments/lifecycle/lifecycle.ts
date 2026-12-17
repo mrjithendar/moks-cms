@@ -352,7 +352,9 @@ async function cleanup(actor: Actor, run: Run, d: D, outcome: RunOutcome, error:
   if (run.applyStartedAt) {
     run = await setRun(run.id, { phase: "destroying", destroyStartedAt: run.destroyStartedAt ?? d.now(), outcome }, d.now());
     // A fresh session for destroy: the apply session may have expired or belonged to a crashed worker.
-    const issued = await d.issue(actor, { accountId: run.accountId, experimentId: run.experimentId, tenant: account!.scope, region: run.region }).catch((e) => ({ ok: false as const, reason: "sts_error" as const, detail: msg(e) }));
+    // A cleanup session (D-441): destroy must still run after a hard-limit stop revoked the experiment or the account was
+    // quarantined; that session can only read and delete the experiment's own resources.
+    const issued = await d.issue(actor, { accountId: run.accountId, experimentId: run.experimentId, tenant: account!.scope, region: run.region, purpose: "cleanup" }).catch((e) => ({ ok: false as const, reason: "sts_error" as const, detail: msg(e) }));
     if (!issued.ok) notes.push(`Destroy skipped: no session (${issued.reason}); the recovery's cleanup role removes what is left.`);
     else {
       const ctx: RunContext = { runId: run.id, experimentId: run.experimentId, accountRef: ref.accountRef, region: run.region, backend: { bucket: run.stateBucket, key: run.stateKey, region: run.region, encrypt: true, use_lockfile: true }, credentials: issued.credentials };

@@ -958,7 +958,7 @@ function labCloudIssuedCounter(): Counter {
 export function recordLabCloudRefusal(reason: string) {
   labCloudRefusalCounter().inc({ reason: oneOf(reason, LAB_CLOUD_REFUSAL_REASONS) });
 }
-export function recordLabCloudIssued(provider: string, purpose: "experiment" | "connection_test") {
+export function recordLabCloudIssued(provider: string, purpose: "experiment" | "cleanup" | "connection_test") {
   labCloudIssuedCounter().inc({ provider: oneOf(provider, ["aws", "azure", "gcp"]), purpose });
 }
 
