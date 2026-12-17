@@ -236,6 +236,13 @@ Numbers D-125, D-129, D-133, D-135–D-137, D-186 and D-187 have no entry (taken
   acceptance criterion is open, every ticket of the epic listed once.
 - `docs/engineering/enterprise-hardening-progress.md`: KAN-181 row and section.
 
+## The Lab learns from execution history and drafts recipe proposals a person reviews (D-423, 2026-12-17)
+
+- `src/lib/lab-learning/` (new): sanitised run outcomes, deterministic / transient / inconclusive problems with Wilson
+  confidence and an insufficient-data state, an exact-match evidence reuse gate, template-written proposals.
+- Migration 0132 (`lab_execution_outcome`, `lab_recipe_proposal`) with rollback; Lab settings page sections and
+  `/api/admin/lab/learning`. `LAB_LEARNING_SUGGESTIONS` and `LAB_EVIDENCE_REUSE` off by default; nothing is applied.
+
 ## One Lab planner for CrewAI, a live Lab page and Lab alerts (D-409, 2026-12-16)
 
 - `seo-agent/app/flows/lab_plan.py` (new): one plan per Lab check, writer feedback from real results, invalidation of
