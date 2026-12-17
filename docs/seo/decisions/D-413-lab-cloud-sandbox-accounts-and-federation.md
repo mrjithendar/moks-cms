@@ -29,8 +29,11 @@
      federation settings are complete; and its own projected service-account token has the configured issuer,
      audience (`sts.amazonaws.com`) and subject, a valid signature (JWKS, node:crypto, RS256 or ES256) and is not
      expired. It then calls STS `AssumeRoleWithWebIdentity` for at most an hour with a session policy that narrows the
-     role to the experiment's region and to roles named `moks-lab-<experiment>-*`, and never allows user, access-key,
-     Organizations, account or further role-assumption actions. The identity STS reports (the assumed-role ARN) must be
+     role to the experiment's region and to roles named `moks-lab-<experiment>-*`. Such a role can be created only with
+     the `moks-lab-boundary` permissions boundary (k8s-deployments `terraform/modules/lab-sandbox-aws`), can carry only
+     Lambda's basic execution policy and can be passed only to Lambda; inline role policies, new managed policies,
+     boundary or trust changes, unauthenticated function URLs, invoke grants to everyone, users, access keys,
+     Organizations, account and further role-assumption actions are denied. The identity STS reports (the assumed-role ARN) must be
      the registered account and not a production one; otherwise the credentials are dropped, the account is marked
      `identity_mismatch` or `production_account`, and a critical audit entry and a metric are written. Each issued
      session is recorded in `lab_cloud_session` (experiment, tenant, session name, region, expiry; never credentials).

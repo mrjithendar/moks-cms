@@ -164,9 +164,17 @@ describe("the credential broker (KAN-208)", () => {
     expect(sts.calls[0]).toMatchObject({ roleArn: ROLE, sessionName: "moks-lab-exp-lambda-1", durationSeconds: 3600, region: "eu-central-1" });
     const policy = JSON.parse(sts.calls[0]!.sessionPolicy!) as { Statement: { Effect: string; Action: string[]; Resource: string; Condition?: unknown }[] };
     expect(policy.Statement[0]!.Condition).toEqual({ StringEquals: { "aws:RequestedRegion": "eu-central-1" } });
-    expect(policy.Statement[1]!.Resource).toBe(`arn:aws:iam::${SANDBOX}:role/moks-lab-exp-lambda-1-*`);
-    expect(policy.Statement.flatMap((s) => (s.Effect === "Allow" ? s.Action : []))).not.toContain("iam:*");
-    expect(policy.Statement[2]).toMatchObject({ Effect: "Deny", Action: expect.arrayContaining(["iam:CreateAccessKey", "sts:AssumeRole", "organizations:*"]) });
+    const byId = Object.fromEntries((policy.Statement as unknown as { Sid: string }[]).map((st) => [st.Sid, st])) as unknown as Record<string, { Effect: string; Action: string[]; Resource: string; Condition?: Record<string, Record<string, string>> }>;
+    expect(byId.ExperimentRolesOnly!.Resource).toBe(`arn:aws:iam::${SANDBOX}:role/moks-lab-exp-lambda-1-*`);
+    const allowed = policy.Statement.flatMap((s) => (s.Effect === "Allow" ? s.Action : []));
+    expect(allowed).not.toContain("iam:*");
+    expect(allowed).not.toContain("iam:PutRolePolicy");
+    // Least privilege: no role without the boundary, no policy but Lambda's basic execution, no role passed elsewhere.
+    expect(byId.ExperimentRolesWithBoundary!.Condition).toEqual({ StringEquals: { "iam:PermissionsBoundary": `arn:aws:iam::${SANDBOX}:policy/moks-lab-boundary` } });
+    expect(byId.LambdaBasicExecutionOnly!.Condition!.ArnEquals!["iam:PolicyARN"]).toMatch(/AWSLambdaBasicExecutionRole$/);
+    expect(byId.PassToLambdaOnly!.Condition).toEqual({ StringEquals: { "iam:PassedToService": "lambda.amazonaws.com" } });
+    expect(byId.NoPublicFunctionUrl!.Condition).toEqual({ StringEquals: { "lambda:FunctionUrlAuthType": "NONE" } });
+    expect(byId.NeverEscalate).toMatchObject({ Effect: "Deny", Action: expect.arrayContaining(["iam:CreateAccessKey", "sts:AssumeRole", "organizations:*", "iam:PutRolePolicy", "iam:DeleteRolePermissionsBoundary"]) });
     const sessions = await db.select().from(schema.labCloudSession);
     expect(sessions).toHaveLength(1);
     expect(sessions[0]).toMatchObject({ experimentId: "exp-lambda-1", tenant: "team-a", region: "eu-central-1" });

@@ -46,15 +46,24 @@ type AccountRow = typeof schema.labCloudAccount.$inferSelect;
 
 export const sessionName = (experimentId: string) => `moks-lab-${experimentId}`.slice(0, 64);
 
+/** The permissions boundary every role an experiment creates must carry (k8s-deployments lab-sandbox-aws module). */
+export const LAB_BOUNDARY_POLICY = "moks-lab-boundary";
+/** The only managed policy an experiment may attach to its roles: Lambda's basic execution (logs only). */
+export const LAMBDA_BASIC_EXECUTION = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole";
+
 /**
  * The session policy: STS intersects it with the role's own policy, so a session can never do more than both allow.
- * An experiment session may manage Lambda functions, their log groups and roles named moks-lab-<experiment>-*, only in
- * its region; it may never create users, access keys or login profiles, touch Organizations or the account, or assume
- * another role. The connection test's session may only read its own identity.
+ * An experiment session may manage Lambda functions and their log groups only in its region, and roles named
+ * moks-lab-<experiment>-* only when each carries the moks-lab-boundary permissions boundary, may attach only Lambda's
+ * basic execution policy, may pass those roles only to Lambda, and may never write inline role policies. It may never
+ * open a function URL without authentication, grant a function to everyone, create users, access keys or login
+ * profiles, change a trust or boundary, touch Organizations or the account, or assume another role. The connection
+ * test's session may only read its own identity.
  */
 export function sessionPolicy(x: { accountRef: string; region: string; experimentId: string; identityOnly?: boolean }): string {
   if (x.identityOnly) return JSON.stringify({ Version: "2012-10-17", Statement: [{ Effect: "Allow", Action: ["sts:GetCallerIdentity"], Resource: "*" }] });
-  const prefix = `moks-lab-${x.experimentId}-`;
+  const roles = `arn:aws:iam::${x.accountRef}:role/moks-lab-${x.experimentId}-*`;
+  const boundary = `arn:aws:iam::${x.accountRef}:policy/${LAB_BOUNDARY_POLICY}`;
   return JSON.stringify({
     Version: "2012-10-17",
     Statement: [
@@ -68,13 +77,52 @@ export function sessionPolicy(x: { accountRef: string; region: string; experimen
       {
         Sid: "ExperimentRolesOnly",
         Effect: "Allow",
-        Action: ["iam:CreateRole", "iam:DeleteRole", "iam:GetRole", "iam:TagRole", "iam:PassRole", "iam:PutRolePolicy", "iam:DeleteRolePolicy", "iam:AttachRolePolicy", "iam:DetachRolePolicy"],
-        Resource: `arn:aws:iam::${x.accountRef}:role/${prefix}*`,
+        Action: ["iam:GetRole", "iam:TagRole", "iam:DeleteRole", "iam:DetachRolePolicy", "iam:ListAttachedRolePolicies"],
+        Resource: roles,
+      },
+      {
+        Sid: "ExperimentRolesWithBoundary",
+        Effect: "Allow",
+        Action: ["iam:CreateRole"],
+        Resource: roles,
+        Condition: { StringEquals: { "iam:PermissionsBoundary": boundary } },
+      },
+      {
+        Sid: "LambdaBasicExecutionOnly",
+        Effect: "Allow",
+        Action: ["iam:AttachRolePolicy"],
+        Resource: roles,
+        Condition: { ArnEquals: { "iam:PolicyARN": LAMBDA_BASIC_EXECUTION } },
+      },
+      {
+        Sid: "PassToLambdaOnly",
+        Effect: "Allow",
+        Action: ["iam:PassRole"],
+        Resource: roles,
+        Condition: { StringEquals: { "iam:PassedToService": "lambda.amazonaws.com" } },
+      },
+      {
+        Sid: "NoPublicFunctionUrl",
+        Effect: "Deny",
+        Action: ["lambda:CreateFunctionUrlConfig", "lambda:UpdateFunctionUrlConfig"],
+        Resource: "*",
+        Condition: { StringEquals: { "lambda:FunctionUrlAuthType": "NONE" } },
+      },
+      {
+        Sid: "NoPublicInvoke",
+        Effect: "Deny",
+        Action: ["lambda:AddPermission"],
+        Resource: "*",
+        Condition: { StringEquals: { "lambda:Principal": "*" } },
       },
       {
         Sid: "NeverEscalate",
         Effect: "Deny",
-        Action: ["iam:CreateUser", "iam:CreateAccessKey", "iam:CreateLoginProfile", "iam:UpdateAssumeRolePolicy", "iam:AttachUserPolicy", "iam:PutUserPolicy", "organizations:*", "account:*", "sts:AssumeRole"],
+        Action: [
+          "iam:CreateUser", "iam:CreateAccessKey", "iam:CreateLoginProfile", "iam:UpdateAssumeRolePolicy", "iam:AttachUserPolicy", "iam:PutUserPolicy",
+          "iam:PutRolePolicy", "iam:PutRolePermissionsBoundary", "iam:DeleteRolePermissionsBoundary", "iam:CreatePolicy", "iam:CreatePolicyVersion",
+          "organizations:*", "account:*", "sts:AssumeRole",
+        ],
         Resource: "*",
       },
     ],
