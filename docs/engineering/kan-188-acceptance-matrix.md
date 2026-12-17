@@ -69,7 +69,7 @@ nothing in this section is verified in production.
 
 | Id | Severity | Finding (read-only cluster check, 2026-12-17) | Owner | State |
 |---|---|---|---|---|
-| D1 | P2 | practice-dispatcher restarts on `redis.exceptions.TimeoutError: Timeout connecting to server`: 14 restarts on the worker-4 pod and 7 on the worker-2 pod in about 2.5 hours, last at about 15:20 UTC. valkey-0/1/2 are 5/5 Running with 0 restarts | Valkey fix task | Open; intermittent |
+| D1 | P2 | practice-dispatcher restarted on `redis.exceptions.TimeoutError: Timeout reading from valkey-master.redis.svc.cluster.local:6379` (from `queue.take` → BLMOVE): 14 restarts on the worker-4 pod and 7 on the worker-2 pod in about 2.5 hours, last at 15:17 UTC. Cause: redis-py 8.2.0 gives `Redis.from_url` clients a 5 s socket timeout and no retries, and the dispatcher's loops did not catch Redis errors, so one late Valkey reply ended the process. Valkey's own probes also time out now and then | practice-programming #12 | Fix merged (47c0783) and rolled out at 16:25 UTC: 15 s socket timeout, retries on broken connections, loops log `redis.unavailable` and back off. New pods at 0 restarts; confirm in the 72h observation |
 | D2 | P2 | Lab Jobs are created in namespace `jithendar`, with no `priorityClassName` or `moks.io/lab-role`, so they do not meet the moks-lab admission rules (#122) once applied | KAN-193 | Open; needs the lab group applied first |
 | D3 | P3 | The Lab wait queue is held in memory, so a seo-agent restart drops queued Lab runs instead of re-queueing them | KAN-193 | Open |
 | D4 | P3 | The desktop's egress NetworkPolicy allows 0.0.0.0/0 minus RFC 1918, which does not exclude worker-4's own public address | KAN-191 | Open |
