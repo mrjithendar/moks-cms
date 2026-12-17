@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "about": "Approved cloud sandbox accounts for the Lab (KAN-208, D-413). Version-controlled: an account is added here only in a reviewed pull request after the owner approves it. The broker issues no session for an account that is not listed under sandbox, and refuses any account listed under production. Empty by default: no real account can be used until the owner adds one.",
+  "sandbox": [],
+  "production": []
+}
