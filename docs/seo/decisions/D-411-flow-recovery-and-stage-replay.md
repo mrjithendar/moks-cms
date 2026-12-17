@@ -91,7 +91,10 @@
 - **Admin buttons.** The CrewAI run page (`/admin/crewai/runs/{id}`) shows the run's stage checkpoints with Replay on
   each finished stage of an ended run and, for an unconfirmed effect, "It happened" / "It didn't happen"; both go
   through the audited routes above, and the replay and reconciliation history is listed under them.
-- **Not done yet.** Lab evidence is invalidated per article, not per revision.
+- **Lab evidence per revision.** Invalidating stages marks only the Lab evidence signed for the drafts those stages
+  made (their `output_ref.draftId`, the revision id the evidence is signed for), plus the article's evidence signed for
+  no revision; evidence of the article's other revisions stays accepted. Stages that name no draft mark the article's
+  evidence as a whole, as before.
 
 ### Runbook
 
