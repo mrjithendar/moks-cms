@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import {
   bigint,
   boolean,
+  customType,
   date,
   doublePrecision,
   foreignKey,
@@ -2127,5 +2128,64 @@ export const labBenchmarkSummary = pgTable(
   (t) => [
     uniqueIndex("lab_benchmark_summary_current").on(t.rawId, t.analysisVersion).where(sql`${t.status} <> 'invalidated'`),
     index("lab_benchmark_summary_experiment").on(t.experimentId, t.createdAt),
+  ],
+);
+
+/** Raw bytes (PostgreSQL bytea), as a Buffer. */
+const bytea = customType<{ data: Buffer; driverData: Buffer | Uint8Array }>({
+  dataType: () => "bytea",
+  fromDriver: (v) => Buffer.from(v),
+});
+
+/**
+ * Experiment media (D-420): one visual of a Lab run, captured on the isolated automation display or rendered offline
+ * from stored data, with its hash, source, revision, chart input, alt text, caption and retention. Bytes stay here
+ * until approved; only approved assets are copied to R2.
+ */
+export const labMediaAsset = pgTable(
+  "lab_media_asset",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    experimentId: text("experiment_id")
+      .notNull()
+      .references(() => labExperiment.experimentId, { onDelete: "restrict" }),
+    runId: uuid("run_id")
+      .notNull()
+      .references(() => labExperimentRun.id, { onDelete: "restrict" }),
+    /** chart | screenshot | terminal | recording | clip | gif */
+    kind: text("kind").notNull(),
+    /** captured | rendered */
+    origin: text("origin").notNull(),
+    /** pending_review | approved | quarantined | failed | retired */
+    status: text("status").notNull(),
+    revision: text("revision").notNull(),
+    source: jsonb("source").$type<Record<string, unknown>>().notNull(),
+    chartInput: jsonb("chart_input").$type<Record<string, unknown> | null>(),
+    sha256: text("sha256"),
+    bytes: integer("bytes"),
+    contentType: text("content_type"),
+    body: bytea("body"),
+    altText: text("alt_text"),
+    caption: text("caption"),
+    safety: jsonb("safety").$type<Record<string, unknown>>().notNull().default({}),
+    redactions: integer("redactions").notNull().default(0),
+    failure: text("failure"),
+    capturedAt: ts("captured_at"),
+    renderedAt: ts("rendered_at"),
+    retentionDays: integer("retention_days").notNull(),
+    deleteAfter: ts("delete_after").notNull(),
+    r2Key: text("r2_key"),
+    approvedBy: text("approved_by"),
+    approvedAt: ts("approved_at"),
+    quarantinedBy: text("quarantined_by"),
+    quarantinedAt: ts("quarantined_at"),
+    quarantineReason: text("quarantine_reason"),
+    createdBy: text("created_by").notNull(),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("lab_media_asset_once").on(t.runId, t.kind, t.sha256).where(sql`${t.sha256} IS NOT NULL`),
+    index("lab_media_asset_experiment").on(t.experimentId, t.createdAt),
   ],
 );
