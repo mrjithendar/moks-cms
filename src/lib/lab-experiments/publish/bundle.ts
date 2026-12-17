@@ -116,7 +116,8 @@ export function bundleDigest(files: readonly BundleFile[]): string {
   return sha256(`${PUBLISH_VERSION}\n${lines}`);
 }
 
-export type EvidenceLink = { assetId: string; kind: string; sha256: string; r2Key: string; url: string; altText: string; caption: string };
+/** A published MOKS-Labs branded copy (D-430): sha256 is the copy's own, masterSha256 the private original's. */
+export type EvidenceLink = { assetId: string; kind: string; sha256: string; masterSha256: string; brandVersion: number; brandDigest: string; r2Key: string; url: string; altText: string; caption: string };
 export type TeardownReport = {
   runId: string;
   phase: string;

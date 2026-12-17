@@ -69,6 +69,13 @@ Numbers D-125, D-129, D-133, D-135–D-137, D-186 and D-187 have no entry (taken
   `seo_ai_observation`); rollback `src/db/rollback/0137_seo_ai_geo.down.sql` keeps observations.
 - `ai-visibility.ts` job needs a reviewed query set and an approved budget; API `/api/admin/seo/ai-visibility/geo`;
   AI visibility page section "Measured visibility". Tests: `tests/seo-ai-geo.test.ts`.
+## MOKS-Labs watermark pipeline: branded public copies, private masters (D-430, 2026-12-17)
+
+- `src/lib/lab-brand/` (new): versioned branding settings, adaptive mark, placement that avoids protected areas,
+  pixel-checked still, SVG and GIF derivatives. Approval publishes only branded copies; masters stay private.
+- Migration 0139 (`lab_brand_settings`, `lab_media_derivative`) with rollback; API `/api/admin/lab/brand`, media
+  action `rebrand`; "Verified by MOKS-Labs" only for signed evidence. Tests: `tests/lab-brand.test.ts`.
+
 ## Distribution of approved content across channels, with per-channel approval and attribution (D-429, 2026-12-17)
 
 - `src/lib/distribution/`: `config.ts` (availability, off unless configured), `channels.ts` (previews, campaign links,

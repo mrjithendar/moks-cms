@@ -239,7 +239,7 @@ describe("migration 0125 (KAN-209)", () => {
     await run(UP);
     expect((await db.select().from(schema.labInfraApproval).where(eq(schema.labInfraApproval.id, a.id)))).toHaveLength(1);
     // Later migrations that depend on this table are rolled back first, newest first (0126, D-415).
-    for (const f of ["0131_lab_publication.down.sql", "0130_lab_media.down.sql", "0129_lab_benchmark.down.sql", "0128_lab_experiment_run.down.sql", "0126_lab_cloud_spend.down.sql"]) {
+    for (const f of ["0139_lab_brand.down.sql", "0131_lab_publication.down.sql", "0130_lab_media.down.sql", "0129_lab_benchmark.down.sql", "0128_lab_experiment_run.down.sql", "0126_lab_cloud_spend.down.sql"]) {
       const later = path.resolve(migrationsDir(), "..", "rollback", f);
       if (existsSync(later)) await run(later);
     }

@@ -6,11 +6,11 @@ import { audit } from "@/lib/audit";
 import { PostError } from "@/lib/posts";
 import { SeoApiError } from "@/lib/seo-intel/http";
 import type { Actor } from "@/lib/lab-cloud/cloud-audit";
+import { brandAsset, isKnownDerivative, retireDerivatives, type BrandOutcome } from "@/lib/lab-brand/service";
 import type { RawRecord, Summary } from "../benchmark/analysis";
 import { altText, caption, chartBase, chartData, chartInput, renderChart, verifyAgainstRaw, type ChartRequest } from "./charts";
 import {
   CAPTURED_KINDS,
-  EXTENSIONS,
   HOLD_DAYS,
   KINDS,
   MEDIA_VERSION,
@@ -27,7 +27,7 @@ import {
 /**
  * Experiment media (KAN-215, D-420): register what the recipe runner captured during a run, render charts from a
  * validated benchmark summary, record clips and GIFs that a bounded FFmpeg job rendered offline, and let a reviewer
- * approve (copy to R2) or quarantine each one. Captures are recorded after the run's Job has finished and cleaned up,
+ * approve (publish its MOKS-Labs branded copies to R2, D-430) or quarantine each one. Captures are recorded after the run's Job has finished and cleaned up,
  * so nothing here can hold cleanup back. Rendering never changes a captured file or the raw results it came from.
  *
  * Rollback switches: LAB_MEDIA=off stops every new capture, render and chart (approve and quarantine still work);
@@ -160,6 +160,7 @@ export async function registerCapture(actor: Actor, experimentId: string, raw: z
     bytes = Buffer.from(input.contentBase64, "base64");
     if (sha256(bytes) !== input.artifact.sha256) throw new PostError("The file is not the artefact the runner captured (checksum differs).", 409);
   }
+  if (await isKnownDerivative(sha256(bytes))) throw new PostError("This file is a MOKS-Labs branded copy, not an original capture: send the unbranded original.", 409);
   const file = checkFile(input.kind, bytes, { textLayer: input.textLayer });
   const findings = [...displayFindings(input.kind, input.display), ...file.findings];
   const blocked = findings.length > 0;
@@ -227,6 +228,7 @@ export async function registerRender(actor: Actor, experimentId: string, raw: z.
     return { asset: view(row), blocked: false, findings: [], replay: false };
   }
   const bytes = Buffer.from(input.result.contentBase64, "base64");
+  if (await isKnownDerivative(sha256(bytes))) throw new PostError("This file is a MOKS-Labs branded copy, not an original render: send the unbranded original.", 409);
   const file = checkFile(input.kind, bytes);
   const blocked = !file.ok;
   const prior = await existing(run.id, input.kind, file.sha256);
@@ -315,7 +317,11 @@ async function assetFor(experimentId: string, assetId: string): Promise<Row> {
   return row;
 }
 
-/** Approve an asset: re-check it, then copy it to R2. Only approved assets are stored there. */
+/**
+ * Approve an asset: re-check it, then publish its MOKS-Labs branded copies (D-430). The master never leaves the CMS: it
+ * stays private in the database, and only derivatives drawn from it go to R2. Clips and recordings wait until the Lab
+ * Manager's FFmpeg job can send their branded copy back (KAN-215): until then they cannot be approved.
+ */
 export async function approveAsset(actor: Actor, experimentId: string, raw: z.input<typeof approveInput>, deps: MediaDeps = {}): Promise<AssetView> {
   const input = approveInput.parse(raw);
   const now = deps.now ?? new Date();
@@ -338,8 +344,9 @@ export async function approveAsset(actor: Actor, experimentId: string, raw: z.in
   const alt = input.altText ?? row.altText;
   const cap = input.caption ?? row.caption;
   if (!alt || !cap) throw new PostError("Give the alt text and caption before approving.", 422);
-  const key = `jithendar/www/media/lab/${experimentId}/${row.id}.${EXTENSIONS[row.contentType] ?? "bin"}`;
-  await storage.put(key, row.body, row.contentType);
+  const branded = await brandAsset(actor, row, { storage, now });
+  const key = branded.published.find((d) => d.variant === "article")?.r2Key ?? null;
+  if (!key) throw new PostError("The branded article copy was not published.", 409);
   const db = await getDb();
   const [updated] = await db
     .update(schema.labMediaAsset)
@@ -347,11 +354,40 @@ export async function approveAsset(actor: Actor, experimentId: string, raw: z.in
     .where(and(eq(schema.labMediaAsset.id, row.id), eq(schema.labMediaAsset.status, "pending_review")))
     .returning();
   if (!updated) {
-    await storage.del(key);
+    await retireDerivatives(row.id, { storage, now });
     throw new PostError("The asset changed while it was being approved.", 409);
   }
-  await audit(actor, "lab.media.approved", experimentId, { asset: row.id, kind: row.kind, sha256: row.sha256, r2Key: key }, {});
+  await audit(actor, "lab.media.approved", experimentId, {
+    asset: row.id,
+    kind: row.kind,
+    sha256: row.sha256,
+    r2Key: key,
+    brand: { version: branded.brand.version, digest: branded.brand.digest, published: branded.published.map((d) => ({ variant: d.variant, sha256: d.sha256 })) },
+  }, {});
   return view(updated);
+}
+
+/**
+ * Brand an approved asset again from its private master: after the branding settings change, or to replace a copy.
+ * The new copies are published before the old ones are removed, and the master is never changed (D-430).
+ */
+export async function rebrandAsset(actor: Actor, experimentId: string, raw: z.input<typeof regenerateInput>, deps: MediaDeps = {}): Promise<{ asset: AssetView; outcome: BrandOutcome }> {
+  const input = regenerateInput.parse(raw);
+  const now = deps.now ?? new Date();
+  const storage = deps.storage ?? defaultStorage;
+  const row = await assetFor(experimentId, input.assetId);
+  if (row.status !== "approved") throw new PostError(`The asset is ${row.status}: only approved assets have public copies to regenerate.`, 409);
+  const outcome = await brandAsset(actor, row, { storage, now });
+  const key = outcome.published.find((d) => d.variant === "article")?.r2Key ?? null;
+  if (!key) throw new PostError("The branded article copy was not published.", 409);
+  const db = await getDb();
+  const [updated] = await db.update(schema.labMediaAsset).set({ r2Key: key, updatedAt: now }).where(and(eq(schema.labMediaAsset.id, row.id), eq(schema.labMediaAsset.status, "approved"))).returning();
+  if (!updated) {
+    await retireDerivatives(row.id, { storage, now });
+    throw new PostError("The asset changed while it was being branded.", 409);
+  }
+  await audit(actor, "lab.media.rebranded", experimentId, { asset: row.id, reason: input.reason, brandVersion: outcome.brand.version, brandDigest: outcome.brand.digest, replay: outcome.replay }, {});
+  return { asset: view(updated), outcome };
 }
 
 /** Quarantine an asset: remove its R2 copy, keep its source data for a reviewed regeneration. */
@@ -362,7 +398,8 @@ export async function quarantineAsset(actor: Actor, experimentId: string, raw: z
   const row = await assetFor(experimentId, input.assetId);
   if (row.status === "quarantined") return view(row);
   if (row.status === "failed") throw new PostError("A failed render has no file to quarantine.", 409);
-  if (row.r2Key) await storage.del(row.r2Key);
+  if (row.r2Key && !row.r2Key.includes(`/${row.id}/`)) await storage.del(row.r2Key);
+  const retired = await retireDerivatives(row.id, { storage, now });
   const db = await getDb();
   const [updated] = await db
     .update(schema.labMediaAsset)
@@ -370,7 +407,7 @@ export async function quarantineAsset(actor: Actor, experimentId: string, raw: z
     .where(eq(schema.labMediaAsset.id, row.id))
     .returning();
   if (!updated) throw new PostError("The asset could not be quarantined.", 409);
-  await audit(actor, "lab.media.quarantined", experimentId, { asset: row.id, kind: row.kind, removedFromR2: Boolean(row.r2Key), reason: input.reason }, { severity: "warning" });
+  await audit(actor, "lab.media.quarantined", experimentId, { asset: row.id, kind: row.kind, removedFromR2: Boolean(row.r2Key) || retired > 0, derivativesRetired: retired, reason: input.reason }, { severity: "warning" });
   return view(updated);
 }
 
@@ -395,7 +432,8 @@ export async function regenerateChart(actor: Actor, experimentId: string, raw: z
   if (!current) throw new PostError("There is no valid summary of these raw results to draw from: regenerate the summary first.", 409);
   const req = { ...((row.chartInput as { request: ChartRequest }).request), summaryId: current.id };
   if (row.status !== "retired") {
-    if (row.r2Key) await storage.del(row.r2Key);
+    if (row.r2Key && !row.r2Key.includes(`/${row.id}/`)) await storage.del(row.r2Key);
+    await retireDerivatives(row.id, { storage, now });
     await db.update(schema.labMediaAsset).set({ status: "retired", r2Key: null, updatedAt: now }).where(eq(schema.labMediaAsset.id, row.id));
   }
   const out = await chartFrom(actor, experimentId, req, deps);
@@ -413,7 +451,8 @@ export async function expireMedia(deps: MediaDeps = {}): Promise<number> {
     .from(schema.labMediaAsset)
     .where(and(lt(schema.labMediaAsset.deleteAfter, now), sql`(${schema.labMediaAsset.body} IS NOT NULL OR ${schema.labMediaAsset.r2Key} IS NOT NULL)`));
   for (const r of due) {
-    if (r.r2Key) await storage.del(r.r2Key);
+    if (r.r2Key && !r.r2Key.includes(`/${r.id}/`)) await storage.del(r.r2Key);
+    await retireDerivatives(r.id, { storage, now });
     await db
       .update(schema.labMediaAsset)
       .set({ body: null, r2Key: null, status: r.status === "failed" ? "failed" : r.status === "quarantined" ? "quarantined" : "retired", updatedAt: now })

@@ -216,6 +216,10 @@ describe("publication (KAN-216)", () => {
     expect(good.publication.status).toBe("ready");
     const evidence = JSON.parse((await pub.publicationFiles(EXP, good.publication.id)).files.find((f) => f.path === "evidence.json")!.content);
     expect(JSON.stringify(evidence)).toContain(a.r2Key!);
+    // The bundle links the branded copy and records the private original's hash, never the original itself (D-430).
+    expect(evidence.media[0]).toMatchObject({ masterSha256: asset.sha256, brandVersion: 0 });
+    expect(evidence.media[0].sha256).not.toBe(asset.sha256);
+    expect([...stored.keys()].every((k) => !k.endsWith(`${asset.id}.svg`))).toBe(true);
   });
 
   it("approves only the digest the owner saw", async () => {

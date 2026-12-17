@@ -7,13 +7,17 @@ import type { PublicVerification } from "@/lib/editorial/verification-summary";
  * lab. Says when, where, with which versions, how many examples were tested and what is known not to be covered, with
  * each example's sanitized evidence. Makes an article-wide claim ("all examples passed") only when every runnable
  * example passed; otherwise it says how many did. A pass the lab signed before KAN-182 (command and exit code only)
- * is marked "partial attestation".
+ * is marked "partial attestation". "Verified by MOKS-Labs" (KAN-195, D-430) is shown only where signed Lab evidence passed
+ * its check (`attestation === "signed"`: Lab Manager signature, site countersignature, this article and revision, not
+ * expired): beside each such example, and in the summary only when every example passed that way. A watermark on a
+ * picture never earns it.
  */
 export function HowWeTested({ v }: { v: PublicVerification }) {
   const date = v.verifiedAt ? formatDate(v.verifiedAt) : null;
   const headline = v.allPassed
     ? `All ${v.examples} code example${v.examples === 1 ? "" : "s"} passed when we last ran ${v.examples === 1 ? "it" : "them"}${date ? ` on ${date}` : ""}.`
     : `${v.passed} of ${v.examples} code example${v.examples === 1 ? "" : "s"} passed in our test lab${date ? `, last checked ${date}` : ""}.`;
+  const allSigned = v.allPassed && v.evidence.length > 0 && v.evidence.every((e) => e.outcome === "passed" && e.attestation === "signed");
   return (
     <section aria-labelledby="how-we-tested" className="mt-8 rounded-xl border border-line">
       <details className="group">
@@ -25,6 +29,7 @@ export function HowWeTested({ v }: { v: PublicVerification }) {
             <span className="mt-0.5 block text-sm text-fg-muted" data-testid="how-we-tested-headline">
               {headline}
             </span>
+            {allSigned && <VerifiedBadge testId="verified-by-moks-labs" />}
           </span>
           <ChevronDown className="h-4 w-4 shrink-0 text-fg-subtle transition-transform group-open:rotate-180" />
         </summary>
@@ -75,6 +80,7 @@ export function HowWeTested({ v }: { v: PublicVerification }) {
                       Example {i + 1} · {e.category}
                     </span>
                     <span className={e.outcome === "passed" ? "text-success" : e.outcome === "failed" ? "text-danger" : "text-fg-subtle"}>{e.outcomeLabel}</span>
+                    {e.outcome === "passed" && e.attestation === "signed" && <VerifiedBadge testId="example-verified-by-moks-labs" />}
                     {e.attestation === "partial" && (
                       <span className="text-fg-subtle" data-testid="partial-attestation">
                         partial attestation
@@ -92,5 +98,14 @@ export function HowWeTested({ v }: { v: PublicVerification }) {
         </div>
       </details>
     </section>
+  );
+}
+
+function VerifiedBadge({ testId }: { testId: string }) {
+  return (
+    <span data-testid={testId} className="mt-1 inline-flex items-center gap-1 rounded-full border border-line px-2 py-0.5 font-mono text-xs font-semibold text-success">
+      <span aria-hidden="true">&gt;_</span>
+      Verified by MOKS-Labs
+    </span>
   );
 }

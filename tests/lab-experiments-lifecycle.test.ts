@@ -399,7 +399,7 @@ describe("migration 0128 and operations (KAN-213)", () => {
     await expect(exec(DOWN)).rejects.toMatchObject({ cause: { message: expect.stringMatching(/not verified clean/) } });
     await db.update(schema.labExperimentRun).set({ phase: "completed", outcome: "succeeded", verifiedAt: new Date() }).where(eq(schema.labExperimentRun.id, r!.id));
     // Later migrations that depend on runs are rolled back first, newest first (0131, D-421; 0130, D-420; 0129, D-419).
-    for (const f of ["0131_lab_publication.down.sql", "0130_lab_media.down.sql", "0129_lab_benchmark.down.sql"]) {
+    for (const f of ["0139_lab_brand.down.sql", "0131_lab_publication.down.sql", "0130_lab_media.down.sql", "0129_lab_benchmark.down.sql"]) {
       const later = path.resolve(migrationsDir(), "..", "rollback", f);
       if (existsSync(later)) await exec(later);
     }
