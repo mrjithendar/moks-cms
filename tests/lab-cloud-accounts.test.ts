@@ -97,7 +97,7 @@ describe("migration 0124 (KAN-208)", () => {
     await run(UP);
     expect(rowsOf(await db.execute(sql`select count(*)::int as n from lab_cloud_account`))).toEqual([{ n: 1 }]);
     // Later Lab cloud migrations depend on these tables: roll them back first, newest first, as the runbook does.
-    const later = ["0126_lab_cloud_spend.down.sql", "0125_lab_infra_approval.down.sql"].map((f) => path.resolve(migrationsDir(), "..", "rollback", f)).filter((f) => existsSync(f));
+    const later = ["0127_lab_experiment.down.sql", "0126_lab_cloud_spend.down.sql", "0125_lab_infra_approval.down.sql"].map((f) => path.resolve(migrationsDir(), "..", "rollback", f)).filter((f) => existsSync(f));
     for (const f of later) await run(f);
     await run(DOWN);
     for (const t of ["lab_cloud_account", "lab_cloud_session", "lab_cloud_revocation"]) expect(await hasTable(t)).toBe(false);

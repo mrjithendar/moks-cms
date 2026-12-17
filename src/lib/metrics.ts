@@ -759,6 +759,16 @@ async function labCloudGauges(db: Awaited<ReturnType<typeof import("@/db").getDb
   } catch {
     // migration 0126 not applied yet
   }
+  try {
+    // KAN-211 / D-416: designed cloud experiments by status (waiting_for_prerequisites drives LabExperimentWaiting).
+    const { sql } = await import("drizzle-orm");
+    const { rowsOf } = await import("@/db/rows");
+    const { EXPERIMENT_STATUSES } = await import("./lab-experiments/planner");
+    const rows = rowsOf<{ s: string; n: number }>(await db.execute(sql`select status as s, count(*)::int as n from lab_experiment group by 1`));
+    out.push(gauge("moks_lab_experiments", "Lab cloud experiments, by planner status.", EXPERIMENT_STATUSES.map((s) => ({ labels: { status: s }, value: Number(rows.find((r) => r.s === s)?.n ?? 0) }))));
+  } catch {
+    // table not migrated yet: the account gauge above still reports
+  }
   return out.join("\n");
 }
 
