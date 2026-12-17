@@ -69,6 +69,15 @@ Numbers D-125, D-129, D-133, D-135–D-137, D-186 and D-187 have no entry (taken
   `seo_ai_observation`); rollback `src/db/rollback/0137_seo_ai_geo.down.sql` keeps observations.
 - `ai-visibility.ts` job needs a reviewed query set and an approved budget; API `/api/admin/seo/ai-visibility/geo`;
   AI visibility page section "Measured visibility". Tests: `tests/seo-ai-geo.test.ts`.
+## Articles drafted from Lab experiment evidence, held while the evidence changes (D-434, 2026-12-17)
+
+- `src/lib/lab-experiments/article/evidence.ts` (new): the experiment's evidence for a Calendar item (facts with
+  references, projections as estimates, inconclusive results, cost reconciliation, teardown), the save check and the
+  publication hold. `seo-agent/app/flows/experiment_evidence.py` (new): writer input and writing checks.
+- `publicationEligibility` holds a Lab-backed article (`lab_evidence`) and always asks a person. `LAB_EVIDENCE_DRAFTS`
+  off by default (rollback). No migration. Tests: `tests/lab-article-evidence.test.ts`,
+  `seo-agent/tests/test_experiment_evidence.py`.
+
 ## Watermarked export bundles and a downloadable evidence report for Lab publications (D-433, 2026-12-17)
 
 - The Phase 37 bundle links only approved MOKS-Labs branded copies at the current branding and revision, refuses

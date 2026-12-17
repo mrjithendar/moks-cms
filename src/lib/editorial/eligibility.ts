@@ -18,7 +18,9 @@ import { GIT_SELF_APPROVED_SQL } from "./governance";
  *   4. the required visual audits pass (when the visual audit gate is switched on);
  *   5. a person's editorial approval of the post as it is now exists (setting "Require a person's approval to
  *      publish", on by default); an edit after the approval asks for a new one. Not for an article pushed from Git
- *      with publish rights (D-223, D-354): the author's push is the approval;
+ *      with publish rights (D-223, D-354): the author's push is the approval. An article built on a Lab cloud
+ *      experiment always needs it, whatever the setting (Phase 38, D-434), and its evidence must still hold
+ *      (requirement 3, "lab_evidence");
  *   6. the publication schedule is confirmed (the post is scheduled and its time has come);
  *   7. no publication of it exists or is in progress.
  *
@@ -49,6 +51,7 @@ export type ReasonCode =
   | "visual_audit_pending"
   | "approval_missing"
   | "approval_stale"
+  | "lab_evidence"
   | "not_scheduled"
   | "not_due"
   | "paused"
@@ -95,12 +98,15 @@ export function canApprove(actor: Pick<Actor, "id" | "role" | "label"> | null | 
 export type GateFailureInfo = { checkId: string; label: string; status: string; explanation: string };
 export type GateReading = GateStatus & { failures?: GateFailureInfo[]; critical?: GateFailureInfo[] };
 export type GateReader = (target: { calendarId: string; postId: string | null }, db: Db) => Promise<GateReading | null>;
-export const gates: { quality: GateReader; visual: GateReader; critical: (target: { calendarId: string; postId: string | null }, db: Db) => Promise<GateFailureInfo[]> } = {
+export type LabReader = (calendarId: string, db: Db) => Promise<{ linked: boolean; problems: string[] }>;
+export const gates: { quality: GateReader; visual: GateReader; critical: (target: { calendarId: string; postId: string | null }, db: Db) => Promise<GateFailureInfo[]>; lab: LabReader } = {
   quality: async (target, db) => (await import("./quality/gate")).qualityGate(target, db),
   visual: async (target, db) => (await import("./quality/gate")).visualAuditGate(target, db),
   // Phase 11 (D-355): the rules' critical blockers of the post as it is now (from its current check run, else run in
   // memory: no model, nothing written).
   critical: async (target, db) => (target.postId ? (await import("./quality/gate")).approvalBlockers({ calendarId: target.calendarId, postId: target.postId }, db) : []),
+  // Phase 38 (D-434): an article built on a Lab experiment is held while its evidence is stale, blocked or simulated.
+  lab: async (calendarId, db) => (await import("../lab-experiments/article/evidence")).labArticleHold(calendarId, { db }),
 };
 
 const failureWords = (failures: GateFailureInfo[]) =>
@@ -199,7 +205,9 @@ export async function publicationEligibility(
     reasons.push({ code: "not_found", requirement: 2, kind: "refuse", message: "The calendar item does not exist." });
     return done(null, null);
   }
-  const snap = await lifecycleSnapshot(calendarId, { db, requireApproval: settings.requireApproval });
+  const lab = await gates.lab(calendarId, db);
+  const requireApproval = settings.requireApproval || lab.linked;
+  const snap = await lifecycleSnapshot(calendarId, { db, requireApproval });
   const lifecycle = snap?.derived ?? null;
 
   // 7. No publication exists or is in progress.
@@ -252,6 +260,9 @@ export async function publicationEligibility(
     if (critical.length) reasons.push({ code: "quality_failed", requirement: 3, kind: "hold", message: `Critical quality failures: ${failureWords(critical)}.` });
   }
 
+  // Phase 38 (D-434): the measured figures of a Lab-backed article must still be the experiment's current evidence.
+  for (const message of lab.problems) reasons.push({ code: "lab_evidence", requirement: 3, kind: "hold", message });
+
   // 4. The required visual audits pass.
   if (visual?.required && !visual.passed) {
     const pending = visual.status === "running" || visual.status === "not_run" || visual.status === "stale";
@@ -263,7 +274,8 @@ export async function publicationEligibility(
   // 5. A person's editorial approval of the post as it is now.
   // D-223: an article pushed from Git needs none when its author pushed it with publish rights (D-354, G-SEC-1: a
   // posts:draft key's push waits for an approval like any other draft).
-  if (settings.requireApproval && !item.git_self_approved && !(opts.mode !== "publish" && canApprove(opts.approver))) {
+  // Phase 38 (D-434): a Lab-backed article always waits for a person, even with the setting off.
+  if (requireApproval && !item.git_self_approved && !(opts.mode !== "publish" && canApprove(opts.approver))) {
     if (!snap?.snapshot.approvalCurrent) {
       reasons.push(
         item.approved_at
