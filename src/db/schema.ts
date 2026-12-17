@@ -2033,3 +2033,83 @@ export const labExperimentStage = pgTable(
   },
   (t) => [uniqueIndex("lab_experiment_stage_once").on(t.idempotencyKey), index("lab_experiment_stage_experiment").on(t.experimentId, t.createdAt)],
 );
+
+/** KAN-219 / D-424: one Lab run attributed to its experiment, article and configuration for cost (written by the Lab Manager). */
+export const labCostRunLink = pgTable(
+  "lab_cost_run_link",
+  {
+    runId: text("run_id").primaryKey(),
+    experimentId: text("experiment_id"),
+    articleId: text("article_id"),
+    /** recipe@version, optionally /model: what a forecast is made for. */
+    configKey: text("config_key").notNull(),
+    model: text("model"),
+    /** sha256 (hex) of the benchmark controls the run used; an equivalent configuration must share it. */
+    controlsDigest: text("controls_digest"),
+    /** Flow runs whose LiteLLM calls (seo_llm_usage.run_id) served this Lab run. */
+    flowRunIds: text("flow_run_ids").array().notNull().default(sql`'{}'::text[]`),
+    cleanupSeconds: integer("cleanup_seconds"),
+    recordedBy: text("recorded_by"),
+    recordedAt: ts("recorded_at").notNull().defaultNow(),
+  },
+  (t) => [index("lab_cost_run_link_config").on(t.configKey)],
+);
+
+/** KAN-219 / D-424: a settled invoice: its currency, total and price date. */
+export const labCostInvoice = pgTable("lab_cost_invoice", {
+  invoiceId: text("invoice_id").primaryKey(),
+  provider: text("provider").notNull(),
+  currency: text("currency").notNull(),
+  total: numeric("total", { precision: 14, scale: 6 }).notNull(),
+  priceDate: date("price_date", { mode: "string" }).notNull(),
+  recordedBy: text("recorded_by"),
+  recordedAt: ts("recorded_at").notNull().defaultNow(),
+});
+
+/** KAN-219 / D-424: one invoice line, stored once per invoice and line id; it may settle one accrued charge key. */
+export const labCostInvoiceLine = pgTable(
+  "lab_cost_invoice_line",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    invoiceId: text("invoice_id")
+      .notNull()
+      .references(() => labCostInvoice.invoiceId, { onDelete: "restrict" }),
+    lineId: text("line_id").notNull(),
+    settlesKey: text("settles_key"),
+    /** llm | cloud | cleanup | other */
+    source: text("source").notNull(),
+    experimentId: text("experiment_id"),
+    runId: text("run_id"),
+    articleId: text("article_id"),
+    amount: numeric("amount", { precision: 14, scale: 6 }).notNull(),
+    /** This line completes its charge: the settled sum replaces the estimate. */
+    final: boolean("final").notNull().default(false),
+    recordedAt: ts("recorded_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("lab_cost_invoice_line_once").on(t.invoiceId, t.lineId)],
+);
+
+/** KAN-219 / D-424: a forecast recorded before approving an experiment, kept apart from accrued and settled amounts. */
+export const labCostForecast = pgTable(
+  "lab_cost_forecast",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    experimentId: text("experiment_id").notNull(),
+    configKey: text("config_key").notNull(),
+    /** baseline | candidate | static */
+    method: text("method").notNull(),
+    /** forecast | unknown */
+    state: text("state").notNull(),
+    currency: text("currency"),
+    priceDate: date("price_date", { mode: "string" }),
+    verifications: integer("verifications").notNull(),
+    point: numeric("point", { precision: 14, scale: 6 }),
+    low: numeric("low", { precision: 14, scale: 6 }),
+    high: numeric("high", { precision: 14, scale: 6 }),
+    durationSeconds: numeric("duration_seconds", { precision: 14, scale: 3 }),
+    basis: jsonb("basis").$type<Record<string, unknown>>().notNull().default({}),
+    createdBy: text("created_by"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("lab_cost_forecast_experiment").on(t.experimentId, t.createdAt)],
+);

@@ -1,0 +1,5 @@
+{
+  "schema": "moks.lab.cost-equivalents/1",
+  "about": "Configurations a person has reviewed as equivalent for a Lab verification (KAN-219, D-424): same recipe, same benchmark controls (controlsDigest, sha256 of the controls the runs record), different model or settings. Only members of one group can be suggested for each other, and only when every run of the suggested configuration recorded this controls digest. Adding or changing a group is a reviewed pull request; nothing writes this file at run time. Empty by default.",
+  "groups": []
+}

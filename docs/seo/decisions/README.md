@@ -46,6 +46,13 @@ The old file grouped the first decisions under version headings; they are kept h
 The old file also held D-128 twice, word for word (a restore after a conflict resolution, #280); it is one file here.
 Numbers D-125, D-129, D-133, D-135–D-137, D-186 and D-187 have no entry (taken by work that recorded none).
 
+## Lab cost per successful verification: reconciled ledger, forecasts against a baseline, pre-approval panel (D-424, 2026-12-17)
+
+- `src/lib/lab-cost/` (new): ledger (accrued, settled and forecast kept apart; partial invoice lines counted once),
+  units and cost per success, baseline and candidate forecasts with time-separated error, pre-approval panel.
+- Migration 0133 (`lab_cost_run_link`, `lab_cost_invoice`, `lab_cost_invoice_line`, `lab_cost_forecast`) with
+  rollback; Lab settings page sections and `/api/admin/lab/costs`. `LAB_COST_FORECAST` off by default.
+
 ## Pages that need attention: ranking changes, content decay and overlapping search intent (D-427, 2026-12-17)
 
 - `src/lib/seo-intel/attention/`: `detect.ts` (pure detector), `store.ts` (scan, issues, accepted refresh windows),
