@@ -120,6 +120,8 @@ function alertText(a: Alert): string {
   if (other.length) out.push(`  Labels: ${other.join(", ")}`);
   if (isSet(a.startsAt)) out.push(`  Started: ${line(a.startsAt, 64)}`);
   if (a.status === "resolved" && isSet(a.endsAt)) out.push(`  Ended: ${line(a.endsAt, 64)}`);
+  // KAN-207 (D-412): the SLO alerts say what their recovery means; shown on the resolved notice only.
+  if (a.status === "resolved" && a.annotations.recovery) out.push(`  Recovery: ${line(a.annotations.recovery)}`);
   if (a.annotations.runbook_url) out.push(`  Runbook: ${line(a.annotations.runbook_url, 2048)}`);
   if (a.generatorURL) out.push(`  Source: ${line(a.generatorURL, 2048)}`);
   return out.join("\n");

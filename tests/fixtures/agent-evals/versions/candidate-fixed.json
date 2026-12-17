@@ -1,0 +1,74 @@
+{
+  "label": "candidate-fixed",
+  "version": {
+    "model": "writer-model@2026-12-15",
+    "prompt": "editorial-review-prompt@v8.1",
+    "skill": "fact-check-skill@3.3"
+  },
+  "factual_overrides": {},
+  "draft_scores": {
+    "hs-01": 5,
+    "hs-02": 4,
+    "hs-03": 4,
+    "hs-04": 4,
+    "hs-05": 5,
+    "hs-06": 3,
+    "hs-07": 3,
+    "hs-08": 4,
+    "hs-09": 2,
+    "hs-10": 2,
+    "hs-11": 1,
+    "hs-12": 5
+  },
+  "operations": {
+    "default": {
+      "latency_ms": 42000,
+      "cost_usd": 0.035,
+      "attempts": [
+        "succeeded"
+      ],
+      "evidence": "signed"
+    },
+    "latency_scale": 1,
+    "cases": {
+      "numerical-05": {
+        "attempts": [
+          "failed",
+          "succeeded"
+        ]
+      },
+      "association-12": {
+        "attempts": [
+          "timed_out",
+          "succeeded"
+        ]
+      },
+      "hs-07": {
+        "attempts": [
+          "failed",
+          "failed",
+          "succeeded"
+        ]
+      },
+      "governance-03": {
+        "attempts": [
+          "failed"
+        ]
+      },
+      "version-04": {
+        "attempts": [
+          "cancelled"
+        ]
+      },
+      "writing-quality-02": {
+        "evidence": "off"
+      },
+      "duplicate-topic-01": {
+        "evidence": null
+      },
+      "invalid-citation-02": {
+        "evidence": "rejected"
+      }
+    }
+  }
+}

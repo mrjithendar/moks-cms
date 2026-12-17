@@ -217,6 +217,29 @@
           "outdated_tech"
         ]
       }
+    },
+    {
+      "id": "version-12",
+      "category": "version",
+      "title": "Known factual mismatch (KAN-207): a removal credited to an earlier release than the source names",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "Version 2.4 removed the legacy API.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "Version 2.6 removed the legacy API."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "outdated",
+        "method": "version_compare",
+        "blocking": true
+      },
+      "ticket": "KAN-207"
     }
   ]
 }

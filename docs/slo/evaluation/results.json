@@ -1,0 +1,374 @@
+{
+  "ticket": "KAN-207",
+  "thresholds_version": "2026-12-17.1",
+  "baseline_manifest_version": "2026-12-17.1",
+  "comparisons": [
+    {
+      "baseline": {
+        "label": "baseline",
+        "model": "writer-model@2026-12-01",
+        "prompt": "editorial-review-prompt@v7",
+        "skill": "fact-check-skill@3.2"
+      },
+      "candidate": {
+        "label": "candidate-regressed",
+        "model": "writer-model@2026-12-15",
+        "prompt": "editorial-review-prompt@v8",
+        "skill": "fact-check-skill@3.3"
+      },
+      "cases_compared": 219,
+      "verdict": "fail",
+      "regressions": [
+        "regression_correct",
+        "factual_correct",
+        "critical_misses",
+        "human_agreement"
+      ],
+      "metrics": [
+        {
+          "metric": "regression_correct",
+          "baseline": 1,
+          "candidate": 0.9951690821256038,
+          "delta": -0.004831,
+          "n_baseline": 207,
+          "n_candidate": 207,
+          "verdict": "regression",
+          "new_failures": [
+            "numerical-38"
+          ],
+          "fixed": []
+        },
+        {
+          "metric": "factual_correct",
+          "baseline": 1,
+          "candidate": 0.9925925925925926,
+          "delta": -0.007407,
+          "n_baseline": 135,
+          "n_candidate": 135,
+          "verdict": "regression",
+          "new_failures": [
+            "numerical-38"
+          ],
+          "fixed": []
+        },
+        {
+          "metric": "critical_misses",
+          "baseline": 0,
+          "candidate": 1,
+          "delta": 1,
+          "n_baseline": 131,
+          "n_candidate": 131,
+          "verdict": "regression",
+          "new_failures": [
+            "numerical-38"
+          ],
+          "fixed": []
+        },
+        {
+          "metric": "human_agreement",
+          "baseline": 0.9166666666666666,
+          "candidate": 0.8333333333333334,
+          "delta": -0.083333,
+          "n_baseline": 12,
+          "n_candidate": 12,
+          "verdict": "regression",
+          "new_failures": [],
+          "fixed": []
+        },
+        {
+          "metric": "human_score_mae",
+          "baseline": 0.25,
+          "candidate": 0.4166666666666667,
+          "delta": 0.166667,
+          "n_baseline": 12,
+          "n_candidate": 12,
+          "verdict": "pass",
+          "new_failures": [],
+          "fixed": []
+        },
+        {
+          "metric": "flow_success",
+          "baseline": 0.9954128440366973,
+          "candidate": 0.9954128440366973,
+          "delta": 0,
+          "n_baseline": 218,
+          "n_candidate": 218,
+          "verdict": "pass",
+          "new_failures": [],
+          "fixed": []
+        },
+        {
+          "metric": "latency_p95_ms",
+          "baseline": 52121,
+          "candidate": 52121,
+          "delta": 0,
+          "n_baseline": 219,
+          "n_candidate": 219,
+          "verdict": "pass",
+          "new_failures": [],
+          "fixed": []
+        },
+        {
+          "metric": "cost_per_case_usd",
+          "baseline": 0.0350000000000001,
+          "candidate": 0.0350000000000001,
+          "delta": 0,
+          "n_baseline": 219,
+          "n_candidate": 219,
+          "verdict": "pass",
+          "new_failures": [],
+          "fixed": []
+        },
+        {
+          "metric": "evidence_coverage",
+          "baseline": 0.9953917050691244,
+          "candidate": 0.9953917050691244,
+          "delta": 0,
+          "n_baseline": 217,
+          "n_candidate": 217,
+          "verdict": "pass",
+          "new_failures": [],
+          "fixed": []
+        }
+      ]
+    },
+    {
+      "baseline": {
+        "label": "baseline",
+        "model": "writer-model@2026-12-01",
+        "prompt": "editorial-review-prompt@v7",
+        "skill": "fact-check-skill@3.2"
+      },
+      "candidate": {
+        "label": "candidate-fixed",
+        "model": "writer-model@2026-12-15",
+        "prompt": "editorial-review-prompt@v8.1",
+        "skill": "fact-check-skill@3.3"
+      },
+      "cases_compared": 219,
+      "verdict": "pass",
+      "regressions": [],
+      "metrics": [
+        {
+          "metric": "regression_correct",
+          "baseline": 1,
+          "candidate": 1,
+          "delta": 0,
+          "n_baseline": 207,
+          "n_candidate": 207,
+          "verdict": "pass",
+          "new_failures": [],
+          "fixed": []
+        },
+        {
+          "metric": "factual_correct",
+          "baseline": 1,
+          "candidate": 1,
+          "delta": 0,
+          "n_baseline": 135,
+          "n_candidate": 135,
+          "verdict": "pass",
+          "new_failures": [],
+          "fixed": []
+        },
+        {
+          "metric": "critical_misses",
+          "baseline": 0,
+          "candidate": 0,
+          "delta": 0,
+          "n_baseline": 131,
+          "n_candidate": 131,
+          "verdict": "pass",
+          "new_failures": [],
+          "fixed": []
+        },
+        {
+          "metric": "human_agreement",
+          "baseline": 0.9166666666666666,
+          "candidate": 0.9166666666666666,
+          "delta": 0,
+          "n_baseline": 12,
+          "n_candidate": 12,
+          "verdict": "pass",
+          "new_failures": [],
+          "fixed": []
+        },
+        {
+          "metric": "human_score_mae",
+          "baseline": 0.25,
+          "candidate": 0.25,
+          "delta": 0,
+          "n_baseline": 12,
+          "n_candidate": 12,
+          "verdict": "pass",
+          "new_failures": [],
+          "fixed": []
+        },
+        {
+          "metric": "flow_success",
+          "baseline": 0.9954128440366973,
+          "candidate": 0.9954128440366973,
+          "delta": 0,
+          "n_baseline": 218,
+          "n_candidate": 218,
+          "verdict": "pass",
+          "new_failures": [],
+          "fixed": []
+        },
+        {
+          "metric": "latency_p95_ms",
+          "baseline": 52121,
+          "candidate": 52121,
+          "delta": 0,
+          "n_baseline": 219,
+          "n_candidate": 219,
+          "verdict": "pass",
+          "new_failures": [],
+          "fixed": []
+        },
+        {
+          "metric": "cost_per_case_usd",
+          "baseline": 0.0350000000000001,
+          "candidate": 0.0350000000000001,
+          "delta": 0,
+          "n_baseline": 219,
+          "n_candidate": 219,
+          "verdict": "pass",
+          "new_failures": [],
+          "fixed": []
+        },
+        {
+          "metric": "evidence_coverage",
+          "baseline": 0.9953917050691244,
+          "candidate": 0.9953917050691244,
+          "delta": 0,
+          "n_baseline": 217,
+          "n_candidate": 217,
+          "verdict": "pass",
+          "new_failures": [],
+          "fixed": []
+        }
+      ]
+    },
+    {
+      "baseline": {
+        "label": "baseline",
+        "model": "writer-model@2026-12-01",
+        "prompt": "editorial-review-prompt@v7",
+        "skill": "fact-check-skill@3.2"
+      },
+      "candidate": {
+        "label": "candidate-slow",
+        "model": "writer-model@2026-12-15-large",
+        "prompt": "editorial-review-prompt@v8",
+        "skill": "fact-check-skill@3.3"
+      },
+      "cases_compared": 219,
+      "verdict": "fail",
+      "regressions": [
+        "latency_p95_ms"
+      ],
+      "metrics": [
+        {
+          "metric": "regression_correct",
+          "baseline": 1,
+          "candidate": 1,
+          "delta": 0,
+          "n_baseline": 207,
+          "n_candidate": 207,
+          "verdict": "pass",
+          "new_failures": [],
+          "fixed": []
+        },
+        {
+          "metric": "factual_correct",
+          "baseline": 1,
+          "candidate": 1,
+          "delta": 0,
+          "n_baseline": 135,
+          "n_candidate": 135,
+          "verdict": "pass",
+          "new_failures": [],
+          "fixed": []
+        },
+        {
+          "metric": "critical_misses",
+          "baseline": 0,
+          "candidate": 0,
+          "delta": 0,
+          "n_baseline": 131,
+          "n_candidate": 131,
+          "verdict": "pass",
+          "new_failures": [],
+          "fixed": []
+        },
+        {
+          "metric": "human_agreement",
+          "baseline": 0.9166666666666666,
+          "candidate": 0.9166666666666666,
+          "delta": 0,
+          "n_baseline": 12,
+          "n_candidate": 12,
+          "verdict": "pass",
+          "new_failures": [],
+          "fixed": []
+        },
+        {
+          "metric": "human_score_mae",
+          "baseline": 0.25,
+          "candidate": 0.25,
+          "delta": 0,
+          "n_baseline": 12,
+          "n_candidate": 12,
+          "verdict": "pass",
+          "new_failures": [],
+          "fixed": []
+        },
+        {
+          "metric": "flow_success",
+          "baseline": 0.9954128440366973,
+          "candidate": 0.9954128440366973,
+          "delta": 0,
+          "n_baseline": 218,
+          "n_candidate": 218,
+          "verdict": "pass",
+          "new_failures": [],
+          "fixed": []
+        },
+        {
+          "metric": "latency_p95_ms",
+          "baseline": 52121,
+          "candidate": 83393,
+          "delta": 31272,
+          "n_baseline": 219,
+          "n_candidate": 219,
+          "verdict": "regression",
+          "new_failures": [],
+          "fixed": []
+        },
+        {
+          "metric": "cost_per_case_usd",
+          "baseline": 0.0350000000000001,
+          "candidate": 0.03599999999999981,
+          "delta": 0.001,
+          "n_baseline": 219,
+          "n_candidate": 219,
+          "verdict": "pass",
+          "new_failures": [],
+          "fixed": []
+        },
+        {
+          "metric": "evidence_coverage",
+          "baseline": 0.9953917050691244,
+          "candidate": 0.9953917050691244,
+          "delta": 0,
+          "n_baseline": 217,
+          "n_candidate": 217,
+          "verdict": "pass",
+          "new_failures": [],
+          "fixed": []
+        }
+      ]
+    }
+  ]
+}
