@@ -28,6 +28,7 @@ from app.execution.lab import LabValidationError, cap_log_text, missing_commands
 from app.execution.lab_session import Session, is_session, split_blocks
 from app.execution.lab_tools import CacheSkipped, Catalogue, InstallClock, LabTool, commands_in, fetch_from_cache, load, use_fallback
 from app.lab_packages import Packages, brew_installs_in, imports_in, mirror_env, missing_modules, npm_modules_in
+from app.lineage import Lineage
 
 MAX_MEDIA_BYTES = 4 * 1024 * 1024  # 4 MiB cap per screenshot/GIF; owner kept it for browser screenshots (D-268)
 
@@ -501,6 +502,7 @@ def _render_gif(command: str, output: str, workdir: Path) -> bytes | None:
 # The run's callback token lives only in the memory of the seo-agent that started it. After seo-agent restarts (every
 # release rolls it), the new process answers 401/403/404 and nobody waits for this result any more (D-247).
 _CALLBACK_GONE = (401, 403, 404)
+_BAGGAGE = ""  # KAN-205: the run's lineage ids for the callback's baggage header (set in _main)
 
 
 def _post_callback(
@@ -519,7 +521,7 @@ def _post_callback(
             url,
             data=data,
             method="POST",
-            headers={"Content-Type": "application/json", "Authorization": f"Bearer {token}"},
+            headers={"Content-Type": "application/json", "Authorization": f"Bearer {token}", **({"baggage": _BAGGAGE} if _BAGGAGE else {})},
         )
         try:
             with opener(req, timeout=15) as resp:
@@ -685,6 +687,11 @@ def _main(log: RunLog) -> int:
     timeout_s = max(5, min(120, int(os.environ.get("LAB_TIMEOUT_SECONDS", "30"))))
     # The run's trace context is for this runner's log lines, not the command: a reader's shell has no TRACEPARENT.
     os.environ.pop("TRACEPARENT", None)
+    # KAN-205: the lineage ids (BAGGAGE) go back with the callback only, re-encoded from valid ids; the command never
+    # sees them.
+    global _BAGGAGE
+    lin = Lineage.from_baggage(os.environ.pop("BAGGAGE", ""))
+    _BAGGAGE = lin.baggage() if lin is not None else ""
     _start_line(log, mode, command, capture, timeout_s if mode != "research" else max(5, int(os.environ.get("LAB_TIMEOUT_SECONDS", "30"))))
     if mode == "research":  # D-232: its own time limit (the owner's), not the command cap
         start_ns = time.time_ns()

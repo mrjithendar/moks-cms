@@ -283,9 +283,10 @@ async def call_lab_research(settings: Any, question: str, run_id: str, run_hint:
 
     token = lab_run_token(settings.callback_token) or settings.agent_token
     timeout = (settings.lab_start_timeout_s or settings.lab_job_timeout_s) + settings.lab_research_timeout_s + 60
-    from . import tracing
+    from . import lineage, tracing
 
     headers = tracing.inject({"Authorization": f"Bearer {token}"} if token else {})  # D-274: the lab span joins the flow's trace
+    headers = lineage.headers(headers)  # KAN-205: + the step's lineage ids as baggage
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
             r = await client.post(

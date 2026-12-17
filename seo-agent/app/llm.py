@@ -25,7 +25,7 @@ from typing import Any, Protocol, TypeVar
 
 from pydantic import BaseModel
 
-from . import metrics, tracing
+from . import lineage, metrics, tracing
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -232,6 +232,7 @@ def _attribution(spec: CallSpec) -> dict[str, str | None]:
 async def book_call(ledger: UsageLedger, spec: CallSpec, usage: Usage, started_ns: int, outcome: str = "ok", error_code: str | None = None) -> float:
     """Book one model call exactly once: a seo_llm_usage row (UsageLedger.record), Prometheus, and one `llm.call` span."""
     attrs = _attribution(spec)
+    lineage.tally_call(spec, usage)  # KAN-205: the stage's own tally (tokens, cost and its source, prompt digests)
     cost = await ledger.record(usage, spec.purpose, spec.prompt_version, outcome, error_code, spec.draft_id, run_id=attrs["run_id"], agent=attrs["agent"])
     tracing.emit_span(
         "llm.call",
@@ -291,8 +292,10 @@ class FakeLlm:
         try:
             value = item if isinstance(item, schema) else schema.model_validate(item)
         except Exception as e:
+            lineage.tally_call(spec, usage)
             await self.ledger.record(usage, spec.purpose, spec.prompt_version, "invalid", "schema", spec.draft_id, run_id=getattr(spec, "run_id", None), agent=getattr(spec, "agent", None))
             raise InvalidOutput(str(e), usage) from e
+        lineage.tally_call(spec, usage)
         await self.ledger.record(usage, spec.purpose, spec.prompt_version, draft_id=spec.draft_id, run_id=getattr(spec, "run_id", None), agent=getattr(spec, "agent", None))
         return value, usage
 
@@ -300,6 +303,7 @@ class FakeLlm:
         self.calls.append(spec)
         usage = self._usage(spec)
         out = str(self._next(spec))
+        lineage.tally_call(spec, usage)
         await self.ledger.record(usage, spec.purpose, spec.prompt_version, run_id=getattr(spec, "run_id", None), agent=getattr(spec, "agent", None))
         return out, usage
 

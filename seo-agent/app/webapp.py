@@ -18,7 +18,7 @@ from urllib.parse import quote
 
 import httpx
 
-from . import narrate, tracing
+from . import lineage, narrate, tracing
 from .runs import CURRENT_RUN_ID
 
 # D-184: the Idempotency-Key for the one call being made now (SeoFlow.once). The web app does a callback with a key once
@@ -227,7 +227,7 @@ class HttpWebApp:
         try:
             # traceparent: the web app's handling of this call joins the flow run's trace. X-Flow-Run-Id: which run
             # asked (D-170), so what the web app records for it (an SEO job's row) can point back to the run.
-            headers = tracing.inject(dict(kw.pop("headers", None) or {}))
+            headers = lineage.headers(tracing.inject(dict(kw.pop("headers", None) or {})))  # KAN-205: + lineage baggage
             if (run_id := CURRENT_RUN_ID.get()) is not None:
                 headers.setdefault("X-Flow-Run-Id", str(run_id))
             if method != "GET" and (key := IDEMPOTENCY_KEY.get()):

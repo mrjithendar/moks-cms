@@ -11,6 +11,7 @@ import { fmtInt } from "@/components/seo/ui";
 import { getCategories } from "@/lib/categories";
 import { getItem, listLinkablePosts, type CalendarItem } from "@/lib/seo-intel/calendar";
 import { findSimilarTitles } from "@/lib/seo-intel/editorial";
+import { getSessionUser } from "@/lib/session";
 import { FAILED_STATES, STATE_LABELS, type PipelineState } from "@/lib/editorial/pipeline";
 import { FIELD_LABELS, LIFECYCLE_FIELDS, LIFECYCLE_LABELS } from "@/lib/editorial/lifecycle";
 import { pipelineRows, type PipelineRow } from "@/lib/editorial/overview";
@@ -32,6 +33,7 @@ import { maintenanceForPost, type MaintenanceView } from "@/lib/editorial/mainte
 import { outcomeForItem, windowStatus, WINDOWS, type ItemOutcome } from "@/lib/editorial/feedback";
 import { itemCost, type ItemCost } from "@/lib/editorial/costs";
 import { ItemCostDetails, money } from "./CostParts";
+import { canSeeTraces } from "@/lib/editorial/lineage";
 import { timelineOf, type TimelinePage } from "@/lib/editorial/timeline";
 import { TimelineSection } from "./TimelineSection";
 import { DecisionPart, decisionTitle } from "./DecisionPart";
@@ -493,7 +495,9 @@ export async function loadRecordDetails(row: WorkspaceRow): Promise<RecordDetail
   // KAN-159 (D-394): what the item's AI work cost, failed runs and retried attempts included. Read-only.
   const cost = item ? await itemCost(item.id, db).catch(() => null) : null;
   // KAN-180 (D-392): the newest page of the execution timeline (runs with cost, lifecycle, pipeline, admin actions).
-  const timeline = await timelineOf({ calendarId: row.calendarId, topicId: row.topicId }, { page: null }, db).catch(() => null);
+  // KAN-205 (D-410): with each run's stage details; trace ids and links only for a real admin.
+  const traceLinks = canSeeTraces(await getSessionUser().catch(() => null));
+  const timeline = await timelineOf({ calendarId: row.calendarId, topicId: row.topicId }, { page: null, traceLinks }, db).catch(() => null);
   // KAN-163 (D-386): the content decision and its reason. Read-only here; its actions are in DecisionPart.
   const decision = await loadDecision({ calendarId: item ? item.id : null, topicId: row.topicId }, db).catch(() => null);
   return { calendar, topic, categories, stages: summarizeStages(records.runs, records.events), cost, timeline, key: row.key, decision };

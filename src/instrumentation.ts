@@ -16,13 +16,17 @@ export async function register() {
   const { requestLogSpanProcessor } = await import("./lib/request-log");
   const { requestStatsSpanProcessor } = await import("./lib/request-stats");
   const { fetchInstrumentationConfig, outboundSpanNames, requestSampler } = await import("./lib/tracing-config");
+  // KAN-205 (D-410): with lineage export on, prompts, answers and credentials are dropped from every span before the
+  // exporter ("auto") sees it (lib/lineage.ts). Off: the processors are exactly as before.
+  const { lineageExportEnabled, redactingSpanProcessor } = await import("./lib/lineage");
+  const redacting = lineageExportEnabled() ? [redactingSpanProcessor] : [];
   registerOTel({
     serviceName: process.env.OTEL_SERVICE_NAME ?? "jithendar-com",
     attributes: { "service.version": process.env.GIT_SHA ?? "dev", "deployment.environment": process.env.APP_ENV ?? process.env.NODE_ENV ?? "development" },
     // Health probes are not traced; a visitor's traceparent cannot switch tracing off (lib/tracing-config.ts).
     traceSampler: requestSampler,
     instrumentationConfig: { fetch: fetchInstrumentationConfig() },
-    spanProcessors: [outboundSpanNames, "auto", metricsSpanProcessor, requestLogSpanProcessor, requestStatsSpanProcessor],
+    spanProcessors: [outboundSpanNames, ...redacting, "auto", metricsSpanProcessor, requestLogSpanProcessor, requestStatsSpanProcessor],
   });
   if (process.env.OTEL_EXPORTER_OTLP_ENDPOINT) log.info("tracing enabled", { event: "tracing_enabled", endpoint: process.env.OTEL_EXPORTER_OTLP_ENDPOINT });
 

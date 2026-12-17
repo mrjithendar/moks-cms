@@ -27,7 +27,12 @@ def setup_tracing(endpoint: str, service_name: str, version: str = "dev", langfu
     if endpoint:
         from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 
-        provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter(endpoint=f"{endpoint.rstrip('/')}/v1/traces")))
+        exporter: Any = OTLPSpanExporter(endpoint=f"{endpoint.rstrip('/')}/v1/traces")
+        from .lineage import RedactingSpanExporter, export_enabled
+
+        if export_enabled():  # KAN-205 (D-410): lineage ids are exported, so prompts, answers and secrets are dropped first
+            exporter = RedactingSpanExporter(exporter)
+        provider.add_span_processor(BatchSpanProcessor(exporter))
     if langfuse is not None:
         from .langfuse import processor
 
