@@ -2,7 +2,6 @@ import { sql } from "drizzle-orm";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { schema, setDbForTests, type Db } from "@/db";
-import { rowsOf } from "@/db/rows";
 import type { SessionUser } from "@/lib/session";
 import { DEFAULT_EDITORIAL_SETTINGS } from "@/lib/editorial/policy";
 import type { StuckItem } from "@/lib/editorial/stuck-alerts";
@@ -96,18 +95,15 @@ describe("Needs attention (D-212)", () => {
 describe("the top of Editorial → Calendar (D-306)", () => {
   it("draws the header actions, the informational summary, Needs Attention, the planner panel and the list, in that order (Phase 03, D-342)", async () => {
     const soon = (await cal.createItemWithMeta({ title: "A dated article about etcd backups" }, { source: "manual" }))!;
-    await db.execute(sql`update seo_editorial_calendar set target_date = (now() + interval '2 days')::date where id = ${soon}`);
+    await db.execute(sql`update seo_editorial_calendar set target_date = (now() at time zone 'Asia/Kolkata')::date where id = ${soon}`);
     const late = (await cal.createItemWithMeta({ title: "A late article about CSI drivers" }, { source: "manual" }))!;
-    // Ten days back is always in an earlier week than the dated item, whatever weekday the suite runs on.
-    await db.execute(sql`update seo_editorial_calendar set target_date = (now() - interval '10 days')::date where id = ${late}`);
+    await db.execute(sql`update seo_editorial_calendar set target_date = (now() at time zone 'Asia/Kolkata')::date - 8 where id = ${late}`);
     const broken = (await cal.createItemWithMeta({ title: "An article whose cover failed" }, { source: "manual" }))!;
     await pipeline.moveTo(broken, "article_drafted", { actor: "test" });
     await pipeline.moveTo(broken, "image_generation_failed", { actor: "test", note: "refused" });
 
     const Calendar = (await import("@/app/admin/(growth)/calendar/page")).default as unknown as Page;
-    // The planner opens on the dated item's week, so the test doesn't depend on the weekday it runs on.
-    const week = rowsOf<{ d: string }>(await db.execute(sql`select target_date::text as d from seo_editorial_calendar where id = ${soon}`))[0]!.d;
-    const html = renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({ week }) }));
+    const html = renderToStaticMarkup(await Calendar({ searchParams: Promise.resolve({}) }));
     const at = (s: string) => html.indexOf(s);
 
     expect(html).toContain("Editorial Calendar");

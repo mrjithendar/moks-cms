@@ -272,3 +272,44 @@ groups:
         annotations:
           summary: '{{ $value }} chunks were longer than the embedding model accepts during reindexing (their tails are not searchable)'
           runbook_url: 'https://github.com/moks-tech/moks-cms/blob/master/docs/seo/RAG.md#chunking-v5-token-budget'
+  # KAN-208..210 (D-413, D-414, D-415): the Lab's cloud sandbox accounts, plan approvals, spend and cleanup, from the
+  # web app (job jithendar-com). Gauges come from the database (restart-safe); counters from the broker and the gate.
+  - name: jithendar-com-lab-cloud
+    rules:
+      # An account's role does not trust the cluster's workload identity (or the broker's federation settings are
+      # missing): no session can be issued for it. Actionable: fix the identity provider or the trust policy.
+      - alert: LabCloudTrustMissing
+        expr: max(moks_lab_cloud_accounts{job="jithendar-com", connection_status="trust_missing"}) > 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: '{{ $value }} Lab cloud sandbox account(s) report trust missing: the role does not accept the cluster workload identity (Settings → AI & SEO → Lab → Cloud sandbox accounts)'
+          runbook_url: 'https://github.com/moks-tech/moks-cms/blob/master/docs/seo/decisions/D-413-lab-cloud-sandbox-accounts-and-federation.md#runbook-trust-missing'
+      # STS answered for another account than the one registered, or for an account listed as production. The
+      # credentials were dropped; this must never happen with a correct registry and trust policy.
+      - alert: LabCloudIdentityRefused
+        expr: sum by (reason) (increase(moks_lab_cloud_credential_refusals_total{job="jithendar-com", reason=~"identity_mismatch|production_account"}[1h])) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: 'The Lab credential broker refused a session ({{ $labels.reason }}): check the account registry and the role trust policy'
+          runbook_url: 'https://github.com/moks-tech/moks-cms/blob/master/docs/seo/decisions/D-413-lab-cloud-sandbox-accounts-and-federation.md#runbook-identity-refused'
+      # The apply gate itself failed (policy engine or database unavailable) and blocked an apply, failing closed.
+      # Nothing was provisioned; experiments that need a cloud wait until it is back. Cleanup is unaffected.
+      - alert: LabCloudApplyGateError
+        expr: sum(increase(moks_lab_cloud_apply_checks_total{job="jithendar-com", reason="gate_error"}[1h])) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: 'The Lab cloud apply gate failed closed {{ $value }} time(s) in the last hour: the policy engine or database was unavailable'
+          runbook_url: 'https://github.com/moks-tech/moks-cms/blob/master/docs/seo/decisions/D-414-lab-infra-policy-and-plan-approvals.md#runbook-apply-gate-error'
+      # A plan or its source changed between approval and apply. The gate blocked it; someone or something altered an
+      # approved experiment, which should not happen without a new submission.
+      - alert: LabCloudPlanChangedAfterApproval
+        expr: sum by (reason) (increase(moks_lab_cloud_apply_checks_total{job="jithendar-com", reason=~"plan_changed|source_changed"}[1h])) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: 'An approved Lab cloud plan was blocked at apply ({{ $labels.reason }}): the plan or its source changed after approval'
+          runbook_url: 'https://github.com/moks-tech/moks-cms/blob/master/docs/seo/decisions/D-414-lab-infra-policy-and-plan-approvals.md#runbook-plan-changed-after-approval'

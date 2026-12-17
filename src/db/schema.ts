@@ -1555,3 +1555,109 @@ export const labSignedEvidence = pgTable(
     index("lab_signed_evidence_created").on(t.createdAt),
   ],
 );
+
+/**
+ * Cloud sandbox accounts for the Lab (KAN-208, D-413, migration 0124). No secret is stored: the provider, the account's
+ * public id (`account_ref`, 12 digits for AWS), the regions and tenant (`scope`) it serves, and the reference of the
+ * trust policy the credential broker assumes (`trust_ref`, an IAM role ARN). Only an approved AWS sandbox account can be
+ * enabled (CHECKs in the migration); Azure and GCP are recorded as unsupported. One registration per real account.
+ */
+export const labCloudAccount = pgTable(
+  "lab_cloud_account",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    /** aws | azure | gcp (azure, gcp: recorded only, unsupported) */
+    provider: text("provider").notNull(),
+    accountRef: text("account_ref").notNull(),
+    regions: jsonb("regions").$type<string[]>().notNull().default([]),
+    /** The tenant the account serves; an experiment of another tenant is refused. */
+    scope: text("scope").notNull(),
+    trustRef: text("trust_ref"),
+    /** pending | enabled | disabled | revoked */
+    status: text("status").notNull().default("pending"),
+    isSandbox: boolean("is_sandbox").notNull().default(true),
+    approvedBy: text("approved_by"),
+    approvedAt: ts("approved_at"),
+    /** unknown | ok | trust_missing | identity_mismatch | production_account | unsupported | error */
+    connectionStatus: text("connection_status").notNull().default("unknown"),
+    connectionDetail: jsonb("connection_detail").$type<Record<string, unknown>>().notNull().default({}),
+    lastCheckedAt: ts("last_checked_at"),
+    revokedBy: text("revoked_by"),
+    revokedAt: ts("revoked_at"),
+    createdBy: text("created_by"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    updatedBy: text("updated_by"),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("lab_cloud_account_one_registration").on(t.provider, t.accountRef)],
+);
+
+/** Sessions the broker issued (KAN-208, D-413): which experiment, account and region, until when. Never credentials. */
+export const labCloudSession = pgTable(
+  "lab_cloud_session",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => labCloudAccount.id, { onDelete: "restrict" }),
+    experimentId: text("experiment_id").notNull(),
+    tenant: text("tenant").notNull(),
+    sessionName: text("session_name").notNull(),
+    region: text("region").notNull(),
+    issuedAt: ts("issued_at").notNull().defaultNow(),
+    expiresAt: ts("expires_at").notNull(),
+    revokedAt: ts("revoked_at"),
+    revokedBy: text("revoked_by"),
+  },
+  (t) => [index("lab_cloud_session_experiment").on(t.experimentId, t.issuedAt), index("lab_cloud_session_account").on(t.accountId, t.issuedAt)],
+);
+
+/** Experiments refused new cloud sessions (KAN-208, D-413). */
+export const labCloudRevocation = pgTable("lab_cloud_revocation", {
+  experimentId: text("experiment_id").primaryKey(),
+  reason: text("reason").notNull(),
+  revokedBy: text("revoked_by").notNull(),
+  revokedAt: ts("revoked_at").notNull().defaultNow(),
+});
+
+/**
+ * Approvals of Lab infrastructure plans (KAN-209, D-414, migration 0125). One row binds a plan digest, a source digest,
+ * an account, a region, an experiment, the policy version and the limits to one decision; the author cannot approve it
+ * and an approval lasts at most 24 hours (CHECKs). No raw plan: a sanitised diff and the policy's reasons only.
+ */
+export const labInfraApproval = pgTable(
+  "lab_infra_approval",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => labCloudAccount.id, { onDelete: "restrict" }),
+    region: text("region").notNull(),
+    experimentId: text("experiment_id").notNull(),
+    sourceDigest: text("source_digest").notNull(),
+    planDigest: text("plan_digest").notNull(),
+    policyVersion: text("policy_version").notNull(),
+    limits: jsonb("limits").$type<Record<string, unknown>>().notNull().default({}),
+    publicRoutes: jsonb("public_routes").$type<string[]>().notNull().default([]),
+    /** { decision, reasons } from the evaluator when the plan was submitted. */
+    decision: jsonb("decision").$type<Record<string, unknown>>().notNull().default({}),
+    diff: jsonb("diff").$type<unknown[]>().notNull().default([]),
+    /** pending | denied | approved | invalidated | applied */
+    status: text("status").notNull().default("pending"),
+    authoredBy: text("authored_by").notNull(),
+    approvedBy: text("approved_by"),
+    approvedAt: ts("approved_at"),
+    expiresAt: ts("expires_at"),
+    invalidatedAt: ts("invalidated_at"),
+    invalidatedReason: text("invalidated_reason"),
+    appliedAt: ts("applied_at"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("lab_infra_approval_one_open").on(t.experimentId, t.planDigest).where(sql`${t.status} in ('pending', 'approved')`),
+    index("lab_infra_approval_created").on(t.createdAt),
+    index("lab_infra_approval_account").on(t.accountId, t.status),
+  ],
+);

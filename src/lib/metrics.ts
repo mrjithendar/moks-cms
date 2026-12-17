@@ -584,7 +584,7 @@ async function databaseGauges(): Promise<string> {
       gauge("jithendar_jobs", "Background jobs by status.", jobs.map((j) => ({ labels: { status: j.status }, value: Number(j.n) }))),
       gauge("jithendar_database_up", "1 when the database answered the last metrics query.", [{ value: 1 }]),
     ].join("\n");
-    const full = [text, await seoGauges(db, sql, rowsOf), await mediaGauges(db, sql, rowsOf), await editorialGauges(db, sql, rowsOf), await llmSpendGauges(db), await costDriftGauges(db), await inventoryGauges(db), await agentHealthGauges(db), await backupHealthGauges(db), await dispatchHealthGauges(db)].filter(Boolean).join("\n");
+    const full = [text, await seoGauges(db, sql, rowsOf), await mediaGauges(db, sql, rowsOf), await editorialGauges(db, sql, rowsOf), await llmSpendGauges(db), await costDriftGauges(db), await inventoryGauges(db), await agentHealthGauges(db), await backupHealthGauges(db), await dispatchHealthGauges(db), await labCloudGauges(db)].filter(Boolean).join("\n");
     dbCache = { at: Date.now(), text: full };
     return full;
   } catch {
@@ -726,6 +726,24 @@ async function backupHealthGauges(db: Awaited<ReturnType<typeof import("@/db").g
   } catch {
     return "";
   }
+}
+
+/**
+ * KAN-208 (D-413): Lab cloud sandbox accounts by connection status (revoked accounts left out), so "trust missing" or
+ * an identity mismatch stays visible after a restart. Empty before migration 0124.
+ */
+const LAB_CLOUD_CONNECTION = ["unknown", "ok", "trust_missing", "identity_mismatch", "production_account", "unsupported", "error"];
+async function labCloudGauges(db: Awaited<ReturnType<typeof import("@/db").getDb>>): Promise<string> {
+  const out: string[] = [];
+  try {
+    const { sql } = await import("drizzle-orm");
+    const { rowsOf } = await import("@/db/rows");
+    const rows = rowsOf<{ s: string; n: number }>(await db.execute(sql`select connection_status as s, count(*)::int as n from lab_cloud_account where status <> 'revoked' group by 1`));
+    out.push(gauge("moks_lab_cloud_accounts", "Lab cloud sandbox accounts (not revoked), by connection status.", LAB_CLOUD_CONNECTION.map((c) => ({ labels: { connection_status: c }, value: Number(rows.find((r) => r.s === c)?.n ?? 0) }))));
+  } catch {
+    return "";
+  }
+  return out.join("\n");
 }
 
 /** Phase 15 (D-357): schedules the dispatcher missed or could not start at the last round (lib/seo-agent/dispatcher-alert.ts). */
@@ -873,6 +891,38 @@ export function recordLabEvidence(result: "accepted" | "rejected", reason: strin
   labEvidenceCounter().inc({ result, reason });
 }
 
+// KAN-208 (D-413): requests for Lab cloud credentials the broker refused, by reason (a fixed set from
+// lab-cloud/broker.ts BROKER_REFUSALS). identity_mismatch and production_account page; trust_missing is also a gauge.
+const glc = globalThis as unknown as { __labCloudRefusals?: Counter; __labCloudIssued?: Counter; __labCloudApply?: Counter };
+export const LAB_CLOUD_REFUSAL_REASONS = [
+  "disabled", "invalid_request", "experiment_revoked", "unknown_account", "unsupported", "account_not_enabled", "region_not_allowed", "wrong_tenant",
+  "production_account", "not_in_registry", "trust_missing", "token_invalid", "identity_mismatch", "lifetime_too_long", "sts_error",
+] as const;
+function labCloudRefusalCounter(): Counter {
+  glc.__labCloudRefusals ??= new Counter("moks_lab_cloud_credential_refusals_total", "Requests for Lab cloud sandbox credentials the broker refused, by reason.");
+  return glc.__labCloudRefusals;
+}
+function labCloudIssuedCounter(): Counter {
+  glc.__labCloudIssued ??= new Counter("moks_lab_cloud_sessions_issued_total", "Short-lived Lab cloud sandbox sessions the broker issued, by provider and purpose (experiment, connection_test).");
+  return glc.__labCloudIssued;
+}
+export function recordLabCloudRefusal(reason: string) {
+  labCloudRefusalCounter().inc({ reason: oneOf(reason, LAB_CLOUD_REFUSAL_REASONS) });
+}
+export function recordLabCloudIssued(provider: string, purpose: "experiment" | "connection_test") {
+  labCloudIssuedCounter().inc({ provider: oneOf(provider, ["aws", "azure", "gcp"]), purpose });
+}
+
+// KAN-209 (D-414): the apply gate's checks immediately before apply, by result (allowed, blocked) and the first reason.
+const LAB_CLOUD_GATE_REASONS = ["", "provisioning_off", "no_approval", "not_approved", "approval_expired", "target_changed", "policy_changed", "source_changed", "plan_changed", "account_not_enabled", "production_target", "not_in_registry", "wrong_tenant", "gate_error"];
+function labCloudApplyCounter(): Counter {
+  glc.__labCloudApply ??= new Counter("moks_lab_cloud_apply_checks_total", "Lab cloud apply gate checks immediately before apply, by result (allowed, blocked) and first reason (policy reasons count as policy_denied).");
+  return glc.__labCloudApply;
+}
+export function recordLabCloudApplyCheck(result: "allowed" | "blocked", reason: string) {
+  labCloudApplyCounter().inc({ result, reason: LAB_CLOUD_GATE_REASONS.includes(reason) ? reason : "policy_denied" });
+}
+
 // KAN-163 (D-386): content decisions made (topics at validation, articles at the daily maintenance scan) and the
 // proposals people made, confirmed or dismissed from the Calendar.
 function contentDecisionCounter(): Counter {
@@ -919,6 +969,9 @@ export async function renderMetrics(): Promise<string> {
     alertmanagerCounter().render(),
     labAttestationCounter().render(),
     labEvidenceCounter().render(),
+    labCloudRefusalCounter().render(),
+    labCloudIssuedCounter().render(),
+    labCloudApplyCounter().render(),
     contentDecisionCounter().render(),
     contentDecisionProposalCounter().render(),
     await databaseGauges(),
