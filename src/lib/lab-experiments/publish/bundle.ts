@@ -49,7 +49,13 @@ const DENY: { code: string; re: RegExp }[] = [
 const ARN_ACCOUNT = /arn:aws[a-z-]*:[a-z0-9-]*:[a-z0-9-]*:\d{12}:/g;
 const BARE_ACCOUNT = /\b(account[_ -]?id|owner[_ -]?id|aws[_ -]?account)\b["']?\s*[:=]\s*["']?\d{12}\b/gi;
 
-export type ScanContext = { accountRefs: string[]; stateBuckets: string[]; stateKeys: string[]; withheld: string[] };
+/**
+ * What links a bundle may carry (KAN-216 watermark follow-up, D-433): `approved` is the exact public address of every
+ * approved MOKS-Labs branded copy the bundle links; any other media address, an embedded picture or video, a signed or
+ * admin address, and the "Verified by MOKS-Labs" wording without signed evidence (`verified`) block the bundle.
+ */
+export type LinkPolicy = { approved: readonly string[]; verified: boolean };
+export type ScanContext = { accountRefs: string[]; stateBuckets: string[]; stateKeys: string[]; withheld: string[]; links?: LinkPolicy };
 
 export function sha256(s: string | Buffer): string {
   return createHash("sha256").update(s).digest("hex");
@@ -86,6 +92,57 @@ export function contentFindings(path: string, content: string, ctx: ScanContext)
   return out;
 }
 
+/** Addresses in text: http(s) and protocol-relative ones, wherever they sit (Markdown, HTML, JSON, comments). */
+const URL_IN_TEXT = /(?:\bhttps?:)?\/\/[^\s<>()"'`\]\\]+/gi;
+const EMBEDDED_MEDIA = /\bdata:(?:image|video|audio)\/[a-z0-9.+-]+[;,]/gi;
+const MEDIA_FILE = /\.(png|jpe?g|gif|webp|avif|svg|bmp|tiff?|webm|mp4|m4v|mov|mkv|avi|pdf)$/i;
+/** Signed or temporary addresses (S3/R2 presigning, SAS, tokens): private by definition. */
+const SIGNED_QUERY = /[?&](x-amz-(signature|credential|security-token)|signature|sig|token|access_token|se|sv|expires)=/i;
+/** The CMS's own private surfaces, and the private masters' storage, never appear in a public bundle. */
+const PRIVATE_PATH = /\/(api\/(admin|internal)|admin|internal|lab\/media\/brand)(\/|$)|\/masters?\//i;
+/** Where branded Lab copies live in public storage (D-430): every address under it must be an approved copy. */
+const LAB_MEDIA_PATH = /\/media\/lab\//i;
+export const VERIFIED_BADGE = /verified\s+by\s+>?_?\s*moks[\s-]?labs/i;
+
+function trimUrl(u: string): string {
+  return u.replace(/[.,;:!?*_]+$/, "");
+}
+
+/**
+ * Links and embedded media in one file (counts only). Each address is judged on its own: a private one (signed, admin,
+ * internal or master) is refused outright; a media file or anything under the public Lab media path must be exactly one
+ * of the approved branded copies. Other addresses (documentation, registries) pass.
+ */
+export function linkFindings(path: string, content: string, policy: LinkPolicy): BundleFinding[] {
+  const out: BundleFinding[] = [];
+  const approved = new Set(policy.approved);
+  let privateLinks = 0;
+  let unapproved = 0;
+  for (const raw of content.match(URL_IN_TEXT) ?? []) {
+    const url = trimUrl(raw);
+    let pathname = url;
+    let query = "";
+    try {
+      const u = new URL(url.startsWith("//") ? `https:${url}` : url);
+      pathname = u.pathname;
+      query = u.search;
+    } catch {
+      // Not a parseable address: judge the text as written.
+    }
+    if (SIGNED_QUERY.test(query) || PRIVATE_PATH.test(pathname)) {
+      privateLinks++;
+      continue;
+    }
+    if ((MEDIA_FILE.test(pathname) || LAB_MEDIA_PATH.test(pathname)) && !approved.has(url)) unapproved++;
+  }
+  if (privateLinks) out.push({ code: "private_link", path, detail: `${privateLinks} signed, admin or private address(es): only public branded copies may be linked.` });
+  if (unapproved) out.push({ code: "unapproved_media", path, detail: `${unapproved} media address(es) that are not an approved MOKS-Labs branded copy of this run.` });
+  const embedded = content.match(EMBEDDED_MEDIA)?.length ?? 0;
+  if (embedded) out.push({ code: "embedded_media", path, detail: `${embedded} embedded picture(s) or video(s): bundles link approved branded copies instead.` });
+  if (!policy.verified && VERIFIED_BADGE.test(content)) out.push({ code: "unverified_badge", path, detail: "Says \"Verified by MOKS-Labs\", but the run has no signed Lab evidence that passed its check." });
+  return out;
+}
+
 /** Every reason the bundle cannot be published. Empty means it passed the allowlist, size limits and scans. */
 export function checkBundle(files: readonly BundleFile[], ctx: ScanContext): BundleFinding[] {
   const out: BundleFinding[] = [];
@@ -102,6 +159,7 @@ export function checkBundle(files: readonly BundleFile[], ctx: ScanContext): Bun
     if (bytes > limit) out.push({ code: "too_large", path: f.path, detail: `${bytes} bytes, limit ${limit}` });
     if (f.content.includes("\0")) out.push({ code: "binary", path: f.path, detail: "Only text files are published." });
     out.push(...contentFindings(f.path, f.content, ctx));
+    out.push(...linkFindings(f.path, f.content, ctx.links ?? { approved: [], verified: false }));
   }
   if (total > LIMITS.total) out.push({ code: "bundle_too_large", path: "", detail: `${total} bytes, limit ${LIMITS.total}` });
   return out;
@@ -116,8 +174,14 @@ export function bundleDigest(files: readonly BundleFile[]): string {
   return sha256(`${PUBLISH_VERSION}\n${lines}`);
 }
 
-/** A published MOKS-Labs branded copy (D-430): sha256 is the copy's own, masterSha256 the private original's. */
-export type EvidenceLink = { assetId: string; kind: string; sha256: string; masterSha256: string; brandVersion: number; brandDigest: string; r2Key: string; url: string; altText: string; caption: string };
+/**
+ * A published MOKS-Labs branded copy (D-430): sha256 is the copy's own, masterSha256 the private original's. `revision`
+ * is the asset's source revision and `variant` the copy's; together with the brand version and digest they are the
+ * manifest entry each link is checked against before export (D-433).
+ */
+export type EvidenceLink = { assetId: string; kind: string; variant: string; revision: string; sha256: string; masterSha256: string; brandVersion: number; brandDigest: string; r2Key: string; url: string; altText: string; caption: string };
+/** Signed Lab evidence for the run (D-408). Only `signed: true` earns "Verified by MOKS-Labs"; `note` says why not. */
+export type RunVerification = { signed: boolean; note: string };
 export type TeardownReport = {
   runId: string;
   phase: string;
@@ -141,6 +205,7 @@ export type BundleInput = {
   raw: readonly RawRecord[];
   teardown: TeardownReport;
   evidence: readonly EvidenceLink[];
+  verification?: RunVerification;
 };
 
 const json = (v: unknown) => `${JSON.stringify(JSON.parse(canonicalJson(v)), null, 2)}\n`;
@@ -278,7 +343,7 @@ creates billed resources in your own AWS account. Pins: Terraform ${PINS.terrafo
 
 ## Evidence
 
-${input.evidence.length ? input.evidence.map((e) => `- [${e.caption}](${e.url}) (${e.kind}, sha256 \`${e.sha256.slice(0, 16)}…\`)`).join("\n") : "- No approved media."}
+${evidenceSection(input)}
 
 ## Teardown
 
@@ -290,6 +355,19 @@ ${[...summary.limitations, ...(redacted.length ? [`${redacted.join(", ")} differ
   .map((l) => `- ${l}`)
   .join("\n")}
 `;
+}
+
+/**
+ * The evidence list: every picture and video is an approved MOKS-Labs branded copy, linked by its public address, with
+ * its own checksum and the private original's. The verification badge is written only for signed evidence.
+ */
+function evidenceSection(input: BundleInput): string {
+  const v = input.verification ?? { signed: false, note: "No signed Lab evidence was supplied for this run." };
+  const lines = input.evidence.length
+    ? input.evidence.map((e) => `- [${e.caption}](${e.url}) (${e.kind}, MOKS-Labs branded copy, sha256 \`${e.sha256.slice(0, 16)}…\`, original \`${e.masterSha256.slice(0, 16)}…\`)`)
+    : ["- No approved media."];
+  const status = v.signed ? "Verified by MOKS-Labs: the run's signed Lab evidence passed its check." : `Not verified by signed Lab evidence. ${v.note}`;
+  return `${status}\n\n${lines.join("\n")}\n\nPictures and videos carry the MOKS-Labs mark. The sanitised originals stay private; source code, raw records and numbers are published unmarked.`;
 }
 
 function teardownMd(t: TeardownReport): string {
@@ -325,11 +403,12 @@ export function buildBundle(input: BundleInput, ctx: Omit<ScanContext, "withheld
     { path: "results/summary.json", content: json({ summaryId: input.summaryId, ...input.summary }) },
     { path: "results/raw.jsonl", content: sanitisedRaw(input.raw) },
     { path: "results/cost.json", content: json({ measured: input.summary.cost.measured, projections: input.summary.cost.estimates, basis: input.summary.cost.basis, label: "Measured spend is from billing; projections are estimates from published prices, not measurements.", note: input.summary.cost.note }) },
-    { path: "evidence.json", content: json({ version: PUBLISH_VERSION, media: input.evidence, redactedSource: src.redacted, teardown: input.teardown }) },
+    { path: "evidence.json", content: json({ version: PUBLISH_VERSION, media: input.evidence, verification: input.verification ?? { signed: false, note: "No signed Lab evidence was supplied for this run." }, redactedSource: src.redacted, teardown: input.teardown }) },
     { path: "TEARDOWN.md", content: teardownMd(input.teardown) },
     ...src.files,
   ];
   files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
-  const findings = checkBundle(files, { ...ctx, withheld: owner && owner.length >= 3 ? [owner] : [] });
+  const links: LinkPolicy = { approved: input.evidence.map((e) => e.url), verified: input.verification?.signed === true };
+  const findings = checkBundle(files, { ...ctx, withheld: owner && owner.length >= 3 ? [owner] : [], links });
   return { files, digest: bundleDigest(files), findings, redacted };
 }

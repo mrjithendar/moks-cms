@@ -69,6 +69,13 @@ Numbers D-125, D-129, D-133, D-135–D-137, D-186 and D-187 have no entry (taken
   `seo_ai_observation`); rollback `src/db/rollback/0137_seo_ai_geo.down.sql` keeps observations.
 - `ai-visibility.ts` job needs a reviewed query set and an approved budget; API `/api/admin/seo/ai-visibility/geo`;
   AI visibility page section "Measured visibility". Tests: `tests/seo-ai-geo.test.ts`.
+## Watermarked export bundles and a downloadable evidence report for Lab publications (D-433, 2026-12-17)
+
+- The Phase 37 bundle links only approved MOKS-Labs branded copies at the current branding and revision, refuses
+  private, signed and embedded media and an unearned "Verified by MOKS-Labs", and lists what to regenerate.
+  `?report=<id>` on the publication route serves a self-contained, branded evidence report. Tests:
+  `tests/lab-publication.test.ts`.
+
 ## MOKS-Labs mark on Lab recordings and clips through one bounded FFmpeg pass (D-432, 2026-12-17)
 
 - The CMS draws and places the mark; the Lab Manager's FFmpeg pass overlays it, strips metadata and checks every frame;
