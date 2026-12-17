@@ -490,3 +490,11 @@ def test_the_browser_helper_refuses_internal_addresses_and_used_profiles(tmp_pat
     assert not res["example.com"] and not res["8.8.8.8"]
     assert "fresh profile is required" in res["used"] and res["fresh"] == "ok"
     assert res["internal"] == "goto refused" and "not allowed" in res["evaluate"] and "chromium or firefox" in res["webkit"]
+
+
+def test_the_gui_image_pins_ffmpeg_to_an_exact_noble_version_and_ships_the_media_helper() -> None:
+    gui = (LAB / "gui" / "Dockerfile").read_text()
+    version = re.search(r"^ARG FFMPEG_VERSION=(\S+)$", gui, re.M)
+    assert version and re.fullmatch(r"\d+:[\d.]+-\d+ubuntu\d+", version.group(1))
+    assert '"ffmpeg=${FFMPEG_VERSION}"' in gui and "--no-install-recommends" in gui
+    assert "app/execution/lab_media.py" in gui and "LAB_FFMPEG=/usr/bin/ffmpeg" in gui

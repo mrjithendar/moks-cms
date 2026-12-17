@@ -14,6 +14,7 @@ on:
       - seo-agent/app/execution/lab_probes.py
       - seo-agent/app/execution/lab_recipes.py
       - seo-agent/app/execution/lab_recipe_runner.py
+      - seo-agent/app/execution/lab_media.py
       - seo-agent/app/execution/lab_tools.py
       - seo-agent/app/data/lab_recipes/**
       - seo-agent/app/data/lab_tools.toml
@@ -25,6 +26,7 @@ on:
       - seo-agent/app/execution/lab_probes.py
       - seo-agent/app/execution/lab_recipes.py
       - seo-agent/app/execution/lab_recipe_runner.py
+      - seo-agent/app/execution/lab_media.py
       - seo-agent/app/data/lab_recipes/**
       - .github/workflows/lab-gui-image.yml
   workflow_dispatch:
@@ -78,6 +80,19 @@ jobs:
             run browser-headed-check "{\"url\": \"https://example.com/\", \"browser\": \"$b\"}"
             jq -e '.outcome == "passed" and .session == "clean" and ([.artifacts[] | select(.kind == "recording")] | length) == 1' ev.json
           done
+      - name: Clip and GIF from a real recording (pinned FFmpeg, bounded render, recording unchanged)
+        run: |
+          set -euo pipefail
+          docker run --rm --user 1001:1001 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:exec,mode=1777 \
+            --shm-size 1g --entrypoint sh lab-gui:ci -c '
+              set -eu
+              mkdir -p /tmp/out
+              python3 -m app.execution.lab_recipe_runner --recipe browser-headed-check --inputs "{\"url\": \"https://example.com/\"}" --out /tmp/out > /tmp/raw.txt
+              tail -1 /tmp/raw.txt > /tmp/out/ev.json
+              python3 -m app.execution.lab_media manifest --evidence /tmp/out/ev.json --out /tmp/out --run-id ci --captured-at 2026-01-01T00:00:00Z > /tmp/m.json
+              rec=$(python3 -c "import json; m=json.load(open(\"/tmp/m.json\")); print(next(c[\"file\"] for c in m[\"captures\"] if c[\"kind\"] == \"recording\"))")
+              for k in clip gif; do python3 -m app.execution.lab_media render --kind "$k" --recording "$rec" --out /tmp/renders; done' | tee renders.jsonl
+          jq -e -s 'length == 2 and all(.status == "ok" and .sourceUnchanged and .bytes > 0)' renders.jsonl
       - name: Refusals (no downgrade, no internal addresses, no Claude without the gateway)
         run: |
           set -euo pipefail

@@ -244,6 +244,13 @@ Numbers D-125, D-129, D-133, D-135–D-137, D-186 and D-187 have no entry (taken
   acceptance criterion is open, every ticket of the epic listed once.
 - `docs/engineering/enterprise-hardening-progress.md`: KAN-181 row and section.
 
+## Lab experiment code is published as a checked, owner-approved bundle on a review branch (D-421, 2026-12-17)
+
+- `src/lib/lab-experiments/publish/` (new): deterministic bundle, path allowlist and secret/account scan, evidence
+  links checked in R2, approval of the exact digest, one review branch and pull request per experiment, merge commit
+  recorded once. Migration 0131 (`lab_publication`) with rollback; `LAB_PUBLISH=off` pauses submissions.
+- KAN-215 follow-up: FFmpeg pinned in the GUI image; Lab Manager posts captures to the CMS media callback.
+
 ## The Lab learns from execution history and drafts recipe proposals a person reviews (D-423, 2026-12-17)
 
 - `src/lib/lab-learning/` (new): sanitised run outcomes, deterministic / transient / inconclusive problems with Wilson

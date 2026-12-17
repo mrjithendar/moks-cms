@@ -744,6 +744,25 @@ class LabManager:
         time. No tool cache = no installs."""
         return (self._install_timeout_s or self.start_timeout_s) if self.tool_cache_url else 0
 
+    async def send_media(
+        self, sink: Any, *, experiment_id: str, run_id: str, evidence: dict[str, Any], out_dir: Any, captured_at: str,
+        renders: Sequence[str] = ("clip", "gif"), work_dir: Any = None,
+    ) -> dict[str, Any]:
+        """KAN-215 (D-420): send a finished recipe run's captures to the CMS, then the optional clip and GIF of each kept
+        recording. ``sink`` is the CMS client (app.webapp.WebApp.lab_media). Only captures from the isolated automation
+        display are listed (lab_media.capture_manifest); the CMS checks every one again and nothing is approved here."""
+        from pathlib import Path
+
+        from . import lab_media
+
+        manifest = lab_media.capture_manifest(evidence, Path(out_dir), run_id=run_id, captured_at=captured_at)
+        out = await lab_media.send_captures(sink, experiment_id, manifest, renders=renders, work_dir=Path(work_dir) if work_dir else None)
+        log.info(
+            "lab media sent",
+            extra={"event": "lab_media_sent", "run_id": run_id, "sent": len(out["sent"]), "rendered": len(out["rendered"]), "refused": len(out["refused"]), "errors": len(out["errors"])},
+        )
+        return out
+
     async def delete_leftovers(self) -> list[str]:
         """Delete lab Jobs nobody waits for any more (D-247, D-250): their callback tokens died with the process that
         made them, so their results can never be delivered.

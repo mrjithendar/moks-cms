@@ -382,6 +382,11 @@ class FakeWebApp:
         self.calls.append(("lab_evidence", body))
         return {"ok": True, "evidenceId": f"00000000-0000-4000-8000-{len(self.calls):012d}", "replay": False}
 
+    async def lab_media(self, experiment_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        self.calls.append(("lab_media", {"experimentId": experiment_id, **body}))
+        n = sum(1 for k, _ in self.calls if k == "lab_media")
+        return {"asset": {"id": f"00000000-0000-4000-8000-{n:012d}", "status": "pending"}, "blocked": False, "findings": [], "replay": False}
+
     async def reverify_next(self, body: dict[str, Any]) -> dict[str, Any]:
         self.calls.append(("reverify_next", body))
         return self.reverify_answers.pop(0) if self.reverify_answers else {"post": None, "reason": "nothing is due"}

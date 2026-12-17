@@ -8,12 +8,22 @@
 #     clients; it carries Chromium, Firefox, Xvfb, Node and Python 3.12 for exactly that release;
 #   - Playwright: package-lock.json here; npm refuses a tarball whose sha512 is not the lock's; no install scripts;
 #   - Claude Code: the native binary from app/data/lab_tools.toml, refused unless its sha256 matches (the same pin as
-#     the CLI Lab image, Dockerfile.lab).
+#     the CLI Lab image, Dockerfile.lab);
+#   - FFmpeg: Ubuntu noble's own package at an exact version (FFMPEG_VERSION), for the optional clips and GIFs that
+#     lab_media.render makes from a captured recording (KAN-215, D-420), bounded in time, frame rate, width and size.
 # Build from seo-agent/:  docker build -f lab/gui/Dockerfile -t moks-cms-lab-gui:ci .
 FROM mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
 
 ARG TARGETARCH
 ENV NODE_ENV=production PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+
+# FFmpeg for the bounded offline renders (KAN-215): the noble release pocket keeps this exact version.
+ARG FFMPEG_VERSION=7:6.1.1-3ubuntu5
+RUN set -eu; \
+    apt-get update; \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "ffmpeg=${FFMPEG_VERSION}"; \
+    rm -rf /var/lib/apt/lists/*; \
+    ffmpeg -hide_banner -version | head -n 1
 
 WORKDIR /opt/lab-gui
 COPY lab/gui/package.json lab/gui/package-lock.json ./
@@ -35,16 +45,17 @@ RUN node -e "const l=require('/opt/lab-gui/package-lock.json').packages; const f
       fs.writeFileSync('/opt/lab-gui/pins.json', JSON.stringify({playwright: l['node_modules/playwright'].version, claude}) + '\n');" \
     && cat /opt/lab-gui/pins.json
 
-# The recipe runner, its probes and the approved recipes (standard library only).
+# The recipe runner, its probes, the approved recipes and the media manifest/render helper (standard library only).
 WORKDIR /srv
-COPY app/execution/lab_probes.py app/execution/lab_recipes.py app/execution/lab_recipe_runner.py /srv/app/execution/
+COPY app/execution/lab_probes.py app/execution/lab_recipes.py app/execution/lab_recipe_runner.py app/execution/lab_media.py /srv/app/execution/
 COPY app/data/lab_recipes/ /srv/app/data/lab_recipes/
 RUN touch /srv/app/__init__.py /srv/app/execution/__init__.py \
     && test "$(id -u pwuser):$(id -g pwuser)" = "1001:1001"
 
 ARG GIT_SHA=dev
 ENV GIT_SHA=${GIT_SHA} HOME=/tmp XDG_CACHE_HOME=/tmp XDG_CONFIG_HOME=/tmp PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PYTHONPATH=/srv \
-    LAB_GUI_HELPER=/opt/lab-gui/browser-steps.mjs LAB_GUI_NODE_PATH=/opt/lab-gui/node_modules LAB_GUI_PINS=/opt/lab-gui/pins.json
+    LAB_GUI_HELPER=/opt/lab-gui/browser-steps.mjs LAB_GUI_NODE_PATH=/opt/lab-gui/node_modules LAB_GUI_PINS=/opt/lab-gui/pins.json \
+    LAB_FFMPEG=/usr/bin/ffmpeg
 USER 1001:1001
 # A Job overrides this with `python3 -m app.execution.lab_recipe_runner --recipe <id> --inputs <json>`.
 CMD ["python3", "-m", "app.execution.lab_probes", "--set", "gui", "--set", "claude"]
