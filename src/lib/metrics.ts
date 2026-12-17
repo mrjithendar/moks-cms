@@ -893,7 +893,7 @@ export function recordLabEvidence(result: "accepted" | "rejected", reason: strin
 
 // KAN-208 (D-413): requests for Lab cloud credentials the broker refused, by reason (a fixed set from
 // lab-cloud/broker.ts BROKER_REFUSALS). identity_mismatch and production_account page; trust_missing is also a gauge.
-const glc = globalThis as unknown as { __labCloudRefusals?: Counter; __labCloudIssued?: Counter };
+const glc = globalThis as unknown as { __labCloudRefusals?: Counter; __labCloudIssued?: Counter; __labCloudApply?: Counter };
 export const LAB_CLOUD_REFUSAL_REASONS = [
   "disabled", "invalid_request", "experiment_revoked", "unknown_account", "unsupported", "account_not_enabled", "region_not_allowed", "wrong_tenant",
   "production_account", "not_in_registry", "trust_missing", "token_invalid", "identity_mismatch", "lifetime_too_long", "sts_error",
@@ -911,6 +911,16 @@ export function recordLabCloudRefusal(reason: string) {
 }
 export function recordLabCloudIssued(provider: string, purpose: "experiment" | "connection_test") {
   labCloudIssuedCounter().inc({ provider: oneOf(provider, ["aws", "azure", "gcp"]), purpose });
+}
+
+// KAN-209 (D-414): the apply gate's checks immediately before apply, by result (allowed, blocked) and the first reason.
+const LAB_CLOUD_GATE_REASONS = ["", "provisioning_off", "no_approval", "not_approved", "approval_expired", "target_changed", "policy_changed", "source_changed", "plan_changed", "account_not_enabled", "production_target", "not_in_registry", "wrong_tenant", "gate_error"];
+function labCloudApplyCounter(): Counter {
+  glc.__labCloudApply ??= new Counter("moks_lab_cloud_apply_checks_total", "Lab cloud apply gate checks immediately before apply, by result (allowed, blocked) and first reason (policy reasons count as policy_denied).");
+  return glc.__labCloudApply;
+}
+export function recordLabCloudApplyCheck(result: "allowed" | "blocked", reason: string) {
+  labCloudApplyCounter().inc({ result, reason: LAB_CLOUD_GATE_REASONS.includes(reason) ? reason : "policy_denied" });
 }
 
 // KAN-163 (D-386): content decisions made (topics at validation, articles at the daily maintenance scan) and the
@@ -961,6 +971,7 @@ export async function renderMetrics(): Promise<string> {
     labEvidenceCounter().render(),
     labCloudRefusalCounter().render(),
     labCloudIssuedCounter().render(),
+    labCloudApplyCounter().render(),
     contentDecisionCounter().render(),
     contentDecisionProposalCounter().render(),
     await databaseGauges(),

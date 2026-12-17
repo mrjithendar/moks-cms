@@ -295,3 +295,21 @@ groups:
         annotations:
           summary: 'The Lab credential broker refused a session ({{ $labels.reason }}): check the account registry and the role trust policy'
           runbook_url: 'https://github.com/moks-tech/moks-cms/blob/master/docs/seo/decisions/D-413-lab-cloud-sandbox-accounts-and-federation.md#runbook-identity-refused'
+      # The apply gate itself failed (policy engine or database unavailable) and blocked an apply, failing closed.
+      # Nothing was provisioned; experiments that need a cloud wait until it is back. Cleanup is unaffected.
+      - alert: LabCloudApplyGateError
+        expr: sum(increase(moks_lab_cloud_apply_checks_total{job="jithendar-com", reason="gate_error"}[1h])) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: 'The Lab cloud apply gate failed closed {{ $value }} time(s) in the last hour: the policy engine or database was unavailable'
+          runbook_url: 'https://github.com/moks-tech/moks-cms/blob/master/docs/seo/decisions/D-414-lab-infra-policy-and-plan-approvals.md#runbook-apply-gate-error'
+      # A plan or its source changed between approval and apply. The gate blocked it; someone or something altered an
+      # approved experiment, which should not happen without a new submission.
+      - alert: LabCloudPlanChangedAfterApproval
+        expr: sum by (reason) (increase(moks_lab_cloud_apply_checks_total{job="jithendar-com", reason=~"plan_changed|source_changed"}[1h])) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: 'An approved Lab cloud plan was blocked at apply ({{ $labels.reason }}): the plan or its source changed after approval'
+          runbook_url: 'https://github.com/moks-tech/moks-cms/blob/master/docs/seo/decisions/D-414-lab-infra-policy-and-plan-approvals.md#runbook-plan-changed-after-approval'

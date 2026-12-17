@@ -1,9 +1,11 @@
 import type { ReactNode } from "react";
 import { Card, StatusPill, Table, td, th } from "@/components/admin/ui";
 import { listAccounts, type AccountView } from "@/lib/lab-cloud/accounts";
+import { listApprovals, type ApprovalView } from "@/lib/lab-cloud/approvals";
+import { ACTIVE_POLICY } from "@/lib/lab-cloud/infra-policy";
 import { brokerConfig, federationGaps } from "@/lib/lab-cloud/config";
 import { SANDBOX_REGISTRY } from "@/lib/lab-cloud/model";
-import { LabCloudAccountActions, LabCloudAccountForm } from "./LabCloudActions";
+import { LabCloudAccountActions, LabCloudAccountForm, LabCloudApprovalActions } from "./LabCloudActions";
 
 /**
  * Settings → AI & SEO → Lab → Cloud sandbox (KAN-208, D-413): the cloud sandbox accounts, expandable like the other
@@ -43,6 +45,9 @@ export type LabCloudData = {
   broker: { enabled: boolean; missing: string[]; audience: string; sessionSeconds: number };
   registry: { version: number; sandbox: number; production: number };
   error: string | null;
+  approvals: ApprovalView[];
+  policyVersion: string;
+  approvalsError: string | null;
 };
 
 export function LabCloudAccounts({ data }: { data: LabCloudData }) {
@@ -105,17 +110,93 @@ export function LabCloudAccounts({ data }: { data: LabCloudData }) {
   );
 }
 
+const APPROVAL_PILL: Record<string, string> = { pending: "pending", approved: "ok", applied: "completed", denied: "failed", invalidated: "off", expired: "off" };
+const short = (d: string) => d.slice(0, 12);
+
+type DiffRow = { address: string; actions: string[]; changes: { path: string; before: unknown; after: unknown }[] };
+const shown = (v: unknown) => (v === null || v === undefined ? "—" : typeof v === "string" ? v : JSON.stringify(v));
+
+/**
+ * Infrastructure plan approvals (KAN-209, D-414): each plan's account, region, experiment, digests, policy version,
+ * decision with every denial reason, and its sanitised diff (sensitive values masked); Approve and Invalidate.
+ */
+export function LabCloudApprovals({ data }: { data: LabCloudData }) {
+  const open = data.approvals.filter((a) => a.effectiveStatus === "pending").length;
+  return (
+    <Section id="lab-cloud-approvals" title={`Infrastructure plan approvals (${data.approvals.length})`} aside={<StatusPill status={open ? "pending" : "ok"} label={open ? `${open} waiting` : "none waiting"} />}>
+      <p className="text-sm text-fg-muted">
+        A Lab experiment reaches a sandbox account only with an approved, bounded Terraform plan. Each plan is checked against the policy bundle in Git ({data.policyVersion}): AWS only, allowed regions and resource types (a minimal Lambda set), capacity limits, ownership and expiry tags, no provisioners, no unapproved public endpoint and no privilege change. Its author cannot approve it; an approval binds the account, region, experiment, source and plan digests, policy version and limits, and expires. Everything is checked again immediately before apply, and anything that changed blocks it.
+      </p>
+      {data.approvalsError && <p className="text-sm text-fg-muted">{data.approvalsError}</p>}
+      {data.approvals.length > 0 && (
+        <Table head={<tr><th className={th}>Experiment</th><th className={th}>Plan</th><th className={th}>Decision</th><th className={th}>Approval</th><th className={th}>Actions</th></tr>}>
+          {data.approvals.map((a) => {
+            const reasons = (a.decision.reasons as { code: string; message: string }[] | undefined) ?? [];
+            return (
+              <tr key={a.id}>
+                <td className={`${td} min-w-40 [overflow-wrap:anywhere]`}>
+                  <span className="text-fg">{a.experimentId}</span>
+                  <span className="block text-xs text-fg-subtle">{a.accountRef ?? a.accountId} · {a.region}</span>
+                  <span className="block text-xs text-fg-subtle">by {a.authoredBy}</span>
+                </td>
+                <td className={`${td} min-w-40 [overflow-wrap:anywhere]`}>
+                  <span className="block text-xs">plan {short(a.planDigest)} · source {short(a.sourceDigest)}</span>
+                  <span className="block text-xs text-fg-subtle">{a.policyVersion}{a.policyCurrent ? "" : " (not the active policy)"}</span>
+                  {(a.diff as DiffRow[]).length > 0 && (
+                    <details>
+                      <summary className="cursor-pointer text-xs text-fg">Sanitised diff ({a.diff.length})</summary>
+                      <ul className="mt-1 space-y-1 text-xs">
+                        {(a.diff as DiffRow[]).map((d) => (
+                          <li key={d.address}>
+                            <span className="text-fg">{d.actions.join("/")} {d.address}</span>
+                            {d.changes.slice(0, 12).map((c) => (
+                              <span key={c.path} className="block text-fg-subtle [overflow-wrap:anywhere]">{c.path}: {shown(c.before)} → {shown(c.after)}</span>
+                            ))}
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  )}
+                </td>
+                <td className={td}>
+                  <StatusPill status={reasons.length ? "failed" : "ok"} label={reasons.length ? "denied" : "allowed"} />
+                  {reasons.slice(0, 6).map((r, i) => (
+                    <span key={`${r.code}-${i}`} className="block text-xs text-fg-subtle">{r.message}</span>
+                  ))}
+                </td>
+                <td className={td}>
+                  <StatusPill status={APPROVAL_PILL[a.effectiveStatus] ?? "unknown"} label={a.effectiveStatus} />
+                  <span className="block text-xs text-fg-subtle">
+                    {a.approvedBy ? `by ${a.approvedBy}, until ${when(a.expiresAt)}` : a.invalidatedReason ? `invalidated: ${a.invalidatedReason}` : "not approved"}
+                  </span>
+                </td>
+                <td className={td}>
+                  <LabCloudApprovalActions id={a.id} status={a.effectiveStatus} />
+                </td>
+              </tr>
+            );
+          })}
+        </Table>
+      )}
+    </Section>
+  );
+}
+
 export async function loadLabCloud(): Promise<LabCloudData> {
   const c = brokerConfig();
   const base = {
     broker: { enabled: c.enabled, missing: federationGaps(c), audience: c.audience, sessionSeconds: c.sessionSeconds },
     registry: { version: SANDBOX_REGISTRY.version, sandbox: SANDBOX_REGISTRY.sandbox.length, production: SANDBOX_REGISTRY.production.length },
   };
-  try {
-    return { ...base, accounts: await listAccounts(), error: null };
-  } catch {
-    return { ...base, accounts: [], error: "The cloud accounts could not be read (is migration 0124 applied?)." };
-  }
+  const [accounts, approvals] = await Promise.allSettled([listAccounts(), listApprovals()]);
+  return {
+    ...base,
+    accounts: accounts.status === "fulfilled" ? accounts.value : [],
+    error: accounts.status === "fulfilled" ? null : "The cloud accounts could not be read (is migration 0124 applied?).",
+    approvals: approvals.status === "fulfilled" ? approvals.value : [],
+    policyVersion: ACTIVE_POLICY.version,
+    approvalsError: approvals.status === "fulfilled" ? null : "The plan approvals could not be read (is migration 0125 applied?).",
+  };
 }
 
 /** Every Lab cloud section, in the order they show on the Lab page. */
@@ -123,6 +204,7 @@ export function LabCloudView({ data }: { data: LabCloudData }) {
   return (
     <div className="space-y-4" data-testid="lab-cloud">
       <LabCloudAccounts data={data} />
+      <LabCloudApprovals data={data} />
     </div>
   );
 }
