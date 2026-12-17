@@ -46,6 +46,14 @@ The old file grouped the first decisions under version headings; they are kept h
 The old file also held D-128 twice, word for word (a restore after a conflict resolution, #280); it is one file here.
 Numbers D-125, D-129, D-133, D-135–D-137, D-186 and D-187 have no entry (taken by work that recorded none).
 
+## Pages that need attention: ranking changes, content decay and overlapping search intent (D-427, 2026-12-17)
+
+- `src/lib/seo-intel/attention/`: `detect.ts` (pure detector), `store.ts` (scan, issues, accepted refresh windows),
+  `settings.ts` (pause, thresholds), `algorithm-changes.json` (reviewed list, empty).
+- Migration 0136 (`seo_attention_scan`, `seo_attention_issue`); rollback `src/db/rollback/0136_seo_attention.down.sql`.
+- `recommendations.ts` and the `outcomes` job; API `/api/admin/seo/attention` and `/scan`; Recommendations section.
+- Tests: `tests/seo-attention.test.ts`.
+
 ## A create-mode push parks a Git draft that has no calendar item (D-369, 2026-12-16)
 
 - `src/lib/post-files.ts` `pushPostFile`: `createOnly` on a draft or review post with no calendar item parks it.
@@ -236,6 +244,13 @@ Numbers D-125, D-129, D-133, D-135–D-137, D-186 and D-187 have no entry (taken
   acceptance criterion is open, every ticket of the epic listed once.
 - `docs/engineering/enterprise-hardening-progress.md`: KAN-181 row and section.
 
+## The Lab learns from execution history and drafts recipe proposals a person reviews (D-423, 2026-12-17)
+
+- `src/lib/lab-learning/` (new): sanitised run outcomes, deterministic / transient / inconclusive problems with Wilson
+  confidence and an insufficient-data state, an exact-match evidence reuse gate, template-written proposals.
+- Migration 0132 (`lab_execution_outcome`, `lab_recipe_proposal`) with rollback; Lab settings page sections and
+  `/api/admin/lab/learning`. `LAB_LEARNING_SUGGESTIONS` and `LAB_EVIDENCE_REUSE` off by default; nothing is applied.
+
 ## One Lab planner for CrewAI, a live Lab page and Lab alerts (D-409, 2026-12-16)
 
 - `seo-agent/app/flows/lab_plan.py` (new): one plan per Lab check, writer feedback from real results, invalidation of
@@ -308,3 +323,12 @@ Numbers D-125, D-129, D-133, D-135–D-137, D-186 and D-187 have no entry (taken
   verdict. User guide.
 - Tests: `seo-agent/tests/test_source_conflicts.py`, `seo-agent/tests/test_claim_polarity.py`,
   `tests/quality-claims.test.ts`, `tests/research-evidence-view.test.tsx`.
+
+## Indexing protection: approval-gated submissions, receipts apart from indexing, an indexing audit with fixes (D-426, 2026-12-17)
+
+- `src/lib/indexing/` (new): eligibility, approval queue with dedupe, quotas and backoff, IndexNow and Bing Webmaster
+  adapters (Bing off unless configured), receipts and inspection-only indexing state, the indexing audit report.
+- Migration 0135 (`seo_indexing_submission`, `seo_indexing_receipt`, `seo_indexing_status`) with rollback that keeps
+  receipts. Hooks in `seo-intel/submission.ts` (routing setting, inspection state, job kind) and `technical.ts`.
+- Settings → AI & SEO → IndexNow: Indexing protection sections; `/api/admin/seo/indexing`; alerts
+  `SeoIndexingSubmissionsFailing`, `SeoIndexingQuotaExhausted`. Tests: `tests/indexing-protection.test.ts`.

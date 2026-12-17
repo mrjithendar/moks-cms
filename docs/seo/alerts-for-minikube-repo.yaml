@@ -48,6 +48,20 @@ groups:
     annotations:
       summary: No successful Search Console sync for more than 3 days
       runbook_url: https://github.com/moks-tech/moks-cms/blob/master/docs/seo/OPERATIONS.md#sync-failures
+  - alert: SeoIndexingSubmissionsFailing
+    expr: sum by (provider) (increase(moks_seo_indexing_receipts_total{job="jithendar-com", outcome=~"rejected|throttled|error"}[6h])) >= 5
+    labels:
+      severity: warning
+    annotations:
+      summary: '{{ $value }} {{ $labels.provider }} submission(s) failed, were throttled or rejected in 6 hours (Settings → AI & SEO → IndexNow → Indexing protection)'
+      runbook_url: https://github.com/moks-tech/moks-cms/blob/master/docs/seo/decisions/D-426-indexing-protection.md#runbook-submissions-failing
+  - alert: SeoIndexingQuotaExhausted
+    expr: sum by (provider) (increase(moks_seo_indexing_quota_deferred_total{job="jithendar-com"}[1h])) > 0
+    labels:
+      severity: info
+    annotations:
+      summary: '{{ $labels.provider }} daily submission quota used up: approved URLs wait for the next window'
+      runbook_url: https://github.com/moks-tech/moks-cms/blob/master/docs/seo/decisions/D-426-indexing-protection.md#runbook-quota-exhausted
 - name: jithendar-com-seo-agent
   rules:
   - alert: SeoAgentDown

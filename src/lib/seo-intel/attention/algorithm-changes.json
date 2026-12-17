@@ -1,0 +1,5 @@
+{
+  "version": 1,
+  "note": "Documented search engine updates, reviewed before they are added (D-427). Empty on purpose: an entry needs the update's name and dates exactly as the search engine's own announcement gives them, and its address. Never add a date or a name from memory. Shown only as a possible correlation, never as a cause.",
+  "changes": []
+}

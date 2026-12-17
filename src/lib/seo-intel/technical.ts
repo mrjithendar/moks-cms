@@ -43,6 +43,8 @@ export type PageInfo = {
   jsonLd: { valid: boolean; types: string[] }[];
   /** FAQPage and custom JSON-LD findings (D-130; lib/seo/structured-data-checks.ts). */
   ldProblems?: LdProblem[];
+  /** KAN-221 (D-426): what is wrong with each malformed JSON-LD block (1-based block number and the problem). */
+  ldErrors?: { block: number; problem: string }[];
   ogTitle: boolean;
   ogImage: boolean;
   viewport: boolean;
@@ -111,13 +113,16 @@ export function parsePage(res: FetchResult, origin: URL): PageInfo {
   const title = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(head)?.[1]?.trim() ?? null;
   const canonicalTag = [...head.matchAll(/<link\b[^>]*>/gi)].map((m) => m[0]).find((t) => (attr(t, "rel") ?? "").toLowerCase() === "canonical");
   const headings = [...body.matchAll(/<h([1-6])\b/gi)].map((m) => Number(m[1]));
-  const jsonLd = [...body.matchAll(/<script\b[^>]*type\s*=\s*["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)].map((m) => {
+  const ldErrors: { block: number; problem: string }[] = [];
+  const jsonLd = [...body.matchAll(/<script\b[^>]*type\s*=\s*["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)].map((m, i) => {
     try {
       const v = JSON.parse(m[1]!) as unknown;
       const items = Array.isArray(v) ? v : (v as { "@graph"?: unknown[] })["@graph"] ?? [v];
       const types = (items as { "@type"?: string | string[] }[]).flatMap((i) => (Array.isArray(i?.["@type"]) ? i["@type"] : i?.["@type"] ? [i["@type"]] : []));
+      ldErrors.push(...jsonLdShapeProblems(v, items).map((problem) => ({ block: i + 1, problem })));
       return { valid: types.length > 0, types };
-    } catch {
+    } catch (e) {
+      ldErrors.push({ block: i + 1, problem: `not valid JSON (${(e as Error).message.slice(0, 120)})` });
       return { valid: false, types: [] };
     }
   });
@@ -148,6 +153,7 @@ export function parsePage(res: FetchResult, origin: URL): PageInfo {
     imgNoAlt: [...body.matchAll(/<img\b[^>]*>/gi)].filter((m) => attr(m[0], "alt") === null).length,
     jsonLd,
     ldProblems: html && jsonLd.length ? structuredDataSummary(body, res.finalUrl, { canonical }).problems : [],
+    ldErrors: html ? ldErrors : [],
     ogTitle: Boolean(metaContent(head, "property", "og:title")),
     ogImage: Boolean(metaContent(head, "property", "og:image")),
     viewport: Boolean(metaContent(head, "name", "viewport")),
@@ -160,6 +166,24 @@ export function parsePage(res: FetchResult, origin: URL): PageInfo {
     error: res.error,
     blocked,
   };
+}
+
+/**
+ * KAN-221 (D-426): the shape problems of a parsed JSON-LD block that keep search engines from reading it: no
+ * schema.org @context (on the block or every item) and items without @type.
+ */
+export function jsonLdShapeProblems(v: unknown, items: unknown[]): string[] {
+  const out: string[] = [];
+  const ctxOk = (x: unknown) => {
+    const c = (x as { "@context"?: unknown } | null)?.["@context"];
+    const list = Array.isArray(c) ? c : [c];
+    return list.some((e) => (typeof e === "string" && /^https?:\/\/schema\.org\/?$/i.test(e)) || (typeof e === "object" && e !== null && typeof (e as { "@vocab"?: unknown })["@vocab"] === "string" && /schema\.org/i.test((e as { "@vocab": string })["@vocab"])));
+  };
+  const rootCtx = !Array.isArray(v) && ctxOk(v);
+  if (!rootCtx && !items.every((i) => ctxOk(i))) out.push('no "@context": "https://schema.org"');
+  const untyped = items.filter((i) => !(i as { "@type"?: unknown } | null)?.["@type"]).length;
+  if (untyped) out.push(`${untyped} item(s) without "@type"`);
+  return out;
 }
 
 export function parseSitemap(xml: string): { urls: string[]; sitemaps: string[] } {
@@ -255,7 +279,7 @@ export function checkPages(pages: Map<string, PageInfo>, sitemapUrls: Set<string
     for (const l of p.links) {
       const t = pages.get(norm(l));
       if (t?.blocked) blockedLinks++;
-      else if (t && t.status >= 400) issues.push({ url: u, check: "broken_link", severity: "error", message: `Links to ${new URL(l).pathname} (HTTP ${t.status}).` });
+      else if (t && t.status >= 400) issues.push({ url: u, check: "broken_link", severity: "error", message: `Links to ${new URL(l).pathname} (HTTP ${t.status}).`, detail: { target: new URL(l).pathname, status: t.status } });
     }
   }
   const edgeIssue = crawlerBlockedIssue(blocked, origin, { crawled: pages.size, links: blockedLinks });
@@ -481,7 +505,9 @@ export async function runTechnicalScan(ctx: RunContext, deps: TechDeps = {}): Pr
     const r = await crawl(fetcher, origin, { maxPages: c.maxPages, requestsPerSecond: c.requestsPerSecond, sleep: ctx.deps.sleep, fetchAs, aiPolicy: await effectiveAiCrawlerPolicy(), expectedRobots });
     const top = rowsOf<{ page: string }>(await db.execute(sql`select page from seo_gsc_page_daily where date > current_date - 28 and search_type = 'web' group by page order by sum(clicks) desc limit 50`)).map((p) => p.page);
     const extra = [...(await urlInspection(ctx, top)), ...(await pageSpeed(ctx, top))];
-    const issues = [...r.issues, ...extra];
+    // KAN-221 (D-426): canonical loops, chains and redirects, and malformed JSON-LD, each with the exact page and fix.
+    const { indexingAuditIssues } = await import("../indexing/audit");
+    const issues = [...r.issues, ...indexingAuditIssues(r.pages, origin), ...extra];
     await saveIssues(db, scan!.id, issues);
     const summary = { pages: r.pages.size, sitemapUrls: r.sitemapUrls.size, truncated: r.truncated, bySeverity: Object.fromEntries(["error", "warning", "info"].map((s) => [s, issues.filter((i) => i.severity === s).length])) };
     await db.execute(sql`update seo_technical_scans set status = 'succeeded', finished_at = now(), pages_crawled = ${r.pages.size}, summary = ${JSON.stringify(summary)}::jsonb where id = ${scan!.id}`);

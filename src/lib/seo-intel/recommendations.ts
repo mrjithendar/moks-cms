@@ -21,14 +21,35 @@ import { addDays } from "./sqlutil";
  */
 export const PROMPT_VERSION = "seo-rec-explain-v1";
 
-export type GenerateResult = { created: number; refreshed: number; skipped: number; retired?: number; linkSuggestions: number; editorial: number; automatic?: Record<string, number>; enriched: number; asOf: string | null };
+export type GenerateResult = {
+  created: number;
+  refreshed: number;
+  skipped: number;
+  retired?: number;
+  linkSuggestions: number;
+  editorial: number;
+  automatic?: Record<string, number>;
+  enriched: number;
+  asOf: string | null;
+  /** KAN-222 (D-427): the attention scan's own suggestions (counted here, not in created/refreshed), or paused. */
+  attention?: { scanId: string; created: number; refreshed: number; reviewed: number; issues: number } | { paused: true };
+};
 
 export async function generateRecommendations(opts: { llm?: boolean; now?: Date; llmDeps?: LlmDeps } = {}): Promise<GenerateResult> {
   const db = await getDb();
   const s = await getSeoSettings();
   const now = opts.now ?? new Date();
   const data = await loadAnalysisData(db);
-  const { candidates, linkSuggestions } = runRules(data, s, now);
+  const rules = runRules(data, s, now);
+  const { linkSuggestions } = rules;
+  // KAN-222 (D-427): the attention scan judges decline per canonical page over consecutive windows, with seasonality,
+  // ingestion gaps and redirects. For each page it reached a verdict on, it replaces the 28-day decay rule's suggestion
+  // (same fingerprint, one suggestion per page). Paused (setting or SEO_ATTENTION_PAUSED), the job is as before.
+  const attention = await import("./attention/store");
+  const attentionSettings = await (await import("./attention/settings")).getAttentionSettings(db);
+  const scan = attentionSettings.paused ? null : await attention.scanAttention(db, { settings: attentionSettings });
+  const decided = scan ? attention.decidedPages(scan) : new Set<string>();
+  const candidates = scan ? rules.candidates.filter((c) => !attention.supersededByAttention(c, decided, scan.redirects)) : rules.candidates;
   const analysisDate = data.asOf ?? now.toISOString().slice(0, 10);
   let created = 0;
   let refreshed = 0;
@@ -54,11 +75,13 @@ export async function generateRecommendations(opts: { llm?: boolean; now?: Date;
       on conflict (source_article_id, target_article_id) do update set anchor_text = excluded.anchor_text, reason = excluded.reason, score = excluded.score, evidence = excluded.evidence, updated_at = now()
       where seo_internal_link_suggestions.status = 'suggested'`);
   }
+  const attentionResult = scan ? await attention.persistAttention(db, scan, s, { now, trigger: "recommendations" }) : null;
   const editorial = await generateEditorialSuggestions(db, s, data, candidates, now);
   // Calendar ideas from the AI (reader questions, Promotion ideas), the ML query clusters and Google Analytics.
   const automatic = await addAutomaticIdeas(db, data, now);
   const enriched = opts.llm === false ? 0 : await enrichRecommendations(db, s, 10, opts.llmDeps);
-  return { created, refreshed, skipped, retired, linkSuggestions: linkSuggestions.length, editorial, automatic, enriched, asOf: data.asOf };
+  const att: GenerateResult["attention"] = attentionResult ? { scanId: attentionResult.scanId, created: attentionResult.created, refreshed: attentionResult.refreshed, reviewed: attentionResult.reviewed, issues: attentionResult.issues } : { paused: true };
+  return { created, refreshed, skipped, retired, linkSuggestions: linkSuggestions.length, editorial, automatic, enriched, asOf: data.asOf, attention: att };
 }
 
 /**
@@ -274,6 +297,8 @@ export async function updateRecommendation(id: string, patch: z.output<typeof pa
       baseline_metrics = coalesce(baseline_metrics, ${baseline ? JSON.stringify(baseline) : null}::jsonb),
       updated_at = now()
     where id = ${id}`);
+  // KAN-222 (D-427): accepting a suggestion of the attention scan records the windows before it (an observation).
+  if (patch.reviewStatus === "approved" && before.review_status !== "approved") await (await import("./attention/store")).recordAcceptedRefresh(db, id, actor, now);
   const [after] = rowsOf<Record<string, unknown>>(await db.execute(sql`select id, review_status, implementation_status, review_note from seo_recommendations where id = ${id}`));
   return { before: { reviewStatus: before.review_status, implementationStatus: before.implementation_status, note: before.review_note }, after: { reviewStatus: after!.review_status, implementationStatus: after!.implementation_status, note: after!.review_note } };
 }

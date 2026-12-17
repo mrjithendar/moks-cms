@@ -3,6 +3,7 @@ import {
   bigint,
   boolean,
   date,
+  doublePrecision,
   foreignKey,
   index,
   integer,
@@ -1763,6 +1764,216 @@ export const labCloudAudit = pgTable(
     detail: jsonb("detail").$type<Record<string, unknown>>().notNull().default({}),
   },
   (t) => [index("lab_cloud_audit_at").on(t.at)],
+);
+
+/**
+ * The Lab's execution history (KAN-218, D-423, migration 0132): one sanitised outcome per recipe run attempt, with the
+ * digests that make runs comparable. Append-only; kept when suggestions and evidence reuse are switched off.
+ */
+export const labExecutionOutcome = pgTable(
+  "lab_execution_outcome",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    runId: text("run_id").notNull(),
+    attempt: integer("attempt").notNull().default(1),
+    /** The site the run was for (its origin host): evidence is never reused across sites. */
+    site: text("site").notNull(),
+    recipeId: text("recipe_id").notNull(),
+    recipeVersion: integer("recipe_version").notNull(),
+    recipeDigest: text("recipe_digest").notNull(),
+    /** target/mode/kind, for example linux-lab/sandbox/container */
+    environment: text("environment").notNull(),
+    toolchainDigest: text("toolchain_digest").notNull(),
+    inputDigest: text("input_digest").notNull(),
+    commandDigest: text("command_digest"),
+    /** passed | failed | error | timeout | environment_unavailable | refused | paused | inconclusive */
+    outcome: text("outcome").notNull(),
+    /** null for a pass; else `<category>[:<detail>]`, for example exit:1:version or timeout:screenshot */
+    failureClass: text("failure_class"),
+    detail: text("detail").notNull().default(""),
+    inputs: jsonb("inputs").$type<Record<string, unknown>>().notNull().default({}),
+    inputsRedacted: boolean("inputs_redacted").notNull().default(false),
+    subject: text("subject"),
+    evidenceId: uuid("evidence_id"),
+    /** clean | quarantined */
+    session: text("session").notNull().default("clean"),
+    startedAt: ts("started_at"),
+    finishedAt: ts("finished_at"),
+    recordedAt: ts("recorded_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("lab_execution_outcome_one_attempt").on(t.runId, t.attempt),
+    index("lab_execution_outcome_recipe").on(t.recipeId, t.recipeVersion, t.recordedAt),
+    index("lab_execution_outcome_recorded").on(t.recordedAt),
+  ],
+);
+
+/**
+ * Recipe improvement proposals drafted from the execution history (KAN-218, D-423, migration 0132). Only draft,
+ * reviewed or rejected: nothing here promotes or edits a recipe; a reviewed proposal becomes a pull request a person
+ * writes. Each is linked to the failing runs it is about (`outcome_ids`) and carries a reproducer and the tests to add.
+ */
+export const labRecipeProposal = pgTable(
+  "lab_recipe_proposal",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    problemKey: text("problem_key").notNull(),
+    recipeId: text("recipe_id").notNull(),
+    recipeVersion: integer("recipe_version").notNull(),
+    recipeDigest: text("recipe_digest").notNull(),
+    /** deterministic | transient */
+    kind: text("kind").notNull(),
+    failureClass: text("failure_class").notNull(),
+    title: text("title").notNull(),
+    rationale: text("rationale").notNull(),
+    change: jsonb("change").$type<Record<string, unknown>>().notNull().default({}),
+    reproducer: jsonb("reproducer").$type<Record<string, unknown>>().notNull().default({}),
+    tests: jsonb("tests").$type<string[]>().notNull().default([]),
+    outcomeIds: jsonb("outcome_ids").$type<string[]>().notNull().default([]),
+    stats: jsonb("stats").$type<Record<string, unknown>>().notNull().default({}),
+    /** draft | reviewed | rejected */
+    status: text("status").notNull().default("draft"),
+    createdBy: text("created_by"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    reviewedBy: text("reviewed_by"),
+    reviewedAt: ts("reviewed_at"),
+    reviewNote: text("review_note"),
+  },
+  (t) => [
+    uniqueIndex("lab_recipe_proposal_one_draft").on(t.problemKey).where(sql`${t.status} = 'draft'`),
+    index("lab_recipe_proposal_created").on(t.createdAt),
+  ],
+);
+
+/**
+ * Approval-gated search engine submissions (KAN-221, D-426, migration 0135). One row per URL, provider and content
+ * revision; a row is sent only after an admin approved it (`approved_by`, `approved_at`; CHECK in the migration). A
+ * provider's acceptance makes the row `submitted`, never "indexed": indexing state lives in `seoIndexingStatus`.
+ */
+export const seoIndexingSubmission = pgTable(
+  "seo_indexing_submission",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    url: text("url").notNull(),
+    path: text("path").notNull(),
+    /** indexnow | bing */
+    provider: text("provider").notNull(),
+    /** The content revision the request is for (an article's version, or the day for other pages): dedupe key part. */
+    revision: text("revision").notNull(),
+    articleId: uuid("article_id").references(() => post.id, { onDelete: "set null" }),
+    reason: text("reason").notNull(),
+    /** pending_approval | approved | sending | retry | submitted | rejected | failed | cancelled */
+    status: text("status").notNull().default("pending_approval"),
+    requestedBy: text("requested_by").notNull(),
+    requestedAt: ts("requested_at").notNull().defaultNow(),
+    approvedBy: text("approved_by"),
+    approvedAt: ts("approved_at"),
+    cancelledBy: text("cancelled_by"),
+    cancelledReason: text("cancelled_reason"),
+    cancelledAt: ts("cancelled_at"),
+    attempts: integer("attempts").notNull().default(0),
+    nextAttemptAt: ts("next_attempt_at"),
+    lastHttpStatus: integer("last_http_status"),
+    lastError: text("last_error"),
+    submittedAt: ts("submitted_at"),
+  },
+  (t) => [
+    uniqueIndex("seo_indexing_submission_dedupe").on(t.provider, t.url, t.revision).where(sql`${t.status} <> 'cancelled'`),
+    index("seo_indexing_submission_due").on(t.provider, t.status, t.nextAttemptAt),
+  ],
+);
+
+/** Every provider answer to a submission (KAN-221, D-426): a receipt, never proof of indexing. No foreign key: kept on rollback. */
+export const seoIndexingReceipt = pgTable(
+  "seo_indexing_receipt",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    submissionId: uuid("submission_id").notNull(),
+    provider: text("provider").notNull(),
+    url: text("url").notNull(),
+    httpStatus: integer("http_status"),
+    /** accepted | rejected | throttled | error */
+    outcome: text("outcome").notNull(),
+    detail: text("detail"),
+    receivedAt: ts("received_at").notNull().defaultNow(),
+  },
+  (t) => [index("seo_indexing_receipt_provider").on(t.provider, t.receivedAt), index("seo_indexing_receipt_submission").on(t.submissionId)],
+);
+
+/** Indexing state observed by Search Console or Bing URL inspection only (KAN-221, D-426; CHECK on `source`). */
+export const seoIndexingStatus = pgTable(
+  "seo_indexing_status",
+  {
+    url: text("url").notNull(),
+    /** search_console | bing_url_inspection */
+    source: text("source").notNull(),
+    /** indexed | not_indexed | unknown */
+    state: text("state").notNull(),
+    detail: jsonb("detail").$type<Record<string, unknown>>().notNull().default({}),
+    checkedAt: ts("checked_at").notNull(),
+  },
+  (t) => [primaryKey({ name: "seo_indexing_status_pk", columns: [t.url, t.source] })],
+);
+
+/**
+ * The attention scan's runs (KAN-222, D-427, migration 0136): which Search Console day they read, whether new
+ * suggestions were paused, the method and thresholds used, counts per verdict and each evaluated page's verdict.
+ */
+export const seoAttentionScan = pgTable(
+  "seo_attention_scan",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    asOf: date("as_of", { mode: "string" }),
+    trigger: text("trigger").notNull().default("manual"),
+    actor: text("actor"),
+    paused: boolean("paused").notNull().default(false),
+    methodVersion: text("method_version").notNull(),
+    thresholdVersion: text("threshold_version").notNull(),
+    thresholds: jsonb("thresholds").$type<Record<string, unknown>>().notNull().default({}),
+    summary: jsonb("summary").$type<Record<string, unknown>>().notNull().default({}),
+    evaluations: jsonb("evaluations").$type<unknown[]>().notNull().default([]),
+    startedAt: ts("started_at").notNull().defaultNow(),
+    finishedAt: ts("finished_at"),
+  },
+  (t) => [index("seo_attention_scan_started_idx").on(t.startedAt)],
+);
+
+/**
+ * One issue the attention scan found (KAN-222, D-427): a sustained loss, volatility or two of the site's pages sharing a
+ * query. `issue_key` is stable across scans (the suggestion's fingerprint), so an issue is one row and at most one
+ * suggestion however often it is seen. `calendar_id` is the article's existing Calendar item, never a new one.
+ * `before_window` / `after_window` are observations around an accepted refresh, not a measure of its effect.
+ */
+export const seoAttentionIssue = pgTable(
+  "seo_attention_issue",
+  {
+    issueKey: text("issue_key").primaryKey(),
+    /** sustained_loss | cannibalisation | volatility */
+    kind: text("kind").notNull(),
+    page: text("page").notNull(),
+    articleId: uuid("article_id").references(() => post.id, { onDelete: "set null" }),
+    query: text("query"),
+    /** open | resolved */
+    state: text("state").notNull().default("open"),
+    score: doublePrecision("score").notNull().default(0),
+    confidence: text("confidence").notNull().default("low"),
+    baseline: jsonb("baseline").$type<Record<string, unknown>>().notNull().default({}),
+    affectedQueries: jsonb("affected_queries").$type<unknown[]>().notNull().default([]),
+    reasons: jsonb("reasons").$type<string[]>().notNull().default([]),
+    annotations: jsonb("annotations").$type<unknown[]>().notNull().default([]),
+    recommendationId: uuid("recommendation_id"),
+    calendarId: uuid("calendar_id"),
+    lastScanId: uuid("last_scan_id").references(() => seoAttentionScan.id, { onDelete: "set null" }),
+    seenCount: integer("seen_count").notNull().default(1),
+    firstSeenAt: ts("first_seen_at").notNull().defaultNow(),
+    lastSeenAt: ts("last_seen_at").notNull().defaultNow(),
+    resolvedAt: ts("resolved_at"),
+    acceptedAt: ts("accepted_at"),
+    acceptedBy: text("accepted_by"),
+    beforeWindow: jsonb("before_window").$type<Record<string, unknown>>(),
+    afterWindow: jsonb("after_window").$type<Record<string, unknown>>(),
+  },
+  (t) => [index("seo_attention_issue_state_idx").on(t.state, t.score), index("seo_attention_issue_recommendation_idx").on(t.recommendationId)],
 );
 
 /** KAN-211 / D-416: a designed cloud experiment, its compiled specification, the last prerequisite checks and approval. */

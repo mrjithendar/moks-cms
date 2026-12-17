@@ -319,6 +319,10 @@ const INTEGRATIONS: SettingsGroup[] = [
       r("Turn on IndexNow / Turn off", "Submits new and changed URLs to IndexNow search engines (Bing and others) in production.", "off"),
       r("Key file / New key", "Served by the site so search engines can confirm the key belongs to it; New key replaces it."),
       r("Submit all pages now", "Sends every public URL once, for example after turning it on."),
+      r("Pause submissions / Resume submissions", "Indexing protection: stops every IndexNow and Bing Webmaster send at once; queued requests wait until Resume.", "not paused"),
+      r("Require approval for automatic submissions / Send automatic submissions without approval", "Routes the submissions publishing sends by itself into the approval queue instead of sending them at once.", "off (sent without approval, as before)"),
+      r("URLs to submit / Request submission", "Queues eligible published pages of this site for approval; drafts, private, noindex, redirected, deleted and duplicate addresses are refused with their reason."),
+      r("Approve / Cancel", "Sends a queued request to the providers, or drops it with a reason. A receipt never marks a page indexed."),
     ],
   },
   {
