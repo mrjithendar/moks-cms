@@ -47,7 +47,7 @@ RUN node -e "const l=require('/opt/lab-gui/package-lock.json').packages; const f
 
 # The recipe runner, its probes, the approved recipes and the media manifest/render helper (standard library only).
 WORKDIR /srv
-COPY app/execution/lab_probes.py app/execution/lab_recipes.py app/execution/lab_recipe_runner.py app/execution/lab_media.py /srv/app/execution/
+COPY app/execution/lab_probes.py app/execution/lab_recipes.py app/execution/lab_recipe_runner.py app/execution/lab_media.py app/execution/lab_brand_motion.py /srv/app/execution/
 COPY app/data/lab_recipes/ /srv/app/data/lab_recipes/
 RUN touch /srv/app/__init__.py /srv/app/execution/__init__.py \
     && test "$(id -u pwuser):$(id -g pwuser)" = "1001:1001"

@@ -69,6 +69,12 @@ Numbers D-125, D-129, D-133, D-135–D-137, D-186 and D-187 have no entry (taken
   `seo_ai_observation`); rollback `src/db/rollback/0137_seo_ai_geo.down.sql` keeps observations.
 - `ai-visibility.ts` job needs a reviewed query set and an approved budget; API `/api/admin/seo/ai-visibility/geo`;
   AI visibility page section "Measured visibility". Tests: `tests/seo-ai-geo.test.ts`.
+## MOKS-Labs mark on Lab recordings and clips through one bounded FFmpeg pass (D-432, 2026-12-17)
+
+- The CMS draws and places the mark; the Lab Manager's FFmpeg pass overlays it, strips metadata and checks every frame;
+  the CMS checks again and approval publishes only branded copies. Tests: `seo-agent/tests/test_lab_brand_motion.py`,
+  `tests/lab-media.test.ts`.
+
 ## MOKS-Labs branding settings with live preview in the Lab settings section (D-431, 2026-12-17)
 
 - Settings → AI & SEO → Lab → "MOKS-Labs branding": every setting, live previews on light and dark desktop and phone
