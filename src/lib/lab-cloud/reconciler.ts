@@ -62,7 +62,7 @@ export type ReconcileReport = {
 
 const UNRESOLVED = ["active", "quarantined", "unknown", "delete_failed"];
 
-async function quarantineAccount(actor: Actor, accountId: string, reason: string) {
+export async function quarantineAccount(actor: Actor, accountId: string, reason: string) {
   const db = await getDb();
   await db.transaction(async (tx) => {
     await tx.update(schema.labCloudAccount).set({ quarantinedAt: new Date(), quarantineReason: reason, updatedAt: new Date() }).where(eq(schema.labCloudAccount.id, accountId));
