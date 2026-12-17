@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { eq, sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -27,6 +27,7 @@ const { submitPlan, approvePlan, invalidateStaleApprovals, listApprovals } = awa
 const { checkBeforeApply, markApplied, provisioningState } = await import("@/lib/lab-cloud/apply-gate");
 const { labOwnership, cleanupDue, OWNER_TAG, EXPERIMENT_TAG, EXPIRES_TAG } = await import("@/lib/lab-cloud/ownership");
 const { createAccount, updateAccount } = await import("@/lib/lab-cloud/accounts");
+const { setBudget, reserve } = await import("@/lib/lab-cloud/spend");
 const approvalsRoute = await import("@/app/api/admin/lab/cloud/approvals/route");
 const oneRoute = await import("@/app/api/admin/lab/cloud/approvals/[id]/route");
 const { LabCloudApprovals } = await import("@/app/admin/settings/sections/lab-cloud");
@@ -51,6 +52,9 @@ beforeEach(async () => {
   currentUser = ADMIN;
   const a = await createAccount(OWNER, { name: "Sandbox A", provider: "aws", accountRef: SANDBOX, regions: ["eu-central-1"], scope: "team-a", trustRef: `arn:aws:iam::${SANDBOX}:role/moks-lab-broker` });
   accountId = (await updateAccount(OWNER, a.id, { action: "enable" }, REGISTRY)).id;
+  // The apply gate also needs the experiment's spend reserved within its tenant's budget (D-415).
+  await setBudget(OWNER, { tenant: "team-a", experimentUsd: 5, dailyUsd: 10, monthlyUsd: 50 });
+  expect(await reserve(LAB, { experimentId: EXP, accountId, estimateUsd: 1 }, { now: NOW })).toMatchObject({ status: "reserved" });
 });
 afterEach(() => {
   setDbForTests(undefined);
@@ -234,6 +238,9 @@ describe("migration 0125 (KAN-209)", () => {
     await expect(db.execute(sql`update lab_infra_approval set plan_digest = 'abc' where id = ${a.id}`)).rejects.toThrow();
     await run(UP);
     expect((await db.select().from(schema.labInfraApproval).where(eq(schema.labInfraApproval.id, a.id)))).toHaveLength(1);
+    // Later migrations that depend on this table are rolled back first, newest first (0126, D-415).
+    const later = path.resolve(migrationsDir(), "..", "rollback", "0126_lab_cloud_spend.down.sql");
+    if (existsSync(later)) await run(later);
     await run(DOWN);
     expect(await hasTable("lab_infra_approval")).toBe(false);
     expect(await hasTable("lab_cloud_account")).toBe(true);

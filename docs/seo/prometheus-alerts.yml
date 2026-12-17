@@ -313,3 +313,39 @@ groups:
         annotations:
           summary: 'An approved Lab cloud plan was blocked at apply ({{ $labels.reason }}): the plan or its source changed after approval'
           runbook_url: 'https://github.com/moks-tech/moks-cms/blob/master/docs/seo/decisions/D-414-lab-infra-policy-and-plan-approvals.md#runbook-plan-changed-after-approval'
+      # Lab resources with incomplete tags, or Lab tags for an experiment the CMS does not know: never deleted
+      # automatically. Someone has to look.
+      - alert: LabCloudResourceQuarantined
+        expr: sum(moks_lab_cloud_resources{job="jithendar-com", state=~"quarantined|unknown"}) > 0
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: '{{ $value }} Lab cloud resource(s) quarantined or unknown: incomplete Lab tags or an unknown experiment (Settings → AI & SEO → Lab)'
+          runbook_url: 'https://github.com/moks-tech/moks-cms/blob/master/docs/seo/decisions/D-415-lab-cloud-spend-audit-and-cleanup.md#runbook-resource-quarantined'
+      # The cloud refused cleanup (or listing) for an account: it is quarantined and nothing new is provisioned there.
+      - alert: LabCloudAccountQuarantined
+        expr: max(moks_lab_cloud_quarantined_accounts{job="jithendar-com"}) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: '{{ $value }} Lab cloud sandbox account(s) quarantined: cleanup was refused (permission denied)'
+          runbook_url: 'https://github.com/moks-tech/moks-cms/blob/master/docs/seo/decisions/D-415-lab-cloud-spend-audit-and-cleanup.md#runbook-account-quarantined'
+      # Lab resources more than an hour past their expiry: the reconciler and the cloud-side sweep both missed them.
+      - alert: LabCloudCleanupOverdue
+        expr: max(moks_lab_cloud_overdue_resources{job="jithendar-com"}) > 0
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: '{{ $value }} Lab cloud resource(s) are more than an hour past their expiry and still present'
+          runbook_url: 'https://github.com/moks-tech/moks-cms/blob/master/docs/seo/decisions/D-415-lab-cloud-spend-audit-and-cleanup.md#runbook-cleanup-overdue'
+      # An experiment without a cost estimate waits for an admin: nothing is applied until it is reviewed.
+      - alert: LabCloudSpendNeedsReview
+        expr: max(moks_lab_cloud_reservations_needing_review{job="jithendar-com"}) > 0
+        for: 1h
+        labels:
+          severity: info
+        annotations:
+          summary: '{{ $value }} Lab cloud reservation(s) wait for a cost estimate'
+          runbook_url: 'https://github.com/moks-tech/moks-cms/blob/master/docs/seo/decisions/D-415-lab-cloud-spend-audit-and-cleanup.md#runbook-spend-needs-review'

@@ -743,6 +743,22 @@ async function labCloudGauges(db: Awaited<ReturnType<typeof import("@/db").getDb
   } catch {
     return "";
   }
+  // KAN-210 (D-415): quarantine, the inventory of Lab resources, overdue cleanup and spend waiting for review. Its own
+  // try, so a database without migration 0126 still reports the accounts.
+  try {
+    const { sql } = await import("drizzle-orm");
+    const { rowsOf } = await import("@/db/rows");
+    const [q] = rowsOf<{ n: number }>(await db.execute(sql`select count(*)::int as n from lab_cloud_account where quarantined_at is not null and status <> 'revoked'`));
+    out.push(gauge("moks_lab_cloud_quarantined_accounts", "Lab cloud sandbox accounts in quarantine (cleanup refused or set by an admin): no new session or apply.", [{ value: Number(q?.n ?? 0) }]));
+    const states = rowsOf<{ s: string; n: number }>(await db.execute(sql`select state as s, count(*)::int as n from lab_cloud_resource where state in ('active', 'quarantined', 'unknown', 'delete_failed') group by 1`));
+    out.push(gauge("moks_lab_cloud_resources", "Lab cloud resources not cleaned up yet, by state (active, quarantined: incomplete tags, unknown: experiment not known, delete_failed).", LAB_CLOUD_RESOURCE_STATES.map((st) => ({ labels: { state: st }, value: Number(states.find((r) => r.s === st)?.n ?? 0) }))));
+    const [o] = rowsOf<{ n: number }>(await db.execute(sql`select count(*)::int as n from lab_cloud_resource where state in ('active', 'delete_failed') and expires_at < now() - interval '1 hour'`));
+    out.push(gauge("moks_lab_cloud_overdue_resources", "Lab cloud resources more than an hour past their expiry and still present.", [{ value: Number(o?.n ?? 0) }]));
+    const [r] = rowsOf<{ n: number }>(await db.execute(sql`select count(*)::int as n from lab_cloud_reservation where status = 'needs_review'`));
+    out.push(gauge("moks_lab_cloud_reservations_needing_review", "Lab cloud spend reservations without a cost estimate, waiting for an admin.", [{ value: Number(r?.n ?? 0) }]));
+  } catch {
+    // migration 0126 not applied yet
+  }
   return out.join("\n");
 }
 
@@ -896,7 +912,7 @@ export function recordLabEvidence(result: "accepted" | "rejected", reason: strin
 const glc = globalThis as unknown as { __labCloudRefusals?: Counter; __labCloudIssued?: Counter; __labCloudApply?: Counter };
 export const LAB_CLOUD_REFUSAL_REASONS = [
   "disabled", "invalid_request", "experiment_revoked", "unknown_account", "unsupported", "account_not_enabled", "region_not_allowed", "wrong_tenant",
-  "production_account", "not_in_registry", "trust_missing", "token_invalid", "identity_mismatch", "lifetime_too_long", "sts_error",
+  "production_account", "not_in_registry", "trust_missing", "token_invalid", "identity_mismatch", "lifetime_too_long", "sts_error", "account_quarantined",
 ] as const;
 function labCloudRefusalCounter(): Counter {
   glc.__labCloudRefusals ??= new Counter("moks_lab_cloud_credential_refusals_total", "Requests for Lab cloud sandbox credentials the broker refused, by reason.");
@@ -914,10 +930,27 @@ export function recordLabCloudIssued(provider: string, purpose: "experiment" | "
 }
 
 // KAN-209 (D-414): the apply gate's checks immediately before apply, by result (allowed, blocked) and the first reason.
-const LAB_CLOUD_GATE_REASONS = ["", "provisioning_off", "no_approval", "not_approved", "approval_expired", "target_changed", "policy_changed", "source_changed", "plan_changed", "account_not_enabled", "production_target", "not_in_registry", "wrong_tenant", "gate_error"];
+const LAB_CLOUD_GATE_REASONS = ["", "provisioning_off", "no_approval", "not_approved", "approval_expired", "target_changed", "policy_changed", "source_changed", "plan_changed", "account_not_enabled", "account_quarantined", "no_reservation", "production_target", "not_in_registry", "wrong_tenant", "gate_error"];
 function labCloudApplyCounter(): Counter {
   glc.__labCloudApply ??= new Counter("moks_lab_cloud_apply_checks_total", "Lab cloud apply gate checks immediately before apply, by result (allowed, blocked) and first reason (policy reasons count as policy_denied).");
   return glc.__labCloudApply;
+}
+// KAN-210 (D-415): spend reservations by outcome, and cleanup decisions by outcome.
+const LAB_CLOUD_RESOURCE_STATES = ["active", "quarantined", "unknown", "delete_failed"];
+const glc2 = globalThis as unknown as { __labCloudSpend?: Counter; __labCloudCleanup?: Counter };
+function labCloudSpendCounter(): Counter {
+  glc2.__labCloudSpend ??= new Counter("moks_lab_cloud_reservations_total", "Lab cloud spend reservations by outcome (reserved, needs_review, refused, stopped at a hard limit).");
+  return glc2.__labCloudSpend;
+}
+function labCloudCleanupCounter(): Counter {
+  glc2.__labCloudCleanup ??= new Counter("moks_lab_cloud_cleanup_total", "Lab cloud reconciler decisions by outcome (deleted, quarantined, unknown, permission_denied, error).");
+  return glc2.__labCloudCleanup;
+}
+export function recordLabCloudSpend(outcome: string) {
+  labCloudSpendCounter().inc({ outcome: oneOf(outcome, ["reserved", "needs_review", "refused", "stopped"]) });
+}
+export function recordLabCloudCleanup(outcome: string) {
+  labCloudCleanupCounter().inc({ outcome: oneOf(outcome, ["deleted", "quarantined", "unknown", "permission_denied", "error"]) });
 }
 export function recordLabCloudApplyCheck(result: "allowed" | "blocked", reason: string) {
   labCloudApplyCounter().inc({ result, reason: LAB_CLOUD_GATE_REASONS.includes(reason) ? reason : "policy_denied" });
@@ -972,6 +1005,8 @@ export async function renderMetrics(): Promise<string> {
     labCloudRefusalCounter().render(),
     labCloudIssuedCounter().render(),
     labCloudApplyCounter().render(),
+    labCloudSpendCounter().render(),
+    labCloudCleanupCounter().render(),
     contentDecisionCounter().render(),
     contentDecisionProposalCounter().render(),
     await databaseGauges(),

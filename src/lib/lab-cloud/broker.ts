@@ -38,7 +38,7 @@ export type BrokerDeps = {
 export type IssueRequest = { accountId: string; experimentId: string; tenant: string; region: string; durationSeconds?: number };
 export type BrokerRefusal =
   | "disabled" | "invalid_request" | "experiment_revoked" | "unknown_account" | "unsupported" | "account_not_enabled" | "region_not_allowed" | "wrong_tenant"
-  | "production_account" | "not_in_registry" | "trust_missing" | "token_invalid" | "identity_mismatch" | "lifetime_too_long" | "sts_error";
+  | "production_account" | "not_in_registry" | "trust_missing" | "token_invalid" | "identity_mismatch" | "lifetime_too_long" | "sts_error" | "account_quarantined";
 export type Issued = { ok: true; credentials: TemporaryCredentials; identity: CloudIdentity; sessionId: string; sessionName: string; expiresAt: Date };
 export type Refused = { ok: false; reason: BrokerRefusal; detail: string };
 
@@ -166,6 +166,7 @@ async function preflight(
   }
   if (req.purpose === "experiment" && account.status !== "enabled") return refuse("account_not_enabled", `The account is ${account.status}: only an enabled (approved) account gets sessions.`, at);
   if (account.status === "revoked") return refuse("account_not_enabled", "The account is revoked.", at);
+  if (req.purpose === "experiment" && account.quarantinedAt) return refuse("account_quarantined", `The account is quarantined (D-415): ${account.quarantineReason ?? "no reason recorded"}.`, at);
   if (!account.isSandbox) return refuse("production_account", "Only sandbox accounts are used.", at);
   if (account.scope !== req.tenant) return refuse("wrong_tenant", `The account serves tenant ${account.scope}, not ${req.tenant}.`, at);
   if (!account.regions.includes(req.region)) return refuse("region_not_allowed", `Region ${req.region} is not allowed for this account (${account.regions.join(", ") || "none"}).`, at);

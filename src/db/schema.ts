@@ -7,6 +7,7 @@ import {
   index,
   integer,
   jsonb,
+  numeric,
   pgTable,
   primaryKey,
   text,
@@ -1589,6 +1590,9 @@ export const labCloudAccount = pgTable(
     createdAt: ts("created_at").notNull().defaultNow(),
     updatedBy: text("updated_by"),
     updatedAt: ts("updated_at").notNull().defaultNow(),
+    /** Set when cleanup was refused (permission denied) or by an admin (D-415): no new session or apply until lifted. */
+    quarantinedAt: ts("quarantined_at"),
+    quarantineReason: text("quarantine_reason"),
   },
   (t) => [uniqueIndex("lab_cloud_account_one_registration").on(t.provider, t.accountRef)],
 );
@@ -1660,4 +1664,103 @@ export const labInfraApproval = pgTable(
     index("lab_infra_approval_created").on(t.createdAt),
     index("lab_infra_approval_account").on(t.accountId, t.status),
   ],
+);
+
+/**
+ * KAN-210 (D-415, migration 0126): cloud spend control, the append-only Lab cloud audit trail and the inventory of
+ * Lab-owned resources. Amounts are numeric(12, 4) US dollars (read as strings; src/lib/lab-cloud/spend.ts converts).
+ */
+export const labCloudBudget = pgTable("lab_cloud_budget", {
+  tenant: text("tenant").primaryKey(),
+  experimentUsd: numeric("experiment_usd", { precision: 12, scale: 4 }).notNull(),
+  dailyUsd: numeric("daily_usd", { precision: 12, scale: 4 }).notNull(),
+  monthlyUsd: numeric("monthly_usd", { precision: 12, scale: 4 }).notNull(),
+  updatedBy: text("updated_by"),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+});
+
+export const labCloudReservation = pgTable(
+  "lab_cloud_reservation",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    experimentId: text("experiment_id").notNull(),
+    tenant: text("tenant").notNull(),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => labCloudAccount.id, { onDelete: "restrict" }),
+    approvalId: uuid("approval_id").references(() => labInfraApproval.id, { onDelete: "set null" }),
+    /** null: no estimate, the reservation waits for review. */
+    estimateUsd: numeric("estimate_usd", { precision: 12, scale: 4 }),
+    chargedUsd: numeric("charged_usd", { precision: 12, scale: 4 }).notNull().default("0"),
+    /** reserved | needs_review | refused | stopped | released */
+    status: text("status").notNull(),
+    reason: text("reason"),
+    maxResources: integer("max_resources").notNull(),
+    maxInvocations: integer("max_invocations").notNull(),
+    maxRuntimeSeconds: integer("max_runtime_seconds").notNull(),
+    invocations: integer("invocations").notNull().default(0),
+    runtimeSeconds: integer("runtime_seconds").notNull().default(0),
+    createdBy: text("created_by"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    decidedBy: text("decided_by"),
+    endedAt: ts("ended_at"),
+  },
+  (t) => [uniqueIndex("lab_cloud_reservation_one_per_experiment").on(t.experimentId), index("lab_cloud_reservation_tenant_created").on(t.tenant, t.createdAt)],
+);
+
+export const labCloudCharge = pgTable(
+  "lab_cloud_charge",
+  {
+    billingLineId: text("billing_line_id").primaryKey(),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => labCloudAccount.id, { onDelete: "restrict" }),
+    tenant: text("tenant").notNull(),
+    experimentId: text("experiment_id"),
+    amountUsd: numeric("amount_usd", { precision: 12, scale: 4 }).notNull(),
+    usageDate: date("usage_date", { mode: "string" }).notNull(),
+    recordedAt: ts("recorded_at").notNull().defaultNow(),
+  },
+  (t) => [index("lab_cloud_charge_experiment").on(t.experimentId)],
+);
+
+export const labCloudResource = pgTable(
+  "lab_cloud_resource",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => labCloudAccount.id, { onDelete: "restrict" }),
+    providerId: text("provider_id").notNull(),
+    type: text("type").notNull(),
+    region: text("region").notNull(),
+    experimentId: text("experiment_id"),
+    tags: jsonb("tags").$type<Record<string, string>>().notNull().default({}),
+    /** verified | partial (resources without the Lab's owner tag are never recorded) */
+    ownership: text("ownership").notNull(),
+    expiresAt: ts("expires_at"),
+    /** active | quarantined | unknown | delete_failed | deleted | gone */
+    state: text("state").notNull(),
+    /** apply (recorded when the Lab applied it) | rebuilt (found by its tags) */
+    source: text("source").notNull(),
+    note: text("note"),
+    firstSeenAt: ts("first_seen_at").notNull().defaultNow(),
+    lastSeenAt: ts("last_seen_at").notNull().defaultNow(),
+    deletedAt: ts("deleted_at"),
+  },
+  (t) => [uniqueIndex("lab_cloud_resource_one_per_id").on(t.accountId, t.providerId)],
+);
+
+/** Append-only (trigger lab_cloud_audit_immutable): UPDATE, DELETE and TRUNCATE are refused, except an erasure of the actor. */
+export const labCloudAudit = pgTable(
+  "lab_cloud_audit",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedByDefaultAsIdentity(),
+    at: ts("at").notNull().defaultNow(),
+    actor: text("actor").notNull(),
+    action: text("action").notNull(),
+    target: text("target"),
+    detail: jsonb("detail").$type<Record<string, unknown>>().notNull().default({}),
+  },
+  (t) => [index("lab_cloud_audit_at").on(t.at)],
 );
