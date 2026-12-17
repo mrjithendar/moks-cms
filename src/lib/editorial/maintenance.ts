@@ -636,6 +636,20 @@ export async function recordVerificationRun(db: Db, postId: string, runId: strin
   await event(db, postId, "verification_run", summary, runId);
 }
 
+// --- The emergency control ------------------------------------------------------------------------------------------
+
+/**
+ * KAN-162 (D-395, D-439): under Drain or Stop no content maintenance starts, neither the daily scan in the legacy worker
+ * nor Check now: no Lab check is queued and no correction goes to review until the mode is back to Normal or Human
+ * approval only. (With the SEO agent on, the agent itself refuses the scan's flow.) Returns why it waits, or null.
+ */
+export async function maintenanceHold(): Promise<string | null> {
+  const { getStoredEditorialSettings, MODE_LABELS } = await import("./settings");
+  const s = await getStoredEditorialSettings();
+  if (s.mode !== "drain" && s.mode !== "stop") return null;
+  return `The emergency control is set to ${MODE_LABELS[s.mode]}, so content maintenance waits. It runs again once the mode is back to Normal or Human approval only.`;
+}
+
 // --- The daily job --------------------------------------------------------------------------------------------------
 
 export type MaintenanceRun = { posts: number; scanned: number; lookups: number; dependencyChanges: number; statuses: Partial<Record<MaintenanceStatus, number>>; requested: number; corrections: number; failed: number; decisions?: number };
