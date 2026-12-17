@@ -9,7 +9,12 @@ import type { Actor } from "@/lib/lab-cloud/cloud-audit";
 import { rawRecord, type RawRecord, type Summary } from "../benchmark/analysis";
 import { experimentSource } from "../generator/stage";
 import type { ExperimentSpec } from "../spec";
-import { buildBundle, PUBLISH_VERSION, type BundleFinding, type EvidenceLink, type TeardownReport } from "./bundle";
+import { activeBrand, derivativeKey, MOTION_KINDS } from "@/lib/lab-brand/service";
+import { markLabel } from "@/lib/lab-brand/mark";
+import type { BrandSettings } from "@/lib/lab-brand/settings";
+import type { Variant } from "@/lib/lab-brand/derive";
+import { buildBundle, PUBLISH_VERSION, type BundleFinding, type EvidenceLink, type RunVerification, type TeardownReport } from "./bundle";
+import { evidenceReportHtml, type ReportItem } from "./report";
 import { gitConfig, githubPublisher, PublishError, type GitPublisher, type PrRef } from "./git";
 
 /**
@@ -23,12 +28,15 @@ import { gitConfig, githubPublisher, PublishError, type GitPublisher, type PrRef
  * already in Git, and the experiment's cleanup, are left as they are.
  */
 
-export type HeadObject = (key: string) => Promise<{ size: number } | null>;
+/** Reads a stored object whole (null when missing), refusing anything over `maxBytes`. */
+export type ReadObject = (key: string, maxBytes: number) => Promise<Buffer | null>;
 export type PublishDeps = {
   env?: Record<string, string | undefined>;
   now?: Date;
   git?: GitPublisher;
-  head?: HeadObject;
+  read?: ReadObject;
+  /** The active branding to check copies against (defaults to the stored active settings). */
+  brand?: { version: number; digest: string; settings?: BrandSettings };
   publicUrl?: (key: string) => Promise<string | null>;
   notify?: (subject: string, text: string) => Promise<boolean>;
 };
@@ -50,11 +58,11 @@ export const syncInput = submitInput;
 export const linkInput = z.object({ publicationId: z.string().uuid(), postId: z.string().uuid(), revisionId: z.string().uuid() }).strict();
 
 type Row = typeof schema.labPublication.$inferSelect;
-export type PublicationView = Omit<Row, "files"> & { fileList: { path: string; bytes: number; sha256: string }[] };
-const sha = (s: string) => createHash("sha256").update(s).digest("hex");
+export type PublicationView = Omit<Row, "files"> & { fileList: { path: string; bytes: number; sha256: string }[]; regenerate: Regenerate[] };
+const sha = (s: string | Buffer) => createHash("sha256").update(s).digest("hex");
 const view = (r: Row): PublicationView => {
   const { files, ...rest } = r;
-  return { ...rest, fileList: files.map((f) => ({ path: f.path, bytes: Buffer.byteLength(f.content), sha256: sha(f.content) })) };
+  return { ...rest, fileList: files.map((f) => ({ path: f.path, bytes: Buffer.byteLength(f.content), sha256: sha(f.content) })), regenerate: regenerateList(r.findings) };
 };
 const who = (a: Actor) => a.label;
 export const branchFor = (experimentId: string) => `lab/${experimentId}`;
@@ -64,9 +72,9 @@ function assertNotPaused(env: Record<string, string | undefined>) {
   if (gitConfig(env).paused) throw new SeoApiError("Publication of experiment code is paused (LAB_PUBLISH=off). Prepared bundles are kept for retry.", 503, "lab_publish_off");
 }
 
-async function defaultHead(key: string) {
-  const { headObject } = await import("@/lib/storage");
-  return headObject(key);
+async function defaultRead(key: string, maxBytes: number) {
+  const { getObjectBytes } = await import("@/lib/storage");
+  return getObjectBytes(key, maxBytes);
 }
 async function defaultUrl(key: string) {
   const { publicObjectUrl } = await import("@/lib/storage");
@@ -90,45 +98,86 @@ async function update(id: string, set: Partial<typeof schema.labPublication.$inf
   return row ?? null;
 }
 
+/** What to do about one piece of evidence that blocks an export: brand it again from its private original, or render or capture it again. */
+export type Regenerate = { assetId: string; code: string; action: "rebrand" | "render_again" | "approve_again"; detail: string };
+
+/** The evidence findings of a blocked bundle as a list of files to regenerate (D-433). */
+export function regenerateList(findings: readonly BundleFinding[]): Regenerate[] {
+  return findings
+    .filter((f) => f.path.startsWith("evidence:"))
+    .map((f) => ({
+      assetId: f.path.slice("evidence:".length),
+      code: f.code,
+      action: f.code === "stale_revision" ? ("render_again" as const) : f.code === "unapproved_evidence" ? ("approve_again" as const) : ("rebrand" as const),
+      detail: f.detail,
+    }));
+}
+
+/** Largest branded copy the export check reads back to hash (the Lab Manager caps a branded clip at 25 MiB). */
+const READ_LIMIT = 32 * 1024 * 1024;
+
 /**
- * Approved media of the run, each linked through its published MOKS-Labs branded article copy and checked in storage: a
- * missing or changed object, or an asset with no branded copy (an unbranded clip, say), is a broken evidence link that
- * names the file to regenerate. Private originals are never linked (D-430).
+ * Approved media of the run, each linked through its published MOKS-Labs branded article copy and checked against its
+ * manifest entry before export (KAN-216, D-421, D-433): the copy belongs to the asset's current private original, it is
+ * branded with the active settings (else stale: brand it again), a chart was drawn from the summary being published
+ * (else stale: render it again), it sits at its own public key, and the bytes in storage hash to the recorded checksum
+ * (else missing or tampered: brand it again). Every failure names the asset to regenerate. Private originals are never
+ * linked (D-430).
  */
-async function evidenceFor(runId: string, deps: PublishDeps): Promise<{ links: EvidenceLink[]; findings: BundleFinding[] }> {
+async function evidenceFor(runId: string, summaryId: string, sourceDigest: string, deps: PublishDeps): Promise<{ links: EvidenceLink[]; findings: BundleFinding[] }> {
   const db = await getDb();
   const assets = await db
     .select()
     .from(schema.labMediaAsset)
-    .where(and(eq(schema.labMediaAsset.runId, runId), eq(schema.labMediaAsset.status, "approved")));
+    .where(eq(schema.labMediaAsset.runId, runId));
   const copies = assets.length
     ? await db
         .select()
         .from(schema.labMediaDerivative)
         .where(and(inArray(schema.labMediaDerivative.assetId, assets.map((a) => a.id)), eq(schema.labMediaDerivative.variant, "article"), eq(schema.labMediaDerivative.status, "published")))
     : [];
-  const head = deps.head ?? defaultHead;
+  const brand = deps.brand ?? (await activeBrand());
+  const read = deps.read ?? defaultRead;
   const url = deps.publicUrl ?? defaultUrl;
   const links: EvidenceLink[] = [];
   const findings: BundleFinding[] = [];
   for (const a of assets.sort((x, y) => (x.id < y.id ? -1 : 1))) {
     const where = `evidence:${a.id}`;
+    // A copy still published for an asset that is no longer approved (waiting for review again) is not evidence.
+    if (a.status !== "approved") {
+      if (copies.some((c) => c.assetId === a.id)) findings.push({ code: "unapproved_evidence", path: where, detail: `The ${a.kind} has a public copy but is not approved: review and approve it again, or retire the copy.` });
+      continue;
+    }
     if (!a.sha256 || !a.altText || !a.caption) {
       findings.push({ code: "broken_evidence", path: where, detail: "The approved asset has no hash, alt text or caption." });
       continue;
     }
+    const chartSummary = /^summary:([0-9a-f-]{36})@/.exec(a.revision)?.[1];
+    const madeFrom = typeof a.source.sourceDigest === "string" ? a.source.sourceDigest : null;
+    if (chartSummary ? chartSummary !== summaryId : madeFrom !== null && madeFrom !== sourceDigest) {
+      findings.push({ code: "stale_revision", path: where, detail: `The ${a.kind} was made from another revision (${a.revision.slice(0, 60)}) than the results being published: render or capture it again.` });
+      continue;
+    }
     const copy = copies.find((c) => c.assetId === a.id && c.masterSha256 === a.sha256);
-    if (!copy || !copy.r2Key || !copy.sha256 || copy.r2Key !== a.r2Key) {
+    if (!copy || !copy.r2Key || !copy.sha256 || !copy.contentType || copy.r2Key !== a.r2Key) {
       findings.push({ code: "broken_evidence", path: where, detail: `The ${a.kind} has no published MOKS-Labs branded copy: brand it again from its original before exporting.` });
       continue;
     }
-    const info = await head(copy.r2Key).catch(() => null);
-    if (!info) {
+    if (copy.brandDigest !== brand.digest) {
+      findings.push({ code: "stale_evidence", path: where, detail: `The ${a.kind} carries branding version ${copy.brandVersion}, the active branding is version ${brand.version}: brand it again from its original.` });
+      continue;
+    }
+    if (copy.sha256 === a.sha256 || copy.r2Key !== derivativeKey(a.experimentId, a.id, copy.variant as Variant, copy.sha256, copy.contentType)) {
+      findings.push({ code: "private_link", path: where, detail: `The ${a.kind}'s public address is not its branded copy's own: brand it again from its original.` });
+      continue;
+    }
+    const bytes = await read(copy.r2Key, READ_LIMIT).catch(() => null);
+    if (!bytes) {
       findings.push({ code: "broken_evidence", path: where, detail: "The branded copy is missing from storage: brand it again from its original." });
       continue;
     }
-    if (copy.bytes !== null && info.size !== copy.bytes) {
-      findings.push({ code: "broken_evidence", path: where, detail: `Storage holds ${info.size} bytes, the branded copy recorded ${copy.bytes}.` });
+    if ((copy.bytes !== null && bytes.length !== copy.bytes) || sha(bytes) !== copy.sha256) {
+      findings.push({ code: "tampered_evidence", path: where, detail: `Storage holds ${bytes.length} bytes that do not match the branded copy's recorded checksum (${copy.bytes ?? "?"} bytes): brand it again from its original.` });
       continue;
     }
     const link = await url(copy.r2Key).catch(() => null);
@@ -136,9 +185,17 @@ async function evidenceFor(runId: string, deps: PublishDeps): Promise<{ links: E
       findings.push({ code: "broken_evidence", path: where, detail: "The branded copy has no public https address." });
       continue;
     }
-    links.push({ assetId: a.id, kind: a.kind, sha256: copy.sha256, masterSha256: a.sha256, brandVersion: copy.brandVersion, brandDigest: copy.brandDigest, r2Key: copy.r2Key, url: link, altText: a.altText, caption: a.caption });
+    links.push({ assetId: a.id, kind: a.kind, variant: copy.variant, revision: a.revision, sha256: copy.sha256, masterSha256: a.sha256, brandVersion: copy.brandVersion, brandDigest: copy.brandDigest, r2Key: copy.r2Key, url: link, altText: a.altText, caption: a.caption });
   }
   return { links, findings };
+}
+
+/**
+ * Signed Lab evidence for an experiment run. "Verified by MOKS-Labs" needs a Lab Manager signature and a CMS
+ * countersignature (D-408); experiment runs do not carry signed evidence yet, so no bundle or report claims it.
+ */
+export function runVerification(): RunVerification {
+  return { signed: false, note: "This run has no countersigned Lab evidence (D-408), so the bundle carries no verification badge." };
 }
 
 function teardownOf(run: typeof schema.labExperimentRun.$inferSelect): TeardownReport {
@@ -194,11 +251,12 @@ export async function preparePublication(actor: Actor, experimentId: string, raw
   const source = await experimentSource(experimentId);
   if (source.manifest.sourceDigest !== run.sourceDigest) throw new PostError("The generator now produces different source than the run used: regenerate and rerun before publishing.", 409);
   const [account] = await db.select().from(schema.labCloudAccount).where(eq(schema.labCloudAccount.id, run.accountId));
-  const evidence = await evidenceFor(run.id, deps);
+  const spec = exp.spec as unknown as ExperimentSpec;
+  const evidence = await evidenceFor(run.id, summaryRow.id, run.sourceDigest, deps);
   const records = z.array(rawRecord).parse(rawRow.records) as RawRecord[];
   const bundle = buildBundle(
     {
-      spec: exp.spec as unknown as ExperimentSpec,
+      spec,
       specDigest: exp.specDigest,
       source: source.files,
       summary: summaryRow.summary as Summary,
@@ -206,6 +264,7 @@ export async function preparePublication(actor: Actor, experimentId: string, raw
       raw: records,
       teardown: teardownOf(run),
       evidence: evidence.links,
+      verification: runVerification(),
     },
     { accountRefs: account ? [account.accountRef] : [], stateBuckets: [run.stateBucket], stateKeys: [run.stateKey] },
   );
@@ -429,4 +488,60 @@ export async function publicationView(experimentId: string) {
 export async function publicationFiles(experimentId: string, id: string) {
   const row = await rowFor(experimentId, id);
   return { id: row.id, digest: row.bundleDigest, status: row.status, findings: row.findings, files: row.files };
+}
+
+export type EvidenceReport = { ok: true; filename: string; html: string; items: number } | { ok: false; regenerate: Regenerate[] };
+
+/**
+ * The downloadable evidence report of a publication (D-433). Its evidence is checked again exactly as for export; each
+ * still is embedded from its private `export` copy, whose bytes must hash to the recorded checksum, belong to the same
+ * original and branding as the published copy and differ from the original. Anything that fails is returned as the
+ * list of files to regenerate, and no report is made. Clips and recordings link their published branded copy.
+ */
+export async function evidenceReport(actor: Actor, experimentId: string, publicationId: string, deps: PublishDeps = {}): Promise<EvidenceReport> {
+  const now = deps.now ?? new Date();
+  const row = await rowFor(experimentId, publicationId);
+  if (row.status === "blocked" || row.status === "superseded") return { ok: false, regenerate: regenerateList(row.findings) };
+  const db = await getDb();
+  const [exp] = await db.select().from(schema.labExperiment).where(eq(schema.labExperiment.experimentId, experimentId));
+  const [run] = await db.select().from(schema.labExperimentRun).where(eq(schema.labExperimentRun.id, row.runId));
+  if (!exp || !run) throw new PostError("The publication's experiment or run is gone.", 409);
+  const brand = deps.brand ?? (await activeBrand());
+  const evidence = await evidenceFor(run.id, row.summaryId, run.sourceDigest, { ...deps, brand });
+  const findings: BundleFinding[] = [...evidence.findings];
+  const items: ReportItem[] = [];
+  for (const link of evidence.links) {
+    const base = { assetId: link.assetId, kind: link.kind, caption: link.caption, altText: link.altText, masterSha256: link.masterSha256, brandVersion: link.brandVersion };
+    if ((MOTION_KINDS as readonly string[]).includes(link.kind)) {
+      items.push({ ...base, sha256: link.sha256, url: link.url });
+      continue;
+    }
+    const [exportCopy] = await db
+      .select()
+      .from(schema.labMediaDerivative)
+      .where(and(eq(schema.labMediaDerivative.assetId, link.assetId), eq(schema.labMediaDerivative.variant, "export"), eq(schema.labMediaDerivative.masterSha256, link.masterSha256), eq(schema.labMediaDerivative.brandDigest, link.brandDigest), inArray(schema.labMediaDerivative.status, ["ready", "published"])));
+    const body = exportCopy?.body ?? null;
+    if (!exportCopy || !body || !exportCopy.sha256 || !exportCopy.contentType || sha(body) !== exportCopy.sha256 || exportCopy.sha256 === link.masterSha256) {
+      findings.push({ code: "missing_export", path: `evidence:${link.assetId}`, detail: `The ${link.kind} has no intact MOKS-Labs branded export copy: brand it again from its original.` });
+      continue;
+    }
+    items.push({ ...base, sha256: exportCopy.sha256, embedded: { contentType: exportCopy.contentType, bytes: body } });
+  }
+  if (findings.length) {
+    await audit(actor, "lab.publication.report_blocked", experimentId, { publication: row.id, findings: findings.map((f) => `${f.code}@${f.path}`) }, { severity: "warning" });
+    return { ok: false, regenerate: regenerateList(findings) };
+  }
+  const settings = brand.settings ?? (await activeBrand()).settings;
+  const html = evidenceReportHtml({
+    experimentId,
+    title: exp.title,
+    publicationId: row.id,
+    bundleDigest: row.bundleDigest,
+    generatedAt: now.toISOString(),
+    mark: markLabel(settings),
+    verification: runVerification(),
+    items,
+  });
+  await audit(actor, "lab.publication.report", experimentId, { publication: row.id, items: items.length, digest: sha(html) }, {});
+  return { ok: true, filename: `${experimentId}-evidence-${row.bundleDigest.slice(0, 12)}.html`, html, items: items.length };
 }

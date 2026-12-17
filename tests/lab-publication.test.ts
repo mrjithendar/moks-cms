@@ -100,6 +100,24 @@ describe("bundle checks (KAN-216)", () => {
     expect(codes("plain text about Lambda")).toEqual([]);
   });
 
+  it("links only approved branded copies, never private, signed or embedded media, and no unearned badge (D-433)", () => {
+    const ok = "https://media.example.com/jithendar/www/media/lab/x/a/article-0123456789abcdef.png";
+    const policy = { approved: [ok], verified: false };
+    const codes = (s: string, p = policy) => bundleLib.linkFindings("README.md", s, p).map((f) => f.code);
+    expect(codes(`![chart](${ok}) and https://developer.hashicorp.com/terraform/docs`)).toEqual([]);
+    expect(codes("https://media.example.com/jithendar/www/media/lab/x/a/download-0123456789abcdef.png")).toEqual(["unapproved_media"]);
+    expect(codes("see //cdn.example.com/raw/screen.webm")).toEqual(["unapproved_media"]);
+    expect(codes("https://media.example.com/jithendar/www/media/lab/x/a")).toEqual(["unapproved_media"]);
+    expect(codes(`${ok}?X-Amz-Signature=abc&X-Amz-Credential=k`)).toEqual(["private_link"]);
+    expect(codes("https://jithendar.com/api/admin/lab/experiments/x/media?asset=a")).toEqual(["private_link"]);
+    expect(codes('<img src="data:image/png;base64,iVBORw0KGgo=">')).toEqual(["embedded_media"]);
+    expect(codes("Verified by MOKS-Labs")).toEqual(["unverified_badge"]);
+    expect(codes("verified by >_ moks labs")).toEqual(["unverified_badge"]);
+    expect(codes("Verified by MOKS-Labs", { ...policy, verified: true })).toEqual([]);
+    // checkBundle applies the same scan to every file, with no approved links by default.
+    expect(bundleLib.checkBundle([{ path: "README.md", content: `![x](${ok})` }], ctx).map((f) => f.code)).toEqual(["unapproved_media"]);
+  });
+
   it("the digest depends on every path, mode and byte, not on order", () => {
     const a = [{ path: "README.md", content: "a" }, { path: "spec.json", content: "{}" }];
     expect(bundleLib.bundleDigest(a)).toBe(bundleLib.bundleDigest([...a].reverse()));
@@ -199,27 +217,103 @@ describe("publication (KAN-216)", () => {
     await expect(prepare()).rejects.toMatchObject({ status: 409 });
   });
 
-  it("blocks a bundle whose evidence link is broken", async () => {
+  /** One approved chart with its branded copies in a fake store; `read` and `url` are the export check's storage. */
+  const chartEvidence = async () => {
     const stored = new Map<string, Buffer>();
     const storage = { put: async (k: string, b: Buffer) => void stored.set(k, b), del: async (k: string) => void stored.delete(k) };
     const { asset } = await media.renderSummaryChart(OWNER, EXP, { summaryId, metric: "billedMs", statistic: "p50", start: "warm" }, { storage, env: {} });
     const a = await media.approveAsset(OWNER, EXP, { assetId: asset.id }, { storage, env: {} });
     const url = async (k: string) => `https://media.example.com/${k}`;
-    const missing = await prepare({ head: async () => null, publicUrl: url });
+    const read = async (k: string) => stored.get(k) ?? null;
+    return { stored, asset, a, url, read };
+  };
+  const codes = (p: { publication: { findings: { code: string }[] } }) => p.publication.findings.map((f) => f.code);
+
+  it("blocks a bundle whose evidence link is broken or tampered, and lists what to regenerate", async () => {
+    const { stored, asset, a, url, read } = await chartEvidence();
+    const missing = await prepare({ read: async () => null, publicUrl: url });
     expect(missing.publication.status).toBe("blocked");
-    expect(missing.publication.findings.map((f) => f.code)).toContain("broken_evidence");
+    expect(codes(missing)).toContain("broken_evidence");
+    expect(missing.publication.regenerate).toEqual([expect.objectContaining({ assetId: asset.id, action: "rebrand", code: "broken_evidence" })]);
     await expect(pub.approvePublication(OWNER, EXP, { publicationId: missing.publication.id, digest: missing.publication.bundleDigest })).rejects.toMatchObject({ status: 409 });
-    const resized = await prepare({ head: async () => ({ size: 1 }), publicUrl: url });
+    const resized = await prepare({ read: async () => Buffer.from("x"), publicUrl: url });
+    expect(codes(resized)).toEqual(["tampered_evidence"]);
     expect(resized.publication.findings.map((f) => f.detail).join(" ")).toMatch(/bytes/);
     expect(resized.publication.id).toBe(missing.publication.id);
-    const good = await prepare({ head: async (k) => ({ size: stored.get(k)!.length }), publicUrl: url });
-    expect(good.publication.status).toBe("ready");
-    const evidence = JSON.parse((await pub.publicationFiles(EXP, good.publication.id)).files.find((f) => f.path === "evidence.json")!.content);
+    // Same size, other bytes: the checksum, not the size, decides.
+    const tampered = await prepare({ read: async (k) => Buffer.alloc(stored.get(k)!.length, 7), publicUrl: url });
+    expect(codes(tampered)).toEqual(["tampered_evidence"]);
+    // Retrying from the same evidence, once storage holds the branded copy again, makes the bundle ready.
+    const good = await prepare({ read, publicUrl: url });
+    // The links are now in the bundle, so it is a new digest; the blocked one is superseded, no duplicate is left open.
+    expect(good.publication).toMatchObject({ status: "ready", regenerate: [] });
+    expect((await pub.publicationFiles(EXP, missing.publication.id)).status).toBe("superseded");
+    const files = (await pub.publicationFiles(EXP, good.publication.id)).files;
+    const evidence = JSON.parse(files.find((f) => f.path === "evidence.json")!.content);
     expect(JSON.stringify(evidence)).toContain(a.r2Key!);
     // The bundle links the branded copy and records the private original's hash, never the original itself (D-430).
-    expect(evidence.media[0]).toMatchObject({ masterSha256: asset.sha256, brandVersion: 0 });
+    expect(evidence.media[0]).toMatchObject({ masterSha256: asset.sha256, brandVersion: 0, variant: "article", revision: expect.stringMatching(/^summary:/) });
     expect(evidence.media[0].sha256).not.toBe(asset.sha256);
+    expect(evidence.verification).toMatchObject({ signed: false });
     expect([...stored.keys()].every((k) => !k.endsWith(`${asset.id}.svg`))).toBe(true);
+    // No signed Lab evidence for the run, so no "Verified by MOKS-Labs" anywhere in the bundle.
+    const readme = files.find((f) => f.path === "README.md")!.content;
+    expect(readme).toMatch(/Not verified by signed Lab evidence/);
+    expect(files.map((f) => f.content).join("\n")).not.toMatch(bundleLib.VERIFIED_BADGE);
+  });
+
+  it("blocks stale, private and unapproved evidence (D-433)", async () => {
+    const { asset, url, read } = await chartEvidence();
+    const ok = { read, publicUrl: url };
+    expect((await prepare(ok)).publication.status).toBe("ready");
+    // Branded with another branding version than the active one: brand it again.
+    const stale = await prepare({ ...ok, brand: { version: 3, digest: "f".repeat(64) } });
+    expect(codes(stale)).toEqual(["stale_evidence"]);
+    expect(stale.publication.findings[0]!.detail).toMatch(/version 0.*version 3/);
+    // A chart drawn from another summary than the one being published: render it again.
+    const [row] = await db.select().from(schema.labMediaAsset).where(eq(schema.labMediaAsset.id, asset.id));
+    await db.update(schema.labMediaAsset).set({ revision: "summary:00000000-0000-4000-8000-000000000000@x#0" }).where(eq(schema.labMediaAsset.id, asset.id));
+    const old = await prepare(ok);
+    expect(codes(old)).toEqual(["stale_revision"]);
+    expect(old.publication.regenerate[0]).toMatchObject({ assetId: asset.id, action: "render_again" });
+    await db.update(schema.labMediaAsset).set({ revision: row!.revision }).where(eq(schema.labMediaAsset.id, asset.id));
+    // A public address that is not the branded copy's own key (a master path, say) is refused as private.
+    const [copy] = await db.select().from(schema.labMediaDerivative).where(eq(schema.labMediaDerivative.assetId, asset.id)).then((r) => r.filter((d) => d.variant === "article"));
+    const masterKey = `jithendar/www/media/lab/${EXP}/${asset.id}.png`;
+    await db.update(schema.labMediaDerivative).set({ r2Key: masterKey }).where(eq(schema.labMediaDerivative.id, copy!.id));
+    await db.update(schema.labMediaAsset).set({ r2Key: masterKey }).where(eq(schema.labMediaAsset.id, asset.id));
+    expect(codes(await prepare(ok))).toEqual(["private_link"]);
+    await db.update(schema.labMediaDerivative).set({ r2Key: copy!.r2Key }).where(eq(schema.labMediaDerivative.id, copy!.id));
+    await db.update(schema.labMediaAsset).set({ r2Key: copy!.r2Key }).where(eq(schema.labMediaAsset.id, asset.id));
+    // A public copy of an asset that is no longer approved is not evidence.
+    await db.update(schema.labMediaAsset).set({ status: "pending_review" }).where(eq(schema.labMediaAsset.id, asset.id));
+    const unapproved = await prepare(ok);
+    expect(codes(unapproved)).toEqual(["unapproved_evidence"]);
+    expect(unapproved.publication.regenerate[0]).toMatchObject({ action: "approve_again" });
+    await db.update(schema.labMediaAsset).set({ status: "approved" }).where(eq(schema.labMediaAsset.id, asset.id));
+    expect((await prepare(ok)).publication.status).toBe("ready");
+  });
+
+  it("the evidence report embeds only MOKS-Labs branded export copies and is refused when one fails its check", async () => {
+    const { asset, url, read } = await chartEvidence();
+    const p = (await prepare({ read, publicUrl: url })).publication;
+    const report = await pub.evidenceReport(OWNER, EXP, p.id, { read, publicUrl: url, now: new Date("2026-12-17T10:00:00Z") });
+    if (!report.ok) throw new Error(JSON.stringify(report.regenerate));
+    expect(report.items).toBe(1);
+    expect(report.html).toContain("data:image/png;base64,");
+    expect(report.html).toContain("&gt;_ MOKS-Labs");
+    expect(report.html).not.toMatch(bundleLib.VERIFIED_BADGE);
+    const [master] = await db.select().from(schema.labMediaAsset).where(eq(schema.labMediaAsset.id, asset.id));
+    expect(report.html).not.toContain(master!.body!.toString("base64").slice(0, 200));
+    const [exportCopy] = (await db.select().from(schema.labMediaDerivative).where(eq(schema.labMediaDerivative.assetId, asset.id))).filter((d) => d.variant === "export");
+    expect(report.html).toContain(exportCopy!.body!.toString("base64").slice(0, 200));
+    // A changed export copy, or a broken public copy, blocks the report and names the asset to brand again.
+    await db.update(schema.labMediaDerivative).set({ body: Buffer.from("not the branded copy") }).where(eq(schema.labMediaDerivative.id, exportCopy!.id));
+    const blocked = await pub.evidenceReport(OWNER, EXP, p.id, { read, publicUrl: url });
+    expect(blocked).toEqual({ ok: false, regenerate: [expect.objectContaining({ assetId: asset.id, code: "missing_export", action: "rebrand" })] });
+    await db.update(schema.labMediaDerivative).set({ body: exportCopy!.body }).where(eq(schema.labMediaDerivative.id, exportCopy!.id));
+    const gone = await pub.evidenceReport(OWNER, EXP, p.id, { read: async () => null, publicUrl: url });
+    expect(gone).toMatchObject({ ok: false, regenerate: [{ code: "broken_evidence" }] });
   });
 
   it("approves only the digest the owner saw", async () => {
@@ -327,6 +421,14 @@ describe("publication (KAN-216)", () => {
     expect(view.publications[0]).not.toHaveProperty("files");
     const files = (await (await route.GET(req(`${base}?publication=${id.id}`), params)).json()) as { files: unknown[] };
     expect(files.files.length).toBeGreaterThan(5);
+    // The evidence report downloads as one HTML file with the MOKS-Labs mark and no unearned badge (D-433).
+    const report = await route.GET(req(`${base}?report=${id.id}`), params);
+    expect(report.status).toBe(200);
+    expect(report.headers.get("content-disposition")).toMatch(/^attachment; filename="lambda-py-go-1-evidence-[0-9a-f]{12}\.html"$/);
+    expect(report.headers.get("content-security-policy")).toMatch(/default-src 'none'/);
+    const html = await report.text();
+    expect(html).toContain("&gt;_ MOKS-Labs");
+    expect(html).not.toMatch(bundleLib.VERIFIED_BADGE);
     vi.unstubAllEnvs();
     currentUser = { ...ADMIN, role: "author" };
     expect((await route.GET(req(base), params)).status).toBe(403);
