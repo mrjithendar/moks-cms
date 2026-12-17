@@ -1,6 +1,6 @@
 # KAN-188 (MOKS-CMS) acceptance matrix
 
-**Updated:** 2026-12-17, about 15:05 UTC (final implementation brief, workstream 1).
+**Updated:** 2026-12-17, about 16:30 UTC (final implementation brief, workstream 1).
 **Owner of this file:** the KAN-188 final acceptance task. Workstreams 4-6 add their results here as they land.
 
 **Final verdict:** not given yet. It comes after the 72-hour observation (item 45), which has not started because the
@@ -23,7 +23,7 @@ in production but not verified end to end.
 |---|---|---|
 | 1. Desktop image (#189 and later) | k8s-deployments #189-#198 merged; "Build Ubuntu desktop image" green on #194 and #197 | Merged; owned by the desktop task |
 | 2. RDP password | "Ubuntu Desktop - Management" copies the Contabo secret into Secret `ubuntu-desktop-password` (run 50062185489 ✓). The set-password step is the owner's | Implemented; not checked by a login here |
-| 3. XFCE desktop on worker-4 | Helm release in `minikube-infrastructure`, applied by "Create Contabo k3s". Last run 50074756293 (14:22 UTC) failed before any change: `postgres_allowed_ips` holds an entry that is not a CIDR | Blocked: the owner fixes that variable and runs the apply again |
+| 3. XFCE desktop on worker-4 | Helm release in `minikube-infrastructure`, applied by "Create Contabo k3s". Run 50074756293 (14:22 UTC) failed before any change: the one ADMIN_CIDRS entry had no range. k8s-deployments #201 (ed89f6f) now adds `/32` or `/128` to a bare address and stops early with the entry's position if it is not an address | Fix merged; the owner reruns "Create Contabo k3s" with infrastructure only (no node is touched) |
 | 4. Desktop checks (login, reconnect, restart, password rotation, shutdown) | Namespace `ubuntu-desktop` is not readable through the read-only cluster connector | Not verified |
 | 5-6. Lab scheduling | moks-cms #765, jithendar.com #122 (D-440); `nodes.auto.tfvars` already gives worker-4 only `moks.io/gui=true` | Placement live (#765); admission merged, not applied (#122) |
 | 7. Lab isolation | `lab-*.yaml` (RBAC, NetworkPolicy, quotas, LimitRange, admission, Pod Security `restricted`, no tokens) with 183 passing tests | Never applied to the cluster |
@@ -47,6 +47,25 @@ in production but not verified end to end.
   - RPO is up to 24 hours.
   - No isolated restore rehearsal has run on a real archive (KAN-185). The tooling for one exists: `scripts/restore-rehearsal-report.ts` and the `restore-rehearsal` namespace. Running it needs the owner's yes and key access.
   - RTO is not measured.
+
+## GUI Lab (brief items 11-19)
+
+Checked in code at moks-cms c9138ac5, jithendar.com dea3d13 and k8s-deployments ed89f6f. No Lab Job has run, so
+nothing in this section is verified in production.
+
+| Item | Evidence (2026-12-17) | State |
+|---|---|---|
+| 11. Claude Code in the GUI Lab | Research mode sets `ANTHROPIC_BASE_URL` to LiteLLM and reads the key from Secret `seo-lab-research` (`lab.py`). The recipe path (`lab_recipe_runner.py`, `LAB_LLM_BASE_URL`/`LAB_LLM_KEY`) has no launcher and no key | Partially implemented |
+| 12. Pinned tools | Pinned: base image digests, Playwright, kubectl 1.32.3, helm 3.17.2, terraform/tofu, Claude Code 2.1.346 with SHA-256, awscli 1.46.3. Not pinned: apt `python3`, `nodejs`, `golang-go`, `git` (`Dockerfile.lab`); `freeze` and `agg` downloads have no checksum | Partially implemented |
+| 13. Browser and terminal automation without RDP | Terminal capture (asciinema, then agg/freeze) is wired. The GUI image is not pushed (`lab-gui-image.yml`) and no Job template uses it | Partially implemented |
+| 14. Evidence | Signing and storage code and tests exist. `SEO_LAB_EVIDENCE_KEY` is not set in the manifests; `send_media` has no caller outside tests | Partially implemented |
+| 15. "MOKS-Labs" watermark | Default text is "MOKS-Labs" everywhere it renders; tested (#753, #755). The text is admin-editable (up to 40 characters), so the exact spelling is a setting, not enforced | Implemented and tested |
+| 16. Commits to moks-lab | Publication code and tests exist (#752, #756). No `LAB_PUBLISH_GITHUB_TOKEN`; the moks-lab repository is not reachable from this project | Implemented, not configured |
+| 17. Evidence in drafts | Draft evidence panel and the "Verified by MOKS-Labs" badge are tested; the badge stays hidden until signed evidence exists, and none does | Implemented and tested |
+| 18. Cleanup and recovery | Job TTL 60 s, leftover cleanup, 180 s queue timeout, no fallback node. The wait queue is held in memory, so a restart drops queued runs instead of re-queueing them. Lab alert rules are in the repository only | Implemented and tested; alert rules not applied |
+| 19. RDP and Lab isolation | moks-lab manifests are not applied, so Lab pods share namespace `jithendar` with NetworkPolicies `seo-lab-sandbox` and `seo-lab-research`. The desktop's egress policy allows 0.0.0.0/0 minus RFC 1918, which does not exclude worker-4's public address. Capacity with RDP active is not measured | Partially implemented |
+
+## Sources and definitions
 
 **Sources read**
 - **Jira:** descriptions, comments and statuses of KAN-143..157, KAN-189..198 and KAN-205..224.
@@ -107,7 +126,7 @@ in production but not verified end to end.
 | KAN-190 | 17 | Join the GUI VPS as a K3s worker | In Review | Partially implemented | moks-cms, k8s-deployments | #733 2f1c835; k8s #154 b3994d2, #155 fc3a4a2, #156 6705e20, #157 28952f4, #158 2b68f78, #173 5733041, then #174 2c9bd24, #175 659652f | worker-4 create runs 50032502118, 50035989767, 50036630021 ✓ | test_contabo_desktop, test_binfmt | Node worker-4 Ready, label `moks.io/gui=true`, no taint (cluster check) | Ticket text still describes a dedicated, tainted node; the final brief replaces that (D-440) | Accept worker-4 as the Lab worker per the brief |
 | KAN-191 | 18 | Isolate GUI worker, enforce K8s access controls | In Review | Blocked by external dependency | jithendar.com | #119 c64f387; #122 dea3d13 (D-440 admission) | `lab-*.yaml` are not in any CI group, so **not applied** | test_lab_isolation.py (183 passed with #122), lab-isolation-verify.sh | None | Manifests never applied; admission at Warn; capacity with RDP active not measured | Approve applying `lab-*.yaml` (#122), then `lab-isolation-verify.sh --live` |
 | KAN-192 | 19 | Manage Lab targets and capabilities in CMS | In Review | Blocked by external dependency | moks-cms | #735 9050715; #765 99dd470 (migration 0141) | 49884342713 ✓ | lab-targets, lab-status, test_lab_probes | None; no probe has run | Selector matches worker-4 since #765; no probe run yet | Apply the lab group (#122), then run the experiment |
-| KAN-193 | 20 | Route every Lab Job to worker-4 | In Review | Partially implemented | moks-cms, jithendar.com | #735 9050715; #765 99dd470, jithendar.com #122 dea3d13 (D-440) | 49884342713 ✓ | test_lab_placement (identity, spoof, taint and fallback cases) | None; no Lab Job can schedule yet | #122 not applied on the cluster | Apply the lab group (#122) |
+| KAN-193 | 20 | Route every Lab Job to worker-4 | In Review | Partially implemented | moks-cms, jithendar.com | #735 9050715; #765 99dd470, jithendar.com #122 dea3d13 (D-440) | 49884342713 ✓, 50077362937 ✓ | test_lab_placement (identity, spoof, taint and fallback cases) | None; no Lab Job has run | #122 not applied on the cluster. Lab Jobs are still created in namespace `jithendar` (`FLOW_RUNS_NAMESPACE`), not `moks-lab`, and carry no `priorityClassName` or `moks.io/lab-role`, so the moks-lab admission rules would refuse them there | Apply the lab group (#122); moving the Jobs into `moks-lab` follows it |
 | KAN-194 | 21 | Automate browsers, GNOME, Claude Code, dependencies | In Review | Partially implemented | moks-cms, k8s-deployments | #735 9050715, #755 2babc76; k8s #176 2a605a0 | 49884342713 ✓, 50001295159 ✓; Ubuntu Desktop Management 50062185489 ✓ | test_lab_recipes, lab-brand | None | GNOME helper, RDP responsiveness check and live Claude Code via LiteLLM not built; Chromium, AWS CLI and Helm pinning plus VS Code seccomp still open | Decide how the Lab LLM key reaches a pod |
 | KAN-195 | 22 | Signed Lab evidence and media per revision | In Review | Blocked by external dependency | moks-cms | #735 9050715, #753 391832a | 49884342713 ✓, 49995363319 ✓ | lab-signed-evidence, test_lab_evidence, test_lab_media | None; no signed evidence exists | No Lab run | Apply the lab group (#122), then run the experiment |
 | KAN-196 | 23 | Lab verification in CrewAI editorial flows | In Review | Blocked by external dependency | moks-cms | #735 9050715 | 49884342713 ✓ | test_drafting_and_lab, test_reverify_flow | None | No Lab run | Apply the lab group (#122), then run the experiment |
