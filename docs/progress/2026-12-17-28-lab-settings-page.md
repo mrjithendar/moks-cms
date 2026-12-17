@@ -1,4 +1,4 @@
-# 2026-12-17: Lab settings page (D-436)
+## Lab settings page in the admin menu (D-436, KAN-188, 2026-12-17)
 
 - The Lab switches, limits and publishing (D-435) were at the bottom of AI settings with no menu entry, so the owner
   could not find them. They now have a page of their own: AI & automation → AI settings → Lab settings
