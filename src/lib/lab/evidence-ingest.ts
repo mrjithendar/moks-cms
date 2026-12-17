@@ -141,7 +141,11 @@ export async function evidenceRows(ids: string[], db?: Db): Promise<Map<string, 
   if (!wanted.length) return out;
   db ??= await getDb();
   const rows = rowsOf<{ id: string; article_id: string | null; revision_id: string | null; status: string; envelope: unknown; envelope_sha256: string; cms_sig: string | null; countersigned_at: unknown }>(
-    await db.execute(sql`select id::text as id, article_id, revision_id, status, envelope, envelope_sha256, cms_sig, countersigned_at from lab_signed_evidence
+    // KAN-206 (D-411): evidence of an article whose stages were invalidated (changed inputs, a replay) reads as
+    // "invalidated", so it never counts as accepted (signed-evidence.ts). to_jsonb: still readable after a rollback of 0122.
+    await db.execute(sql`select id::text as id, article_id, revision_id,
+        case when (to_jsonb(lab_signed_evidence) ->> 'invalidated_at') is not null then 'invalidated' else status end as status,
+        envelope, envelope_sha256, cms_sig, countersigned_at from lab_signed_evidence
       where id::text in (${sql.join(wanted.map((w) => sql`${w}`), sql`, `)})`),
   );
   for (const r of rows) {

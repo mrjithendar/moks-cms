@@ -39,8 +39,10 @@ from typing import Any, TypeVar
 import httpx
 from pydantic import BaseModel, ValidationError
 
-from . import lineage
+from . import lineage, metrics
 from .llm import PROVIDER, BudgetExceeded, CallSpec, InvalidOutput, Refused, Truncated, Usage, UsageCallback, UsageLedger, book_call, estimated_usage
+from .workflows.circuit import OPEN, CircuitBreakers, RetryBudget, jittered_backoff, parse_failover
+from .workflows.failures import CircuitOpen
 
 log = logging.getLogger("seo_agent.llm_gateway")
 
@@ -95,6 +97,44 @@ class Gateway:
     def root(self) -> str:
         """LiteLLM's own routes (/key/info, /team/info) are at the root, not under /v1."""
         return self.base_url[:-3] if self.base_url.endswith("/v1") else self.base_url
+
+
+@dataclass
+class Resilience:
+    """KAN-206 (D-411, app/workflows/circuit.py): circuit breakers per alias, approved failover and the per-run retry
+    budget. None (every flag off, the default): the gateway behaves as before D-411, apart from jitter on its waits."""
+
+    breakers: CircuitBreakers | None = None
+    failover: dict[str, str] = field(default_factory=dict)
+    budget: RetryBudget = field(default_factory=RetryBudget)
+
+    @classmethod
+    def from_settings(cls, s: Any) -> Resilience | None:
+        breakers = CircuitBreakers.from_settings(s)
+        budget = RetryBudget(int(getattr(s, "llm_retry_budget_per_run", 0) or 0))
+        failover = parse_failover(getattr(s, "llm_failover", "")) if breakers is not None else {}
+        if breakers is None and not budget.limit:
+            return None
+        return cls(breakers=breakers, failover=failover, budget=budget)
+
+    def route(self, alias: str, run_id: str | None) -> str:
+        """The alias to call: `alias`, or its approved failover while `alias`'s circuit is open (CircuitOpen otherwise)."""
+        if self.breakers is None:
+            return alias
+        try:
+            self.breakers.before(alias)
+            return alias
+        except CircuitOpen:
+            alt = self.failover.get(alias)
+            if not alt or self.breakers.state(alt) == OPEN:
+                raise
+            self.breakers.before(alt)
+        metrics.LLM_FAILOVERS.labels(provider=metrics.provider_label(alias), to=metrics.provider_label(alt)).inc()
+        log.warning(f"The circuit of {alias} is open: this call goes to its approved failover {alt}", extra={"event": "llm_failover", "model": alias, "failover": alt, "run_id": run_id})
+        from .runs import record_definition
+
+        record_definition("llm_failover", {"from": alias, "to": alt}, name=alias)
+        return alt
 
 
 class GatewayError(Exception):
@@ -198,11 +238,12 @@ class GatewayLlm:
     stream closed early, with estimated token counts). A call LiteLLM refused (budget, model not allowed, provider
     down) made no tokens and is not booked."""
 
-    def __init__(self, gateway: Gateway, ledger: UsageLedger, client: httpx.AsyncClient | None = None, sleep: Callable[[float], Awaitable[None]] = asyncio.sleep):
+    def __init__(self, gateway: Gateway, ledger: UsageLedger, client: httpx.AsyncClient | None = None, sleep: Callable[[float], Awaitable[None]] = asyncio.sleep, resilience: Resilience | None = None):
         self.gw = gateway
         self.ledger = ledger
         self.client = client or httpx.AsyncClient(timeout=gateway.timeout_s)
         self.sleep = sleep
+        self.resilience = resilience
 
     async def aclose(self) -> None:
         await self.client.aclose()
@@ -255,10 +296,32 @@ class GatewayLlm:
 
     async def _post(self, spec: CallSpec, body: dict[str, Any]) -> httpx.Response:
         self._check_configured()
+        r = self.resilience
+        if r is None or r.breakers is None:
+            return await self._send(spec, body)
+        alias = r.route(str(body["model"]), spec.run_id)
+        body = {**body, "model": alias}
+        try:
+            res = await self._send(spec, body)
+        except GatewayError as e:
+            (r.breakers.failure if e.retryable else r.breakers.success)(alias)  # a 4xx is the provider answering
+            raise
+        except BudgetExceeded:
+            r.breakers.success(alias)
+            raise
+        except BaseException:
+            r.breakers.release(alias)
+            raise
+        r.breakers.success(alias)
+        return res
+
+    async def _send(self, spec: CallSpec, body: dict[str, Any]) -> httpx.Response:
         last: GatewayError | None = None
         for attempt in range(MAX_RETRIES + 1):
             if attempt:
-                await self.sleep(min(8.0, 0.5 * 2**attempt))
+                if self.resilience is not None:
+                    self.resilience.budget.take(spec.run_id)  # RetryBudgetExhausted: terminal for the step
+                await self.sleep(jittered_backoff(attempt))
             try:
                 res = await self.client.post(f"{self.gw.base_url}/chat/completions", headers=self.gw.headers(self.gw.key_for(spec.purpose)), json=body)
             except httpx.TimeoutException:
