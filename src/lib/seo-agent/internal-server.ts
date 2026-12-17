@@ -73,7 +73,11 @@ const ROUTES: [method: string, pattern: RegExp, handler: (m: RegExpExecArray, bo
   // Topic validation and scheduling (D-178, lib/editorial/topic-flows.ts): atomic claims, verdicts, ranking, calendar dates.
   ["POST", /^\/editorial\/topics\/validation\/claim$/, async (_m, b) => (await import("../editorial/topic-flows")).validationClaimCallback(b)],
   ["POST", /^\/editorial\/topics\/validation\/result$/, async (_m, b) => (await import("../editorial/topic-flows")).validationResultCallback(b)],
-  ["POST", /^\/editorial\/topics\/schedule\/candidates$/, async (_m, b) => (await import("../editorial/topic-flows")).scheduleCandidatesCallback(b)],
+  ["POST", /^\/editorial\/topics\/schedule\/candidates$/, async (_m, b) => {
+    const flows = await import("../editorial/topic-flows");
+    // KAN-239: `peek` is the 30-minute schedule's precheck (read only); anything else is a scheduling run's read.
+    return b && typeof b === "object" && (b as { peek?: unknown }).peek === true ? flows.schedulePeekCallback(b) : flows.scheduleCandidatesCallback(b);
+  }],
   ["POST", /^\/editorial\/topics\/schedule\/commit$/, async (_m, b) => (await import("../editorial/topic-flows")).scheduleCommitCallback(b)],
   // Article quality validation (D-180, lib/editorial/quality/callbacks.ts): the Visual Auditor reads each image's file and
   // reports its audit; the Editorial Quality Reviewer reads the article and reports its review. Neither changes the post.

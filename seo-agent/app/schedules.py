@@ -57,6 +57,22 @@ def reverify_precheck(web: Any) -> Precheck:
     return check
 
 
+def schedule_precheck(web: Any) -> Precheck:
+    """KAN-239: the 30-minute `schedule-topics` run of schedule_topic_flow starts a run pod only when a valid topic waits
+    for a date and editorial automation is not paused. The web app's /editorial/topics/schedule/candidates with `peek`
+    answers without claiming anything. Inputs that name topics (none from a schedule today) always start the flow."""
+
+    async def check(inputs: dict[str, Any]) -> str | None:
+        if inputs.get("candidate_ids"):
+            return None
+        r = await web.editorial_schedule_candidates({"runId": "schedule-precheck", "peek": True})
+        if not isinstance(r, dict) or r.get("peek") is not True or "due" not in r:
+            return None  # an older web app without peek: start the flow as before
+        return None if r.get("due") else f"nothing to schedule: {str(r.get('reason') or 'no valid topic waits for a date')[:300]}"
+
+    return check
+
+
 class SchedulesUnavailable(Exception):
     """The schedules table is missing (moks-cms migration 0037 not applied yet)."""
 

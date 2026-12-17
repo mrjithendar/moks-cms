@@ -868,7 +868,34 @@ export async function scheduleWaiting(db?: Db, now = new Date()): Promise<number
   return r?.busy ? 0 : Number(r?.n ?? 0);
 }
 
-const candidatesBody = z.object({ runId: z.string().min(1).max(100), candidateIds: z.array(z.string().uuid()).max(20).default([]) });
+const candidatesBody = z.object({
+  runId: z.string().min(1).max(100),
+  candidateIds: z.array(z.string().uuid()).max(20).default([]),
+  /** KAN-239: the 30-minute schedule's precheck: whether a run would have anything to do, read only (nothing claimed). */
+  peek: z.boolean().optional(),
+});
+
+/** KAN-239: why a timed scheduling run has nothing to do now, or null to start it (the schedule's precheck). */
+export function schedulePeekReason(waiting: number, paused: boolean, pauseReason = ""): string | null {
+  if (paused) return `Editorial automation is paused${pauseReason ? `: ${pauseReason}` : ""}. Timed scheduling waits for Resume.`;
+  if (waiting <= 0) return "No valid topic waits for a date.";
+  return null;
+}
+
+/**
+ * KAN-239: POST /editorial/topics/schedule/candidates with `peek: true` — the 30-minute schedule's precheck (seo-agent
+ * app/schedules.py schedule_precheck): how many valid topics wait for a date and whether editorial automation is paused,
+ * read only. `due` false: the timed run is skipped (no run pod). A person's Schedule and the event triggers never peek.
+ */
+export async function schedulePeekCallback(raw: unknown, now = new Date()) {
+  const r = candidatesBody.safeParse(raw ?? {});
+  if (!r.success) throw invalid(r.error);
+  const db = await getDb();
+  const [{ getEditorialSettings }, waiting] = await Promise.all([import("./settings"), scheduleWaiting(db, now)]);
+  const editorial = await getEditorialSettings();
+  const reason = schedulePeekReason(waiting, editorial.paused, editorial.pauseReason);
+  return { peek: true as const, waiting, paused: editorial.paused, due: reason === null, reason };
+}
 
 /**
  * POST /editorial/topics/schedule/candidates — every valid topic not on the calendar yet (newest 500), with what the

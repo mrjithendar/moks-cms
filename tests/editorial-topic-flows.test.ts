@@ -316,6 +316,19 @@ describe("schedule candidates and commit", () => {
     expect(await flows.handedOnTitles("scheduling", db, NOW, 2)).toHaveLength(2);
   });
 
+  it("answers the 30-minute schedule's peek read only: due when valid topics wait, not due with none or while paused (KAN-239)", async () => {
+    expect(flows.schedulePeekReason(0, false)).toBe("No valid topic waits for a date.");
+    expect(flows.schedulePeekReason(2, true, "budget")).toBe("Editorial automation is paused: budget. Timed scheduling waits for Resume.");
+    expect(flows.schedulePeekReason(2, false)).toBeNull();
+    expect(await flows.schedulePeekCallback({ runId: "p", peek: true }, NOW)).toEqual({ peek: true, waiting: 0, paused: false, due: false, reason: "No valid topic waits for a date." });
+    const ids = await validTopics(2);
+    expect(await flows.schedulePeekCallback({ runId: "p", peek: true }, NOW)).toMatchObject({ waiting: 2, due: true, reason: null });
+    await editorialSettings.setPaused(true, "budget", { id: "admin", label: "admin" }, NOW);
+    expect(await flows.schedulePeekCallback({ runId: "p", peek: true }, NOW)).toMatchObject({ waiting: 2, paused: true, due: false });
+    // Read only: nothing was claimed, so a real run still gets both topics.
+    expect((await flows.scheduleCandidatesCallback({ runId: "s" }, NOW)).topics.map((t) => t.id).sort()).toEqual([...ids].sort());
+  });
+
   it("serves maxPerRun \"all\" when the owner chose all valid topics (D-189), and keeps a saved number as it is", async () => {
     await validTopics(2);
     await ranking.saveRankingSettings({ categories: { allowed: [], priorities: {} }, selection: { maxPerRun: 1 }, lookupKeywords: false, spreadCategories: false }, "admin");

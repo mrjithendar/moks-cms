@@ -778,3 +778,116 @@ async def test_mcp_flow_run_views_carry_the_decision_counts(llm: Any) -> None:
     assert v["discovery_decisions"]["created"] == len(web.stored) and set(v["discovery_decisions"]) == set(DECISIONS)
     assert v["discovery_accounting"] == {"ok": True, "problems": []}
     assert "discovery_decisions" not in view({"run_id": "x", "flow_name": "report_flow", "outputs": {"result": {"x": 1}}})
+
+
+# --- KAN-239: discovery validates the topics it found in the same run ------------------------------------------------
+
+
+def _topic(i: int) -> dict[str, Any]:
+    tid = f"00000000-0000-4000-8000-{i:012d}"
+    return {"id": tid, "title": f"Kubernetes topic {i}", "summary": "What happened.", "keywords": ["k8s"], "sources": [{"kind": "news", "url": "https://kubernetes.io/blog/x"}], "signals": {}, "keywordMetrics": [], "searchConsole": {"outcome": "valid"}}
+
+
+@dataclass
+class ValidatingWeb(DiscoveryWeb):
+    """The web app's validation queue: each claim takes the next `limit` topics; the store answers what it stored."""
+
+    queue: list[dict[str, Any]] = field(default_factory=list)
+    claim_raises: Exception | None = None
+    claims: list[dict[str, Any]] = field(default_factory=list)
+    results: list[dict[str, Any]] = field(default_factory=list)
+    unscheduled: int = 2
+
+    async def editorial_validation_claim(self, body: dict[str, Any]) -> dict[str, Any]:
+        self.claims.append(body)
+        if self.claim_raises:
+            raise self.claim_raises
+        took, self.queue = self.queue[: body["limit"]], self.queue[body["limit"] :]
+        return {"topics": took, "exhausted": 0, "existingTitles": [], "categories": ["kubernetes"]}
+
+    async def editorial_validation_store(self, body: dict[str, Any]) -> dict[str, Any]:
+        self.results.extend(body["results"])
+        return {"results": [{"candidateId": r["candidateId"], "stored": True, "outcome": r["outcome"], "status": "new"} for r in body["results"]], "validUnscheduled": self.unscheduled}
+
+
+@dataclass
+class Strategist:
+    verdicts: dict[str, str] = field(default_factory=dict)
+    raises: Exception | None = None
+    calls: int = 0
+
+    async def __call__(self, topics: list[dict[str, Any]], site: str, existing: list[str], notes: str) -> Any:
+        from app.flows.topic_validation import StrategistRun
+
+        self.calls += 1
+        if self.raises:
+            raise self.raises
+        return StrategistRun("completed", [{"topic_id": t["id"], "verdict": self.verdicts.get(t["id"], "valid"), "explanation": "Checked."} for t in topics], cost_usd=0.01, tokens=100)
+
+
+def _validating(llm: Any, web: ValidatingWeb, strategist: Strategist) -> Any:
+    c = memory_container(settings(), llm=llm, web=web)
+    c.deps.extra["strategist"] = strategist
+    return c
+
+
+async def test_kan239_discovery_validates_what_it_found_and_hands_valid_topics_to_scheduling(llm: Any) -> None:
+    from app.workflows.catalogue import schedule_after_discovery, validate_after_discovery
+
+    topics = [_topic(i) for i in range(1, 4)]
+    web = ValidatingWeb(news_enabled=False, pending=3, queue=topics, unscheduled=2)
+    strat = Strategist(verdicts={topics[1]["id"]: "invalid"})
+    r = await run(_validating(llm, web, strat))
+    assert r["status"] == "succeeded", r
+    res = r["outputs"]["result"]
+    assert web.claims[0] == {"runId": r["run_id"], "candidateIds": [], "limit": 10}
+    assert {x["outcome"] for x in web.results} == {"valid", "invalid"} and len(web.results) == 3
+    assert res["validation"] == {"claimed": 3, "rounds": 1, "valid": 2, "invalid": 1, "held": 0, "failed": 0}
+    assert "pending_validation" not in res and res["valid_waiting"] == 2
+    assert validate_after_discovery({"outputs": r["outputs"]}) is None  # nothing left for the separate validator
+    assert schedule_after_discovery({"outputs": r["outputs"]}) == {}  # ranking and scheduling follow as before
+    assert r["cost_usd"] > 0 or r.get("total_cost_usd", 0) > 0
+
+
+async def test_kan239_more_topics_than_its_rounds_take_are_left_to_the_validation_flow(llm: Any) -> None:
+    from app.flows.find_content_topics import VALIDATE_ROUNDS
+    from app.workflows.catalogue import schedule_after_discovery, validate_after_discovery
+
+    web = ValidatingWeb(news_enabled=False, pending=35, queue=[_topic(i) for i in range(1, 36)])
+    r = await run(_validating(llm, web, Strategist()))
+    res = r["outputs"]["result"]
+    assert len(web.claims) == VALIDATE_ROUNDS and len(web.results) == VALIDATE_ROUNDS * 10
+    assert res["pending_validation"] == 35 - VALIDATE_ROUNDS * 10 and "valid_waiting" not in res
+    assert validate_after_discovery({"outputs": r["outputs"]}) == {}
+    assert schedule_after_discovery({"outputs": r["outputs"]}) is None  # validation first, then scheduling
+
+
+async def test_kan239_the_llm_budget_stops_validation_and_leaves_the_rest_waiting(llm: Any) -> None:
+    from app.llm import BudgetExceeded
+
+    web = ValidatingWeb(news_enabled=False, pending=3, queue=[_topic(i) for i in range(1, 4)])
+    r = await run(_validating(llm, web, Strategist(raises=BudgetExceeded("team", "moks-cms budget reached"))))
+    assert r["status"] in ("succeeded", "partial"), r
+    res = r["outputs"]["result"]
+    assert {x["outcome"] for x in web.results} == {"failed"}  # never let through
+    assert res["validation"]["stopped"] == "budget" and res["validation"]["failed"] == 3
+    assert len(web.claims) == 1  # no second round after the budget stop
+
+
+async def test_kan239_a_validation_failure_never_fails_discovery(llm: Any) -> None:
+    from app.workflows.catalogue import validate_after_discovery
+
+    web = ValidatingWeb(news_enabled=False, pending=4, claim_raises=WebAppError(503, "unavailable"))
+    strat = Strategist()
+    r = await run(_validating(llm, web, strat))
+    assert r["outputs"]["outcome"] == "topics_found"
+    res = r["outputs"]["result"]
+    assert res["pending_validation"] == 4 and res["validation"]["stopped"] == "error" and strat.calls == 0
+    assert validate_after_discovery({"outputs": r["outputs"]}) == {}  # the validation flow takes them
+
+
+async def test_kan239_nothing_waiting_validates_nothing(llm: Any) -> None:
+    web = ValidatingWeb(news_enabled=False, pending=0, queue=[_topic(1)])
+    strat = Strategist()
+    r = await run(_validating(llm, web, strat))
+    assert web.claims == [] and strat.calls == 0 and "validation" not in r["outputs"]["result"]

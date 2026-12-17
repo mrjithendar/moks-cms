@@ -96,7 +96,7 @@ they run as steps of the Git pipelines (`site:crewconfig/flows/*.yaml`).
 
 | Field | Value |
 |---|---|
-| Purpose | Find new topics from news, DataForSEO, X, SEO signals and idea sources, merge near-duplicates, store candidates |
+| Purpose | Find new topics from news, DataForSEO, X, SEO signals and idea sources, merge near-duplicates, store candidates, then validate them in the same run (KAN-239, D-443: up to 3 claims of 10 through `app/flows/topic_validation.py`) |
 | Trigger / frequency | DB schedule `find-content-topics`, `0 * * * *` (migrations 0075, 0082); manual run (`src/app/api/admin/editorial/discovery/run/route.ts:15`). Each source has its own interval in `editorial_discovery` (news 60, ideas 60, X 360, DataForSEO and GSC 1440 min), so most hourly runs find nothing |
 | Input | slot, trigger |
 | Output / outcomes | candidates stored; `nothing_found`, `nothing_new`, found |
@@ -108,7 +108,7 @@ they run as steps of the Git pipelines (`site:crewconfig/flows/*.yaml`).
 | Failure | exceptions fail the run; source errors back off up to 360 min (`discovery-policy.ts`) |
 | Retry | yes, the only discovery flow that retries; a retry can repeat paid label calls |
 | Resources | one pod per hour even when no source is due; duration not measured |
-| Upstream / downstream | none / E to `validate_calendar_topic_flow` when topics wait, else `schedule_topic_flow` |
+| Upstream / downstream | none / E to `validate_calendar_topic_flow` only when topics are left unvalidated (more than 30, or validation stopped), else `schedule_topic_flow` |
 | Live | 50 hourly runs: 5 found topics, about 9-10 topics created in 24 h; X always skipped (no queries or locations) |
 
 ### 2.2 validate_calendar_topic_flow
@@ -116,7 +116,7 @@ they run as steps of the Git pipelines (`site:crewconfig/flows/*.yaml`).
 | Field | Value |
 |---|---|
 | Purpose | Judge each new topic: fit, demand, duplication; mark valid, invalid, held or failed |
-| Trigger | E after discovery (`topic-flows.ts:161-165`); manual (`validation/run/route.ts:9`); a person's new topic |
+| Trigger | E after a discovery run that left topics unvalidated (since KAN-239 discovery validates what it finds); manual, a person's Validate or Revalidate (`validation/run/route.ts:9`); a person's new topic. Shares `app/flows/topic_validation.py` with discovery |
 | Input / output | topic set / `validated`, `nothing_to_validate`, `nothing_stored` |
 | Agent / skills | Editorial Strategist (`strategist`, primary tier); empty skill tags, so all assigned skills (content-research, seo-content-optimization) |
 | Tools | vector_search, read_article, gsc_queries_for_topic, fetch_allowlisted_docs |
@@ -134,7 +134,7 @@ they run as steps of the Git pipelines (`site:crewconfig/flows/*.yaml`).
 | Field | Value |
 |---|---|
 | Purpose | Rank valid topics deterministically and put the best on the calendar |
-| Trigger | E after validation or discovery; DB row renamed from `editorial_selection_flow` in 0075 (cron unverified); manual; immediately for a valid topic a person added (`topic-flows.ts:422-432`) |
+| Trigger | E after validation or discovery; DB schedule `schedule-topics`, `*/30 * * * *` (migration 0142, KAN-239), skipped by the precheck `app/schedules.py:schedule_precheck` while no valid topic waits or editorial automation is paused; manual; immediately for a valid topic a person added (`topic-flows.ts:422-432`) |
 | Input / output | topic set / `scheduled`, `none_scheduled`, `nothing_valid` |
 | Crews / agents | none (no model) |
 | Dependencies | web callbacks; optional keyword lookup |

@@ -110,7 +110,7 @@ export function TopicItem({ t, tz, today, categories, selectable = true }: { t: 
           )}
           {t.status === "new" && t.validationStatus === "valid" && !t.calendarId && <ApiButton url={`/api/admin/editorial/topics/${t.id}`} body={{ action: "schedule" }} label="Schedule" confirm="Rank this topic and give it a calendar date now?" followHref />}
           {t.status === "new" && t.validationStatus !== "valid" && (
-            <ApiButton url={`/api/admin/editorial/topics/${t.id}`} body={{ action: "validate" }} label={t.validationStatus === "new" ? "Validate" : "Validate again"} variant="secondary" confirm="Have the Editorial Strategist validate this topic now? Nothing is scheduled." followHref />
+            <ApiButton url={`/api/admin/editorial/topics/${t.id}`} body={{ action: "validate" }} label={t.validationStatus === "new" ? "Validate" : "Revalidate"} variant="secondary" confirm="Have the Editorial Strategist validate this topic now? Nothing is scheduled." followHref />
           )}
           {linkedValidatable(t) && (
             <ApiButton url={`/api/admin/editorial/topics/${t.id}`} body={{ action: "validate" }} label="Validate" variant="secondary" confirm="This topic went on the calendar without being validated. Take it off the calendar and have the Editorial Strategist validate it now? Valid, it comes back on its date (or the next free slot) and is drafted." followHref />

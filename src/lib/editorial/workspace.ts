@@ -24,22 +24,27 @@ export type WorkspaceStage = TopicStage | "unscheduled";
 
 /** The status filters in the order the count line draws them, then the ones the line leaves out. */
 export const BUCKETS = [
-  { id: "new", label: "New Topics", stages: ["not_validated", "held"] },
+  { id: "new", label: "New Topics", stages: ["not_validated"] },
   { id: "validated", label: "Validated", stages: ["valid", "unscheduled"] },
   { id: "in_progress", label: "In Progress", stages: ["drafting"] },
   { id: "awaiting_review", label: "Awaiting Review", stages: ["review"] },
   { id: "scheduled", label: "Scheduled", stages: ["planned", "approved", "scheduled"] },
   { id: "published", label: "Published", stages: ["published"] },
-  { id: "failed", label: "Failed", stages: ["failed", "draft_failed", "checks_failed"] },
-  { id: "closed", label: "Closed", stages: ["invalid", "rejected", "routed", "expired", "removed", "archived"] },
+  { id: "failed", label: "Failed", stages: ["draft_failed", "checks_failed"] },
+  { id: "invalid", label: "Invalid topics", stages: ["invalid", "held", "failed"] },
+  { id: "closed", label: "Closed", stages: ["rejected", "routed", "expired", "removed", "archived"] },
   { id: "trashed", label: "Trash", stages: ["trashed"] },
 ] as const satisfies readonly { id: string; label: string; stages: readonly WorkspaceStage[] }[];
 
 export type BucketId = (typeof BUCKETS)[number]["id"];
-/** `active`: everything but closed and trashed (the default list); `all`: everything but the trash. */
+/**
+ * `active` (the default list, "Open items"): the topics that passed validation and everything on the calendar, so
+ * neither a topic still waiting for validation (New Topics) nor one the validator turned down, held or could not
+ * judge (Invalid topics, KAN-239) shows there, nor what is closed or trashed. `all`: everything but the trash.
+ */
 export type StatusFilter = BucketId | "active" | "all";
 /** The buckets the Calendar's summary counts (informational only since Phase 03, D-342: the list's Status filter filters). */
-export const COUNT_LINE: readonly BucketId[] = ["new", "validated", "in_progress", "awaiting_review", "scheduled", "published", "failed"];
+export const COUNT_LINE: readonly BucketId[] = ["new", "validated", "in_progress", "awaiting_review", "scheduled", "published", "failed", "invalid"];
 /** The summary's names for them, the owner's words (Phase 03): New, Valid, In Progress, Awaiting Review, Scheduled, Published, Failed. */
 export const SUMMARY_LABEL: Readonly<Partial<Record<BucketId, string>>> = {
   new: "New",
@@ -49,7 +54,10 @@ export const SUMMARY_LABEL: Readonly<Partial<Record<BucketId, string>>> = {
   scheduled: "Scheduled",
   published: "Published",
   failed: "Failed",
+  invalid: "Invalid topics",
 };
+/** The buckets the default list leaves out (KAN-239: only validated topics and calendar items show by default). */
+const OUT_OF_ACTIVE: readonly BucketId[] = ["new", "invalid", "closed", "trashed"];
 
 export const bucketOf = (stage: WorkspaceStage): BucketId => BUCKETS.find((b) => (b.stages as readonly string[]).includes(stage))!.id;
 
@@ -325,7 +333,7 @@ function baseSql(tz: string): SQL {
 }
 
 const stagesOf = (status: StatusFilter): readonly string[] => {
-  if (status === "active") return BUCKETS.filter((b) => b.id !== "closed" && b.id !== "trashed").flatMap((b) => b.stages);
+  if (status === "active") return BUCKETS.filter((b) => !OUT_OF_ACTIVE.includes(b.id)).flatMap((b) => b.stages);
   if (status === "all") return BUCKETS.filter((b) => b.id !== "trashed").flatMap((b) => b.stages);
   return BUCKETS.find((b) => b.id === status)!.stages;
 };

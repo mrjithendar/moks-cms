@@ -16,10 +16,15 @@ recorded failed and backs off; the others carry on (source failure isolation).
                     the site already covers it
       → store       POST /editorial/discovery/candidates (idempotent per source item; repeats of published or scheduled
                     content dropped; new topics: status new, validation_status new), then /finish with each source's
-                    outcome and the run's funnel (D-304, funnel_of: where every raw candidate went); when topics wait for validation, the workflow engine's event trigger starts
-                    validate_calendar_topic_flow (app/workflows/catalogue.py)
+                    outcome and the run's funnel (D-304, funnel_of: where every raw candidate went)
+      → validate    KAN-239: the topics waiting for validation are checked by the Editorial Strategist in this run (the
+                    shared phases of app/flows/topic_validation.py: claim → context → review → store), up to
+                    VALIDATE_ROUNDS claims of CLAIM_LIMIT topics. Valid topics wait for a date; invalid ones go to the
+                    Calendar's Invalid topics list. Whatever it leaves (a budget stop, more topics than its rounds take)
+                    starts validate_calendar_topic_flow, and valid topics waiting for a date start schedule_topic_flow,
+                    through the workflow engine's event triggers (app/workflows/catalogue.py)
 
-Discovery never validates, improves, ranks, schedules or drafts. `force` (Run now): every source that is on is asked,
+Discovery never ranks, schedules or drafts. `force` (Run now): every source that is on is asked,
 whatever its interval or back-off, except one whose provider asked to wait (a rate limit, quota or spending cap: the
 plan's `restricted`, Phase 04). Every run records its ledger (ledger_of): sources on, due, asked and skipped with
 reasons, the content sources' counters, provider costs reported, failures, and raw candidates with no outcome.
@@ -45,12 +50,15 @@ from ..news import desk as nd
 from ..runs import INSTANCE_ONLY
 from ..state import RunState, _In
 from ..webapp import WebAppError
+from . import topic_validation as tv
 from .base import SeoFlow
 from .news import NewsHelpers
 
 log = logging.getLogger("seo_agent.flows.find_content_topics")
 
 FLOW_NAME = "find_content_topics_flow"
+# KAN-239: how many validation claims (of topic_validation.CLAIM_LIMIT topics each) one discovery run makes itself.
+VALIDATE_ROUNDS = 3
 # The news desk's rule for "the site already covers this" (desk.py classify_and_novelty: update_candidate).
 SITE_COVERED_SCORE = 0.86
 # X errors after which no more X requests are made in this run (the request reached X and was refused or charged).
@@ -972,3 +980,64 @@ class FindContentTopicsFlow(NewsHelpers, SeoFlow[FindContentTopicsState]):
                     f"; {pending} waiting for validation" if pending else (f"; {waiting} valid waiting for a date" if waiting else ""),
                     extra={"event": "discovery_done"},
                 )
+
+    @listen(store)
+    async def validate_found(self) -> None:
+        """KAN-239: validate the topics waiting for it in this run, so only checked topics reach the Calendar's list.
+
+        A failure here never fails discovery: what is not validated stays waiting and validate_calendar_topic_flow takes
+        it (the event trigger on `pending_validation`). The LLM budget stops the rounds; those topics are failed for now
+        and tried again later, never let through."""
+        s = self.state
+        pending = int(s.result.get("pending_validation") or 0)
+        if not pending or s.outcome == "disabled":
+            return
+        async with self.step("validate") as rec:
+            counts = dict.fromkeys(tv.OUTCOMES, 0)
+            claimed = rounds = 0
+            waiting: int | None = None
+            stopped: str | None = None
+            try:
+                while rounds < VALIDATE_ROUNDS:
+                    rounds += 1
+                    got = await tv.claim(self, s.id, [], tv.CLAIM_LIMIT)
+                    if not got.topics:
+                        break
+                    claimed += len(got.topics)
+                    contexts, _ = await tv.gather_context(self, got.topics)
+                    results, budget_hit = await tv.review(self, got, contexts)
+                    stored = await tv.store(self, s.id, got, results)
+                    for k, v in stored.counts.items():
+                        counts[k] += v
+                    waiting = stored.valid_waiting
+                    if budget_hit:
+                        stopped = "budget"
+                        break
+                    if len(got.topics) < tv.CLAIM_LIMIT:
+                        break
+            except Exception as e:  # never fails discovery: the topics stay waiting for validate_calendar_topic_flow
+                stopped = "error"
+                s.errors.append(f"validation: {type(e).__name__}: {str(e)[:250]}"[:300])
+                log.warning("Validation in this run stopped (%s: %s); the topics left wait for the next validation run", type(e).__name__, str(e)[:200], extra={"event": "discovery_validation_failed"})
+            decided = sum(counts.values())
+            left = max(0, pending - decided) if stopped or claimed >= rounds * tv.CLAIM_LIMIT else 0
+            if stopped == "error" and not decided:
+                left = pending
+            s.result["validation"] = {"claimed": claimed, "rounds": rounds, **counts, **({"stopped": stopped} if stopped else {})}
+            if left:
+                s.result["pending_validation"] = left
+                s.result.pop("valid_waiting", None)
+            else:
+                s.result.pop("pending_validation", None)
+                if waiting:
+                    s.result["valid_waiting"] = waiting
+            rec.detail.update(s.result["validation"])
+            log.info(
+                "Validated in this run: %d valid, %d invalid, %d held, %d failed%s",
+                counts["valid"],
+                counts["invalid"],
+                counts["held"],
+                counts["failed"],
+                f"; {left} left for the next validation run" if left else (f"; {waiting} valid waiting for a date" if waiting else ""),
+                extra={"event": "discovery_validated", **counts},
+            )

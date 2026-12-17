@@ -101,7 +101,7 @@ from .run_history import MemoryHistorySink, PgHistorySink, RecordingLlm, RunHist
 from .run_history import install as install_run_log
 from .run_history import uninstall as uninstall_run_log
 from .runs import FlowRunner, MemoryFlowPersistence, MemoryLocks, MemoryRunStore, PgAdvisoryLocks, PgFlowPersistence, PgRunStore, RunError, view
-from .schedules import MemoryScheduleStore, PgScheduleStore, SchedulesUnavailable, reverify_precheck
+from .schedules import MemoryScheduleStore, PgScheduleStore, SchedulesUnavailable, reverify_precheck, schedule_precheck
 from .schedules import dispatch as dispatch_schedules
 from .schemas import AskRequest
 from .seo_intel import MemoryRagDocStore, PgRagDocStore
@@ -717,7 +717,7 @@ def create_app(container: Container | None = None) -> FastAPI:
         c = ctr(request)
         catchup = timedelta(minutes=c.settings.schedule_catchup_min)
         try:
-            out = await dispatch_schedules(c.schedules, c.runner, schedulable=CRON_FLOWS, now=c.clock() if c.clock else None, catchup=catchup, prechecks={"reverify_published_flow": reverify_precheck(c.deps.web)})
+            out = await dispatch_schedules(c.schedules, c.runner, schedulable=CRON_FLOWS, now=c.clock() if c.clock else None, catchup=catchup, prechecks={"reverify_published_flow": reverify_precheck(c.deps.web), "schedule_topic_flow": schedule_precheck(c.deps.web)})
         except SchedulesUnavailable as e:
             return JSONResponse({"error": str(e)}, status_code=503)
         # The content flows (AI & SEO → Flows → Content flows) on their own times, from the same tick (app/news/dispatch.py).

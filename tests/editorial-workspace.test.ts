@@ -109,15 +109,19 @@ describe("unified read model", () => {
     expect((await ws.queryWorkspace({ stage: "topic_ranking" }, db)).total).toBe(20);
   });
 
-  it("counts every bucket under the other filters, and the default list leaves closed and trashed out", async () => {
+  it("counts every bucket under the other filters, and the default list shows only validated topics and calendar items (KAN-239)", async () => {
     await topic("New one");
     await topic("Valid one", { validation: "valid" });
     await topic("Invalid one", { validation: "invalid" });
+    await topic("Held one", { validation: "held" });
+    await topic("Errored one", { validation: "failed" });
     await item("Failed draft", { state: "generation_failed", date: "2030-01-01" });
     await item("In the trash", { trashed: true, status: "dropped" });
     const counts = await ws.workspaceCounts({}, db);
-    expect(counts).toMatchObject({ new: 1, validated: 1, failed: 1, closed: 1, trashed: 1, in_progress: 0 });
-    expect((await ws.queryWorkspace({}, db)).total).toBe(3);
+    expect(counts).toMatchObject({ new: 1, validated: 1, failed: 1, invalid: 3, closed: 0, trashed: 1, in_progress: 0 });
+    expect((await ws.queryWorkspace({}, db)).rows.map((r) => r.title).sort()).toEqual(["Failed draft", "Valid one"]);
+    // Invalid topics: what validation turned down, held or could not judge.
+    expect((await ws.queryWorkspace({ status: "invalid" }, db)).rows.map((r) => r.title).sort()).toEqual(["Errored one", "Held one", "Invalid one"]);
     const spy = vi.spyOn(db, "execute");
     await ws.workspaceCounts({ q: "one" }, db);
     expect(spy).toHaveBeenCalledTimes(1);

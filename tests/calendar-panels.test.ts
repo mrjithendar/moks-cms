@@ -86,8 +86,8 @@ describe("section addresses on the Calendar page", () => {
 });
 
 describe("the Calendar's summary and priority", () => {
-  it("labels the seven summary counts as the spec names them", () => {
-    expect(COUNT_LINE.map((id) => SUMMARY_LABEL[id])).toEqual(["New", "Valid", "In Progress", "Awaiting Review", "Scheduled", "Published", "Failed"]);
+  it("labels the summary counts as the spec names them, Invalid topics last (KAN-239)", () => {
+    expect(COUNT_LINE.map((id) => SUMMARY_LABEL[id])).toEqual(["New", "Valid", "In Progress", "Awaiting Review", "Scheduled", "Published", "Failed", "Invalid topics"]);
   });
 
   it("bands a ranking score into a priority, and gives none without a score", () => {
