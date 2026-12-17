@@ -286,6 +286,42 @@ describe("the lifecycle of a published article whose dependency changes", () => 
     expect(rowsOf(await db.execute(sql`select 1 from seo_drafts where article_id = ${id} and kind = 'optimize' and status = 'ready_for_review'`))).toHaveLength(0);
   });
 
+  it("a tested correction never takes over another flow's draft; it waits and goes to review once that draft is decided", async () => {
+    const id = await livePost();
+    const t0 = new Date("2026-12-10T06:00:00Z");
+    await m.runContentMaintenance({ db, now: t0, lookup: registry("2.31.0") });
+    await labRun("run-1", "passed", t0);
+    await m.runContentMaintenance({ db, now: new Date("2026-12-11T06:00:00Z"), lookup: registry("3.0.0") });
+    await labRun("run-2", "broken", t0);
+    expect((await maint(id)).correction).toMatchObject({ state: "testing" });
+
+    // While the correction is in the lab, another flow starts an optimisation draft and is still generating it.
+    const [other] = rowsOf<{ id: string }>(
+      await db.execute(sql`insert into seo_drafts (article_id, collection, kind, status, base_version, base_snapshot, trigger) values (${id}, 'blog', 'optimize', 'generating', 1, '{}'::jsonb, 'weekly') returning id`),
+    );
+    const run3 = await labRun("run-3", "passed", t0);
+    expect(run3.report).toMatchObject({ correction: "passed" });
+    const [still] = rowsOf<{ status: string; trigger: string; changes: unknown[] }>(await db.execute(sql`select status, trigger, changes from seo_drafts where id = ${other!.id}`));
+    expect(still).toMatchObject({ status: "generating", trigger: "weekly", changes: [] });
+    const waiting = await maint(id);
+    expect(waiting).toMatchObject({ status: "correction_proposed", draft_id: null });
+    expect(waiting.correction).toMatchObject({ state: "passed" });
+    expect(await m.maintenanceAttention(db)).toEqual([expect.objectContaining({ id, status: "correction_proposed", reason: expect.stringMatching(/open draft/) })]);
+    await m.scanPost(db, id); // still open: nothing changes
+    expect((await maint(id)).correction).toMatchObject({ state: "passed" });
+
+    // That draft is decided (rejected): the next scan submits the tested correction, without another lab run.
+    await db.execute(sql`update seo_drafts set status = 'rejected' where id = ${other!.id}`);
+    await m.scanPost(db, id);
+    const row = await maint(id);
+    expect(row.status).toBe("awaiting_approval");
+    expect(row.correction).toMatchObject({ state: "submitted" });
+    const [d] = rowsOf<{ id: string; status: string; trigger: string; changes: { after: string }[] }>(await db.execute(sql`select id, status, trigger, changes from seo_drafts where id = ${row.draft_id as string}`));
+    expect(d).toMatchObject({ status: "ready_for_review", trigger: "maintenance" });
+    expect(d!.changes[0]!.after).toContain("pip install requests==3.0.0");
+    expect((await reverifyRow(id))!.requested_at).toBeNull();
+  });
+
   it("a correction whose regression run fails is not submitted, and a scan with nothing new changes nothing", async () => {
     const id = await livePost();
     const t0 = new Date("2026-12-10T06:00:00Z");
