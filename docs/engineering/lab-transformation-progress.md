@@ -31,8 +31,8 @@ Last updated: 2026-12-16 19:30 UTC.
 
 | Phase | Name | Jira | Status | PRs |
 | --- | --- | --- | --- | --- |
-| 16 | Audit the Lab and reconcile the consolidation plan | KAN-189 | In progress | moks-cms #732, k8s-deployments #153 (merged); reconciliation, see section |
-| 17 | Reconcile the runner and join linux-lab as a dedicated K3s worker | KAN-190 | In progress | moks-cms #733, #734; k8s-deployments #154, #155 (merged); the live join waits for the owner |
+| 16 | Audit the Lab and reconcile the consolidation plan | KAN-189 | Merged | moks-cms #732, #734; k8s-deployments #153 (merged); KAN-189 Done |
+| 17 | Reconcile the runner and join linux-lab as a dedicated K3s worker | KAN-190 | In progress | moks-cms #733, #734; k8s-deployments #154 to #158 (merged); cluster applied with linux-lab in the private network; the join waits for the owner |
 | 18 | Isolate the GUI worker and enforce Kubernetes access controls | KAN-191 | Merged | jithendar.com #119 (merged, not applied to the cluster) |
 | 19 | Execution targets in the CMS | KAN-192 | Merged | moks-cms #735 (9050715) |
 | 20 | Route every dynamic Lab Job to linux-lab | KAN-193 | Merged | moks-cms #735 (9050715) |
@@ -45,7 +45,8 @@ Last updated: 2026-12-16 19:30 UTC.
 ## Phase 16: Audit the Lab and reconcile the consolidation plan
 
 - Jira: KAN-189 (epic KAN-188).
-- Status: In progress.
+- Status: Merged.
+- KAN-189 Done on 2026-12-17: the acceptance criteria are met.
 - Delivered under the old plan (merged, kept as a dated snapshot): `docs/engineering/lab-architecture.md` sections 1 to
   3 (findings F1 to F11, host defects D1 to D7, measured `linux-lab` baseline), decision D-403, this file.
 - Reconciliation for the new plan: decision D-405 supersedes D-403 points 1 to 3 and D-404; lab-architecture.md
@@ -57,7 +58,8 @@ Last updated: 2026-12-16 19:30 UTC.
 - Evidence: source references in lab-architecture.md; the measured baseline from the "Linux Lab - Desktop Management"
   configure run on 2026-12-16 14:16 UTC. The host check fixes of #153 reach `linux-lab` only on its next configure
   run, which waits for the owner's yes, so they are not deployed.
-- Next: merge the reconciliation pull request with the owner's approval.
+- Reconciliation merged in moks-cms #734 (2026-12-17).
+- Next: none for this phase. The host check fixes reach `linux-lab` with its next configure run (owner's yes).
 
 ## Phase 17: Reconcile the runner and join linux-lab as a dedicated K3s worker
 
@@ -75,7 +77,10 @@ Last updated: 2026-12-16 19:30 UTC.
   - New: dedicated-worker mode for `linux-lab` in k8s-deployments, the "Linux Lab - Worker Management" workflow with
     preflight, join, verify, status and leave.
 - Pull requests: Phase 17.1 pull requests are listed in KAN-190 once opened.
-- Evidence: None for the join yet. Nothing is installed on `linux-lab`; the live join waits for the owner's approval.
+- Evidence (2026-12-17, owner's approval for each step): the read-only preflight passed (Worker Management run
+  49938436624); one restart gave `linux-lab` its private network card (run 49953298713); k8s-deployments #158 keeps it
+  in the cluster's private network; the cluster-only apply (create-contabo-k3s run 49963801756) changed only the Ansible
+  record and the node firewalls, and its check found every existing node Ready. `linux-lab` is not a K3s node yet.
 - Next: open the Phase 17.1 pull requests; with the owner's yes, run preflight, then the join, then verify Ready,
   taint, labels and desktop access before any Lab Job is admitted (that needs Phase 18).
 
