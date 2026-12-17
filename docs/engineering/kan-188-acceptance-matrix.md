@@ -1,6 +1,6 @@
 # KAN-188 (MOKS-CMS) acceptance matrix
 
-**Updated:** 2026-12-17, about 16:30 UTC (final implementation brief, workstream 1).
+**Updated:** 2026-12-17, about 16:10 UTC (final implementation brief, workstream 1).
 **Owner of this file:** the KAN-188 final acceptance task. Workstreams 4-6 add their results here as they land.
 
 **Final verdict:** not given yet. It comes after the 72-hour observation (item 45), which has not started because the
@@ -23,7 +23,7 @@ in production but not verified end to end.
 |---|---|---|
 | 1. Desktop image (#189 and later) | k8s-deployments #189-#198 merged; "Build Ubuntu desktop image" green on #194 and #197 | Merged; owned by the desktop task |
 | 2. RDP password | "Ubuntu Desktop - Management" copies the Contabo secret into Secret `ubuntu-desktop-password` (run 50062185489 ✓). The set-password step is the owner's | Implemented; not checked by a login here |
-| 3. XFCE desktop on worker-4 | Helm release in `minikube-infrastructure`, applied by "Create Contabo k3s". Run 50074756293 (14:22 UTC) failed before any change: the one ADMIN_CIDRS entry had no range. k8s-deployments #201 (ed89f6f) now adds `/32` or `/128` to a bare address and stops early with the entry's position if it is not an address | Fix merged; the owner reruns "Create Contabo k3s" with infrastructure only (no node is touched) |
+| 3. XFCE desktop on worker-4 | Helm release in `minikube-infrastructure`, applied by "Create Contabo k3s". Run 50074756293 (14:22 UTC) failed before any change on the ADMIN_CIDRS check; the infrastructure-only run 50076790660 (14:32-14:38 UTC, at 8062813, which includes #191 and #196) passed and updated `ubuntu_desktop`, `prometheus` and `istio_edge` (0 added, 3 changed, 0 destroyed). k8s-deployments #201 (ed89f6f) also accepts a bare address in ADMIN_CIDRS from now on | Applied; desktop login not checked here |
 | 4. Desktop checks (login, reconnect, restart, password rotation, shutdown) | Namespace `ubuntu-desktop` is not readable through the read-only cluster connector | Not verified |
 | 5-6. Lab scheduling | moks-cms #765, jithendar.com #122 (D-440); `nodes.auto.tfvars` already gives worker-4 only `moks.io/gui=true` | Placement live (#765); admission merged, not applied (#122) |
 | 7. Lab isolation | `lab-*.yaml` (RBAC, NetworkPolicy, quotas, LimitRange, admission, Pod Security `restricted`, no tokens) with 183 passing tests | Never applied to the cluster |
@@ -64,6 +64,15 @@ nothing in this section is verified in production.
 | 17. Evidence in drafts | Draft evidence panel and the "Verified by MOKS-Labs" badge are tested; the badge stays hidden until signed evidence exists, and none does | Implemented and tested |
 | 18. Cleanup and recovery | Job TTL 60 s, leftover cleanup, 180 s queue timeout, no fallback node. The wait queue is held in memory, so a restart drops queued runs instead of re-queueing them. Lab alert rules are in the repository only | Implemented and tested; alert rules not applied |
 | 19. RDP and Lab isolation | moks-lab manifests are not applied, so Lab pods share namespace `jithendar` with NetworkPolicies `seo-lab-sandbox` and `seo-lab-research`. The desktop's egress policy allows 0.0.0.0/0 minus RFC 1918, which does not exclude worker-4's public address. Capacity with RDP active is not measured | Partially implemented |
+
+## Defects found (brief item 46)
+
+| Id | Severity | Finding (read-only cluster check, 2026-12-17) | Owner | State |
+|---|---|---|---|---|
+| D1 | P2 | practice-dispatcher restarts on `redis.exceptions.TimeoutError: Timeout connecting to server`: 14 restarts on the worker-4 pod and 7 on the worker-2 pod in about 2.5 hours, last at about 15:20 UTC. valkey-0/1/2 are 5/5 Running with 0 restarts | Valkey fix task | Open; intermittent |
+| D2 | P2 | Lab Jobs are created in namespace `jithendar`, with no `priorityClassName` or `moks.io/lab-role`, so they do not meet the moks-lab admission rules (#122) once applied | KAN-193 | Open; needs the lab group applied first |
+| D3 | P3 | The Lab wait queue is held in memory, so a seo-agent restart drops queued Lab runs instead of re-queueing them | KAN-193 | Open |
+| D4 | P3 | The desktop's egress NetworkPolicy allows 0.0.0.0/0 minus RFC 1918, which does not exclude worker-4's own public address | KAN-191 | Open |
 
 ## Sources and definitions
 
