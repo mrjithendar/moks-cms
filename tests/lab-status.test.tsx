@@ -20,7 +20,7 @@ const STATUS: LabStatus = {
     name: "linux-lab",
     state: "ready",
     error: null,
-    nodes: [{ name: "lab-worker-1", ready: true, ready_since: "2026-12-16T08:00:00Z", schedulable: true, dedicated_taint: true, lab_label: true, gui: true, pressure: [], kubelet: "v1.31.4+k3s1", allocatable: { cpu: "8", memory: "31Gi" } }],
+    nodes: [{ name: "worker-4", ready: true, ready_since: "2026-12-16T08:00:00Z", schedulable: true, lab_node: true, blocking_taints: [], gui: true, pressure: [], kubelet: "v1.31.4+k3s1", allocatable: { cpu: "8", memory: "31Gi" } }],
   },
   queue: {
     in_flight: 2,
@@ -46,7 +46,7 @@ const live = (over: Partial<Parameters<typeof LabLiveView>[0]["live"]> = {}) => 
 describe("Lab page: live status", () => {
   it("shows the worker, the queue with waiting reasons, evidence and the alerts", () => {
     const html = renderToStaticMarkup(<LabLiveView live={live()} />);
-    for (const text of ["Worker and target: linux-lab", "lab-worker-1", "label and taint set", "8 CPU / 31Gi", "desktop runs", "2 in flight, 1 waiting", "seo-lab-bbbb", "does not move to another worker", "tool_cache 1", "5 countersigned, 2 refused this week", "replayed (1); stale (1)", "emulated services (not the real cloud)", "countersigned", "refused"])
+    for (const text of ["Worker and target: linux-lab", "worker-4", "worker-4, GUI label set", "8 CPU / 31Gi", "desktop runs", "2 in flight, 1 waiting", "seo-lab-bbbb", "does not move to another worker", "tool_cache 1", "5 countersigned, 2 refused this week", "replayed (1); stale (1)", "emulated services (not the real cloud)", "countersigned", "refused"])
       expect(html, text).toContain(text);
     for (const a of LAB_ALERTS) expect(html).toContain(a.name);
     expect(html).not.toContain("lab-pool-localstack 0");
@@ -74,9 +74,9 @@ describe("Lab page: live status", () => {
     const notJoined = renderToStaticMarkup(<LabLiveView live={live({ status: { ...STATUS, target: { ...STATUS.target, state: "not_joined", nodes: [] } } })} />);
     expect(notJoined).toContain("No node carries the Lab label yet");
     expect(notJoined).toContain("Not joined");
-    const down = renderToStaticMarkup(<LabLiveView live={live({ status: { ...STATUS, target: { ...STATUS.target, state: "unavailable", nodes: [{ ...STATUS.target.nodes[0]!, ready: false, dedicated_taint: false }] } } })} />);
+    const down = renderToStaticMarkup(<LabLiveView live={live({ status: { ...STATUS, target: { ...STATUS.target, state: "unavailable", nodes: [{ ...STATUS.target.nodes[0]!, ready: false, blocking_taints: ["moks.io/dedicated=lab:NoSchedule"] }] } } })} />);
     expect(down).toContain("not ready. Lab Jobs wait");
-    expect(down).toContain("missing: taint");
+    expect(down).toContain("blocked by taint: moks.io/dedicated=lab:NoSchedule");
     const unknown = renderToStaticMarkup(<LabLiveView live={live({ status: { ...STATUS, target: { ...STATUS.target, state: "unknown", nodes: [], error: "HTTP 403" } } })} />);
     expect(unknown).toContain("could not be read (HTTP 403). Nothing is assumed.");
     const none = renderToStaticMarkup(<LabLiveView live={live({ status: null, statusError: "The SEO agent did not answer: down", evidence: null, evidenceError: "Signed evidence could not be read: no table" })} />);

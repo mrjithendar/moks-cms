@@ -1,17 +1,22 @@
-"""Where Lab Jobs may run: only the dedicated linux-lab K3s worker (D-405, D-406, KAN-193).
+"""Where Lab Jobs may run: only worker-4, the K3s worker with the GUI capability (D-440, replacing D-405/D-406's
+dedicated linux-lab node; KAN-190, KAN-193).
 
-`linux-lab` is joined to the cluster with three labels and one taint. Every Lab pod (sandbox, k3s-ro and research
-Jobs, their failover retries, the vCluster control plane of a `cluster="vcluster"` run) gets a nodeSelector for the
-three labels and exactly one toleration for the taint, applied here from constants. Nothing a caller, a template, a
-draft or the CMS's target record says can change them: the policy is code, not data.
+worker-4 is an ordinary K3s worker: normal workloads run there too, and it has no Lab taint. It carries the capability
+label `moks.io/gui=true` (k8s-deployments contabo-k3s/terraform/nodes.auto.tfvars). Every Lab pod (sandbox, k3s-ro and
+research Jobs, their failover retries, the vCluster control plane of a `cluster="vcluster"` run) gets a nodeSelector
+for the node's identity (`kubernetes.io/hostname=worker-4`) and the capability (`moks.io/gui=true`), applied here from
+constants. Nothing a caller, a template, a draft or the CMS's target record says can change them: the policy is code,
+not data. A Lab pod tolerates no taint of its own, so a taint put on worker-4 stops Lab runs (they queue) instead of
+being worked around.
 
 `placement_problems()` is the check the Lab Manager runs on every object right before it asks the API to create it.
-A toleration alone (no selector) is refused, so is a pod pinned with `nodeName` (that skips the scheduler), a
-toleration that matches every taint, and a selector or required affinity that names other values for the labels.
+A pod pinned with `nodeName` (that skips the scheduler) is refused, so is a selector that misses or changes either
+label, a required affinity that widens them, and a toleration that matches every taint.
 
-`worker_state()` reads the nodes that carry the labels (trusted Kubernetes state, never a report from the host) and
-says whether a Lab Job can be placed now: there is no fallback, so when the worker is absent, NotReady, cordoned or
-misconfigured the run waits (queues) and the `seo_lab_worker_available` gauge drops for the alert.
+`worker_state()` reads the nodes with the capability label (trusted Kubernetes state, never a report from the host)
+and checks the node's identity (its object name and hostname label are worker-4). There is no fallback: when worker-4 is
+absent, NotReady, cordoned, tainted or misconfigured the run waits (queues) and the `seo_lab_worker_available` gauge
+drops for the alert. Another node that someone labels for GUI work is reported, never used.
 
 Standard library only: the lab image imports app.execution.lab, which imports this module.
 """
@@ -22,24 +27,28 @@ import copy
 from dataclasses import dataclass, field
 from typing import Any
 
-WORKLOAD_LABEL = "moks.io/workload"
 GUI_LABEL = "moks.io/gui"
-PLATFORM_LABEL = "moks.io/platform"
-#: The three labels linux-lab is registered with, and the only nodeSelector a Lab pod gets.
-LAB_NODE_SELECTOR: dict[str, str] = {WORKLOAD_LABEL: "lab", GUI_LABEL: "true", PLATFORM_LABEL: "linux"}
-TAINT_KEY = "moks.io/dedicated"
-TAINT_VALUE = "lab"
-TAINT_EFFECT = "NoSchedule"
-#: The one toleration a Lab pod gets: exactly the dedicated worker's taint.
-LAB_TOLERATION: dict[str, str] = {"key": TAINT_KEY, "operator": "Equal", "value": TAINT_VALUE, "effect": TAINT_EFFECT}
-#: Label selector for listing candidate workers (GET /api/v1/nodes?labelSelector=…).
-NODE_LABEL_SELECTOR = ",".join(f"{k}={v}" for k, v in LAB_NODE_SELECTOR.items())
-#: The only execution target the Lab may use (the CMS's lab_target row with this id).
+HOSTNAME_LABEL = "kubernetes.io/hostname"
+#: The one node Lab pods run on (D-440): an ordinary K3s worker with the GUI capability.
+LAB_NODE_NAME = "worker-4"
+#: The only nodeSelector a Lab pod gets: the node's identity and its capability.
+LAB_NODE_SELECTOR: dict[str, str] = {HOSTNAME_LABEL: LAB_NODE_NAME, GUI_LABEL: "true"}
+#: Label selector for listing candidate workers (GET /api/v1/nodes?labelSelector=…): every node with the capability, so
+#: a second GUI node shows up as "not the Lab worker" instead of being invisible.
+NODE_LABEL_SELECTOR = f"{GUI_LABEL}=true"
+#: The Lab execution target's id in the CMS (table lab_target, migration 0119). Kept as it is: it names the target, not
+#: a node, and evidence, settings and history refer to it.
 LAB_TARGET_ID = "linux-lab"
+#: Taints the API server or the kubelet put on any node for a while; they are not a reason to call the worker misconfigured.
+_TRANSIENT_TAINTS = frozenset({
+    "node.kubernetes.io/not-ready", "node.kubernetes.io/unreachable", "node.kubernetes.io/unschedulable",
+    "node.kubernetes.io/memory-pressure", "node.kubernetes.io/disk-pressure", "node.kubernetes.io/pid-pressure",
+    "node.kubernetes.io/network-unavailable", "node.cloudprovider.kubernetes.io/uninitialized",
+})
 
 
 class LabPlacementRefused(Exception):
-    """A Lab object would not be pinned to the dedicated worker; nothing was created."""
+    """A Lab object would not be pinned to worker-4; nothing was created."""
 
     def __init__(self, problems: list[str]):
         super().__init__("; ".join(problems))
@@ -47,13 +56,16 @@ class LabPlacementRefused(Exception):
 
 
 def apply_placement(pod_spec: dict[str, Any]) -> dict[str, Any]:
-    """Pin one pod spec to the dedicated worker, in place: the three labels win over any value the template had, and
-    the tolerations become the template's own ones for other taints that are not wildcards, plus exactly the lab
-    toleration. `nodeName` is removed (it would bypass the scheduler and the selector)."""
+    """Pin one pod spec to worker-4, in place: the two labels win over any value the template had, `nodeName` is
+    removed (it would bypass the scheduler and the selector), and wildcard tolerations (no key) are dropped. The
+    template's other tolerations stay: none of them matches a taint worker-4 has."""
     pod_spec.pop("nodeName", None)
     pod_spec["nodeSelector"] = {**(pod_spec.get("nodeSelector") or {}), **LAB_NODE_SELECTOR}
-    kept = [t for t in pod_spec.get("tolerations") or [] if isinstance(t, dict) and t.get("key") and t.get("key") != TAINT_KEY]
-    pod_spec["tolerations"] = [*kept, dict(LAB_TOLERATION)]
+    kept = [t for t in pod_spec.get("tolerations") or [] if isinstance(t, dict) and t.get("key")]
+    if kept:
+        pod_spec["tolerations"] = kept
+    else:
+        pod_spec.pop("tolerations", None)
     return pod_spec
 
 
@@ -86,20 +98,14 @@ def _selector_problems(where: str, pod_spec: dict[str, Any]) -> list[str]:
 
 
 def _toleration_problems(where: str, pod_spec: dict[str, Any]) -> list[str]:
-    out: list[str] = []
     tolerations = [t for t in pod_spec.get("tolerations") or [] if isinstance(t, dict)]
-    ours = [t for t in tolerations if t.get("key") == TAINT_KEY]
-    if not any({k: t.get(k) for k in LAB_TOLERATION} == LAB_TOLERATION and not t.get("tolerationSeconds") for t in ours):
-        out.append(f"{where}: the toleration {TAINT_KEY}={TAINT_VALUE}:{TAINT_EFFECT} is missing")
-    if any({k: t.get(k) for k in LAB_TOLERATION} != LAB_TOLERATION for t in ours):
-        out.append(f"{where}: a toleration for {TAINT_KEY} other than {TAINT_VALUE}:{TAINT_EFFECT}")
     if any(not t.get("key") for t in tolerations):
-        out.append(f"{where}: a toleration without a key tolerates every taint")
-    return out
+        return [f"{where}: a toleration without a key tolerates every taint"]
+    return []
 
 
 def placement_problems(obj: dict[str, Any]) -> list[str]:
-    """What keeps `obj` from being a Lab object pinned to the dedicated worker; [] when it is. Objects that make no pods
+    """What keeps `obj` from being a Lab object pinned to worker-4; [] when it is. Objects that make no pods
     (Services, Secrets) have nothing to check."""
     out: list[str] = []
     for where, spec in pod_specs(obj):
@@ -130,13 +136,14 @@ def pinned(obj: dict[str, Any]) -> dict[str, Any]:
 
 @dataclass(frozen=True)
 class NodeView:
-    """One node that carries the Lab labels, as the API reports it. No addresses: the CMS shows this to admins."""
+    """One node that carries the GUI capability label, as the API reports it. No addresses: the CMS shows this to admins."""
 
     name: str
     ready: bool
     cordoned: bool
     labels_ok: bool
-    taint_ok: bool
+    identity_ok: bool
+    blocking_taints: tuple[str, ...] = ()
     other_taints: tuple[str, ...] = ()
     conditions: tuple[str, ...] = ()  # pressure conditions that are True (MemoryPressure, DiskPressure, PIDPressure)
     os: str = ""
@@ -146,27 +153,30 @@ class NodeView:
 
     @property
     def schedulable(self) -> bool:
-        return self.ready and not self.cordoned and self.labels_ok and self.taint_ok and self.os in ("", "linux")
+        return self.ready and not self.cordoned and self.labels_ok and self.identity_ok and not self.blocking_taints and self.os in ("", "linux")
 
     @property
     def reason(self) -> str:
         """Why a Lab pod cannot go there now, in words, or "" when it can."""
+        if not self.identity_ok:
+            return f"{self.name} is not the Lab worker {LAB_NODE_NAME}; Lab Jobs never run there"
         if not self.labels_ok:
-            return f"{self.name} lacks one of the labels {NODE_LABEL_SELECTOR}"
-        if not self.taint_ok:
-            return f"{self.name} lacks the taint {TAINT_KEY}={TAINT_VALUE}:{TAINT_EFFECT}"
+            return f"{self.name} lacks one of the labels {', '.join(f'{k}={v}' for k, v in LAB_NODE_SELECTOR.items())}"
         if self.os not in ("", "linux"):
             return f"{self.name} reports the OS {self.os!r}, not linux"
         if not self.ready:
             return f"{self.name} is NotReady"
         if self.cordoned:
             return f"{self.name} is cordoned"
+        if self.blocking_taints:
+            return f"{self.name} has the taint {', '.join(self.blocking_taints)}, which Lab pods do not tolerate"
         return ""
 
     def public(self) -> dict[str, Any]:
         return {
-            "name": self.name, "ready": self.ready, "cordoned": self.cordoned, "labels_ok": self.labels_ok, "taint_ok": self.taint_ok,
-            "schedulable": self.schedulable, "reason": self.reason or None, "other_taints": list(self.other_taints), "pressure": list(self.conditions),
+            "name": self.name, "ready": self.ready, "cordoned": self.cordoned, "labels_ok": self.labels_ok, "identity_ok": self.identity_ok,
+            "schedulable": self.schedulable, "reason": self.reason or None, "blocking_taints": list(self.blocking_taints),
+            "other_taints": list(self.other_taints), "pressure": list(self.conditions),
             "os": self.os, "arch": self.arch, "kubelet": self.kubelet, "allocatable": dict(self.allocatable),
         }
 
@@ -174,17 +184,20 @@ class NodeView:
 def node_view(node: dict[str, Any]) -> NodeView:
     meta, spec, status = node.get("metadata") or {}, node.get("spec") or {}, node.get("status") or {}
     labels = meta.get("labels") or {}
+    name = str(meta.get("name") or "")
     taints = [t for t in spec.get("taints") or [] if isinstance(t, dict)]
+    blocking = [t for t in taints if t.get("effect") in ("NoSchedule", "NoExecute") and t.get("key") not in _TRANSIENT_TAINTS]
     conds = {str(c.get("type")): str(c.get("status")) for c in status.get("conditions") or [] if isinstance(c, dict)}
     info = status.get("nodeInfo") or {}
     alloc = status.get("allocatable") or {}
     return NodeView(
-        name=str(meta.get("name") or ""),
+        name=name,
         ready=conds.get("Ready") == "True",
         cordoned=bool(spec.get("unschedulable")),
         labels_ok=all(labels.get(k) == v for k, v in LAB_NODE_SELECTOR.items()),
-        taint_ok=any(t.get("key") == TAINT_KEY and t.get("value") == TAINT_VALUE and t.get("effect") == TAINT_EFFECT for t in taints),
-        other_taints=tuple(sorted(f"{t.get('key')}:{t.get('effect')}" for t in taints if t.get("key") != TAINT_KEY)),
+        identity_ok=name == LAB_NODE_NAME and labels.get(HOSTNAME_LABEL) == LAB_NODE_NAME,
+        blocking_taints=tuple(sorted(f"{t.get('key')}{'=' + str(t.get('value')) if t.get('value') else ''}:{t.get('effect')}" for t in blocking)),
+        other_taints=tuple(sorted(f"{t.get('key')}:{t.get('effect')}" for t in taints if t not in blocking)),
         conditions=tuple(sorted(k for k, v in conds.items() if k.endswith("Pressure") and v == "True")),
         os=str(labels.get("kubernetes.io/os") or info.get("operatingSystem") or ""),
         arch=str(labels.get("kubernetes.io/arch") or info.get("architecture") or ""),
@@ -210,13 +223,15 @@ class WorkerState:
 def worker_state(nodes: list[dict[str, Any]] | None) -> WorkerState:
     """From the nodes the label selector returned (None: they could not be read)."""
     if nodes is None:
-        return WorkerState(True, "the nodes could not be read; the Job's selector still keeps it on the Lab worker", known=False)
+        return WorkerState(True, f"the nodes could not be read; the Job's selector still keeps it on {LAB_NODE_NAME}", known=False)
     views = tuple(node_view(n) for n in nodes)
     if not views:
-        return WorkerState(False, f"no node carries the Lab labels ({NODE_LABEL_SELECTOR}): linux-lab is absent")
+        return WorkerState(False, f"no node carries the label {NODE_LABEL_SELECTOR}: the Lab worker {LAB_NODE_NAME} is absent")
     if any(v.schedulable for v in views):
         return WorkerState(True, "", views)
-    return WorkerState(False, "; ".join(v.reason for v in views), views)
+    if not any(v.identity_ok for v in views):
+        return WorkerState(False, f"the Lab worker {LAB_NODE_NAME} does not carry {NODE_LABEL_SELECTOR}; " + "; ".join(v.reason for v in views), views)
+    return WorkerState(False, "; ".join(v.reason for v in views if v.identity_ok), views)
 
 
 async def read_worker(kube: Any) -> WorkerState:

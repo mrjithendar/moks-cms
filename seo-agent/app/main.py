@@ -1066,11 +1066,11 @@ def create_app(container: Container | None = None) -> FastAPI:
         """D-406 (KAN-192, KAN-203): discovery of the Lab target from trusted Kubernetes state, no registration: the
         nodes that carry the Lab labels, whether a Lab Job can be placed now, the CMS's switches as the agent reads them,
         and this replica's queue. Read-only; the agent token only. Node names, readiness and capacity, no addresses."""
-        from .execution.lab_placement import LAB_NODE_SELECTOR, LAB_TARGET_ID, LAB_TOLERATION
+        from .execution.lab_placement import LAB_NODE_NAME, LAB_NODE_SELECTOR, LAB_TARGET_ID
         from .execution.lab_targets import health
 
         c = ctr(request)
-        policy = {"node_selector": LAB_NODE_SELECTOR, "toleration": LAB_TOLERATION, "fallback": False}
+        policy = {"node": LAB_NODE_NAME, "node_selector": LAB_NODE_SELECTOR, "toleration": None, "fallback": False}
         if c.lab is None:
             return {"configured": False, "target": LAB_TARGET_ID, "policy": policy, "health": "unknown", "worker": None, "dispatch": None, "queue": None}
         worker = await c.lab.worker()

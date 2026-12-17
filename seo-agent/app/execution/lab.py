@@ -478,8 +478,8 @@ def build_lab_job(
     pod_meta["labels"] = {**(pod_meta.get("labels") or {}), **labels}
     pod_spec = pod["spec"]
     pod_spec["restartPolicy"] = "Never"
-    # D-406 (KAN-193): every Lab pod runs on the dedicated linux-lab worker, whatever the template says. Constants, not
-    # inputs: the three labels as nodeSelector and exactly the worker's taint as toleration. LabManager checks it again
+    # D-440 (KAN-193): every Lab pod runs on worker-4, whatever the template says. Constants, not inputs: the node's
+    # hostname and GUI capability labels as nodeSelector, no Lab toleration. LabManager checks it again
     # right before it creates the Job (placement_problems).
     apply_placement(pod_spec)
     terms = []
@@ -805,12 +805,12 @@ class LabManager:
                         continue
                     starter_gone[starter] = pod is None or ((pod.get("status") or {}).get("phase") in ("Succeeded", "Failed"))
                 orphan = starter_gone[starter]
-            # D-406: a Lab Job of another process that is not pinned to linux-lab (made by a version before D-406, during
+            # D-406: a Lab Job of another process that is not pinned to worker-4 (made by a version before D-406, during
             # a rolling update) would run on a production worker: it is deleted too, its run reports no answer.
             pod_spec = ((job.get("spec") or {}).get("template") or {}).get("spec")
             if not orphan and starter != self.starter and isinstance(pod_spec, dict) and placement_problems({**job, "kind": "Job"}):
                 orphan = True
-                log.warning(f"deleting lab Job {name}: it is not pinned to the dedicated Lab worker (D-406)", extra={"event": "lab_unpinned_job_deleted", "job": name})
+                log.warning(f"deleting lab Job {name}: it is not pinned to the Lab worker worker-4 (D-440)", extra={"event": "lab_unpinned_job_deleted", "job": name})
             if not orphan:
                 continue
             try:
@@ -956,7 +956,7 @@ class LabManager:
                     LAB_QUEUE_EXPIRED.labels(reason).inc()
                     waited = round(loop.time() - began)
                     _ev(logging.WARNING, "lab_run_queue_expired", f"Lab run did not start: {words} (waited {waited} s)", reason=reason, seconds=waited)
-                    raise LabQueued(reason, f"{words}; the run waited {waited} s in the queue and did not start (Lab Jobs run only on linux-lab, D-406)")
+                    raise LabQueued(reason, f"{words}; the run waited {waited} s in the queue and did not start (Lab Jobs run only on worker-4, D-440)")
                 await asyncio.sleep(min(self.queue_poll_s, max(0.0, end - loop.time())))
         finally:
             if first:
@@ -974,7 +974,7 @@ class LabManager:
         problems = placement_problems({**job, "kind": job.get("kind") or "Job"})
         if problems:
             LAB_PLACEMENT_REFUSED.labels("create").inc()
-            _ev(logging.ERROR, "lab_placement_refused", f"refused to create a Lab Job that is not pinned to linux-lab: {'; '.join(problems)[:300]}", problems=problems[:10])
+            _ev(logging.ERROR, "lab_placement_refused", f"refused to create a Lab Job that is not pinned to worker-4: {'; '.join(problems)[:300]}", problems=problems[:10])
             raise LabPlacementRefused(problems)
         loop = asyncio.get_running_loop()
         end = loop.time() + self.queue_wait_s
@@ -988,14 +988,14 @@ class LabManager:
                 if not counted:
                     counted = True
                     LAB_QUEUED.labels("quota").inc()
-                    _ev(logging.WARNING, "lab_run_queued", "Lab run queued: the Lab quota is full; it waits for room on linux-lab (D-406)", reason="quota", wait_s=self.queue_wait_s)
+                    _ev(logging.WARNING, "lab_run_queued", "Lab run queued: the Lab quota is full; it waits for room on worker-4 (D-440)", reason="quota", wait_s=self.queue_wait_s)
                 if loop.time() >= end:
                     LAB_QUEUE_EXPIRED.labels("quota").inc()
-                    raise LabQueued("quota", f"the Lab quota stayed full for {self.queue_wait_s} s; the run did not start (Lab Jobs run only on linux-lab, D-406)") from e
+                    raise LabQueued("quota", f"the Lab quota stayed full for {self.queue_wait_s} s; the run did not start (Lab Jobs run only on worker-4, D-440)") from e
                 await asyncio.sleep(min(self.queue_poll_s, max(0.0, end - loop.time())))
 
     async def _node_is_lab(self, name: str) -> bool:
-        """Whether the node a Lab pod was placed on carries the Lab labels and taint. True when it cannot be read: the
+        """Whether the node a Lab pod was placed on is worker-4 (its name and labels, D-440). True when it cannot be read: the
         pod's selector already kept it there."""
         get_node = getattr(self.kube, "get_node", None)
         if get_node is None or not name:
@@ -1007,7 +1007,7 @@ class LabManager:
         if node is None:
             return False
         view = node_view(node)
-        return view.labels_ok and view.taint_ok
+        return view.labels_ok and view.identity_ok
 
     async def _pod_lost(self, job_name: str) -> str:
         """Why a started Lab pod will never answer (it failed, its node went NotReady or was lost), or "". Unknown
@@ -1448,7 +1448,7 @@ class LabManager:
                 break
             image, emulate = "", ""
             if layer in ("node", "arch"):  # D-406: one dedicated worker; another node or CPU type would be a fallback
-                tried.append(f"{'another node' if layer == 'node' else 'the other CPU type'}: skipped (Lab Jobs run only on the dedicated worker linux-lab, D-406)")
+                tried.append(f"{'another node' if layer == 'node' else 'the other CPU type'}: skipped (Lab Jobs run only on worker-4, D-440)")
                 continue
             if layer == "qemu":  # KAN-110: the other CPU type's build on a node of this type, under qemu (binfmt)
                 host = self._node_arch.get(start.node or "", "")
@@ -1472,7 +1472,7 @@ class LabManager:
             _ev(logging.INFO, "lab_failover", f"lab pod did not start ({result.get('stderr')}); failover: {label}", layer=layer, label=label)
             # qemu: any node of the host's CPU type, the failed one too ("same node"); never a real node of the guest's.
             # D-406: a retry never avoids the node that failed: it is the one Lab worker, so avoiding it would leave the
-            # pod nowhere to go (and widening to another worker is a fallback). The retry runs on linux-lab again.
+            # pod nowhere to go (and widening to another worker is a fallback). The retry runs on worker-4 again.
             result, start = await self._attempt(
                 template, mode, command, capture, run_hint, avoid_nodes=(),
                 avoid_arch=emulate.split(" ", 1)[0] if emulate else avoid_arch if layer != "node" else "",
@@ -1577,7 +1577,7 @@ class LabManager:
             except LabQueued as e:
                 return queued_result(e.reason, str(e)), PodStart("queued")
             except LabPlacementRefused as e:
-                why = f"the Lab Job was refused before it was created: it was not pinned to linux-lab ({'; '.join(e.problems)[:200]})"
+                why = f"the Lab Job was refused before it was created: it was not pinned to worker-4 ({'; '.join(e.problems)[:200]})"
                 return {"exit_code": 124, "stdout": "", "stderr": why, "media_mime": None, "media_b64": None, "timed_out": True, "not_started": True, "placement_refused": True}, start
             if isinstance(created, dict):
                 job_facts["uid"] = str((created.get("metadata") or {}).get("uid") or "") or None
@@ -1589,7 +1589,7 @@ class LabManager:
                 from ..metrics import LAB_PLACEMENT_REFUSED
 
                 LAB_PLACEMENT_REFUSED.labels("node").inc()
-                why = f"the Lab pod was placed on {start.node}, which is not the dedicated Lab worker; it was stopped (D-406)"
+                why = f"the Lab pod was placed on {start.node}, which is not the Lab worker worker-4; it was stopped (D-440)"
                 _ev(logging.ERROR, "lab_placement_refused", why, job=name, node=start.node)
                 return {"exit_code": 124, "stdout": "", "media_mime": None, "media_b64": None, "timed_out": True, "not_started": True, "placement_refused": True, "stderr": why, "cleanup": cleanup}, start
             if start.state == "unschedulable":
@@ -1598,7 +1598,7 @@ class LabManager:
                 from ..metrics import LAB_QUEUE_EXPIRED
 
                 LAB_QUEUE_EXPIRED.labels("unschedulable").inc()
-                why = f"linux-lab could not take the Lab pod within {self.start_timeout_s}s ({start.detail}); no other worker is used (D-406)"
+                why = f"worker-4 could not take the Lab pod within {self.start_timeout_s}s ({start.detail}); no other worker is used (D-440)"
                 _ev(logging.WARNING, "lab_pod_not_started", f"lab pod {name} did not start: {why}", job=name, state=start.state, node=start.node, why=why)
                 return {**queued_result("unschedulable", why), "cleanup": cleanup}, start
             if start.state not in ("started", "unknown"):

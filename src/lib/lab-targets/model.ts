@@ -1,10 +1,11 @@
 import { z } from "zod";
 
 /**
- * Lab execution targets (KAN-192, KAN-203, D-406): what a target is, and what may be stored.
+ * Lab execution targets (KAN-192, KAN-203, D-406, D-440): what a target is, and what may be stored.
  *
- * One target runs Lab Jobs: `linux-lab`, the dedicated K3s worker (D-405). Its placement policy (three node labels and
- * one taint) is fixed in the Lab Manager's code (seo-agent/app/execution/lab_placement.py); the CMS only shows it and
+ * One target runs Lab Jobs: `linux-lab`, the target id kept for history, which is the K3s worker worker-4 (D-440). It is
+ * an ordinary worker that also runs normal workloads; its placement policy (worker-4's hostname and the GUI capability
+ * label, no taint and no toleration) is fixed in the Lab Manager's code (seo-agent/app/execution/lab_placement.py); the CMS only shows it and
  * refuses any other selector, so no record can widen where Lab pods run or turn on a fallback. External Linux and
  * Windows targets can be recorded for later, disabled and marked unsupported; nothing is provisioned or registered for
  * them, and the database refuses to enable them (migration 0119's CHECK).
@@ -12,8 +13,8 @@ import { z } from "zod";
 
 export const LAB_TARGET_ID = "linux-lab";
 /** The same constants as seo-agent/app/execution/lab_placement.py (tests/lab-targets.test.ts compares the files). */
-export const LAB_NODE_SELECTOR: Readonly<Record<string, string>> = Object.freeze({ "moks.io/workload": "lab", "moks.io/gui": "true", "moks.io/platform": "linux" });
-export const LAB_TOLERATION = Object.freeze({ key: "moks.io/dedicated", operator: "Equal", value: "lab", effect: "NoSchedule" });
+export const LAB_NODE_NAME = "worker-4";
+export const LAB_NODE_SELECTOR: Readonly<Record<string, string>> = Object.freeze({ "kubernetes.io/hostname": "worker-4", "moks.io/gui": "true" });
 
 export const OSES = ["linux", "windows"] as const;
 export const CONNECTIONS = ["kubernetes-node", "external"] as const;
@@ -66,7 +67,7 @@ export const sameSelector = (a: Record<string, string> | null | undefined, b: Re
   return ka.length === kb.length && ka.every((k, i) => k === kb[i] && a?.[k] === b[k]);
 };
 
-/** Whether the Lab can run Jobs on a target at all (only linux-lab, a Linux Kubernetes node target). */
+/** Whether the Lab can run Jobs on a target at all (only linux-lab, the Linux Kubernetes node target on worker-4). */
 export const supported = (t: { id: string; os: string; connection: string }) => t.id === LAB_TARGET_ID && t.os === "linux" && t.connection === "kubernetes-node";
 
 export type TargetShape = {
@@ -83,7 +84,7 @@ export type TargetShape = {
 export function targetProblems(t: TargetShape): string[] {
   const out: string[] = [];
   if (t.connection === "kubernetes-node") {
-    if (t.id !== LAB_TARGET_ID) out.push(`Only ${LAB_TARGET_ID} can be a Kubernetes node target (D-405): Lab Jobs run on the one dedicated worker.`);
+    if (t.id !== LAB_TARGET_ID) out.push(`Only ${LAB_TARGET_ID} can be a Kubernetes node target (D-440): Lab Jobs run only on worker-4.`);
     if (t.os !== "linux") out.push("A Kubernetes node target is Linux: Windows is a future external target only (D-405).");
     if (!sameSelector(t.selector ?? {}, LAB_NODE_SELECTOR)) {
       out.push(`Invalid selector: a Lab node target selects exactly ${Object.entries(LAB_NODE_SELECTOR).map(([k, v]) => `${k}=${v}`).join(", ")}; it cannot be widened or changed.`);

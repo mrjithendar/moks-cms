@@ -8,6 +8,12 @@ of `moks-cms`, `jithendar.com/kubernetes` and `k8s-deployments` on 2026-12-16 an
 Progress of the phases is tracked in [lab-transformation-progress.md](lab-transformation-progress.md).
 
 > **Plan changed on 2026-12-16 (D-405, KAN-188 rewritten by the owner).** Sections 2 and 3 are the Phase 16 audit, kept
+> **Update 2026-12-17 (D-440, KAN-188).** The Lab VM rejoined the cluster as `worker-4`, an ordinary K3s worker that
+> also runs normal workloads, with the label `moks.io/gui=true` and no taint. Lab Jobs now select
+> `kubernetes.io/hostname=worker-4` and `moks.io/gui=true`, carry no Lab toleration, and the Lab Manager checks the
+> node's own name. Where the sections below say "dedicated", "tainted" or `moks.io/workload=lab`, read worker-4 by name
+> and the GUI label. The target id `linux-lab` is kept in the CMS for history.
+>
 > as a dated snapshot. Sections 4 to 7 now describe the new target: the Lab runs as Kubernetes Jobs on `linux-lab`,
 > joined to the existing K3s cluster as a dedicated, tainted worker. The standalone runner of D-403 and D-404 is
 > retired, not deleted.
