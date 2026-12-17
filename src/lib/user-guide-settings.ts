@@ -556,6 +556,27 @@ function mcpGroup(): SettingsGroup {
   };
 }
 
+/** Editorial → Editorial Settings → Promotion → Distribution (KAN-224, D-429; lib/distribution/config.ts, labels from DistributionActions.tsx). */
+const DISTRIBUTION: SettingsGroup = {
+  id: "promotion-distribution",
+  area: areaOf("promotion"),
+  title: "Promotion: distribution",
+  description: "Sends a published article to a channel only after an admin approved that exact post (D-429). External channels need credentials in the environment and DISTRIBUTION_LIVE_ADAPTERS=true (requires manual configuration); none is set by default.",
+  href: settingsHref("promotion"),
+  rows: [
+    r("Pause dispatch / Resume dispatch", "Stops every send; approved deliveries wait and go out after Resume. DISTRIBUTION_PAUSED=true on the deployment pauses whatever this says.", "not paused"),
+    r("Rollback reason / Pause and cancel unsent", "Pauses, cancels every delivery not yet sent, keeps receipts and marks what went out for follow-up. Nothing is deleted at a provider or reposted.", "empty"),
+    r("Published article, Channel, Audience, Send at / Prepare preview", "A preview from the article as published, with campaign tags, channel-safe image and alternative text. GitHub audience: issue:<number>. Send at empty: when approved.", "empty"),
+    r("Title, Text, Image alternative text / Save", "Edits the preview; a saved change needs a new approval.", undefined),
+    r("Approve this exact post", "Approves this text, link, image, audience, account and time; refused if anything changed since you opened it.", undefined),
+    r("Ask the provider / It was sent / It was not sent", "Settle a send whose outcome is unknown before any retry.", undefined),
+    r("Resume <channel>", "Sends the channel's parked deliveries again after its credential is renewed.", undefined),
+    r("Suppress newsletter recipients / Suppress", "Addresses or Mailchimp member hashes, one per line; only the hash is kept.", "none"),
+    r("Hourly limit per channel", "DISTRIBUTION_RATE_LINKEDIN, _X, _NEWSLETTER, _RSS, _GITHUB (sends in a rolling hour).", "5, 10, 1, 60, 10"),
+    r("Attempts and timeout", "DISTRIBUTION_MAX_ATTEMPTS (a throttled send is retried until this, then failed); DISTRIBUTION_TIMEOUT_MS (a slower answer counts as unknown).", "5 / 20000"),
+  ],
+};
+
 /** Settings → Billing & payments → Invoices (lib/invoices.ts DEFAULT_INVOICE_SETTINGS; labels from app/admin/settings/sections/invoices.tsx). */
 const INVOICES: SettingsGroup = {
   id: "invoices",
@@ -609,6 +630,7 @@ export function settingsReference(): SettingsGroup[] {
     ...INTEGRATIONS,
     ...runtimeGroups(),
     INVOICES,
+    DISTRIBUTION,
     practiceGroup(),
     ...seoGroups(),
     mcpGroup(),

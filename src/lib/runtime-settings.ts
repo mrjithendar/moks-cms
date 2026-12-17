@@ -515,6 +515,36 @@ export async function saveRuntimeGroup(actor: Actor, groupId: string, input: Rec
   await audit(actor, "integrations.runtime", groupId, { changed });
 }
 
+/**
+ * Set or clear one text runtime setting, leaving every other saved value as it is (KAN-220, D-425: an approved model
+ * recommendation is applied, and reversed, through this owner by an admin action; nothing calls it on its own).
+ * Checked like the group form; an empty value clears the admin value so the deployment's applies again. Returns the
+ * value saved before ("" when there was none), which the caller keeps to restore it. Admins only; audit-logged like a
+ * form save, names only.
+ */
+export async function setRuntimeValue(actor: Actor, envKey: string, value: string, opts: { via?: string } = {}): Promise<{ previous: string }> {
+  if (actor.role !== "admin") throw new PostError("Only admins can change these settings.", 403);
+  const field = FIELDS.get(envKey);
+  if (!field || field.type !== "text") throw new PostError("Not a text runtime setting.", 400);
+  const group = GROUPS.find((g) => g.fields.includes(field))!;
+  const v = value.trim();
+  if (field.pattern && !field.pattern.test(v)) throw new PostError(`${field.label}: not a valid value.`, 400);
+  const stored = await readStored(true);
+  const previous = stored.values[envKey] ?? "";
+  const values = { ...stored.values };
+  if (v) values[envKey] = v;
+  else delete values[envKey];
+  const db = await getDb();
+  const next = { values, secrets: stored.secrets };
+  await db
+    .insert(schema.setting)
+    .values({ key: KEY, value: next, updatedBy: actor.id })
+    .onConflictDoUpdate({ target: schema.setting.key, set: { value: next, updatedBy: actor.id, updatedAt: new Date() } });
+  broadcastInvalidate("integrations");
+  await audit(actor, "integrations.runtime", group.id, { changed: previous === v ? [] : [envKey], ...(opts.via ? { via: opts.via } : {}) });
+  return { previous };
+}
+
 /** Analytics, ads, verification and consent with the admin's runtime settings applied (see config/integrations.ts). */
 export async function runtimeIntegrations(): Promise<Integrations> {
   return integrations(await effectiveEnv());

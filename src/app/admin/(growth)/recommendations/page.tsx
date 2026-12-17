@@ -12,10 +12,10 @@ import { listRecommendations, recommendationStatusCounts } from "@/lib/seo-intel
 
 export const metadata = { title: "Recommendations" };
 
-const CATEGORIES = ["low_ctr", "striking_distance", "content_decay", "content_gap", "internal_links", "outdated_tech", "quality", "cornerstone_stale", "content_update", "cannibalization"];
+const CATEGORIES = ["low_ctr", "striking_distance", "content_decay", "content_gap", "internal_links", "outdated_tech", "quality", "cornerstone_stale", "content_update", "cannibalization", "ai_answer"];
 const label = (c: string) => c.replace(/_/g, " ");
 /** The category as a filter chip. */
-const CATEGORY_LABEL: Record<string, string> = { low_ctr: "Low CTR", striking_distance: "Striking distance", content_decay: "Content decay", content_gap: "Content gap", internal_links: "Internal links", outdated_tech: "Outdated tech", quality: "Quality", cornerstone_stale: "Stale cornerstone", content_update: "Content update", cannibalization: "Cannibalization" };
+const CATEGORY_LABEL: Record<string, string> = { low_ctr: "Low CTR", striking_distance: "Striking distance", content_decay: "Content decay", content_gap: "Content gap", internal_links: "Internal links", outdated_tech: "Outdated tech", quality: "Quality", cornerstone_stale: "Stale cornerstone", content_update: "Content update", cannibalization: "Cannibalization", ai_answer: "AI answer clarity" };
 const STATUSES = ["pending", "approved", "rejected", "all"] as const;
 /** D-182: what an evidence number is. Rules evidence before D-182 has no basis recorded. */
 const BASIS: Record<string, string> = { actual: "measured", estimate: "estimate", missing: "missing" };

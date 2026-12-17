@@ -49,6 +49,9 @@ export async function queueHandlers(): Promise<Record<string, JobHandler>> {
   const { EXPORT_JOB, contentExportJobHandler } = await import("./content-export/jobs");
   // A new post's newsletter campaign and browser notification (D-187). Always run by the web worker.
   const { ANNOUNCE_JOB, announceJobHandler } = await import("./follow/announce");
+  // Distribution of an approved article to its channels (KAN-224, D-429). Always run by the web worker; the real
+  // adapters stay off unless DISTRIBUTION_LIVE_ADAPTERS and the channel's credentials are set.
+  const { DISTRIBUTION_JOB, distributionJobHandler } = await import("./distribution/store");
   return {
     indexnow: indexNowHandler,
     seo: seoJobHandler,
@@ -61,6 +64,7 @@ export async function queueHandlers(): Promise<Record<string, JobHandler>> {
     [ALT_JOB_KIND]: altTextJobHandler(),
     [EXPORT_JOB]: contentExportJobHandler,
     [ANNOUNCE_JOB]: announceJobHandler,
+    [DISTRIBUTION_JOB]: distributionJobHandler,
   };
 }
 

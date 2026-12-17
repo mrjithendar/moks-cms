@@ -82,9 +82,20 @@ export function analyzeAnswer(text: string, sources: Source[], host: string, nam
 
 type Ctx = { settings: SeoSettings["aiVisibility"]; dfs: SeoSettings["dataforseo"]; env: Record<string, string | undefined>; fetchImpl: typeof fetch; dfsClient: DfsClient | null; llm: LlmConfig | null };
 
+/**
+ * KAN-223 (D-428): assistants switched off in the deployment, whatever the settings say
+ * (SEO_AI_VISIBILITY_DISABLED_PROVIDERS=chatgpt,gemini, or "all"): the per-provider collection kill switch.
+ */
+export function envDisabledProviders(env: Record<string, string | undefined> = process.env): Set<AiProvider> {
+  const list = (env.SEO_AI_VISIBILITY_DISABLED_PROVIDERS ?? "").split(/[\s,]+/).map((x) => x.trim().toLowerCase());
+  return new Set(AI_PROVIDERS.filter((p) => list.includes(p) || list.includes("all")));
+}
+
 export function providerReadiness(s: SeoSettings, env: Record<string, string | undefined> = process.env, llm: LlmConfig | null = llmConfig(env)): { id: AiProvider; label: string; enabled: boolean; ready: boolean; reason: string | null }[] {
   const a = s.aiVisibility;
+  const off = envDisabledProviders(env);
   const need = (id: AiProvider): string | null => {
+    if (off.has(id)) return "collection switched off in the deployment (SEO_AI_VISIBILITY_DISABLED_PROVIDERS)";
     if (id === "google_ai_overview") return !dfsCredentials(env) ? "DataForSEO credentials are not set" : null;
     if (!llm) return "LiteLLM is not configured (LITELLM_BASE_URL, LITELLM_API_KEY)";
     return a.aliases[id] ? null : "set its LiteLLM alias in Settings";
@@ -178,29 +189,72 @@ export async function aiMonthSpend(db: Db, now = new Date()): Promise<number> {
   return Number(r?.usd ?? 0);
 }
 
+/**
+ * KAN-223 (D-428): paid queries need (1) a reviewed query set version (activated by an admin: the editorial review) and
+ * (2) an admin's approved budget for that version that covers the run's estimate. Without either the run asks nothing
+ * (SkipRun `no_query_set` / `budget_approval_required` / `budget_approval_exceeded`). The run is recorded with what it
+ * planned and collected (sampling coverage), each answer becomes a dated observation (ai-geo/classify.ts), and the spend
+ * is booked against the approval; the run stops before the next prompt would exceed what is left of it.
+ */
 export async function runAiVisibility(ctx: RunContext, deps: AiDeps = {}): Promise<RunOutcome> {
   const s = ctx.settings.aiVisibility;
   const env = deps.env ?? ctx.deps.env ?? process.env;
   if (!s.enabled) throw new SkipRun("AI visibility is switched off (Settings → AI visibility).", "disabled");
   const llm = deps.llm !== undefined ? deps.llm : llmConfig(env);
-  const providers = providerReadiness(ctx.settings, env, llm).filter((p) => p.ready).map((p) => p.id);
-  if (!providers.length) throw new SkipRun("No assistant is both enabled and configured (Settings → AI visibility: its LiteLLM alias, or DataForSEO).", "not_configured");
-  const prompts = rowsOf<{ id: string; prompt: string }>(await ctx.db.execute(sql`select id, prompt from seo_ai_prompts where active order by added_at, prompt limit ${s.maxPrompts}`));
-  if (!prompts.length) return { status: "skipped", rows: 0, error: "No prompts yet: add some on the AI visibility page.", errorCode: "no_prompts" };
+  const readiness = providerReadiness(ctx.settings, env, llm);
+  const ready = readiness.filter((p) => p.ready).map((p) => p.id);
+  if (!ready.length) throw new SkipRun("No assistant is both enabled and configured (Settings → AI visibility: its LiteLLM alias, or DataForSEO).", "not_configured");
+  const geo = await import("./ai-geo/store");
+  const { classifyAnswer } = await import("./ai-geo/classify");
+  const { getGeoSettings } = await import("./ai-geo/settings");
+  const active = await geo.activeQuerySet(ctx.db);
+  if (!active) throw new SkipRun("Paid queries need a reviewed query set: on the AI visibility page, make a version (for example from the current prompts) and approve it.", "no_query_set");
+  const asked = active.items.filter((i) => i.prompt_id && i.prompt_active).slice(0, s.maxPrompts);
+  if (!asked.length) return { status: "skipped", rows: 0, error: "The active query set has no query to ask (all paused, or none yet).", errorCode: "no_prompts" };
+  const approval = await geo.activeApproval(ctx.db, active.set.id, ctx.now);
+  if (!approval) throw new SkipRun(`Paid queries need an approved budget for query set version ${active.set.version}: request one on the AI visibility page and have an admin approve it.`, "budget_approval_required");
+  const providers = ready.filter((id) => approval.providers.includes(id));
+  const notCollected = [
+    ...readiness.filter((p) => !p.ready && p.enabled).map((p) => ({ provider: p.id, reason: p.reason })),
+    ...ready.filter((id) => !providers.includes(id)).map((id) => ({ provider: id, reason: "not in the approved budget" })),
+    ...active.items.filter((i) => !i.prompt_active).map((i) => ({ query: i.query, reason: "prompt paused" })),
+    ...(active.items.length > s.maxPrompts ? [{ reason: `${active.items.length - s.maxPrompts} quer(ies) over the limit of ${s.maxPrompts} prompts per run` }] : []),
+  ];
+  if (!providers.length) throw new SkipRun("No ready assistant is in the approved budget; request a budget that includes it.", "budget_approval_required");
   const fetchImpl = deps.fetchImpl ?? ctx.deps.fetchImpl ?? fetch;
   const creds = dfsCredentials(env);
   const c: Ctx = { settings: s, dfs: ctx.settings.dataforseo, env, fetchImpl, dfsClient: creds ? new DfsClient(creds, Number.POSITIVE_INFINITY, fetchImpl) : null, llm };
   const host = siteOrigin(env).hostname;
   const names = [site.name, ...s.brandNames];
+  const brand = geo.brandConfig(ctx.settings, await getGeoSettings(ctx.db, env), env);
+  const redirects = await (await import("./attention/store")).loadRedirects(ctx.db);
   const day = ctx.now.toISOString().slice(0, 10);
   const done = new Set(rowsOf<{ k: string }>(await ctx.db.execute(sql`select prompt_id || ':' || provider as k from seo_ai_answers where run_on = ${day} and (error is null or error = ${NO_AI_OVERVIEW})`)).map((r) => r.k));
+  const unit = (id: AiProvider) => Number((approval.unit_costs[id] as { usd?: number } | undefined)?.usd ?? 0);
+  const todoOf = (promptId: string) => providers.filter((id) => !done.has(`${promptId}:${id}`));
+  const planned = asked.reduce((n, i) => n + todoOf(i.prompt_id!).length, 0);
+  const estimate = Math.round(asked.reduce((n, i) => n + todoOf(i.prompt_id!).reduce((m, id) => m + unit(id), 0), 0) * 1e5) / 1e5;
+  let remaining = approval.max_usd - approval.spent_usd;
+  if (estimate > remaining + 1e-9) throw new SkipRun(`This run's estimate ($${estimate.toFixed(4)}) is more than what is left of the approved budget ($${remaining.toFixed(4)} of $${approval.max_usd.toFixed(2)}). Request a new budget.`, "budget_approval_exceeded");
+  const [run] = rowsOf<{ id: string }>(
+    await ctx.db.execute(sql`insert into seo_ai_collection_run (query_set_id, query_version, approval_id, trigger, run_on, providers, not_collected, planned, estimate_usd)
+      values (${active.set.id}, ${active.set.version}, ${approval.id}, ${ctx.payload.trigger ?? null}, ${day}, ${JSON.stringify(providers)}::jsonb, ${JSON.stringify(notCollected)}::jsonb, ${planned}, ${estimate}) returning id`),
+  );
+  const runId = run!.id;
   let rows = 0;
   let spent = 0;
   let errors = 0;
+  let unavailable = 0;
   let stopped: string | null = null;
-  for (const p of prompts) {
-    const todo = providers.filter((id) => !done.has(`${p.id}:${id}`));
-    const results = await Promise.allSettled(todo.map((id) => ask(id, p.prompt, c)));
+  let budgetStop: string | null = null;
+  for (const item of asked) {
+    const todo = todoOf(item.prompt_id!);
+    const need = todo.reduce((n, id) => n + unit(id), 0);
+    if (need > remaining + 1e-9) {
+      budgetStop = `The approved budget has $${Math.max(0, remaining).toFixed(4)} left, less than the next query's estimate ($${need.toFixed(4)}).`;
+      break;
+    }
+    const results = await Promise.allSettled(todo.map((id) => ask(id, item.query, c)));
     for (const [i, r] of results.entries()) {
       const id = todo[i]!;
       if (r.status === "rejected" && r.reason instanceof LlmError && r.reason.code === "budget") {
@@ -210,24 +264,44 @@ export async function runAiVisibility(ctx: RunContext, deps: AiDeps = {}): Promi
       }
       const a: Answer = r.status === "fulfilled" ? r.value : { text: "", sources: [], model: THROUGH_LITELLM(id) ? s.aliases[id] : "google_serp", costUsd: 0, error: errorText(r.reason) };
       spent += a.costUsd;
+      remaining -= a.costUsd;
       if (a.error && a.error !== NO_AI_OVERVIEW) errors++;
       const m = analyzeAnswer(a.text, a.sources, host, names);
-      await ctx.db.execute(sql`
+      const [ans] = rowsOf<{ id: string }>(
+        await ctx.db.execute(sql`
         insert into seo_ai_answers (prompt_id, provider, model, run_on, answer, sources, cited, cited_urls, mentioned, cited_rank, cost_usd, error)
-        values (${p.id}, ${id}, ${a.model.slice(0, 120)}, ${day}, ${a.text.slice(0, MAX_ANSWER_CHARS)}, ${JSON.stringify(a.sources.slice(0, 50))}::jsonb, ${m.cited}, ${JSON.stringify(m.citedUrls)}::jsonb, ${m.mentioned}, ${m.citedRank}, ${a.costUsd}, ${a.error?.slice(0, 500) ?? null})
+        values (${item.prompt_id}, ${id}, ${a.model.slice(0, 120)}, ${day}, ${a.text.slice(0, MAX_ANSWER_CHARS)}, ${JSON.stringify(a.sources.slice(0, 50))}::jsonb, ${m.cited}, ${JSON.stringify(m.citedUrls)}::jsonb, ${m.mentioned}, ${m.citedRank}, ${a.costUsd}, ${a.error?.slice(0, 500) ?? null})
         on conflict (prompt_id, provider, run_on) do update set model = excluded.model, answer = excluded.answer, sources = excluded.sources, cited = excluded.cited,
-          cited_urls = excluded.cited_urls, mentioned = excluded.mentioned, cited_rank = excluded.cited_rank, cost_usd = seo_ai_answers.cost_usd + excluded.cost_usd, error = excluded.error, created_at = now()`);
+          cited_urls = excluded.cited_urls, mentioned = excluded.mentioned, cited_rank = excluded.cited_rank, cost_usd = seo_ai_answers.cost_usd + excluded.cost_usd, error = excluded.error, created_at = now()
+        returning id`),
+      );
       if (THROUGH_LITELLM(id)) {
         await ctx.db.execute(sql`insert into seo_llm_usage (provider, model, purpose, prompt_version, mode, cost_usd, outcome)
           values ('litellm', ${(a.model || id).slice(0, 120)}, 'ai_visibility', 'ai-visibility', 'sync', ${a.costUsd}, ${a.error ? "error" : "ok"})`);
       }
+      const cls = classifyAnswer({ text: a.text, sources: a.sources, error: a.error ?? null, brand, redirects, noAnswerCode: NO_AI_OVERVIEW });
+      if (cls.mentionType === "unavailable") unavailable++;
+      await geo.recordApiObservation(ctx.db, { answerId: ans!.id, runId, set: { id: active.set.id, version: active.set.version }, item, promptId: item.prompt_id, provider: id, model: a.model, day, query: item.query, c: cls, sources: a.sources, text: a.text });
+      await geo.addSpend(ctx.db, approval.id, runId, a.costUsd);
       rows++;
     }
     await ctx.heartbeat();
     if (stopped) break;
   }
-  const detail = { prompts: prompts.length, providers, costUsd: Math.round(spent * 1e5) / 1e5, errors };
+  const status = stopped || budgetStop ? (rows ? "partial" : "skipped") : errors && errors === rows ? "failed" : errors ? "partial" : "succeeded";
+  const note = stopped ? `Stopped by LiteLLM: ${stopped}` : budgetStop;
+  await ctx.db.execute(sql`update seo_ai_collection_run set collected = ${rows}, unavailable = ${unavailable}, status = ${status}, note = ${note}, finished_at = now() where id = ${runId}`);
+  if (rows) {
+    try {
+      await geo.generateGeoRecommendations(ctx.db, ctx.settings, { now: ctx.now });
+    } catch (err) {
+      // Suggestions are a read of stored data; a failure there never undoes what was collected.
+      (await import("../log")).log.warn("ai_visibility: suggestions not refreshed", { err: (err as Error)?.message });
+    }
+  }
+  const detail = { prompts: asked.length, providers, costUsd: Math.round(spent * 1e5) / 1e5, errors, unavailable, runId, querySetVersion: active.set.version, approvalId: approval.id, estimateUsd: estimate, planned, collected: rows, notCollected };
   if (stopped) return { status: rows ? "partial" : "skipped", rows, error: `Stopped by LiteLLM: ${stopped} The rest waits for the budget to reset or a higher limit in LiteLLM.`, errorCode: "budget", detail };
+  if (budgetStop) return { status: rows ? "partial" : "skipped", rows, error: `${budgetStop} The rest waits for a new budget approval.`, errorCode: "budget_approval_exhausted", detail };
   return { status: errors && errors === rows ? "failed" : errors ? "partial" : "succeeded", rows, detail, ...(errors ? { error: `${errors} answer(s) failed; see the AI visibility page.` } : {}) };
 }
 

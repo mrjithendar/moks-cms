@@ -46,6 +46,39 @@ The old file grouped the first decisions under version headings; they are kept h
 The old file also held D-128 twice, word for word (a restore after a conflict resolution, #280); it is one file here.
 Numbers D-125, D-129, D-133, D-135–D-137, D-186 and D-187 have no entry (taken by work that recorded none).
 
+## Model and recipe optimisation: paired comparison against a pinned baseline, review, versioned rollout (D-425, 2026-12-17)
+
+- `src/lib/model-optimisation/` (new): `families.json` (task families and their configuration owners), `compare.ts`
+  (hard gates, sample size, ranking), `adapters.ts` (pairs from Phase 28 fixtures and Phase 39 Lab outcomes),
+  `store.ts` (baselines, measurements, reviews, rollouts, reversal, stop trials); `setRuntimeValue` in runtime settings.
+- Migration 0134 (`model_opt_baseline`, `model_opt_measurement`, `model_opt_recommendation`, `model_opt_rollout`) with
+  rollback; LiteLLM settings section and `/api/admin/model-optimisation`. `MODEL_OPT_TRIALS` off by default.
+
+## Lab cost per successful verification: reconciled ledger, forecasts against a baseline, pre-approval panel (D-424, 2026-12-17)
+
+- `src/lib/lab-cost/` (new): ledger (accrued, settled and forecast kept apart; partial invoice lines counted once),
+  units and cost per success, baseline and candidate forecasts with time-separated error, pre-approval panel.
+- Migration 0133 (`lab_cost_run_link`, `lab_cost_invoice`, `lab_cost_invoice_line`, `lab_cost_forecast`) with
+  rollback; Lab settings page sections and `/api/admin/lab/costs`. `LAB_COST_FORECAST` off by default.
+## Measured AI search visibility and reviewed GEO / AEO suggestions (D-428, 2026-12-17)
+
+- `src/lib/seo-intel/ai-geo/`: `classify.ts` (mention types, canonical citations, invented citations, ambiguous names),
+  `visibility.ts` (recomputed rates with denominators), `recommend.ts` (suggestions, ranking-promise guard),
+  `store.ts` (query sets, budget approvals, observations), `settings.ts`.
+- Migration 0137 (`seo_ai_query_set`, `seo_ai_query_set_item`, `seo_ai_budget_approval`, `seo_ai_collection_run`,
+  `seo_ai_observation`); rollback `src/db/rollback/0137_seo_ai_geo.down.sql` keeps observations.
+- `ai-visibility.ts` job needs a reviewed query set and an approved budget; API `/api/admin/seo/ai-visibility/geo`;
+  AI visibility page section "Measured visibility". Tests: `tests/seo-ai-geo.test.ts`.
+## Distribution of approved content across channels, with per-channel approval and attribution (D-429, 2026-12-17)
+
+- `src/lib/distribution/`: `config.ts` (availability, off unless configured), `channels.ts` (previews, campaign links,
+  safe media, digest), `adapters.ts` (LinkedIn, X, newsletter, RSS, GitHub over injected `fetch`), `store.ts`
+  (approval, dispatch, reconciliation, rollback), `attribution.ts` (receipts, GA4 referrals, limits), `view.ts`.
+- Migration 0138 (`content_distribution`, `content_distribution_receipt`, `content_distribution_suppression`); rollback
+  `src/db/rollback/0138_content_distribution.down.sql` keeps receipts.
+- Promotion settings → Distribution; API `/api/admin/seo/distribution` (+ `/deliveries`, `/attribution`); job
+  `content_distribution`. Tests: `tests/content-distribution.test.ts`.
+
 ## Pages that need attention: ranking changes, content decay and overlapping search intent (D-427, 2026-12-17)
 
 - `src/lib/seo-intel/attention/`: `detect.ts` (pure detector), `store.ts` (scan, issues, accepted refresh windows),

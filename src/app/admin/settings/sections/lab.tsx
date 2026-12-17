@@ -7,6 +7,7 @@ import { LabTargetActions } from "./LabTargetActions";
 import { loadLabLive } from "@/lib/lab/status";
 import { LabLiveView } from "./lab-status";
 import { LabCloudView, loadLabCloud } from "./lab-cloud";
+import { LabCostView, loadLabCost } from "./lab-cost";
 import { LabLearningView, loadLabLearning } from "./lab-learning";
 
 const value = (r: LabSettingRow) => (typeof r.value === "boolean" ? (r.value ? "on" : "off") : `${r.value}${r.unit && typeof r.value === "number" ? ` ${r.unit}` : ""}`);
@@ -280,6 +281,7 @@ export default async function LabSection() {
   const live = loadLabLive(); // KAN-197: asked alongside the settings
   const cloud = loadLabCloud(); // KAN-208..210: cloud sandbox accounts, approvals and spend
   const learning = loadLabLearning(); // KAN-218: execution history, recurring problems and recipe proposals
+  const cost = loadLabCost(); // KAN-219: cost ledger, forecasts and the pre-approval panel
   try {
     lab = await labSettings();
   } catch (e) {
@@ -296,7 +298,7 @@ export default async function LabSection() {
   return (
     <section aria-labelledby="lab-intro" className="space-y-4">
       <p id="lab-intro" className="text-sm text-fg-muted">
-        What the lab that fact-checks drafts can run, and the limits it runs with. Execution targets can be probed, enabled, disabled or put in maintenance here, cloud sandbox accounts recorded, tested, approved or revoked, and recipe proposals drafted from the execution history and reviewed (admins only, audit-logged); every other value is set in Git, in the file or ConfigMap key shown, and a change goes out with a pull request.
+        What the lab that fact-checks drafts can run, and the limits it runs with. Execution targets can be probed, enabled, disabled or put in maintenance here, cloud sandbox accounts recorded, tested, approved or revoked, recipe proposals drafted from the execution history and reviewed, and cost forecasts recorded before approval (admins only, audit-logged); every other value is set in Git, in the file or ConfigMap key shown, and a change goes out with a pull request.
       </p>
       {targets.length > 0 && <LabTargets targets={targets} discovery={found.discovery} discoveryError={found.error} />}
       {targetsError && (
@@ -310,6 +312,8 @@ export default async function LabSection() {
       <LabCloudView data={await cloud} />
       {/* KAN-218 (D-423): what the execution history shows, and recipe proposals drafted from it (never applied). */}
       <LabLearningView data={await learning} />
+      {/* KAN-219 (D-424): what verifications cost and what an experiment is forecast to cost before approval. */}
+      <LabCostView data={await cost} />
       {lab ? <LabOverview lab={lab} /> : (
         <Card>
           <p className="text-sm text-fg-muted">The lab&apos;s settings could not be read: {error}</p>

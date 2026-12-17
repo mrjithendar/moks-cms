@@ -17,7 +17,9 @@ const body = z.discriminatedUnion("action", [
 
 /**
  * POST /api/admin/seo/ai-visibility — manage tracked prompts (add, add Search Console suggestions, pause, remove) and
- * queue a run now (spend still capped by the monthly budget; answers already collected today are not bought again).
+ * queue a run now. Since KAN-223 (D-428) a run asks nothing without a reviewed query set version and an admin's approved
+ * budget for it (ai-geo/store.ts); it never spends past that budget, and answers already collected today are not bought
+ * again.
  */
 export const POST = seoRoute("ai-visibility", { mutating: true, rate: { max: 60, windowSeconds: 600 } }, async (_req, ctx) => {
   const b = parse(body, ctx.body);

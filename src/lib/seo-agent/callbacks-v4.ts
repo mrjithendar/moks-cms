@@ -318,8 +318,13 @@ export async function data(name: string, q: URLSearchParams) {
     case "ai-visibility": {
       const { aiVisibilityOverview } = await import("../seo-intel/ai-visibility");
       const o = await aiVisibilityOverview();
+      // KAN-223 (D-428): visibility recomputed from dated observations, with numerators, denominators and dates;
+      // unavailable answers are apart and never counted as zero.
+      const { visibilityReport } = await import("../seo-intel/ai-geo/store");
+      const measured = await visibilityReport(db, { days: 56 });
       return {
         source: "AI assistants' API answers with web search (AI visibility), latest answer per prompt and assistant",
+        measured,
         host: o.host,
         spentUsdThisMonth: Number(o.spentUsd.toFixed(4)),
         byProvider: o.byProvider,

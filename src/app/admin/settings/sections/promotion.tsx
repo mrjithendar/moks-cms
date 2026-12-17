@@ -3,22 +3,24 @@ import { Card } from "@/components/admin/ui";
 import { ApiButton } from "@/components/seo/ApiButton";
 import { PromotionSettingsForm } from "@/components/seo/PromotionSettingsForm";
 import { fmtInt, fmtWhen } from "@/components/seo/ui";
+import { loadDistribution } from "@/lib/distribution/view";
 import { CHANNELS } from "@/lib/seo-intel/promotion/channels";
 import { redditState } from "@/lib/seo-intel/promotion/reddit";
 import { CHANNEL_IDS, getPromotionSettings } from "@/lib/seo-intel/promotion/settings";
+import { DistributionView } from "./distribution";
 
 /**
  * Editorial → Editorial Settings → Publishing → Publishing → Promotion (the Settings tab of Posts → Promotion until 2026-11-26): the read-only
  * Reddit connection, then the promotion settings document (channels, subreddits, link tags, limits; saved by PUT, audit-logged).
  */
 export default async function PromotionSection() {
-  const [settings, reddit] = await Promise.all([getPromotionSettings(), redditState()]);
+  const [settings, reddit, distribution] = await Promise.all([getPromotionSettings(), redditState(), loadDistribution()]); // KAN-224 (D-429)
   return (
     <section aria-labelledby="promotion-title" className="space-y-6">
       <SectionHeading
         id="promotion-title"
         title="Promotion"
-        description="Where published articles are worth sharing, and the posts drafted for you to edit and post yourself. Nothing is posted automatically."
+        description="Where published articles are worth sharing, and the posts drafted for you to edit and post yourself. Nothing is posted automatically: Distribution below sends only what an admin approved."
       />
       <section aria-labelledby="reddit-title" className="space-y-3">
         <h3 id="reddit-title" className="font-semibold text-fg">Reddit (read-only)</h3>
@@ -50,6 +52,11 @@ export default async function PromotionSection() {
         <Card>
           <PromotionSettingsForm settings={settings} channels={CHANNEL_IDS.map((id) => ({ id, label: CHANNELS[id].label }))} />
         </Card>
+      </section>
+      <section aria-labelledby="distribution-title" className="space-y-3">
+        <h3 id="distribution-title" className="font-semibold text-fg">Distribution</h3>
+        <p className="text-sm text-fg-muted">Sends an approved, published article to the channels that are configured, only after an admin approves each post exactly as shown.</p>
+        <DistributionView data={distribution} />
       </section>
       <SeeAlso href="/admin/promotion?pshow=strategies">Calendar → Promotion: strategies, posts to review and content ideas</SeeAlso>
     </section>
