@@ -3,6 +3,7 @@ crew configuration versions, and the crew test run (app/schedules.py, app/crews/
 
 from __future__ import annotations
 
+import json
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -258,6 +259,22 @@ def test_the_dispatch_endpoint_and_the_trigger(web: FakeWebApp, llm: FakeLlm, mo
     assert trigger.main(["dispatch"]) == 0
     assert calls[0] == "http://seo-agent.jithendar:8080/schedules/dispatch" and calls[1].endswith("/quitquitquit")
     assert trigger.main(["dispatch", "{}"]) == 2
+
+
+def test_the_trigger_logs_a_reply_that_is_not_json(monkeypatch, capsys) -> None:
+    from app import trigger
+
+    def post(url: str, json: object = None, headers: object = None, timeout: float = 0) -> httpx.Response:
+        if url.endswith("/quitquitquit"):
+            return httpx.Response(200, request=httpx.Request("POST", url))
+        text = "upstream connect error or disconnect/reset before headers. reset reason: connection termination"
+        return httpx.Response(503, text=text, headers={"content-type": "text/plain", "server": "envoy"}, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(trigger.httpx, "post", post)
+    assert trigger.main(["dispatch"]) == 1
+    line = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert line["status"] == 503 and line["error"] == "reply is not JSON" and line["server"] == "envoy"
+    assert line["reply"].startswith("upstream connect error")
 
 
 # --- flow catalogue and Run with parameters ----------------------------------------------------------------------------
