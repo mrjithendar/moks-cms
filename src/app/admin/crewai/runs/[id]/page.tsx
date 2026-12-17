@@ -11,12 +11,14 @@ import { StepInspector } from "@/components/crewai/StepInspector";
 import { RunActions } from "@/components/crewai/RunActions";
 import { RunStatus, RunStatusIcon } from "@/components/crewai/RunStatusIcon";
 import { SaveTestVersion } from "@/components/crewai/SaveTestVersion";
+import { StageReplayPanel, type ReplayEntry, type StageView } from "@/components/crewai/StageReplayPanel";
 import { buttonClass } from "@/components/ui/form";
 import { LocalTime } from "@/components/LocalTime";
 import { ACTIVE_STATUSES, CREW_OF_FLOW, FAILED_STATUSES, flowInfo, rerunBlocked, TRIGGER_LABELS } from "@/lib/crewai/flows";
 import { formatDuration, formatTokens, formatUsd, runDurationMs } from "@/lib/crewai/format";
 import { runDetail, runLogs, type RunDetail, type RunStep } from "@/lib/crewai/runs";
 import { runDetail as contentRunDetail, runLogs as contentRunLogs } from "@/lib/news/service";
+import { stageReplayView } from "@/lib/editorial/stage-checkpoints";
 
 export const metadata = { title: "Run" };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -54,6 +56,18 @@ function Meta({ label, children }: { label: string; children: ReactNode }) {
       <dd className="mt-0.5 text-sm font-medium text-fg [overflow-wrap:anywhere]">{children}</dd>
     </div>
   );
+}
+
+/** KAN-206 (D-411): the run's stage checkpoints (FLOW_RECOVERY on) for the Replay panel; none before migration 0122. */
+async function stageCheckpoints(runId: string): Promise<{ stages: StageView[]; history: ReplayEntry[] }> {
+  try {
+    const v = await stageReplayView(runId);
+    const stages = v.stages.map((s) => ({ stage: s.stage, order: s.stage_order, attempt: s.attempt, status: s.status, effect: s.effect, reason: s.invalidated_reason }));
+    const history = v.history.map((h) => ({ at: h.at, actor: h.actor, action: h.action, stage: typeof h.detail?.stage === "string" ? h.detail.stage : null }));
+    return { stages, history };
+  } catch {
+    return { stages: [], history: [] };
+  }
 }
 
 /** Links to what the run produced (outputs written by the flow). */
@@ -170,6 +184,7 @@ export default async function CrewaiRunPage({ params }: { params: Promise<{ id: 
   const contentId = content?.run.job_id ? String(content.run.job_id) : null;
   const title = contentName && run.flow === "news_job_flow" ? contentName : info.label;
   const logs = await runLogs(id, 0, { limit: FIRST_PAGE });
+  const checkpoints = await stageCheckpoints(run.runId);
   const live = ACTIVE_STATUSES.includes(run.status);
   const exec = run.execution;
   const ms = runDurationMs(run.startedAt, run.finishedAt);
@@ -337,6 +352,8 @@ export default async function CrewaiRunPage({ params }: { params: Promise<{ id: 
           {run.flow === "skill_test_flow" && <SkillTestResult run={run} />}
 
           {content && <ContentRunPanel id={run.runId} detail={content} />}
+
+          {checkpoints.stages.length > 0 && <StageReplayPanel runId={run.runId} live={live} stages={checkpoints.stages} history={checkpoints.history} />}
 
           <StepInspector steps={run.steps} />
 
