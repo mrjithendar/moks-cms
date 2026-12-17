@@ -22,7 +22,8 @@ import { createPost, PostError, updatePost } from "./posts";
  *   blank such as `[YOUR NUMBER]` or `[ASK JITHENDAR: …]`, so a blank never reaches readers);
  * - a file without `featuredImage` keeps the post's cover (D-200): a cover set in the admin is not cleared by a push;
  * - `createOnly` never changes an existing post (D-369: a draft of it with no calendar item gets a parked Git item);
- * - a published post the file is pushed for, changed or not, is recorded as a Git article at "Published" (D-373);
+ * - a published post the file is pushed for, changed (also with `updateLive`) or not, is recorded as a Git article at
+ *   "Published" (D-373, D-437);
  * - a file that matches its draft writes nothing (D-371: a draft with no calendar item still gets a parked Git item);
  * - a new slug is refused (409) when its address redirects to a post (the post was moved in the admin) or when a live
  *   post already has the file's title or meta description (lib/post-duplicates.ts): the existing post is the one to
@@ -241,6 +242,12 @@ export async function pushPostFile(
         extra.warnings = [...(extra.warnings ?? []), `Not added to the editorial calendar (${err instanceof Error ? err.message : String(err)}): it is a plain draft in Admin → Posts.`];
       }
     }
+  }
+  // D-437: a live post updated from its file (the site's normal push, --update-live) is a Git article too.
+  if (live) {
+    const recorded = await recordPublishedFromFile(db, updated, actor);
+    if (recorded.calendar) extra.calendar = recorded.calendar;
+    if (recorded.warnings) extra.warnings = [...(extra.warnings ?? []), ...recorded.warnings];
   }
   return outcome("updated", updated, extra);
 }

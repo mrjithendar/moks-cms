@@ -253,13 +253,17 @@ export async function recordPublishedGitItem(post: Pick<PostLike, "id" | "title"
   if (!id) return null;
   await db.execute(sql`
     update seo_editorial_calendar c set post_id = ${post.id}, owner_id = coalesce(c.owner_id, p.author_id, ${actor.id}), status = 'published',
-      published_at = p.published_at, pipeline_state = 'published', pipeline_note = ${GIT_RECORDED_NOTE}, pipeline_at = now(),
+      published_at = p.published_at, pipeline_state = 'published', pipeline_note = ${GIT_RECORDED_NOTE}, pipeline_at = p.published_at,
       validation_override_by = ${GIT_SOURCE}, validation_override_at = now(), validation_override_reason = ${GIT_VALIDATION_REASON}, updated_at = now()
     from post p where p.id = ${post.id} and c.id = ${id}`);
   await recordPushRights(db, id, false, actor);
+  // D-437: the item and its "published" event carry the post's own publication time, not the time it was recorded,
+  // so "Articles published" in the editorial overview and the Pipeline's recently published rows count real
+  // publications only.
   await db.execute(sql`
-    insert into seo_calendar_events (calendar_id, state, note, actor, detail)
-    values (${id}, 'published', ${GIT_RECORDED_NOTE}, ${GIT_SOURCE}, ${JSON.stringify({ postId: post.id, file })}::jsonb)`);
+    insert into seo_calendar_events (calendar_id, state, note, actor, detail, at)
+    select ${id}, 'published', ${GIT_RECORDED_NOTE}, ${GIT_SOURCE}, ${JSON.stringify({ postId: post.id, file })}::jsonb, p.published_at
+    from post p where p.id = ${post.id}`);
   return id;
 }
 

@@ -193,6 +193,60 @@ describe("a published article from the repository (D-373)", () => {
     expect(kickoffs).toEqual([]);
   });
 
+  it("keeps the post's publication time, so the overview and the Pipeline count no new publication (D-437)", async () => {
+    const p = await livePost("live-dated");
+    const out = await pushPostFile(AUTH, "blog", "live-dated", mdx("live-dated"), { createOnly: true });
+    const [times] = rowsOf<{ item: boolean; event: boolean }>(
+      await db.execute(sql`
+        select c.pipeline_at = p.published_at as item,
+          (select bool_and(e.at = p.published_at) from seo_calendar_events e where e.calendar_id = c.id and e.state = 'published') as event
+        from seo_editorial_calendar c join post p on p.id = c.post_id where c.id = ${out.calendar!.id}`),
+    );
+    expect(times).toEqual({ item: true, event: true });
+    const { automationOverview, pipelineRows } = await import("@/lib/editorial/overview");
+    expect((await automationOverview(7, new Date(), db)).articlesPublished).toBe(0);
+    expect((await pipelineRows(db)).map((r) => r.id)).not.toContain(out.calendar!.id);
+  });
+
+  it("is recorded by a live update from its file (--update-live, D-437)", async () => {
+    const p = await livePost("live-updated");
+    const out = await pushPostFile({ actor: ADMIN, canPublish: true }, "blog", "live-updated", mdx("live-updated", BODY.replace("quietly", "silently")), { updateLive: true });
+    expect(out).toMatchObject({ action: "updated", status: "published", calendar: { state: "published" } });
+    expect((await itemsOf(p.id)).map((i) => i.brief.git_recorded)).toEqual(["published_push"]);
+    expect(kickoffs).toEqual([]);
+  });
+
+  it("migration 0140 moves items recorded on the old code to their publication time, and its rollback puts them back", async () => {
+    const p = await livePost("live-migrated");
+    const out = await pushPostFile(AUTH, "blog", "live-migrated", mdx("live-migrated"), { createOnly: true });
+    const id = out.calendar!.id;
+    // As D-373 first wrote them: the time of recording.
+    await db.execute(sql`update seo_editorial_calendar set pipeline_at = '2026-12-16T05:38:56Z' where id = ${id}`);
+    await db.execute(sql`update seo_calendar_events set at = '2026-12-16T05:38:56Z' where calendar_id = ${id} and state = 'published'`);
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const { migrationsDir } = await import("@/db/migrate");
+    const run = async (file: string) => {
+      for (const stmt of fs.readFileSync(path.resolve(migrationsDir(), file), "utf8").split("--> statement-breakpoint").map((x) => x.trim()).filter(Boolean)) {
+        if (!stmt.includes("schema_migrations")) await db.execute(sql.raw(stmt));
+      }
+    };
+    const state = async () =>
+      rowsOf<{ item: string; event: string }>(
+        await db.execute(sql`
+          select to_char(c.pipeline_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI') as item,
+            (select to_char(e.at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI') from seo_calendar_events e where e.calendar_id = c.id and e.state = 'published') as event
+          from seo_editorial_calendar c where c.id = ${id}`),
+      )[0];
+    await run("0140_git_recorded_dates.sql");
+    expect(await state()).toEqual({ item: "2026-03-02T09:30", event: "2026-03-02T09:30" });
+    await run("0140_git_recorded_dates.sql"); // idempotent
+    expect(await state()).toEqual({ item: "2026-03-02T09:30", event: "2026-03-02T09:30" });
+    await run("../rollback/0140_git_recorded_dates.down.sql");
+    expect(await state()).toEqual({ item: "2026-12-16T05:38", event: "2026-12-16T05:38" });
+    void p;
+  });
+
   it("retags the item a published article already has, and keeps where it came from", async () => {
     const p = await livePost("live-discovered");
     const id = await cal.createItemWithMeta({ title: "Discovered" }, { fingerprint: "disc:9", source: "discovery" }, db);
