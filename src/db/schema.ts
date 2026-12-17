@@ -2033,3 +2033,53 @@ export const labExperimentStage = pgTable(
   },
   (t) => [uniqueIndex("lab_experiment_stage_once").on(t.idempotencyKey), index("lab_experiment_stage_experiment").on(t.experimentId, t.createdAt)],
 );
+
+/**
+ * One execution of an approved cloud experiment (KAN-213, D-418): approval, digests, its own remote state key, the
+ * worker's lease, phase and outcome, sanitised inventory before and after, evidence and actual timestamps.
+ */
+export const labExperimentRun = pgTable(
+  "lab_experiment_run",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    experimentId: text("experiment_id")
+      .notNull()
+      .references(() => labExperiment.experimentId, { onDelete: "restrict" }),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => labCloudAccount.id, { onDelete: "restrict" }),
+    approvalId: uuid("approval_id")
+      .notNull()
+      .references(() => labInfraApproval.id, { onDelete: "restrict" }),
+    region: text("region").notNull(),
+    sourceDigest: text("source_digest").notNull(),
+    planDigest: text("plan_digest"),
+    stateBucket: text("state_bucket").notNull(),
+    stateKey: text("state_key").notNull(),
+    /** claimed | applying | running | destroying | verifying | completed | cleanup_failed */
+    phase: text("phase").notNull().default("claimed"),
+    /** succeeded | failed | timeout | cancelled | partial_apply | crashed */
+    outcome: text("outcome"),
+    leaseOwner: text("lease_owner").notNull(),
+    leaseExpiresAt: ts("lease_expires_at").notNull(),
+    takeovers: integer("takeovers").notNull().default(0),
+    cancelRequestedAt: ts("cancel_requested_at"),
+    cancelRequestedBy: text("cancel_requested_by"),
+    inventoryBefore: jsonb("inventory_before").$type<unknown[]>().notNull().default([]),
+    inventoryAfter: jsonb("inventory_after").$type<unknown[] | null>(),
+    evidence: jsonb("evidence").$type<Record<string, unknown>>().notNull().default({}),
+    destroyAttempts: integer("destroy_attempts").notNull().default(0),
+    error: text("error"),
+    startedAt: ts("started_at").notNull().defaultNow(),
+    applyStartedAt: ts("apply_started_at"),
+    appliedAt: ts("applied_at"),
+    workloadStartedAt: ts("workload_started_at"),
+    workloadEndedAt: ts("workload_ended_at"),
+    destroyStartedAt: ts("destroy_started_at"),
+    destroyedAt: ts("destroyed_at"),
+    verifiedAt: ts("verified_at"),
+    createdBy: text("created_by"),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("lab_experiment_run_once").on(t.experimentId, t.approvalId), index("lab_experiment_run_account").on(t.accountId, t.phase)],
+);
