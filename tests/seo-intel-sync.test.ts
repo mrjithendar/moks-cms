@@ -64,6 +64,7 @@ describe("migration 0011", () => {
     // columns; 0071 (topic outcomes, D-156), 0069 (topic candidates, D-150), 0068 (calendar events, D-148) and 0027 (content ideas) and 0015 (v3 new-article
     // drafts, ask gaps) reference seo_editorial_calendar; 0043 (report emails) references seo_reports.
     const script = (f: string) => fs.readFileSync(path.resolve(migrationsDir(), `../rollback/${f}`), "utf8").split("--> statement-breakpoint").map((s) => s.trim()).filter(Boolean);
+    for (const stmt of script("0136_seo_attention.down.sql")) await clean.execute(sql.raw(stmt)); // 0136 (KAN-222, D-427) references seo_editorial_calendar and seo_recommendations
     for (const stmt of script("0101_quality_claims.down.sql")) await clean.execute(sql.raw(stmt));
     for (const stmt of script("0083_external_calendars.down.sql")) await clean.execute(sql.raw(stmt));
     for (const stmt of script("0078_publication_lifecycle.down.sql")) await clean.execute(sql.raw(stmt));
@@ -84,7 +85,7 @@ describe("migration 0011", () => {
     for (const stmt of script("0011_seo_intelligence.down.sql")) await clean.execute(sql.raw(stmt));
     expect(await seoTables()).toEqual([]);
     expect(await allTables()).toEqual(before);
-    expect(await migrateDb(clean)).toEqual(["0011_seo_intelligence.sql", "0015_seo_agent.sql", "0020_calendar_target_time.sql", "0027_seo_promotion.sql", "0034_calendar_schedule.sql", "0043_crewai_reports.sql", "0068_editorial_automation.sql", "0069_editorial_discovery.sql", "0070_editorial_ranking.sql", "0071_editorial_feedback.sql", "0072_topic_validation.sql", "0075_editorial_topic_flows.sql", "0076_editorial_research_drafting.sql", "0077_article_quality.sql", "0078_publication_lifecycle.sql", "0083_external_calendars.sql", "0101_quality_claims.sql"]);
+    expect(await migrateDb(clean)).toEqual(["0011_seo_intelligence.sql", "0015_seo_agent.sql", "0020_calendar_target_time.sql", "0027_seo_promotion.sql", "0034_calendar_schedule.sql", "0043_crewai_reports.sql", "0068_editorial_automation.sql", "0069_editorial_discovery.sql", "0070_editorial_ranking.sql", "0071_editorial_feedback.sql", "0072_topic_validation.sql", "0075_editorial_topic_flows.sql", "0076_editorial_research_drafting.sql", "0077_article_quality.sql", "0078_publication_lifecycle.sql", "0083_external_calendars.sql", "0101_quality_claims.sql", "0136_seo_attention.sql"]);
     expect((await seoTables()).length).toBe(18);
     await pg.close();
   });

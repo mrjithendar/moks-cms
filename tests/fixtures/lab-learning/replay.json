@@ -1,0 +1,54 @@
+{
+  "about": "Synthetic replay fixtures for tests/lab-learning.test.ts (KAN-218, D-423). Not results of real Lab runs: recipe ids and step ids match seo-agent/app/data/lab_recipes, but digests are derived from fixture names and every outcome below is made up to exercise the analysis.",
+  "site": "jithendar.com",
+  "start": "2026-12-10T08:00:00Z",
+  "stepMinutes": 37,
+  "toolchain": { "image": "fixture-image", "os": "linux", "arch": "amd64", "tools": { "helm": "3.16.0", "terraform": "1.9.0", "chromium": "131" } },
+  "series": [
+    {
+      "name": "consistent",
+      "recipe": "cli-tool-version",
+      "version": 1,
+      "environment": "linux-lab/sandbox/container",
+      "inputs": { "tool": "terraform" },
+      "detail": "terraform: checkpoint call to 10.0.3.7:443 failed (token=fixtureToken0123) under /tmp/lab-run/home",
+      "results": ["exit:1:version", "exit:1:version", "exit:1:version", "exit:1:version", "exit:1:version", "exit:1:version", "exit:1:version", "exit:1:version"]
+    },
+    {
+      "name": "intermittent",
+      "recipe": "browser-screenshot",
+      "version": 1,
+      "environment": "linux-lab/sandbox/gui",
+      "inputs": { "url": "https://example.com/docs?session=fixtureSession" },
+      "detail": "expected text not found within 15000 ms on https://example.com/docs",
+      "results": ["P", "exit:1:open", "P", "P", "exit:1:open", "P", "exit:1:open", "P", "exit:1:open", "P", "P", "exit:1:open"]
+    },
+    {
+      "name": "insufficient",
+      "recipe": "cli-tool-version",
+      "version": 1,
+      "environment": "linux-lab/sandbox/container",
+      "inputs": { "tool": "helm" },
+      "detail": "helm: exit 2",
+      "results": ["exit:2:version", "exit:2:version", "P"]
+    },
+    {
+      "name": "inconclusive",
+      "recipe": "browser-headed-check",
+      "version": 1,
+      "environment": "linux-lab/sandbox/gui",
+      "inputs": { "url": "https://example.com/" },
+      "detail": "gui.display is not working on this worker",
+      "results": ["refused", "refused", "refused", "refused", "refused", "refused"]
+    },
+    {
+      "name": "timeouts-then-pass",
+      "recipe": "browser-screenshot",
+      "version": 1,
+      "environment": "linux-lab/sandbox/gui",
+      "inputs": { "url": "https://example.org/" },
+      "detail": "recipe time limit (60s) reached",
+      "results": ["timeout:open", "P", "timeout:open", "P", "P", "P"]
+    }
+  ]
+}
