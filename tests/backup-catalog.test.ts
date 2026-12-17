@@ -24,6 +24,8 @@ const REVIEWED: Record<string, string> = {
   "privacy_request.email_hash": "a keyed hash of an address that was exported or erased, to confirm an erasure later (D-139): not a secret",
   "seo_editorial_calendar.approved_content_hash": "the hash of the post content a person approved for publication (D-181): not a secret",
   "seo_editorial_calendar.publish_request_text_hash": "the hash of the post text a person's publish request approved (D-354): not a secret",
+  "content_distribution.source_hash": "the hash of the approved revision a channel delivery was prepared from (D-429): not a secret",
+  "content_distribution_suppression.recipient_hash": "a hash of a suppressed newsletter recipient (D-429): a restore must keep the suppression in force; not a credential",
 };
 
 describe("the backup catalogue", () => {

@@ -45,7 +45,7 @@ function CandidateRow({ r, open }: { r: FamilyComparison["ranked"][number]; open
   const pill = STATE_PILL[r.state];
   return (
     <tr>
-      <td className={`${td} [overflow-wrap:anywhere]`}>
+      <td className={`${td} min-w-40 [overflow-wrap:anywhere]`}>
         {r.rank ? `#${r.rank} ` : ""}
         {r.label}
         <span className="block text-xs text-fg-subtle">{cfgText(r.candidate)}</span>
@@ -83,7 +83,7 @@ function FamilyView({ f, openMeasurements }: { f: FamilyComparison; openMeasurem
             {f.history.map((h) => (
               <tr key={h.version}>
                 <td className={td}>{h.version}{h.supersededAt ? "" : " (pinned)"}</td>
-                <td className={`${td} [overflow-wrap:anywhere]`}>{cfgText(h.config)}<span className="block text-xs text-fg-subtle">{h.source}: {h.reason}</span></td>
+                <td className={`${td} min-w-40 [overflow-wrap:anywhere]`}>{cfgText(h.config)}<span className="block text-xs text-fg-subtle">{h.source}: {h.reason}</span></td>
                 <td className={td}>{h.pinnedAt.slice(0, 10)} by {h.pinnedBy}{h.supersededAt ? `, superseded ${h.supersededAt.slice(0, 10)}` : ""}</td>
               </tr>
             ))}
@@ -151,7 +151,7 @@ export function ModelOptimisationView({ data }: { data: { data: OptimisationOver
             <Table head={<tr><th className={th}>Candidate</th><th className={th}>Status</th><th className={th}>Review</th></tr>}>
               {o.recommendations.map((r) => (
                 <tr key={r.id}>
-                  <td className={`${td} [overflow-wrap:anywhere]`}>{r.family} · {cfgText(r.candidate)}<span className="block text-xs text-fg-subtle">against pinned version {r.baselineVersion}; {r.result.sample.pairs} paired, {r.result.sample.heldOut} held out</span></td>
+                  <td className={`${td} min-w-40 [overflow-wrap:anywhere]`}>{r.family} · {cfgText(r.candidate)}<span className="block text-xs text-fg-subtle">against pinned version {r.baselineVersion}; {r.result.sample.pairs} paired, {r.result.sample.heldOut} held out</span></td>
                   <td className={td}><StatusPill status={r.status === "proposed" ? "review" : r.status} label={r.status} />{r.reviewReason && <span className="block text-xs text-fg-subtle">{r.reviewedBy}: {r.reviewReason}</span>}</td>
                   <td className={td}>
                     {r.status === "proposed" && (

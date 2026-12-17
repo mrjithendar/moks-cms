@@ -51,7 +51,7 @@ function ForecastRow({ configKey, units, f }: { configKey: string; units: number
   const pill = f ? STATE_PILL[f.state]! : { status: "off", label: "forecasting off" };
   return (
     <tr>
-      <td className={`${td} [overflow-wrap:anywhere]`}>{configKey}<span className="block text-xs text-fg-subtle">{units} run group(s)</span></td>
+      <td className={`${td} min-w-40 [overflow-wrap:anywhere]`}>{configKey}<span className="block text-xs text-fg-subtle">{units} run group(s)</span></td>
       <td className={td}>
         <StatusPill status={pill.status} label={pill.label} />
         {f?.reason && <span className="block text-xs text-fg-subtle">{f.reason}</span>}
@@ -151,7 +151,7 @@ export function LabCostView({ data: d }: { data: LabCostData }) {
           <Table head={<tr><th className={th}>Article</th><th className={th}>Runs</th><th className={th}>Cost</th><th className={th}>Per successful verification</th></tr>}>
             {o.ledger.articles.slice(0, 25).map((a) => (
               <tr key={a.articleId}>
-                <td className={`${td} [overflow-wrap:anywhere]`}>{a.articleId}</td>
+                <td className={`${td} min-w-40 [overflow-wrap:anywhere]`}>{a.articleId}</td>
                 <td className={td}>{a.runs} ({a.attempts} attempts, {a.successes} passed)</td>
                 <td className={td}>{costText(a.cost)}</td>
                 <td className={td}>{perText(a.perSuccess)}</td>
@@ -163,7 +163,7 @@ export function LabCostView({ data: d }: { data: LabCostData }) {
           <Table head={<tr><th className={th}>Invoice</th><th className={th}>Total</th><th className={th}>Lines</th><th className={th}>State</th></tr>}>
             {o.ledger.invoices.slice(0, 25).map((i) => (
               <tr key={i.invoiceId}>
-                <td className={`${td} [overflow-wrap:anywhere]`}>{i.invoiceId}<span className="block text-xs text-fg-subtle">{i.provider} · prices of {i.priceDate}</span></td>
+                <td className={`${td} min-w-40 [overflow-wrap:anywhere]`}>{i.invoiceId}<span className="block text-xs text-fg-subtle">{i.provider} · prices of {i.priceDate}</span></td>
                 <td className={td}>{money(i.total, i.currency)}</td>
                 <td className={td}>{i.lines} ({money(i.linesTotal, i.currency)})</td>
                 <td className={td}><StatusPill status={INVOICE_PILL[i.state]!.status} label={INVOICE_PILL[i.state]!.label} /></td>

@@ -64,7 +64,7 @@ export function DistributionView({ data }: { data: DistributionData }) {
                 <StatusPill status={c.available ? "ok" : "off"} label={c.available ? "available" : "disabled"} />
                 {c.why && <p className="mt-1 text-xs text-fg-subtle">{c.why}</p>}
               </td>
-              <td className={`${td} [overflow-wrap:anywhere]`}>{c.account ?? "—"}</td>
+              <td className={`${td} min-w-40 [overflow-wrap:anywhere]`}>{c.account ?? "—"}</td>
               <td className={td}>{data.rates[c.channel]}</td>
             </tr>
           ))}
@@ -145,7 +145,7 @@ export function DistributionView({ data }: { data: DistributionData }) {
                 <td className={td}>{when(r.at)}</td>
                 <td className={td}>{CHANNEL_SPECS[r.channel as keyof typeof CHANNEL_SPECS]?.label ?? r.channel}</td>
                 <td className={td}>{r.event}{r.httpStatus ? ` (HTTP ${r.httpStatus})` : ""}</td>
-                <td className={`${td} text-xs [overflow-wrap:anywhere]`}>{r.providerUrl ?? (Object.keys(r.detail).length ? JSON.stringify(r.detail).slice(0, 160) : "—")}</td>
+                <td className={`${td} min-w-56 text-xs [overflow-wrap:anywhere]`}>{r.providerUrl ?? (Object.keys(r.detail).length ? JSON.stringify(r.detail).slice(0, 160) : "—")}</td>
               </tr>
             ))}
           </Table>
