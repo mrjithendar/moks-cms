@@ -4,7 +4,7 @@
  * Go is gofmt-formatted and Terraform follows `terraform fmt` alignment.
  */
 
-export const GENERATOR_VERSION = "lab-gen/v1";
+export const GENERATOR_VERSION = "lab-gen/v2";
 export const MODULE_VERSION = "lambda-pair/v1";
 
 /** Pinned inputs. A change to any of them is a new generator version (and a reviewed pull request). */

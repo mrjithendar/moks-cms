@@ -398,6 +398,9 @@ describe("migration 0128 and operations (KAN-213)", () => {
     await exec(UP); // idempotent
     await expect(exec(DOWN)).rejects.toMatchObject({ cause: { message: expect.stringMatching(/not verified clean/) } });
     await db.update(schema.labExperimentRun).set({ phase: "completed", outcome: "succeeded", verifiedAt: new Date() }).where(eq(schema.labExperimentRun.id, r!.id));
+    // Later migrations that depend on runs are rolled back first, newest first (0129, D-419).
+    const later = path.resolve(migrationsDir(), "..", "rollback", "0129_lab_benchmark.down.sql");
+    if (existsSync(later)) await exec(later);
     await exec(DOWN);
     expect(await hasTable("lab_experiment_run")).toBe(false);
     expect(await hasTable("lab_cloud_resource")).toBe(true);

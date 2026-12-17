@@ -1,0 +1,55 @@
+{
+  "coldGo512LargeInit": {
+    "mean": 96.126667,
+    "meanCi95": [
+      88.071114,
+      104.182219
+    ],
+    "n": 12,
+    "p50": 94.8,
+    "p50Ci95": [
+      82.79,
+      108.05
+    ],
+    "p95": 115.973,
+    "p95Ci95": null,
+    "sd": 12.678443
+  },
+  "counts": {
+    "observedCold": 96,
+    "planned": 416,
+    "records": 416
+  },
+  "estimateGo128SmallPerMillion": 0.2067,
+  "goMinusPyWarm128Small": {
+    "ci95": [
+      -12.824718,
+      -12.025282
+    ],
+    "diff": -12.425
+  },
+  "pricing": {
+    "architecture": "arm64",
+    "asOf": "2026-12-01",
+    "region": "eu-central-1",
+    "source": "Test price list (fixture, not a real price)",
+    "usdPerGbSecond": 1.33334e-05,
+    "usdPerMillionRequests": 0.2
+  },
+  "warmPy128Small": {
+    "mean": 16.425,
+    "meanCi95": [
+      16.025282,
+      16.824718
+    ],
+    "n": 40,
+    "p50": 16.0,
+    "p50Ci95": [
+      15,
+      17
+    ],
+    "p95": 18.0,
+    "p95Ci95": null,
+    "sd": 1.23802
+  }
+}

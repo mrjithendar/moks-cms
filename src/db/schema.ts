@@ -2484,3 +2484,49 @@ export const labExperimentRun = pgTable(
   },
   (t) => [uniqueIndex("lab_experiment_run_once").on(t.experimentId, t.approvalId), index("lab_experiment_run_account").on(t.accountId, t.phase)],
 );
+
+/** Raw benchmark records of one experiment run (KAN-214, D-419, migration 0129): append-only. */
+export const labBenchmarkRaw = pgTable(
+  "lab_benchmark_raw",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    runId: uuid("run_id")
+      .notNull()
+      .references(() => labExperimentRun.id, { onDelete: "restrict" }),
+    experimentId: text("experiment_id")
+      .notNull()
+      .references(() => labExperiment.experimentId, { onDelete: "restrict" }),
+    rawDigest: text("raw_digest").notNull(),
+    recordCount: integer("record_count").notNull(),
+    matrix: jsonb("matrix").notNull(),
+    build: jsonb("build").notNull(),
+    records: jsonb("records").notNull(),
+    recordedBy: text("recorded_by").notNull(),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("lab_benchmark_raw_once").on(t.runId, t.rawDigest), index("lab_benchmark_raw_experiment").on(t.experimentId, t.createdAt)],
+);
+
+/** Analyses of a raw benchmark set (D-419): one current summary per analysis version; invalidated, never edited. */
+export const labBenchmarkSummary = pgTable(
+  "lab_benchmark_summary",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    rawId: uuid("raw_id")
+      .notNull()
+      .references(() => labBenchmarkRaw.id, { onDelete: "restrict" }),
+    experimentId: text("experiment_id").notNull(),
+    analysisVersion: text("analysis_version").notNull(),
+    status: text("status").notNull(),
+    summary: jsonb("summary").notNull(),
+    pricing: jsonb("pricing"),
+    createdBy: text("created_by").notNull(),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    invalidatedAt: ts("invalidated_at"),
+    invalidatedReason: text("invalidated_reason"),
+  },
+  (t) => [
+    uniqueIndex("lab_benchmark_summary_current").on(t.rawId, t.analysisVersion).where(sql`${t.status} <> 'invalidated'`),
+    index("lab_benchmark_summary_experiment").on(t.experimentId, t.createdAt),
+  ],
+);
