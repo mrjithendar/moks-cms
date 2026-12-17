@@ -364,9 +364,9 @@ its sections, each heading once, no duplicate element ids, `?section=` flash, re
 
 | Setting (environment name) | Where in Admin settings |
 |---|---|
-| `LAB_CLOUD_PLANNING`, `LAB_EVIDENCE_DRAFTS`, `LAB_MEDIA`, `LAB_MEDIA_KINDS`, `LAB_EVIDENCE_INGEST`, `LAB_LEARNING_SUGGESTIONS`, `LAB_EVIDENCE_REUSE`, `LAB_COST_FORECAST`, `MODEL_OPT_TRIALS` | AI & SEO → Lab switches |
-| `LAB_EVIDENCE_REUSE_MAX_AGE_HOURS`, `LAB_LEARNING_MIN_SAMPLE`, `LAB_LEARNING_WINDOW_DAYS`, `LAB_COST_MIN_HISTORY`, `LAB_COST_WINDOW_DAYS`, `MODEL_OPT_MIN_PAIRS`, `MODEL_OPT_MIN_HELD_OUT` | AI & SEO → Lab learning and cost limits |
-| `LAB_PUBLISH`, `LAB_PUBLISH_REPO` | AI & SEO → Experiment code publishing |
+| `LAB_CLOUD_PLANNING`, `LAB_EVIDENCE_DRAFTS`, `LAB_MEDIA`, `LAB_MEDIA_KINDS`, `LAB_EVIDENCE_INGEST`, `LAB_LEARNING_SUGGESTIONS`, `LAB_EVIDENCE_REUSE`, `LAB_COST_FORECAST`, `MODEL_OPT_TRIALS` | AI & SEO → Lab settings → Lab switches |
+| `LAB_EVIDENCE_REUSE_MAX_AGE_HOURS`, `LAB_LEARNING_MIN_SAMPLE`, `LAB_LEARNING_WINDOW_DAYS`, `LAB_COST_MIN_HISTORY`, `LAB_COST_WINDOW_DAYS`, `MODEL_OPT_MIN_PAIRS`, `MODEL_OPT_MIN_HELD_OUT` | AI & SEO → Lab settings → Lab learning and cost limits |
+| `LAB_PUBLISH`, `LAB_PUBLISH_REPO` | AI & SEO → Lab settings → Experiment code publishing |
 | `LAB_PUBLISH_GITHUB_TOKEN` | Integrations → GitHub (Lab experiment code) |
 | `SEO_ATTENTION_PAUSED`, `SEO_AI_GEO_RECOMMENDATIONS_PAUSED`, `SEO_AI_VISIBILITY_DISABLED_PROVIDERS` | AI & SEO → SEO intelligence pauses |
 | `INDEXING_SUBMISSIONS_PAUSED`, `INDEXING_MAX_ATTEMPTS`, `INDEXNOW_DAILY_QUOTA`, `BING_WEBMASTER_DAILY_QUOTA` | AI & SEO → Indexing submissions |
@@ -380,3 +380,8 @@ its sections, each heading once, no duplicate element ids, `?section=` flash, re
 
 Brand colours, logos and watermarks (D-431), the attention and AI-GEO thresholds and the provisioning kill switch were
 already admin settings.
+
+Since D-436 the Lab's sections have a page of their own, in the admin menu: **AI & automation → AI settings → Lab
+settings** (`/admin/settings/ai-seo/lab`). It holds Lab switches, Lab learning and cost limits, Experiment code
+publishing and the read-only Lab section (with MOKS-Labs branding). It works without the SEO agent, except the
+read-only Lab section.

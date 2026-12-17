@@ -224,7 +224,7 @@ describe("the Settings pages (one workspace, D-169)", () => {
     const { SECTION_RENDERS } = await import("@/app/admin/settings/sections");
     // A category with pages of their own (D-317) is drawn page by page, each with only its sections.
     const pages = IN_SETTINGS.filter((x) => x.id !== "integrations").flatMap((c) => [{ c, part: undefined as string | undefined }, ...areas.settingsPartsOf(c.id).map((p) => ({ c, part: p.id }))]);
-    expect(pages.filter((x) => x.part).map((x) => `${x.c.id}/${x.part}`)).toEqual(["ai-seo/seo-rules", "ai-seo/search-engines", "ai-seo/ml-retrieval"]);
+    expect(pages.filter((x) => x.part).map((x) => `${x.c.id}/${x.part}`)).toEqual(["ai-seo/lab", "ai-seo/seo-rules", "ai-seo/search-engines", "ai-seo/ml-retrieval"]);
     for (const { c, part } of pages) {
       const html = part ? await partPage(c.id, part) : await page(c.id);
       const where = part ? `${c.id}/${part}` : c.id;
@@ -343,9 +343,14 @@ describe("the Settings pages (one workspace, D-169)", () => {
   it("say how to set up the SEO agent when a group's settings wait for it", async () => {
     agentInstalled = false;
     const html = await page("ai-seo", "mcp");
-    // The Lab's own switches stay on this page without the agent (D-435); the agent's sections wait for it.
-    expect(html).toMatch(/\d+ more settings of this page belong to the SEO agent, which is not set up\./);
-    expect(html).toContain('id="section-lab-switches"');
+    // The agent's sections wait for it; the Lab's own switches are on Lab settings, which works without it (D-435, D-436).
+    expect(html).toContain("Every setting of this page belongs to the SEO agent, which is not set up.");
+    expect(html).not.toContain('id="section-lab-switches"');
+    expect(html).toContain('href="/admin/settings/ai-seo/lab"');
+    const lab = await partPage("ai-seo", "lab");
+    expect(lab).toContain("1 more setting of this page belongs to the SEO agent, which is not set up.");
+    for (const id of ["lab-switches", "lab-limits", "lab-publishing"]) expect(lab).toContain(`id="section-${id}"`);
+    expect(lab).not.toContain('id="section-lab"');
     expect(html).toContain(`href="${settingsHref("seo-agent")}"`);
     expect(html).not.toContain('id="section-mcp"');
     // What works without the agent stays one choice away (D-317): the category's other pages, which the menu does not
