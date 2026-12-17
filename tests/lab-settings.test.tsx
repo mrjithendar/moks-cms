@@ -64,8 +64,8 @@ const LAB: LabSettings = {
 describe("Settings → AI & SEO → Lab", () => {
   it("is a section of AI & SEO for the SEO agent only", () => {
     const s = areas.SETTINGS_SECTIONS.find((x) => x.id === "lab")!;
-    expect(s).toMatchObject({ category: "ai-seo", subgroup: "ai", module: "seo-agent" });
-    expect(areas.settingsHref("lab")).toBe("/admin/settings/ai-seo?section=lab");
+    expect(s).toMatchObject({ category: "ai-seo", subgroup: "lab", module: "seo-agent" });
+    expect(areas.settingsHref("lab")).toBe("/admin/settings/ai-seo/lab?section=lab");
   });
 
   it("asks the agent with its token", async () => {

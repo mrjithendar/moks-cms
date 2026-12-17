@@ -225,8 +225,9 @@ describe("the approval-gated queue (KAN-221)", () => {
 
   it("records the approving admin, sends within the batch, and a private URL never reaches a provider", async () => {
     await request(["/blog/public", "/blog/public-two", "/admin/users", "/api/internal", "/blog/draft"], ["indexnow"]);
-    // A row forced in by hand for a private path is still never sent (defence in depth at send time).
-    await db.execute(sql`insert into seo_indexing_submission (url, path, provider, revision, reason, requested_by, status, approved_by, approved_at, next_attempt_at) values ('https://jithendar.com/admin/users', '/admin/users', 'indexnow', 'v1', 'manual', 'x', 'approved', 'someone', now(), now())`);
+    // A row forced in by hand for a private path is still never sent (defence in depth at send time). Its times are the
+    // test's fixed NOW, not the database clock: with now() the row was not due once the real date passed NOW.
+    await db.execute(sql`insert into seo_indexing_submission (url, path, provider, revision, reason, requested_by, status, approved_by, approved_at, next_attempt_at) values ('https://jithendar.com/admin/users', '/admin/users', 'indexnow', 'v1', 'manual', 'x', 'approved', 'someone', ${NOW.toISOString()}, ${NOW.toISOString()})`);
     await expect(q.approveSubmissions(db, { id: "author", role: "author", label: "author@example.com" }, (await rows()).map((r) => String(r.id)))).rejects.toThrow(/Only an admin/);
     const pending = (await rows()).filter((r) => r.status === "pending_approval").map((r) => String(r.id));
     const queuedJobs: string[] = [];

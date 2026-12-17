@@ -152,6 +152,7 @@ export const MENU_PLACES: [href: string, place: Place][] = [
   ["/admin/automation/skills/custom", { group: "ai", title: "Your skills", parent: "/admin/automation/skills" }],
   ["/admin/crewai/runs", { group: "ai", title: "Executions" }],
   [settingsCategoryHref("ai-seo"), { group: "ai", title: "AI settings" }],
+  [settingsPartHref("ai-seo", "lab"), { group: "ai", title: "Lab settings", parent: settingsCategoryHref("ai-seo") }],
   [settingsPartHref("ai-seo", "seo-rules"), { group: "ai", title: "SEO rules", parent: settingsCategoryHref("ai-seo") }],
   [settingsPartHref("ai-seo", "search-engines"), { group: "ai", title: "Search engines", parent: settingsCategoryHref("ai-seo") }],
   [settingsPartHref("ai-seo", "ml-retrieval"), { group: "ai", title: "ML & retrieval", parent: settingsCategoryHref("ai-seo") }],

@@ -88,6 +88,7 @@ export const SETTINGS_SUBGROUPS = {
   ],
   "ai-seo": [
     { id: "ai", label: "AI configuration" },
+    { id: "lab", label: "MOKS-Labs" },
     { id: "seo", label: "SEO intelligence" },
     { id: "search", label: "Search engine controls" },
     { id: "ml", label: "ML & retrieval" },
@@ -227,10 +228,10 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
   { id: "runs", label: "Run history", category: "ai-seo", subgroup: "ai", description: "What is kept of each run, and how long runs and logs are kept.", keywords: ["retention", "logs", "history", "observability", "transcripts"], module: AGENT },
   { id: "ask-the-blog", label: "Ask the Blog", category: "ai-seo", subgroup: "ai", description: "The reader assistant that answers from the site's articles.", keywords: ["ask", "chat", "assistant", "rag", "ai features"], module: AGENT },
   { id: "mcp", label: "MCP", category: "ai-seo", subgroup: "ai", description: "The MCP servers, their connected clients and what they may do.", keywords: ["mcp", "claude desktop", "oauth", "clients", "tools", "access policy"], module: AGENT },
-  { id: "lab", label: "Lab", category: "ai-seo", subgroup: "ai", description: "What the fact-check lab can run: its tools, Python sets and npm tools, the tool cache's contents, the emulators and the limits in effect, each with where it is set. Read-only: the values are in Git.", keywords: ["lab", "sandbox", "tool cache", "emulators", "python sets", "npm tools", "mirrors", "buildkit", "research mode", "fact-check", "timeouts"], module: AGENT },
-  { id: "lab-switches", label: "Lab switches", category: "ai-seo", subgroup: "ai", description: "Turn Lab features on or off: experiment planning, evidence-backed drafts, media, evidence intake, learning suggestions, evidence reuse, cost forecasts and model trials.", keywords: ["lab", "switches", "feature flags", "planning", "evidence drafts", "media", "learning", "reuse", "cost forecast", "model trials", "optimisation"] },
-  { id: "lab-limits", label: "Lab learning and cost limits", category: "ai-seo", subgroup: "ai", description: "How much history Lab learning, cost forecasts and model trials need, and how long reused evidence is valid.", keywords: ["lab", "limits", "window", "sample", "history", "held out", "pairs", "reuse age"] },
-  { id: "lab-publishing", label: "Experiment code publishing", category: "ai-seo", subgroup: "ai", description: "Where approved experiment code is published, the GitHub token, and the pause.", keywords: ["lab", "publish", "github", "moks-lab", "repository", "token", "pull request"] },
+  { id: "lab", label: "Lab", category: "ai-seo", subgroup: "lab", description: "What the fact-check lab can run: its tools, Python sets and npm tools, the tool cache's contents, the emulators and the limits in effect, each with where it is set. Read-only: the values are in Git.", keywords: ["lab", "sandbox", "tool cache", "emulators", "python sets", "npm tools", "mirrors", "buildkit", "research mode", "fact-check", "timeouts"], module: AGENT },
+  { id: "lab-switches", label: "Lab switches", category: "ai-seo", subgroup: "lab", description: "Turn Lab features on or off: experiment planning, evidence-backed drafts, media, evidence intake, learning suggestions, evidence reuse, cost forecasts and model trials.", keywords: ["lab", "switches", "feature flags", "planning", "evidence drafts", "media", "learning", "reuse", "cost forecast", "model trials", "optimisation"] },
+  { id: "lab-limits", label: "Lab learning and cost limits", category: "ai-seo", subgroup: "lab", description: "How much history Lab learning, cost forecasts and model trials need, and how long reused evidence is valid.", keywords: ["lab", "limits", "window", "sample", "history", "held out", "pairs", "reuse age"] },
+  { id: "lab-publishing", label: "Experiment code publishing", category: "ai-seo", subgroup: "lab", description: "Where approved experiment code is published, the GitHub token, and the pause.", keywords: ["lab", "publish", "github", "moks-lab", "repository", "token", "pull request"] },
   { id: "scoring", label: "Scoring & rules", category: "ai-seo", subgroup: "seo", description: "Scores, thresholds and rules of the SEO checks.", keywords: ["weights", "thresholds", "rules", "seo score"], module: AGENT },
   { id: "seo-intel-pauses", label: "SEO intelligence pauses", category: "ai-seo", subgroup: "seo", description: "Emergency pauses for the attention list and AI answer-engine recommendations, and which AI assistants are not asked.", keywords: ["attention", "geo", "ai visibility", "pause", "providers", "chatgpt", "gemini", "perplexity"] },
   { id: "content", label: "Internal links & submission", category: "ai-seo", subgroup: "seo", description: "Internal linking limits and search-engine submission.", keywords: ["internal links", "url inspection", "indexnow", "submission", "content optimisation"], module: AGENT },
@@ -341,6 +342,7 @@ export const settingsCategoryHref = (id: SettingsCategoryId) =>
 export type SettingsPart = { id: string; label: string; description: string; subgroups: readonly string[] };
 export const SETTINGS_PARTS = {
   "ai-seo": [
+    { id: "lab", label: "Lab", description: "MOKS-Labs: which Lab features are on, the learning and cost limits, where approved experiment code is published, the MOKS-Labs branding, and what the lab can run.", subgroups: ["lab"] },
     { id: "seo-rules", label: "SEO rules", description: "How the SEO checks score and judge pages, internal linking and search-engine submission, the technical-health crawler, and when the SEO jobs run.", subgroups: ["seo"] },
     { id: "search-engines", label: "Search engines", description: "What search engines and AI crawlers may read (robots.txt), the ownership tokens of Google and Bing, and IndexNow.", subgroups: ["search"] },
     { id: "ml-retrieval", label: "ML & retrieval", description: "The machine-learning models, ranking and the agent's retrieval, and the Hybrid RAG collection the published posts are indexed into.", subgroups: ["ml"] },

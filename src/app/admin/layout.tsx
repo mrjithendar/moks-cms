@@ -105,6 +105,7 @@ export default async function AdminLayout({ children }: { children: ReactNode })
           { href: "/admin/automation/skills", label: "Skills", section: "AI & automation" },
           { href: "/admin/automation/skills/custom", label: "Your skills", section: "AI & automation" },
           { href: "/admin/crewai/runs", label: "Flow runs", section: "AI & automation" },
+          { href: "/admin/settings/ai-seo/lab", label: "Lab settings", section: "AI & automation" },
           { href: "/admin/settings/ai-seo/seo-rules", label: "SEO rules settings", section: "AI & automation" },
           { href: "/admin/settings/ai-seo/search-engines", label: "Search engine settings", section: "AI & automation" },
           { href: "/admin/settings/ai-seo/ml-retrieval", label: "ML and retrieval settings", section: "AI & automation" },

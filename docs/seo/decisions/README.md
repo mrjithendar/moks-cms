@@ -412,3 +412,5 @@ Numbers D-125, D-129, D-133, D-135–D-137, D-186 and D-187 have no entry (taken
   timeline and Alertmanager; secrets in Integrations. `runtimeEnv()` lets an admin-saved value win over the
   deployment's. SLO targets and alert thresholds shown read-only (they stay in Git). Cloud access, provisioning and
   lineage export stay deploy-time. Tests: `tests/kan188-admin-settings.test.ts`.
+- D-436 (2026-12-17): Lab settings get a page of their own, AI & automation → AI settings → Lab settings
+  (`/admin/settings/ai-seo/lab`), holding Lab switches, limits, publishing and the read-only Lab section.

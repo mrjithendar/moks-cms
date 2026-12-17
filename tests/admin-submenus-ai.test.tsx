@@ -57,6 +57,7 @@ const AI_MENU: [string, string, string | undefined][] = [
   ["/admin/automation/skills/custom", "Your skills", "/admin/automation/skills"],
   ["/admin/crewai/runs", "Executions", undefined],
   ["/admin/settings/ai-seo", "AI settings", undefined],
+  ["/admin/settings/ai-seo/lab", "Lab settings", "/admin/settings/ai-seo"],
   ["/admin/settings/ai-seo/seo-rules", "SEO rules", "/admin/settings/ai-seo"],
   ["/admin/settings/ai-seo/search-engines", "Search engines", "/admin/settings/ai-seo"],
   ["/admin/settings/ai-seo/ml-retrieval", "ML & retrieval", "/admin/settings/ai-seo"],
@@ -191,7 +192,9 @@ describe("Skills and Your skills", () => {
 describe("AI settings' pages of their own (lib/settings-areas.ts SETTINGS_PARTS)", () => {
   it("puts each AI & SEO section on one page: the AI configuration on AI settings, the others on their heading's page", () => {
     const where = (id: string) => areas.settingsPartOf(areas.settingsSection(id)!)?.id ?? "";
-    expect(["agent-limits", "runs", "ask-the-blog", "mcp", "lab"].map(where)).toEqual(["", "", "", "", ""]);
+    expect(["agent-limits", "runs", "ask-the-blog", "mcp"].map(where)).toEqual(["", "", "", ""]);
+    // MOKS-Labs has a page of its own, so its settings are one menu click away (D-436).
+    expect(["lab", "lab-switches", "lab-limits", "lab-publishing"].map(where)).toEqual(["lab", "lab", "lab", "lab"]);
     expect(["scoring", "content", "crawler", "schedules"].map(where)).toEqual(["seo-rules", "seo-rules", "seo-rules", "seo-rules"]);
     expect(["robots", "verification", "indexnow"].map(where)).toEqual(["search-engines", "search-engines", "search-engines"]);
     expect(["ml", "rag"].map(where)).toEqual(["ml-retrieval", "ml-retrieval"]);
