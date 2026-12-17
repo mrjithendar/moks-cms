@@ -7,6 +7,7 @@ import { OUTLINE_MARKER } from "../seo-intel/calendar";
 import { lifecycleSnapshot, type GateStatus, type Lifecycle, type ValidationState } from "./lifecycle";
 import { getEditorialSettings, type EditorialSettings } from "./settings";
 import { GIT_SELF_APPROVED_SQL } from "./governance";
+import { CLAIM_PILOT_HOLD_MESSAGE } from "./claim-pilot";
 
 /**
  * Publication eligibility (D-181). A calendar post is published only when every requirement holds:
@@ -14,7 +15,8 @@ import { GIT_SELF_APPROVED_SQL } from "./governance";
  *   1. the topic is validated (validation "valid": its validation, or a person's override with a reason);
  *   2. the article exists and is complete (a written post, no generated outline, no draft still being written);
  *   3. the mandatory quality checks pass (the pipeline's content checks: the publishing checks, no fact-check error, a
- *      cover; and the quality gate when it is switched on);
+ *      cover; and the quality gate when it is switched on), and no draft of it is in the claim verification pilot
+ *      (KAN-238, "claim_pilot": a wait until a person ends its pilot);
  *   4. the required visual audits pass (when the visual audit gate is switched on);
  *   5. a person's editorial approval of the post as it is now exists (setting "Require a person's approval to
  *      publish", on by default); an edit after the approval asks for a new one. Not for an article pushed from Git
@@ -52,6 +54,7 @@ export type ReasonCode =
   | "approval_missing"
   | "approval_stale"
   | "lab_evidence"
+  | "claim_pilot"
   | "not_scheduled"
   | "not_due"
   | "paused"
@@ -99,7 +102,7 @@ export type GateFailureInfo = { checkId: string; label: string; status: string; 
 export type GateReading = GateStatus & { failures?: GateFailureInfo[]; critical?: GateFailureInfo[] };
 export type GateReader = (target: { calendarId: string; postId: string | null }, db: Db) => Promise<GateReading | null>;
 export type LabReader = (calendarId: string, db: Db) => Promise<{ linked: boolean; problems: string[] }>;
-export const gates: { quality: GateReader; visual: GateReader; critical: (target: { calendarId: string; postId: string | null }, db: Db) => Promise<GateFailureInfo[]>; lab: LabReader } = {
+export const gates: { quality: GateReader; visual: GateReader; critical: (target: { calendarId: string; postId: string | null }, db: Db) => Promise<GateFailureInfo[]>; lab: LabReader; claimPilot: (calendarId: string, db: Db) => Promise<boolean> } = {
   quality: async (target, db) => (await import("./quality/gate")).qualityGate(target, db),
   visual: async (target, db) => (await import("./quality/gate")).visualAuditGate(target, db),
   // Phase 11 (D-355): the rules' critical blockers of the post as it is now (from its current check run, else run in
@@ -107,6 +110,8 @@ export const gates: { quality: GateReader; visual: GateReader; critical: (target
   critical: async (target, db) => (target.postId ? (await import("./quality/gate")).approvalBlockers({ calendarId: target.calendarId, postId: target.postId }, db) : []),
   // Phase 38 (D-434): an article built on a Lab experiment is held while its evidence is stale, blocked or simulated.
   lab: async (calendarId, db) => (await import("../lab-experiments/article/evidence")).labArticleHold(calendarId, { db }),
+  // KAN-238: a draft of the item is in the claim verification pilot (lib/editorial/claim-pilot.ts).
+  claimPilot: async (calendarId, db) => (await import("./claim-pilot")).claimPilotHold(calendarId, db),
 };
 
 const failureWords = (failures: GateFailureInfo[]) =>
@@ -262,6 +267,10 @@ export async function publicationEligibility(
 
   // Phase 38 (D-434): the measured figures of a Lab-backed article must still be the experiment's current evidence.
   for (const message of lab.problems) reasons.push({ code: "lab_evidence", requirement: 3, kind: "hold", message });
+
+  // KAN-238: a draft in the claim verification pilot is not published until a person ends its pilot. A wait, not a
+  // hold: the post keeps its schedule and approval, and goes out on the next tick after End pilot if all else holds.
+  if (await gates.claimPilot(calendarId, db)) reasons.push({ code: "claim_pilot", requirement: 3, kind: "wait", message: CLAIM_PILOT_HOLD_MESSAGE });
 
   // 4. The required visual audits pass.
   if (visual?.required && !visual.passed) {

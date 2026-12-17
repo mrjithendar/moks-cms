@@ -40,6 +40,8 @@ from ..state import (
     XTopicSpikesInput,
 )
 from .backup import BackupFlow
+from .claim_verification import ClaimVerificationFlow, ClaimVerificationInput
+from .claim_verification import lock_target as _claims
 from .content_research import ContentResearchFlow
 from .crew_test import CrewTestFlow, CrewTestInput
 from .custom import CustomFlow, CustomFlowInput
@@ -159,6 +161,9 @@ SPECS: dict[str, FlowSpec] = {
     # one quality check run, started by the web app; one run of each per check run. They report; they never edit.
     "visual_auditor_flow": FlowSpec("visual_auditor_flow", VisualAuditorFlow.create, QualityInput, _quality_visual),
     "editorial_quality_flow": FlowSpec("editorial_quality_flow", EditorialQualityFlow.create, QualityInput, _quality_editorial),
+    # KAN-238: the claim-verification pilot, an editor's Opt in / Verify again on a draft's review page; one run per draft.
+    # It reports verdicts and evidence; it never edits, approves or publishes.
+    "claim_verification_flow": FlowSpec("claim_verification_flow", ClaimVerificationFlow.create, ClaimVerificationInput, _claims),
     # SEO feedback loop (D-156): calendar articles' outcomes, then the topic model. One run at a time.
     "editorial_feedback_flow": FlowSpec("editorial_feedback_flow", EditorialFeedbackFlow.create, EditorialFeedbackInput, _site),
     # Performance intelligence (D-182): recommendation-only. One strategy run at a time; one audit run per window.
@@ -299,6 +304,7 @@ FLOW_INFO: dict[str, dict[str, Any]] = {
     "editorial_feedback_flow": {"label": "SEO feedback", "categories": ["content", "seo"], "start": "schedule", "description": "Measures every published calendar article in Search Console and GA4 at 7, 28 and 56 days, then trains the topic model on what was predicted at scheduling against what the articles achieved. A model is activated only when it ranks held-out articles better than the fixed ranking weights; it is reported, scheduling always uses the weights. No model call; nothing is changed or published."},
     "visual_auditor_flow": {"label": "Visual audit", "categories": ["content", "ai"], "start": "internal", "description": "The Visual Auditor (cms-vision, with the image-seo and technical-diagram-review skills) looks at every image file of a draft: relevance to the article and its section, accuracy, alt text, caption, sharpness, crop, shape, legibility and, for diagrams, whether they say what the article says. It reports per image; an image it could not judge is unverified, never passed. It never changes an image or a post. Started by the web app's quality check run."},
     "editorial_quality_flow": {"label": "Editorial quality review", "categories": ["content", "ai"], "start": "internal", "description": "The Editorial Quality Reviewer reads a draft against its research facts, sources and the style guide: unsupported claims, technical accuracy, search intent, relevance, completeness and originality, with a verdict. It reports; it never edits. Started by the web app's quality check run."},
+    "claim_verification_flow": {"label": "Claim verification pilot", "categories": ["content", "ai"], "start": "internal", "description": "Checks the claims of a draft an editor opted in to the claim-verification pilot against the knowledge base, through moks-rag's claim verifier (LangGraph and LiteLLM): each claim is supported, contradicted or without enough evidence, with the passages it rests on, bound to the exact draft revision. A verifier that fails is reported as unavailable, never as missing evidence. It never edits, approves or publishes; a draft in the pilot cannot be published. Off unless Settings → AI & SEO → Claim verification pilot is on; the review page's Opt in and Verify again start it."},
     "seo_strategist_flow": {"label": "SEO strategy", "categories": ["seo", "research"], "start": "manual", "description": "The SEO Strategist reads Search Console, GA4, DataForSEO and the published articles (with how fresh each source is) and recommends new topics and changes to existing articles: metadata, refreshes, expansions, internal links, cannibalization and search intent. Each recommendation cites its evidence, marked actual, estimate or missing, and waits for a person in Recommendations. Nothing on the site is changed."},
     "content_performance_audit_flow": {"label": "Content performance audit", "categories": ["seo", "content"], "start": "manual", "description": "Measures every published article over 7, 30, 60 or 90 days against the period before: traffic, impressions, clicks, CTR, rankings and engagement. The Content Performance Analyst labels each article on the fast model and analyses the ones that need a closer look on the primary model (decay, low CTR, outdated references, intent mismatch). Its recommendations wait for a person in Recommendations. Nothing on the site is changed."},
     "content_ideas_flow": {"label": "Content ideas", "categories": ["content", "research"], "start": "manual", "description": "Turns community and search signals into article ideas for the calendar."},

@@ -67,6 +67,8 @@ async def test_every_client_call_hits_a_server_route() -> None:
     await web.lab_evidence({})  # D-408: the CMS countersigns a run's signed Lab evidence
     await web.lab_media(UUID, {})  # KAN-215: the Lab Manager sends a run's captures and renders
     await web.lab_media_brand({})  # D-432: the FFmpeg pass that brands clips and recordings
+    await web.claim_pilot(UUID)  # KAN-238: the claim-verification pilot's source and result callbacks
+    await web.claim_result(UUID, {})
     await web.reverify_next({"runId": "r"})  # D-291
     await web.reverify_report({"runId": "r", "postId": UUID, "results": []})
     # v4

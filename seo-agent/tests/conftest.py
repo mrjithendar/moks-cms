@@ -109,6 +109,9 @@ class FakeWebApp:
     # D-291: what /editorial/reverify/next answers, in order (then {"post": None}); the reports sent.
     reverify_answers: list[dict[str, Any]] = field(default_factory=list)
     reverify_reports: list[dict[str, Any]] = field(default_factory=list)
+    # KAN-238 claim-verification pilot: GET /editorial/claims/{draft} answers (by draft id) and the stored results.
+    claim_pilots: dict[str, dict[str, Any]] = field(default_factory=dict)
+    claim_results: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
     # KAN-133: POST /editorial/link-check answers by URL (status, httpStatus...); any other URL is "ok".
     link_answers: dict[str, dict[str, Any]] = field(default_factory=dict)
     # D-181 calendar publications: attempt id -> {"status", "eligible", "attempt", "calendarId", "run"}. The web app checks
@@ -395,6 +398,20 @@ class FakeWebApp:
         self.calls.append(("reverify_report", body))
         self.reverify_reports.append(body)
         return {"ok": True}
+
+    async def claim_pilot(self, draft_id: str) -> dict[str, Any]:
+        self.calls.append(("claim_pilot", draft_id))
+        return dict(self.claim_pilots.get(draft_id) or {"enabled": False, "optedIn": False, "draftId": draft_id, "revision": None, "title": None, "text": None})
+
+    async def claim_result(self, draft_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        self.calls.append(("claim_result", (draft_id, body)))
+        p = self.claim_pilots.get(draft_id) or {}
+        if not p.get("enabled"):
+            raise WebAppError(409, "disabled", "disabled")
+        if not p.get("optedIn"):
+            raise WebAppError(409, "not_opted_in", "not_opted_in")
+        self.claim_results.append((draft_id, body))
+        return {"id": f"cv-{len(self.claim_results)}", "stale": body.get("revision") != p.get("revision")}
 
     async def settle_draft_images(self, calendar_id: str, body: dict[str, Any]) -> dict[str, Any]:
         self.calls.append(("settle_images", (calendar_id, body)))

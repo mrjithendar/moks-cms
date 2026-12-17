@@ -488,6 +488,9 @@ async function preflightNew(db: Db, draftId: string, actor: Actor) {
   const doc = (typeof d.document === "string" ? JSON.parse(d.document) : d.document) as NewArticleDoc | null;
   if (!doc?.body_mdx?.trim()) throw new DraftError("This draft has no article body.", 400);
   if (doc.incomplete) throw new DraftError("The crew's draft is incomplete; regenerate it or finish it in the editor.", 400);
+  // KAN-238: a draft in the claim verification pilot is not published (as publicationEligibility's "claim_pilot").
+  const pilot = await import("../editorial/claim-pilot");
+  if (await pilot.draftInClaimPilot(draftId, db)) throw new DraftError(pilot.CLAIM_PILOT_HOLD_MESSAGE, 409);
   const blocking = [...d.flags, ...d.changes.flatMap((c) => c.flags)].filter((f) => f.severity === "error");
   if (blocking.length) throw new DraftError(`Resolve the blocking flags first (${blocking[0]!.message}).`, 400);
   if (d.article.version !== d.base_version) throw new DraftError("The CMS draft was edited after this draft was made. Regenerate the draft.", 409);

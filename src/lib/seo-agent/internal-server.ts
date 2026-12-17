@@ -28,6 +28,17 @@ const header = (h: CallbackHeaders, name: string): string | undefined => {
   return Array.isArray(v) ? v[0] : v;
 };
 
+/** A claim-pilot callback, its refusals answered as the other callbacks' (status, { error, code }). */
+async function claimPilot<T>(fn: (p: typeof import("../editorial/claim-pilot")) => Promise<T>): Promise<T> {
+  const p = await import("../editorial/claim-pilot");
+  try {
+    return await fn(p);
+  } catch (e) {
+    if (e instanceof p.ClaimPilotError) throw new cb.CallbackError(e.message, e.status, e.code);
+    throw e;
+  }
+}
+
 const ROUTES: [method: string, pattern: RegExp, handler: (m: RegExpExecArray, body: unknown, q: URLSearchParams, h: CallbackHeaders) => Promise<unknown>][] = [
   // News desk (docs/news/ARCHITECTURE.md): fetch, draft creation, covers, notifications. Never publishing.
   ["POST", /^\/news\/fetch$/, (_m, b) => news.newsFetch(b)],
@@ -116,6 +127,10 @@ const ROUTES: [method: string, pattern: RegExp, handler: (m: RegExpExecArray, bo
   // lab-verified commands, then the results. The live post is never changed.
   ["POST", /^\/editorial\/reverify\/next$/, async (_m, b) => (await import("../editorial/reverify")).reverifyNextCallback(b)],
   ["POST", /^\/editorial\/reverify\/report$/, async (_m, b) => (await import("../editorial/reverify")).reverifyReportCallback(b)],
+  // KAN-238 claim verification pilot (lib/editorial/claim-pilot.ts): claim_verification_flow reads an opted-in draft's
+  // text and revision, and reports moks-rag's per-claim verdicts for it. Never edits, approves or publishes.
+  ["GET", /^\/editorial\/claims\/([^/]+)$/, async (m) => claimPilot((p) => p.claimsSourceCallback(m[1]!))],
+  ["POST", /^\/editorial\/claims\/([^/]+)\/result$/, async (m, b) => claimPilot((p) => p.claimsResultCallback(m[1]!, b))],
   // Calendar publication (D-181, lib/editorial/publication-callbacks.ts): publish_flow's calendar mode claims an
   // attempt, publishes it and checks the live page. Each step checks eligibility again; publishing is idempotent.
   ["POST", /^\/editorial\/publications\/([^/]+)\/claim$/, async (m, b) => (await import("../editorial/publication-callbacks")).publicationClaimCallback(m[1]!, b)],

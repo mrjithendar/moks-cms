@@ -274,6 +274,16 @@ export const GROUPS: Group[] = [
       "Publishing or updating a post indexes it in this collection; unpublishing, trashing or deleting it removes it. Sent in the background with retries; saving never waits for it. Needs the MOKS RAG connection (Settings → Integrations → MOKS RAG).",
     fields: [{ env: "RAG_COLLECTION", label: "Collection", type: "text", pattern: /^$|^[a-z0-9_]{1,64}$/, placeholder: "cms_content", hint: "Empty: cms_content." }],
   },
+  // KAN-238: the claim verification pilot (lib/editorial/claim-pilot.ts claimPilotEnabled). Default off.
+  {
+    id: "claim-verification-pilot",
+    title: "Claim verification pilot",
+    description:
+      "A draft-only pilot: an editor opts a Calendar article's draft in from its review page, and the SEO agent's CrewAI verification step checks its claims against the knowledge base through moks-rag's claim verifier. The review page shows each claim's verdict and evidence. Nothing is edited, approved or published by it.",
+    fields: [
+      { env: "CLAIM_VERIFICATION_PILOT", label: "Claim verification pilot", type: "select", options: ON_OFF, hint: "Editors can opt a draft in from its review page; the CrewAI verification step checks its claims against the knowledge base through moks-rag (KAN-238). Opted-in drafts cannot be published while in the pilot: End pilot on the review page releases a draft, even with this off. Deployment default: off." },
+    ],
+  },
   {
     id: "x-api",
     title: "X API",
