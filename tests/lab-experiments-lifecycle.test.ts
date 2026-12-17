@@ -1,0 +1,419 @@
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { eq, sql } from "drizzle-orm";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { schema, setDbForTests, type Db } from "@/db";
+import { migrationsDir } from "@/db/migrate";
+import { rowsOf } from "@/db/rows";
+import type { SessionUser } from "@/lib/session";
+import { freshDb } from "./db-helpers";
+import { FAKE_CREDS, OTHER_SANDBOX, REGISTRY, SANDBOX } from "./lab-cloud-helpers";
+
+/**
+ * KAN-213 (D-418, migration 0128): the trusted Terraform lifecycle of a Lab cloud experiment, against a fake cloud and
+ * a fake Terraform runner: per-experiment encrypted state, rechecks before apply, recorded resources, destroy on every
+ * outcome, verification by an independent inventory, handoff of what is left to recovery, and the failure cases the
+ * ticket names (partial apply, lost callbacks, worker crash, duplicate execution, failed destroy, timeout, cancel).
+ * Nothing here reaches a cloud or linux-lab.
+ */
+
+vi.mock("server-only", () => ({}));
+vi.mock("next/headers", () => ({ headers: async () => new Headers({ "user-agent": "vitest" }), cookies: async () => ({ getAll: () => [], get: () => undefined }) }));
+vi.mock("next/cache", () => ({ revalidatePath: () => {}, revalidateTag: () => {} }));
+let currentUser: SessionUser | null = null;
+vi.mock("@/lib/session", () => ({ getSessionUser: async () => currentUser, requireRole: async () => currentUser, requireUser: async () => currentUser }));
+
+const { createAccount, updateAccount } = await import("@/lib/lab-cloud/accounts");
+const { setBudget, reserve } = await import("@/lib/lab-cloud/spend");
+const { setKillSwitch } = await import("@/lib/lab-cloud/control");
+const { submitPlan, approvePlan } = await import("@/lib/lab-cloud/approvals");
+const { reconcile, liftQuarantine } = await import("@/lib/lab-cloud/reconciler");
+const { sessionPolicy } = await import("@/lib/lab-cloud/broker");
+const { runExperiment, requestCancel, recoverRuns, notWiredRunner, RUN_PHASES } = await import("@/lib/lab-experiments/lifecycle/lifecycle");
+const { stateBackend, backendArgs } = await import("@/lib/lab-experiments/lifecycle/state");
+const runRoute = await import("@/app/api/admin/lab/experiments/[id]/run/route");
+const cancelRoute = await import("@/app/api/admin/lab/experiments/[id]/run/cancel/route");
+const recoverRoute = await import("@/app/api/admin/lab/cloud/runs/recover/route");
+type CloudResource = import("@/lib/lab-cloud/reconciler").CloudResource;
+type LifecycleDeps = import("@/lib/lab-experiments/lifecycle/lifecycle").LifecycleDeps;
+type TerraformRunner = import("@/lib/lab-experiments/lifecycle/lifecycle").TerraformRunner;
+
+const ADMIN: SessionUser = { id: "admin", name: "Admin", email: "admin@example.com", role: "admin", emailVerified: true, image: null, sessionCreatedAt: new Date() };
+const OWNER = { id: "owner", label: "owner@example.com" };
+const LAB = { id: null, label: "lab:system" };
+const EXP = "exp-lambda-1";
+const SRC = "a".repeat(64);
+const SPEC_DIGEST = "b".repeat(64);
+const FUTURE = new Date(Date.now() + 6 * 3600_000).toISOString();
+const PLAN_TEXT = readFileSync(path.resolve("tests/fixtures/lab-infra/minimal-lambda.json"), "utf8");
+/** The fixture plan, for another experiment id (its names and tags carry the id). */
+const planFor = (experimentId: string) => JSON.parse(PLAN_TEXT.replaceAll(EXP, experimentId)) as Record<string, unknown>;
+const PLAN = planFor(EXP);
+
+let db: Db;
+let accountId: string;
+let approvalId: string;
+beforeEach(async () => {
+  db = await freshDb();
+  await db.insert(schema.user).values([{ id: "admin", name: "Admin", email: "admin@example.com", role: "admin" }]);
+  currentUser = ADMIN;
+  vi.stubEnv("LAB_CLOUD_PROVISIONING", "on");
+  const a = await createAccount(OWNER, { name: "Sandbox A", provider: "aws", accountRef: SANDBOX, regions: ["eu-central-1"], scope: "team-a", trustRef: `arn:aws:iam::${SANDBOX}:role/moks-lab-broker` });
+  accountId = (await updateAccount(OWNER, a.id, { action: "enable" }, REGISTRY)).id;
+  await setBudget(OWNER, { tenant: "team-a", experimentUsd: 2, dailyUsd: 5, monthlyUsd: 10 });
+  await setKillSwitch(OWNER, true, "sandbox trial");
+  approvalId = await prepare(EXP);
+});
+afterEach(() => {
+  setDbForTests(undefined);
+  vi.unstubAllEnvs();
+});
+
+/** A queued experiment whose generate stage succeeded for SRC, an approved plan for it and a spend reservation. */
+async function prepare(experimentId: string): Promise<string> {
+  const now = new Date();
+  await db.insert(schema.labExperiment).values({
+    experimentId,
+    title: "Lambda cold starts",
+    recipeId: "lambda-cold-start",
+    recipeVersion: 1,
+    accountId,
+    region: "eu-central-1",
+    spec: { target: { kind: "real-cloud", provider: "aws" } },
+    specDigest: SPEC_DIGEST,
+    status: "queued",
+    approvedDigest: SPEC_DIGEST,
+    approvedBy: "owner@example.com",
+    approvedAt: now,
+    queuedAt: now,
+    teardownOwner: "owner@example.com",
+    deadline: new Date(FUTURE),
+  });
+  await db.insert(schema.labExperimentStage).values({ experimentId, stage: "generate", specDigest: SPEC_DIGEST, idempotencyKey: `${experimentId}:${SPEC_DIGEST}:generate`, status: "succeeded", detail: { current: SRC } });
+  const { approval } = await submitPlan(LAB, { accountId, region: "eu-central-1", experimentId, sourceDigest: SRC, plan: planFor(experimentId) }, { registry: REGISTRY, now });
+  await approvePlan(OWNER, approval.id, 60, { now, registry: REGISTRY });
+  expect(await reserve(LAB, { experimentId, accountId, estimateUsd: 1 }, { now })).toMatchObject({ status: "reserved" });
+  return approval.id;
+}
+
+const tags = (exp: string) => ({ "moks:owner": "moks-lab", "moks:experiment": exp, "moks:expires-at": FUTURE });
+const fn = (name: string, exp: string): CloudResource => ({ id: `arn:aws:lambda:eu-central-1:${SANDBOX}:function:${name}`, type: "aws_lambda_function", region: "eu-central-1", tags: tags(exp) });
+const FOREIGN: CloudResource = { id: `arn:aws:s3:::someone-elses-bucket`, type: "aws_s3_bucket", region: "eu-central-1", tags: { team: "data" } };
+const OTHER = fn("moks-lab-exp-other-1-fn", "exp-other-1");
+
+/**
+ * A fake sandbox account and Terraform: apply creates `creates` (reporting each unless `lose` names it, failing after
+ * `failAfter`), destroy removes what its state holds (minus `forget`) or fails `destroyFails` times, the workload
+ * answers per `workload`.
+ */
+function fake(opts: { creates?: CloudResource[]; lose?: string[]; failAfter?: number; forget?: string[]; destroyFails?: number; workload?: "ok" | "fail" | "hang" | "throw" } = {}) {
+  const store = new Map([FOREIGN, OTHER].map((r) => [r.id, r]));
+  const creates = opts.creates ?? [fn("moks-lab-exp-lambda-1-py", EXP), fn("moks-lab-exp-lambda-1-go", EXP)];
+  const state = new Set<string>();
+  const calls = { plan: 0, apply: 0, workload: 0, destroy: 0, removedByRecovery: [] as string[] };
+  let destroyFails = opts.destroyFails ?? 0;
+  const contexts: unknown[] = [];
+  const runner: TerraformRunner = {
+    async plan(ctx) {
+      contexts.push(ctx);
+      calls.plan += 1;
+      return planFor(ctx.experimentId);
+    },
+    async apply(_ctx, onResource) {
+      calls.apply += 1;
+      for (const [i, r] of creates.entries()) {
+        if (opts.failAfter !== undefined && i >= opts.failAfter) throw new Error("Error: creating Lambda Function: ThrottlingException");
+        store.set(r.id, r);
+        state.add(r.id);
+        if (!opts.lose?.includes(r.id)) await onResource(r);
+      }
+    },
+    async workload(_ctx, signal) {
+      calls.workload += 1;
+      if (opts.workload === "hang") return new Promise((_, reject) => signal.addEventListener("abort", () => reject(new Error("aborted"))));
+      if (opts.workload === "throw") throw new Error("harness crashed");
+      return opts.workload === "fail" ? { ok: false, evidence: { invocations: 3 }, detail: "2 of 5 invocations failed" } : { ok: true, evidence: { invocations: 40, p50Ms: 120 } };
+    },
+    async destroy() {
+      calls.destroy += 1;
+      if (destroyFails > 0) {
+        destroyFails -= 1;
+        throw new Error("Error: deleting Lambda Function: timeout");
+      }
+      for (const id of state) if (!opts.forget?.includes(id)) store.delete(id);
+      state.clear();
+    },
+  };
+  const inventory = {
+    async list() {
+      return [...store.values()];
+    },
+    async remove(_a: unknown, r: CloudResource) {
+      store.delete(r.id);
+      calls.removedByRecovery.push(r.id);
+    },
+  };
+  const notices: string[] = [];
+  const deps = (over: Partial<LifecycleDeps> = {}): LifecycleDeps => ({
+    runner,
+    inventory,
+    labTarget: async () => ({ state: "ready", detail: "1 Lab node(s) reported." }),
+    notify: async (subject) => {
+      notices.push(subject);
+      return true;
+    },
+    issue: async (_actor, req) => ({ ok: true, credentials: { ...FAKE_CREDS, expiration: new Date(Date.now() + 900_000) }, identity: { account: SANDBOX, arn: `arn:aws:sts::${SANDBOX}:assumed-role/moks-lab-broker/moks-lab-${req.experimentId}` }, sessionId: "s1", sessionName: `moks-lab-${req.experimentId}`, expiresAt: new Date(Date.now() + 900_000) }),
+    gate: { registry: REGISTRY },
+    workerId: "worker-a",
+    cancelPollMs: 10,
+    destroyAttempts: 3,
+    ...over,
+  });
+  /** A resource a crashed worker's apply created: in the cloud and in the run's state. */
+  const adopt = (r: CloudResource) => {
+    store.set(r.id, r);
+    state.add(r.id);
+  };
+  return { store, calls, deps, notices, contexts, adopt, held: () => [...store.keys()] };
+}
+
+const run = async (id: string) => (await db.select().from(schema.labExperimentRun).where(eq(schema.labExperimentRun.id, id)))[0]!;
+const resources = async () => db.select().from(schema.labCloudResource).where(eq(schema.labCloudResource.experimentId, EXP));
+const audits = async () => rowsOf<{ action: string }>(await db.execute(sql`select action from audit_log where action like 'lab.experiment.run.%' order by created_at, action`)).map((r) => r.action);
+const quarantined = async () => (await db.select().from(schema.labCloudAccount).where(eq(schema.labCloudAccount.id, accountId)))[0]!.quarantinedAt !== null;
+function done(r: Awaited<ReturnType<typeof runExperiment>>) {
+  if (r.status !== "done") throw new Error(`expected done, got ${r.status}`);
+  return r.run;
+}
+
+describe("remote state (KAN-213)", () => {
+  it("gives each experiment its own encrypted state key with a lock file, and a session only its own prefix", () => {
+    const b = stateBackend({ accountRef: SANDBOX, region: "eu-central-1", experimentId: EXP }, {});
+    expect(b).toEqual({ bucket: `moks-lab-tfstate-${SANDBOX}`, key: `experiments/${EXP}/terraform.tfstate`, region: "eu-central-1", encrypt: true, use_lockfile: true });
+    expect(stateBackend({ accountRef: SANDBOX, region: "eu-central-1", experimentId: "exp-two-1" }, {}).key).not.toBe(b.key);
+    expect(stateBackend({ accountRef: SANDBOX, region: "eu-central-1", experimentId: EXP }, { LAB_TF_STATE_KMS_KEY: "alias/moks-lab-state" }).kms_key_id).toBe("alias/moks-lab-state");
+    expect(backendArgs(b)).toEqual([`-backend-config=bucket=moks-lab-tfstate-${SANDBOX}`, "-backend-config=encrypt=true", `-backend-config=key=experiments/${EXP}/terraform.tfstate`, "-backend-config=region=eu-central-1", "-backend-config=use_lockfile=true"]);
+    expect(() => stateBackend({ accountRef: SANDBOX, region: "eu-central-1", experimentId: "../other" }, {})).toThrow();
+    const stmts = JSON.parse(sessionPolicy({ accountRef: SANDBOX, region: "eu-central-1", experimentId: EXP })).Statement as { Sid: string; Resource: unknown; Condition?: unknown }[];
+    const byId = Object.fromEntries(stmts.map((s) => [s.Sid, s]));
+    expect([byId.ExperimentStateOnly!.Resource].flat()).toEqual([`arn:aws:s3:::moks-lab-tfstate-${SANDBOX}/experiments/${EXP}/*`]);
+    expect(byId.ExperimentStateList!.Condition).toEqual({ StringLike: { "s3:prefix": [`experiments/${EXP}/*`] } });
+  });
+});
+
+describe("run lifecycle (KAN-213)", () => {
+  it("applies, runs the approved workload, saves evidence, destroys and verifies by inventory; scoped to its experiment", async () => {
+    const f = fake();
+    const r = done(await runExperiment(LAB, EXP, f.deps()));
+    expect(r).toMatchObject({ phase: "completed", outcome: "succeeded", approvalId, sourceDigest: SRC, stateKey: `experiments/${EXP}/terraform.tfstate`, destroyAttempts: 1, takeovers: 0 });
+    for (const t of ["applyStartedAt", "appliedAt", "workloadStartedAt", "workloadEndedAt", "destroyStartedAt", "destroyedAt", "verifiedAt"] as const) expect(r[t]).toBeInstanceOf(Date);
+    expect(r.evidence).toMatchObject({ invocations: 40, outcome: "succeeded" });
+    // The sanitised inventory: ids, types and ownership only, no tags or values.
+    expect(r.inventoryBefore).toEqual([
+      { id: OTHER.id, type: "aws_lambda_function", region: "eu-central-1", experiment: "exp-other-1", ownership: "verified" },
+      { id: FOREIGN.id, type: "aws_s3_bucket", region: "eu-central-1", experiment: null, ownership: "foreign" },
+    ]);
+    expect(r.inventoryAfter).toEqual([]);
+    expect(f.held().sort()).toEqual([FOREIGN.id, OTHER.id].sort()); // nothing else touched
+    expect((await resources()).map((x) => x.state)).toEqual(["deleted", "deleted"]);
+    const [approval] = await db.select().from(schema.labInfraApproval).where(eq(schema.labInfraApproval.id, approvalId));
+    expect(approval!.status).toBe("applied");
+    expect((await db.select().from(schema.labCloudReservation).where(eq(schema.labCloudReservation.experimentId, EXP)))[0]!.status).toBe("released");
+    expect(f.contexts[0]).toMatchObject({ backend: { key: `experiments/${EXP}/terraform.tfstate`, encrypt: true, use_lockfile: true } });
+    expect(await audits()).toEqual(["lab.experiment.run.claimed", "lab.experiment.run.completed"]);
+    // Duplicate execution of the same approval finds the run; nothing is applied again.
+    expect(await runExperiment(LAB, EXP, f.deps({ workerId: "worker-b" }))).toMatchObject({ status: "duplicate", run: { id: r.id } });
+    expect(f.calls.apply).toBe(1);
+  });
+
+  it("destroys after a failed, timed-out, cancelled or crashed workload", async () => {
+    for (const [i, mode] of (["fail", "throw", "hang", "cancel"] as const).entries()) {
+      const id = `exp-mode-${i}-x`;
+      await prepare(id);
+      const f = fake({ creates: [fn(`moks-lab-${id}-py`, id)], workload: mode === "cancel" ? "hang" : mode });
+      const pending = runExperiment(LAB, id, f.deps({ workloadTimeoutMs: mode === "hang" ? 50 : 60_000 }));
+      if (mode === "cancel") {
+        await vi.waitFor(async () => expect((await db.select().from(schema.labExperimentRun).where(eq(schema.labExperimentRun.experimentId, id)))[0]?.phase).toBe("running"));
+        const [open] = await db.select().from(schema.labExperimentRun).where(eq(schema.labExperimentRun.experimentId, id));
+        await requestCancel(OWNER, open!.id);
+      }
+      const r = done(await pending);
+      expect(r).toMatchObject({ phase: "completed", outcome: { fail: "failed", throw: "failed", hang: "timeout", cancel: "cancelled" }[mode] });
+      expect(f.calls.destroy).toBe(1);
+      expect(f.held()).not.toContain(`arn:aws:lambda:eu-central-1:${SANDBOX}:function:moks-lab-${id}-py`);
+    }
+  });
+
+  it("destroys after a partial apply, and finds resources whose callback was lost by the inventory", async () => {
+    const f = fake({ failAfter: 1 });
+    const r = done(await runExperiment(LAB, EXP, f.deps()));
+    expect(r).toMatchObject({ phase: "completed", outcome: "partial_apply", error: expect.stringMatching(/after 1 resource/) });
+    expect(f.calls.workload).toBe(0);
+    expect(f.calls.destroy).toBe(1);
+
+    // A resource apply created but never reported, and that destroy then missed: only the inventory sees it.
+    await prepare("exp-lost-1");
+    const lost = fn("moks-lab-exp-lost-1-go", "exp-lost-1");
+    const g = fake({ creates: [fn("moks-lab-exp-lost-1-py", "exp-lost-1"), lost], lose: [lost.id], forget: [lost.id] });
+    const r2 = done(await runExperiment(LAB, "exp-lost-1", g.deps()));
+    expect(r2).toMatchObject({ phase: "cleanup_failed", inventoryAfter: [{ id: lost.id, experiment: "exp-lost-1", ownership: "verified" }] });
+    const [row] = await db.select().from(schema.labCloudResource).where(eq(schema.labCloudResource.providerId, lost.id));
+    expect(row).toMatchObject({ state: "delete_failed", note: expect.stringMatching(/handed to recovery/) });
+    expect(g.notices).toEqual(["Lab experiment exp-lost-1: cleanup not verified"]);
+  });
+
+  it("an unresolved resource after a failed destroy blocks completion, alerts the owner and stops provisioning on the account", async () => {
+    // The next experiment is approved and reserved before the failure (a quarantined account takes no new reservation).
+    await prepare("exp-next-1");
+    const f = fake({ destroyFails: 3 });
+    const r = done(await runExperiment(LAB, EXP, f.deps()));
+    expect(r).toMatchObject({ phase: "cleanup_failed", outcome: "succeeded", destroyAttempts: 3, verifiedAt: null, error: expect.stringMatching(/Destroy failed 3 time/) });
+    expect(f.notices).toEqual([`Lab experiment ${EXP}: cleanup not verified`]);
+    expect(await quarantined()).toBe(true);
+    expect((await resources()).map((x) => x.state)).toEqual(["delete_failed", "delete_failed"]);
+    expect(await audits()).toContain("lab.experiment.run.cleanup_failed");
+    // No further provisioning on that account: the next experiment waits, nothing is claimed or applied.
+    const g = fake();
+    expect(await runExperiment(LAB, "exp-next-1", g.deps())).toMatchObject({ status: "waiting", reason: "account_blocked" });
+    expect(g.calls.plan).toBe(0);
+    // Recovery (Phase 31) removes what is left; the run is verified again and completes. Idempotent.
+    expect((await reconcile(LAB, accountId, { list: f.deps().inventory!.list, remove: f.deps().inventory!.remove }, { now: new Date(Date.parse(FUTURE) + 60_000) })).deleted).toHaveLength(2);
+    const rec = await recoverRuns(LAB, f.deps());
+    expect(rec).toEqual({ recovered: [], verified: [r.id], stillLeft: [] });
+    expect(await run(r.id)).toMatchObject({ phase: "completed", verifiedAt: expect.any(Date) });
+    expect(await recoverRuns(LAB, f.deps())).toEqual({ recovered: [], verified: [], stillLeft: [] });
+    expect(f.held().sort()).toEqual([FOREIGN.id, OTHER.id].sort());
+    // The quarantine stays until an admin lifts it (D-415).
+    expect(await runExperiment(LAB, "exp-next-1", g.deps())).toMatchObject({ status: "waiting", reason: "account_blocked" });
+    await liftQuarantine(OWNER, accountId, "cleaned up");
+    // A stray Lab-tagged function of an experiment the CMS does not know is kept for review (D-415) and blocks the
+    // account too, until the owner deals with it: here they delete it by hand and the reconciler sees it gone.
+    expect(await runExperiment(LAB, "exp-next-1", g.deps())).toMatchObject({ status: "waiting", reason: "account_blocked", detail: expect.stringMatching(/1 unresolved/) });
+    await f.deps().inventory!.remove({ accountRef: SANDBOX, regions: ["eu-central-1"] }, OTHER);
+    await reconcile(LAB, accountId, { list: f.deps().inventory!.list, remove: f.deps().inventory!.remove }, { now: new Date(Date.parse(FUTURE) + 120_000) });
+    expect(done(await runExperiment(LAB, "exp-next-1", g.deps()))).toMatchObject({ phase: "completed" });
+  });
+
+  it("a crashed worker's run is taken over and cleaned up, never applied twice; a live lease is left alone", async () => {
+    const f = fake();
+    // Worker A dies after apply: simulate by a run that is applied, then stuck with an expired lease.
+    const created = fn("moks-lab-exp-lambda-1-py", EXP);
+    f.adopt(created);
+    const [backend] = [stateBackend({ accountRef: SANDBOX, region: "eu-central-1", experimentId: EXP }, {})];
+    const [stuck] = await db
+      .insert(schema.labExperimentRun)
+      .values({ experimentId: EXP, accountId, approvalId, region: "eu-central-1", sourceDigest: SRC, stateBucket: backend.bucket, stateKey: backend.key, phase: "running", leaseOwner: "worker-dead", leaseExpiresAt: new Date(Date.now() + 60_000), applyStartedAt: new Date(), appliedAt: new Date() })
+      .returning();
+    // While the lease is live, another worker does nothing.
+    expect(await runExperiment(LAB, EXP, f.deps({ workerId: "worker-b" }))).toMatchObject({ status: "duplicate", run: { id: stuck!.id } });
+    expect(await recoverRuns(LAB, f.deps({ workerId: "worker-b" }))).toEqual({ recovered: [], verified: [], stillLeft: [] });
+    await db.update(schema.labExperimentRun).set({ leaseExpiresAt: new Date(Date.now() - 1000) }).where(eq(schema.labExperimentRun.id, stuck!.id));
+    const rec = await recoverRuns(LAB, f.deps({ workerId: "worker-b" }));
+    expect(rec.recovered).toEqual([stuck!.id]);
+    expect(await run(stuck!.id)).toMatchObject({ phase: "completed", outcome: "crashed", takeovers: 1, leaseOwner: "worker-b" });
+    expect(f.calls).toMatchObject({ plan: 0, apply: 0, destroy: 1 });
+    expect(f.held()).not.toContain(created.id);
+    expect(await audits()).toEqual(["lab.experiment.run.takeover", "lab.experiment.run.completed"]);
+  });
+
+  it("two workers racing on one approval: exactly one applies", async () => {
+    const f = fake();
+    const out = await Promise.all([runExperiment(LAB, EXP, f.deps({ workerId: "worker-a" })), runExperiment(LAB, EXP, f.deps({ workerId: "worker-b" }))]);
+    expect(out.map((o) => o.status).sort()).toEqual(["done", "duplicate"]);
+    expect(f.calls.apply).toBe(1);
+    expect(await db.select().from(schema.labExperimentRun)).toHaveLength(1);
+  });
+
+  it("rechecks before apply: wrong session identity, a changed plan, expired approval or no reservation apply nothing", async () => {
+    const f = fake();
+    const wrong = done(await runExperiment(LAB, EXP, f.deps({ issue: async (_a, req) => ({ ok: true, credentials: { ...FAKE_CREDS, expiration: new Date() }, identity: { account: OTHER_SANDBOX, arn: "x" }, sessionId: "s", sessionName: `moks-lab-${req.experimentId}`, expiresAt: new Date() }) })));
+    expect(wrong).toMatchObject({ phase: "completed", outcome: "failed", applyStartedAt: null, error: expect.stringMatching(/not the sandbox account/) });
+    expect(f.calls.apply).toBe(0);
+
+    await prepare("exp-plan-2");
+    const changed = { ...PLAN, planned_values: { root_module: { resources: [] } } };
+    const g = fake();
+    const r = done(await runExperiment(LAB, "exp-plan-2", g.deps({ runner: { ...(g.deps().runner as TerraformRunner), plan: async () => changed } })));
+    expect(r).toMatchObject({ outcome: "failed", applyStartedAt: null, error: expect.stringMatching(/plan_changed/) });
+    expect(g.calls.apply).toBe(0);
+
+    await prepare("exp-resv-3");
+    await db.update(schema.labCloudReservation).set({ status: "released" }).where(eq(schema.labCloudReservation.experimentId, "exp-resv-3"));
+    const h = fake();
+    expect(done(await runExperiment(LAB, "exp-resv-3", h.deps()))).toMatchObject({ outcome: "failed", error: expect.stringMatching(/no_reservation/) });
+    expect(h.calls.apply).toBe(0);
+  });
+
+  it("waits queued and alerts once while linux-lab is unavailable; refuses without a runner or with provisioning off", async () => {
+    const f = fake();
+    const down = f.deps({ labTarget: async () => ({ state: "unavailable", detail: "linux-lab did not report." }) });
+    expect(await runExperiment(LAB, EXP, down)).toMatchObject({ status: "waiting", reason: "lab_unavailable", notified: true });
+    expect(await runExperiment(LAB, EXP, down)).toMatchObject({ status: "waiting", notified: false });
+    expect(f.notices).toEqual([`Lab experiment ${EXP} is waiting`]);
+    expect(await db.select().from(schema.labExperimentRun)).toHaveLength(0);
+    const [stage] = await db.select().from(schema.labExperimentStage).where(eq(schema.labExperimentStage.stage, "provision"));
+    expect(stage).toMatchObject({ status: "queued", detail: { waiting: "lab_unavailable" } });
+
+    await expect(runExperiment(LAB, EXP, f.deps({ runner: notWiredRunner }))).rejects.toMatchObject({ status: 503 });
+    await setKillSwitch(OWNER, false, "freeze");
+    await expect(runExperiment(LAB, EXP, f.deps())).rejects.toMatchObject({ status: 409, message: expect.stringMatching(/kill switch/) });
+    expect(f.calls.plan).toBe(0);
+  });
+
+  it("routes: admin only; the default (not wired) runner refuses; cancel and recover", async () => {
+    const req = (p: string, method = "POST") => new Request(`https://jithendar.com${p}`, { method, headers: { origin: "https://jithendar.com", host: "jithendar.com", "content-type": "application/json" } });
+    const params = { params: Promise.resolve({ id: EXP }) };
+    const res = await runRoute.POST(req(`/api/admin/lab/experiments/${EXP}/run`), params);
+    expect(res.status).toBe(503);
+    expect(await db.select().from(schema.labExperimentRun)).toHaveLength(0);
+    expect((await runRoute.GET(req(`/api/admin/lab/experiments/${EXP}/run`, "GET"), params)).status).toBe(200);
+    expect((await cancelRoute.POST(req(`/api/admin/lab/experiments/${EXP}/run/cancel`), params)).status).toBe(404);
+    expect((await recoverRoute.POST(req("/api/admin/lab/cloud/runs/recover"))).status).toBe(200);
+    currentUser = { ...ADMIN, role: "author" };
+    expect((await runRoute.POST(req(`/api/admin/lab/experiments/${EXP}/run`), params)).status).toBe(403);
+    expect((await recoverRoute.POST(req("/api/admin/lab/cloud/runs/recover"))).status).toBe(403);
+  });
+});
+
+describe("migration 0128 and operations (KAN-213)", () => {
+  const statements = (file: string) =>
+    readFileSync(file, "utf8")
+      .split("--> statement-breakpoint")
+      .map((x) => x.trim())
+      .filter(Boolean);
+  const UP = path.resolve(migrationsDir(), "0128_lab_experiment_run.sql");
+  const DOWN = path.resolve(migrationsDir(), "..", "rollback", "0128_lab_experiment_run.down.sql");
+  const exec = async (file: string) => {
+    for (const s of statements(file)) await db.execute(sql.raw(s));
+  };
+  const hasTable = async (n: string) => rowsOf(await db.execute(sql`select 1 from information_schema.tables where table_name = ${n}`)).length > 0;
+
+  it("enforces one open run per experiment, state key and completion; rollback refuses until runs are verified clean", async () => {
+    const backend = stateBackend({ accountRef: SANDBOX, region: "eu-central-1", experimentId: EXP }, {});
+    const base = { experimentId: EXP, accountId, approvalId, region: "eu-central-1", sourceDigest: SRC, stateBucket: backend.bucket, stateKey: backend.key, leaseOwner: "w", leaseExpiresAt: new Date() };
+    const [r] = await db.insert(schema.labExperimentRun).values(base).returning();
+    await expect(db.insert(schema.labExperimentRun).values(base)).rejects.toThrow(); // once per approval
+    await expect(db.execute(sql`update lab_experiment_run set state_key = 'experiments/other/terraform.tfstate' where id = ${r!.id}`)).rejects.toThrow();
+    await expect(db.execute(sql`update lab_experiment_run set phase = 'completed' where id = ${r!.id}`)).rejects.toThrow(); // no outcome, not verified
+    await exec(UP); // idempotent
+    await expect(exec(DOWN)).rejects.toMatchObject({ cause: { message: expect.stringMatching(/not verified clean/) } });
+    await db.update(schema.labExperimentRun).set({ phase: "completed", outcome: "succeeded", verifiedAt: new Date() }).where(eq(schema.labExperimentRun.id, r!.id));
+    await exec(DOWN);
+    expect(await hasTable("lab_experiment_run")).toBe(false);
+    expect(await hasTable("lab_cloud_resource")).toBe(true);
+    await exec(UP);
+    expect(await hasTable("lab_experiment_run")).toBe(true);
+  });
+
+  it("documents the lifecycle, its alert, runbook and rollback; meters runs by phase", async () => {
+    const alerts = readFileSync(path.resolve("docs/seo/prometheus-alerts.yml"), "utf8");
+    expect(alerts).toContain("alert: LabExperimentCleanupFailed");
+    expect(readFileSync(path.resolve("docs/seo/alerts-for-minikube-repo.yaml"), "utf8")).toContain("alert: LabExperimentCleanupFailed");
+    const doc = path.resolve("docs/seo/decisions/D-418-lab-experiment-lifecycle.md");
+    expect(existsSync(doc)).toBe(true);
+    expect(readFileSync(doc, "utf8")).toContain("### Runbook: cleanup failed");
+    const { renderMetrics } = await import("@/lib/metrics");
+    const text = await renderMetrics();
+    for (const p of RUN_PHASES) expect(text).toContain(`moks_lab_experiment_runs{phase="${p}"}`);
+  });
+});

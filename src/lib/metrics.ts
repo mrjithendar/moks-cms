@@ -769,6 +769,16 @@ async function labCloudGauges(db: Awaited<ReturnType<typeof import("@/db").getDb
   } catch {
     // table not migrated yet: the account gauge above still reports
   }
+  try {
+    // KAN-213 / D-418: experiment runs by lifecycle phase (cleanup_failed drives LabExperimentCleanupFailed).
+    const { sql } = await import("drizzle-orm");
+    const { rowsOf } = await import("@/db/rows");
+    const { RUN_PHASES } = await import("./lab-experiments/lifecycle/lifecycle");
+    const rows = rowsOf<{ s: string; n: number }>(await db.execute(sql`select phase as s, count(*)::int as n from lab_experiment_run group by 1`));
+    out.push(gauge("moks_lab_experiment_runs", "Lab experiment runs, by lifecycle phase (completed means destroyed and verified clean).", RUN_PHASES.map((s) => ({ labels: { phase: s }, value: Number(rows.find((r) => r.s === s)?.n ?? 0) }))));
+  } catch {
+    // migration 0128 not applied yet
+  }
   return out.join("\n");
 }
 
@@ -962,6 +972,15 @@ export function recordLabCloudSpend(outcome: string) {
 export function recordLabCloudCleanup(outcome: string) {
   labCloudCleanupCounter().inc({ outcome: oneOf(outcome, ["deleted", "quarantined", "unknown", "permission_denied", "error"]) });
 }
+// KAN-213 (D-418): Lab experiment runs by event (claimed, waiting, completed, cleanup_failed).
+const glc3 = globalThis as unknown as { __labExperimentRuns?: Counter };
+function labExperimentRunCounter(): Counter {
+  glc3.__labExperimentRuns ??= new Counter("moks_lab_experiment_run_events_total", "Lab experiment run lifecycle events: claimed, waiting (Lab or account not available), completed (verified clean), cleanup_failed (handed to recovery).");
+  return glc3.__labExperimentRuns;
+}
+export function recordLabExperimentRun(event: string) {
+  labExperimentRunCounter().inc({ event: oneOf(event, ["claimed", "waiting", "completed", "cleanup_failed"]) });
+}
 export function recordLabCloudApplyCheck(result: "allowed" | "blocked", reason: string) {
   labCloudApplyCounter().inc({ result, reason: LAB_CLOUD_GATE_REASONS.includes(reason) ? reason : "policy_denied" });
 }
@@ -1017,6 +1036,7 @@ export async function renderMetrics(): Promise<string> {
     labCloudApplyCounter().render(),
     labCloudSpendCounter().render(),
     labCloudCleanupCounter().render(),
+    labExperimentRunCounter().render(),
     contentDecisionCounter().render(),
     contentDecisionProposalCounter().render(),
     await databaseGauges(),

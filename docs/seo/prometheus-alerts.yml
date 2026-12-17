@@ -375,6 +375,15 @@ groups:
         annotations:
           summary: '{{ $value }} Lab cloud reservation(s) wait for a cost estimate'
           runbook_url: 'https://github.com/moks-tech/moks-cms/blob/master/docs/seo/decisions/D-415-lab-cloud-spend-audit-and-cleanup.md#runbook-spend-needs-review'
+      # KAN-213 (D-418): an experiment run left resources after destroy, or could not verify its cleanup. The
+      # account is quarantined and the resources are handed to the reconciler; the owner was mailed.
+      - alert: LabExperimentCleanupFailed
+        expr: max(moks_lab_experiment_runs{job="jithendar-com", phase="cleanup_failed"}) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: '{{ $value }} Lab experiment run(s) ended with cloud resources left or cleanup unverified: the account is quarantined until the reconciler removes them'
+          runbook_url: 'https://github.com/moks-tech/moks-cms/blob/master/docs/seo/decisions/D-418-lab-experiment-lifecycle.md#runbook-cleanup-failed'
       # KAN-211 (D-416): a designed cloud experiment has waited a day for prerequisites. The owner was mailed the
       # reasons with remedies; this catches a missed mail. Nothing is provisioned while it waits.
       - alert: LabExperimentWaiting

@@ -8,6 +8,7 @@ import { EXPERIMENT_RE, MAX_SESSION_SECONDS, MIN_SESSION_SECONDS, PROVIDER_CAPAB
 import { verifyWorkloadToken, type Jwks } from "./oidc";
 import { redact } from "./redact";
 import { adapterFor, type CloudIdentity, type CloudIdentityAdapter, type TemporaryCredentials } from "./sts";
+import { stateBucketName, statePrefix } from "@/lib/lab-experiments/lifecycle/state";
 
 /**
  * The Lab's cloud credential broker (KAN-208, D-413). A trusted, server-side component of the CMS, separate from anything
@@ -55,7 +56,8 @@ export const LAMBDA_BASIC_EXECUTION = "arn:aws:iam::aws:policy/service-role/AWSL
  * The session policy: STS intersects it with the role's own policy, so a session can never do more than both allow.
  * An experiment session may manage Lambda functions and their log groups only in its region, and roles named
  * moks-lab-<experiment>-* only when each carries the moks-lab-boundary permissions boundary, may attach only Lambda's
- * basic execution policy, may pass those roles only to Lambda, and may never write inline role policies. It may never
+ * basic execution policy, may pass those roles only to Lambda, and may never write inline role policies. It may read and
+ * write only its own experiment's Terraform state and lock file (KAN-213, D-418). It may never
  * open a function URL without authentication, grant a function to everyone, create users, access keys or login
  * profiles, change a trust or boundary, touch Organizations or the account, or assume another role. The connection
  * test's session may only read its own identity.
@@ -79,6 +81,19 @@ export function sessionPolicy(x: { accountRef: string; region: string; experimen
         Effect: "Allow",
         Action: ["iam:GetRole", "iam:TagRole", "iam:DeleteRole", "iam:DetachRolePolicy", "iam:ListAttachedRolePolicies"],
         Resource: roles,
+      },
+      {
+        Sid: "ExperimentStateOnly",
+        Effect: "Allow",
+        Action: ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"],
+        Resource: `arn:aws:s3:::${stateBucketName(x.accountRef)}/${statePrefix(x.experimentId)}*`,
+      },
+      {
+        Sid: "ExperimentStateList",
+        Effect: "Allow",
+        Action: ["s3:ListBucket"],
+        Resource: `arn:aws:s3:::${stateBucketName(x.accountRef)}`,
+        Condition: { StringLike: { "s3:prefix": [`${statePrefix(x.experimentId)}*`] } },
       },
       {
         Sid: "ExperimentRolesWithBoundary",
