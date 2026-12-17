@@ -33,6 +33,8 @@ export type AccountView = {
   connectionDetail: Record<string, unknown>;
   lastCheckedAt: string | null;
   revokedAt: string | null;
+  quarantinedAt: string | null;
+  quarantineReason: string | null;
   updatedAt: string;
 };
 
@@ -58,6 +60,8 @@ export function accountView(r: Row, registry: SandboxRegistry = SANDBOX_REGISTRY
     connectionDetail: r.connectionDetail ?? {},
     lastCheckedAt: r.lastCheckedAt?.toISOString() ?? null,
     revokedAt: r.revokedAt?.toISOString() ?? null,
+    quarantinedAt: r.quarantinedAt?.toISOString() ?? null,
+    quarantineReason: r.quarantineReason ?? null,
     updatedAt: r.updatedAt.toISOString(),
   };
 }

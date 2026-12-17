@@ -148,3 +148,118 @@ export function LabCloudApprovalActions({ id, status }: { id: string; status: st
     </div>
   );
 }
+
+/** KAN-210 (D-415): the provisioning kill switch. Turning it off never stops cleanup. */
+export function LabCloudKillSwitch({ enabled }: { enabled: boolean }) {
+  const { busy, error, send } = useSend();
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap gap-2">
+        {enabled ? (
+          <Button
+            type="button"
+            variant="secondary"
+            loading={busy === "off"}
+            onClick={() => {
+              const reason = window.prompt("Why turn provisioning off? (cleanup keeps running)");
+              if (reason) void send("off", "/api/admin/lab/cloud/control", "PUT", { enabled: false, reason });
+            }}
+          >
+            Turn provisioning off
+          </Button>
+        ) : (
+          <Button
+            type="button"
+            variant="secondary"
+            loading={busy === "on"}
+            onClick={() => {
+              const reason = window.prompt("Why turn provisioning on? Approved plans within budget can then be applied to sandbox accounts.");
+              if (reason) void send("on", "/api/admin/lab/cloud/control", "PUT", { enabled: true, reason });
+            }}
+          >
+            Turn provisioning on
+          </Button>
+        )}
+      </div>
+      {error && <Alert>{error}</Alert>}
+    </div>
+  );
+}
+
+export function LabCloudBudgetForm({ tenant = "" }: { tenant?: string }) {
+  const { busy, error, send } = useSend();
+  const [f, setF] = useState({ tenant, experimentUsd: "", dailyUsd: "", monthlyUsd: "" });
+  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
+  return (
+    <form
+      className="grid gap-3 sm:grid-cols-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void send("budget", "/api/admin/lab/cloud/budgets", "PUT", { tenant: f.tenant, experimentUsd: Number(f.experimentUsd), dailyUsd: Number(f.dailyUsd), monthlyUsd: Number(f.monthlyUsd) });
+      }}
+    >
+      <Field label="Tenant" htmlFor="lab-budget-tenant">
+        <Input id="lab-budget-tenant" value={f.tenant} onChange={set("tenant")} required autoComplete="off" />
+      </Field>
+      <Field label="Per experiment (USD)" htmlFor="lab-budget-exp">
+        <Input id="lab-budget-exp" value={f.experimentUsd} onChange={set("experimentUsd")} required inputMode="decimal" />
+      </Field>
+      <Field label="Per day (USD)" htmlFor="lab-budget-day">
+        <Input id="lab-budget-day" value={f.dailyUsd} onChange={set("dailyUsd")} required inputMode="decimal" />
+      </Field>
+      <Field label="Per month (USD)" htmlFor="lab-budget-month">
+        <Input id="lab-budget-month" value={f.monthlyUsd} onChange={set("monthlyUsd")} required inputMode="decimal" />
+      </Field>
+      <div className="sm:col-span-2 space-y-2">
+        <Button type="submit" loading={busy === "budget"}>
+          Save budget
+        </Button>
+        {error && <Alert>{error}</Alert>}
+      </div>
+    </form>
+  );
+}
+
+export function LabCloudReviewAction({ id }: { id: string }) {
+  const { busy, error, send } = useSend();
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap gap-2">
+        <Button
+          type="button"
+          variant="secondary"
+          loading={busy === "review"}
+          onClick={() => {
+            const v = window.prompt("Estimated cost of this experiment in USD:");
+            if (v && Number.isFinite(Number(v))) void send("review", `/api/admin/lab/cloud/reservations/${encodeURIComponent(id)}`, "PATCH", { estimateUsd: Number(v) });
+          }}
+        >
+          Set estimate
+        </Button>
+      </div>
+      {error && <Alert>{error}</Alert>}
+    </div>
+  );
+}
+
+export function LabCloudLiftQuarantine({ id }: { id: string }) {
+  const { busy, error, send } = useSend();
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap gap-2">
+        <Button
+          type="button"
+          variant="secondary"
+          loading={busy === "lift"}
+          onClick={() => {
+            const reason = window.prompt("What was fixed? (lifting the quarantine allows new sessions and applies again)");
+            if (reason) void send("lift", `/api/admin/lab/cloud/accounts/${encodeURIComponent(id)}/quarantine`, "POST", { action: "lift", reason });
+          }}
+        >
+          Lift quarantine
+        </Button>
+      </div>
+      {error && <Alert>{error}</Alert>}
+    </div>
+  );
+}

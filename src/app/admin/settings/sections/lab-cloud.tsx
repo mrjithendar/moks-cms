@@ -5,7 +5,9 @@ import { listApprovals, type ApprovalView } from "@/lib/lab-cloud/approvals";
 import { ACTIVE_POLICY } from "@/lib/lab-cloud/infra-policy";
 import { brokerConfig, federationGaps } from "@/lib/lab-cloud/config";
 import { SANDBOX_REGISTRY } from "@/lib/lab-cloud/model";
-import { LabCloudAccountActions, LabCloudAccountForm, LabCloudApprovalActions } from "./LabCloudActions";
+import { killSwitchState, type KillSwitch } from "@/lib/lab-cloud/control";
+import { spendView, type SpendView } from "@/lib/lab-cloud/spend";
+import { LabCloudAccountActions, LabCloudAccountForm, LabCloudApprovalActions, LabCloudBudgetForm, LabCloudKillSwitch, LabCloudLiftQuarantine, LabCloudReviewAction } from "./LabCloudActions";
 
 /**
  * Settings → AI & SEO → Lab → Cloud sandbox (KAN-208, D-413): the cloud sandbox accounts, expandable like the other
@@ -48,6 +50,11 @@ export type LabCloudData = {
   approvals: ApprovalView[];
   policyVersion: string;
   approvalsError: string | null;
+  /** KAN-210 (D-415); absent before migration 0126. */
+  spend?: SpendView | null;
+  killSwitch?: KillSwitch;
+  provisioningFlag?: boolean;
+  spendError?: string | null;
 };
 
 export function LabCloudAccounts({ data }: { data: LabCloudData }) {
@@ -182,13 +189,111 @@ export function LabCloudApprovals({ data }: { data: LabCloudData }) {
   );
 }
 
+const RESERVATION_PILL: Record<string, string> = { reserved: "ok", needs_review: "pending", refused: "failed", stopped: "down", released: "completed" };
+const RESOURCE_PILL: Record<string, string> = { active: "ok", quarantined: "down", unknown: "pending", delete_failed: "down", deleted: "completed", gone: "completed" };
+const dollars = (n: number | null) => (n === null ? "no estimate" : `$${n.toFixed(2)}`);
+
+/**
+ * Spend, resources and cleanup (KAN-210, D-415): the provisioning kill switch, each tenant's budget and use, the
+ * reservations (one per experiment), quarantined accounts and the inventory of Lab resources the reconciler found.
+ */
+export function LabCloudSpend({ data }: { data: LabCloudData }) {
+  const spend = data.spend;
+  const ks = data.killSwitch ?? { enabled: false, changedBy: null, changedAt: null, reason: null, readable: false };
+  const on = ks.enabled && Boolean(data.provisioningFlag);
+  const quarantined = data.accounts.filter((a) => a.quarantinedAt && a.status !== "revoked");
+  const attention = (spend?.resources ?? []).filter((r) => ["quarantined", "unknown", "delete_failed"].includes(r.state)).length + quarantined.length;
+  return (
+    <Section
+      id="lab-cloud-spend"
+      title="Cloud spend, resources and cleanup"
+      aside={<StatusPill status={attention ? "down" : on ? "ok" : "off"} label={attention ? `${attention} need attention` : on ? "provisioning on" : "provisioning off"} />}
+    >
+      <p className="text-sm text-fg-muted">
+        Applying a plan needs LAB_CLOUD_PROVISIONING=on and this switch on, an approved plan and a spend reservation within the tenant&apos;s budget. Each experiment reserves its estimated cost before apply; without an estimate it waits for review. Hard limits on resources, invocations and runtime stop an experiment whatever billing says. Cleanup runs whatever the switch says: it deletes only expired resources with all of the Lab&apos;s tags that it can match to an experiment it knows; incomplete tags are quarantined, resources without Lab tags are never touched.
+      </p>
+      <div className="space-y-2">
+        <p className="text-sm text-fg">
+          Provisioning switch: <strong>{ks.enabled ? "on" : "off"}</strong>
+          {ks.changedBy ? ` (by ${ks.changedBy}, ${when(ks.changedAt)})` : ""} · environment flag: <strong>{data.provisioningFlag ? "on" : "off"}</strong>
+        </p>
+        {!ks.readable && <p className="text-sm text-fg-muted">{ks.reason}</p>}
+        {!data.spendError && <LabCloudKillSwitch enabled={ks.enabled} />}
+      </div>
+      {data.spendError && <p className="text-sm text-fg-muted">{data.spendError}</p>}
+      {quarantined.length > 0 && (
+        <Table head={<tr><th className={th}>Quarantined account</th><th className={th}>Reason</th><th className={th}>Actions</th></tr>}>
+          {quarantined.map((a) => (
+            <tr key={a.id}>
+              <td className={`${td} min-w-40 [overflow-wrap:anywhere]`}>{a.name}<span className="block text-xs text-fg-subtle">{a.accountRef} · since {when(a.quarantinedAt)}</span></td>
+              <td className={`${td} min-w-40 [overflow-wrap:anywhere]`}>{a.quarantineReason ?? "—"}</td>
+              <td className={td}><LabCloudLiftQuarantine id={a.id} /></td>
+            </tr>
+          ))}
+        </Table>
+      )}
+      {spend && (
+        <>
+          <Table head={<tr><th className={th}>Tenant</th><th className={th}>Per experiment</th><th className={th}>Today</th><th className={th}>This month</th></tr>}>
+            {spend.budgets.length === 0 && (
+              <tr><td className={td} colSpan={4}>No budget yet: nothing can be reserved, so nothing is applied.</td></tr>
+            )}
+            {spend.budgets.map((b) => (
+              <tr key={b.tenant}>
+                <td className={td}>{b.tenant}</td>
+                <td className={td}>{dollars(b.experimentUsd)}</td>
+                <td className={td}>{dollars(b.usedToday)} of {dollars(b.dailyUsd)}</td>
+                <td className={td}>{dollars(b.usedMonth)} of {dollars(b.monthlyUsd)}</td>
+              </tr>
+            ))}
+          </Table>
+          <details>
+            <summary className="cursor-pointer text-sm text-fg">Set a tenant&apos;s budget</summary>
+            <div className="mt-3"><LabCloudBudgetForm /></div>
+          </details>
+          {spend.reservations.length > 0 && (
+            <Table head={<tr><th className={th}>Experiment</th><th className={th}>Cost</th><th className={th}>Limits</th><th className={th}>State</th></tr>}>
+              {spend.reservations.map((r) => (
+                <tr key={r.id}>
+                  <td className={`${td} min-w-40 [overflow-wrap:anywhere]`}>{r.experimentId}<span className="block text-xs text-fg-subtle">{r.tenant} · {when(r.createdAt)}</span></td>
+                  <td className={td}>{dollars(r.estimateUsd)}<span className="block text-xs text-fg-subtle">charged {dollars(r.chargedUsd)}</span></td>
+                  <td className={td}><span className="block text-xs">{r.maxResources} resources</span><span className="block text-xs">{r.invocations}/{r.maxInvocations} invocations</span><span className="block text-xs">{r.runtimeSeconds}/{r.maxRuntimeSeconds} s</span></td>
+                  <td className={`${td} min-w-40 [overflow-wrap:anywhere]`}>
+                    <StatusPill status={RESERVATION_PILL[r.status] ?? "unknown"} label={r.status.replace("_", " ")} />
+                    {r.reason && <span className="block text-xs text-fg-subtle">{r.reason}</span>}
+                    {r.status === "needs_review" && <LabCloudReviewAction id={r.id} />}
+                  </td>
+                </tr>
+              ))}
+            </Table>
+          )}
+          {spend.resources.length > 0 && (
+            <Table head={<tr><th className={th}>Resource</th><th className={th}>Experiment</th><th className={th}>State</th></tr>}>
+              {spend.resources.map((r) => (
+                <tr key={r.id}>
+                  <td className={`${td} min-w-40 [overflow-wrap:anywhere]`}>{r.type}<span className="block text-xs text-fg-subtle">{r.providerId} · {r.region}</span></td>
+                  <td className={`${td} min-w-40 [overflow-wrap:anywhere]`}>{r.experimentId ?? "—"}<span className="block text-xs text-fg-subtle">expires {when(r.expiresAt)} · {r.source === "apply" ? "recorded at apply" : "found by tags"}</span></td>
+                  <td className={`${td} min-w-40 [overflow-wrap:anywhere]`}>
+                    <StatusPill status={RESOURCE_PILL[r.state] ?? "unknown"} label={r.state.replace("_", " ")} />
+                    {r.note && <span className="block text-xs text-fg-subtle">{r.note}</span>}
+                  </td>
+                </tr>
+              ))}
+            </Table>
+          )}
+        </>
+      )}
+    </Section>
+  );
+}
+
 export async function loadLabCloud(): Promise<LabCloudData> {
   const c = brokerConfig();
   const base = {
     broker: { enabled: c.enabled, missing: federationGaps(c), audience: c.audience, sessionSeconds: c.sessionSeconds },
     registry: { version: SANDBOX_REGISTRY.version, sandbox: SANDBOX_REGISTRY.sandbox.length, production: SANDBOX_REGISTRY.production.length },
   };
-  const [accounts, approvals] = await Promise.allSettled([listAccounts(), listApprovals()]);
+  const [accounts, approvals, spend, killSwitch] = await Promise.allSettled([listAccounts(), listApprovals(), spendView(), killSwitchState()]);
   return {
     ...base,
     accounts: accounts.status === "fulfilled" ? accounts.value : [],
@@ -196,6 +301,10 @@ export async function loadLabCloud(): Promise<LabCloudData> {
     approvals: approvals.status === "fulfilled" ? approvals.value : [],
     policyVersion: ACTIVE_POLICY.version,
     approvalsError: approvals.status === "fulfilled" ? null : "The plan approvals could not be read (is migration 0125 applied?).",
+    spend: spend.status === "fulfilled" ? spend.value : null,
+    killSwitch: killSwitch.status === "fulfilled" ? killSwitch.value : undefined,
+    provisioningFlag: process.env.LAB_CLOUD_PROVISIONING === "on",
+    spendError: spend.status === "fulfilled" ? null : "Spend and resources could not be read (is migration 0126 applied?).",
   };
 }
 
@@ -205,6 +314,7 @@ export function LabCloudView({ data }: { data: LabCloudData }) {
     <div className="space-y-4" data-testid="lab-cloud">
       <LabCloudAccounts data={data} />
       <LabCloudApprovals data={data} />
+      <LabCloudSpend data={data} />
     </div>
   );
 }

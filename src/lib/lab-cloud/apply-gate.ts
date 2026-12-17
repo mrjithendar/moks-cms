@@ -5,6 +5,8 @@ import { log } from "@/lib/log";
 import { PostError } from "@/lib/posts";
 import { recordLabCloudApplyCheck } from "@/lib/metrics";
 import { ACTIVE_POLICY, evaluatePlan, limitsSchema, planDigest, type Evaluation, type InfraContext, type PolicyBundle, type Reason } from "./infra-policy";
+import { cloudAudit } from "./cloud-audit";
+import { killSwitchState } from "./control";
 import { SANDBOX_REGISTRY, registryVerdict, type SandboxRegistry } from "./model";
 
 /**
@@ -27,9 +29,15 @@ export type GateDeps = {
 };
 export type GateResult = { ok: true; approvalId: string } | { ok: false; reasons: Reason[] };
 
-/** Provisioning is off unless LAB_CLOUD_PROVISIONING=on (default off). */
-export async function provisioningState(env: Record<string, string | undefined> = process.env): Promise<{ enabled: boolean; reason: string }> {
+/**
+ * Provisioning is on only when LAB_CLOUD_PROVISIONING=on (deploy-time, default off) AND the kill switch on the Lab page
+ * is on (runtime, default off, D-415). A switch that cannot be read counts as off. Cleanup never asks this.
+ */
+export async function provisioningState(env: Record<string, string | undefined> = process.env, readSwitch: () => Promise<{ enabled: boolean; readable?: boolean }> = killSwitchState): Promise<{ enabled: boolean; reason: string }> {
   if (env.LAB_CLOUD_PROVISIONING !== "on") return { enabled: false, reason: "Provisioning is off (LAB_CLOUD_PROVISIONING is not on)." };
+  const sw = await readSwitch().catch(() => ({ enabled: false, readable: false }));
+  if (sw.readable === false) return { enabled: false, reason: "The provisioning kill switch could not be read: provisioning counts as off." };
+  if (!sw.enabled) return { enabled: false, reason: "The provisioning kill switch is off (Settings → AI & SEO → Lab)." };
   return { enabled: true, reason: "on" };
 }
 
@@ -56,6 +64,7 @@ async function check(req: ApplyRequest, deps: GateDeps): Promise<Reason[]> {
   if (a.planDigest !== digest) no("plan_changed", "The plan differs from the approved one: it changed after approval.");
   const [account] = await db.select().from(schema.labCloudAccount).where(eq(schema.labCloudAccount.id, req.accountId));
   if (!account || account.status !== "enabled") no("account_not_enabled", "The account is not enabled.");
+  else if (account.quarantinedAt) no("account_quarantined", `The account is quarantined: ${account.quarantineReason ?? "see the Lab page"}.`);
   else {
     const v = registryVerdict(registry, account);
     if (!v.ok) no(v.reason === "production_account" ? "production_target" : v.reason, v.detail);
@@ -72,6 +81,10 @@ async function check(req: ApplyRequest, deps: GateDeps): Promise<Reason[]> {
     if (evaluation.policyVersion !== a.policyVersion) no("policy_changed", "The evaluation ran under another policy version.");
     for (const r of evaluation.decision === "deny" ? evaluation.reasons : []) reasons.push(r);
   }
+  // Spend (D-415): the experiment's cost must be reserved within its tenant's budget, and not stopped at a hard limit.
+  const [res] = await db.select().from(schema.labCloudReservation).where(eq(schema.labCloudReservation.experimentId, req.experimentId));
+  if (!res || res.accountId !== req.accountId) no("no_reservation", "No spend reservation for this experiment on this account: reserve its estimated cost first.");
+  else if (res.status !== "reserved") no("no_reservation", `The spend reservation is ${res.status}${res.reason ? `: ${res.reason}` : ""}.`);
   return reasons;
 }
 
@@ -87,6 +100,7 @@ export async function checkBeforeApply(actor: { id?: string | null; label: strin
   recordLabCloudApplyCheck(ok ? "allowed" : "blocked", ok ? "" : reasons[0]!.code);
   try {
     await audit(actor, ok ? "lab.cloud.apply.allowed" : "lab.cloud.apply.blocked", req.approvalId, { experiment: req.experimentId, region: req.region, reasons: reasons.map((r) => r.code) }, { severity: ok ? "notice" : "warning" });
+    await cloudAudit(actor, ok ? "apply.allowed" : "apply.blocked", req.experimentId, { approvalId: req.approvalId, region: req.region, reasons: reasons.map((r) => r.code) });
   } catch {
     if (ok) return { ok: false, reasons: [{ code: "gate_error", message: "The check could not be recorded: the apply is blocked (fails closed)." }] };
   }
