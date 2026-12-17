@@ -1,0 +1,6 @@
+{
+  "version": "2026-12-17.1",
+  "ticket": "KAN-207",
+  "note": "The model, prompt and skill versions a candidate is compared against (docs/slo/eval-thresholds.json). Promote a candidate by replacing this file in the pull request that changes the version; rollback restores the previous file. Evaluation results in docs/slo/evaluation/ are kept either way.",
+  "baseline": { "model": "writer-model@2026-12-01", "prompt": "editorial-review-prompt@v7", "skill": "fact-check-skill@3.2" }
+}

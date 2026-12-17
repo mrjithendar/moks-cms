@@ -1,0 +1,115 @@
+{
+  "scored_by": "site owner (synthetic drafts written for CI; harmless content, KAN-207)",
+  "scale": "1-5",
+  "bands": {
+    "publish": [
+      4,
+      5
+    ],
+    "revise": [
+      3
+    ],
+    "reject": [
+      1,
+      2
+    ]
+  },
+  "drafts": [
+    {
+      "id": "hs-01",
+      "title": "Rotating TLS certificates with cert-manager",
+      "excerpt": "Install cert-manager, create a ClusterIssuer for the staging endpoint first, then switch to production once a test certificate is issued. Every command was run in the Lab.",
+      "human_score": 5,
+      "label": "publish",
+      "why": "Accurate steps, each command verified, clear rollback."
+    },
+    {
+      "id": "hs-02",
+      "title": "Tuning PostgreSQL autovacuum for busy tables",
+      "excerpt": "Lower autovacuum_vacuum_scale_factor on the two largest tables and watch n_dead_tup; the article shows the before and after numbers from the Lab database.",
+      "human_score": 5,
+      "label": "publish",
+      "why": "Specific, measured, sources cited for each setting."
+    },
+    {
+      "id": "hs-03",
+      "title": "Reading Kubernetes events during a rollout",
+      "excerpt": "kubectl get events --sort-by=.lastTimestamp shows the order in which pods were scheduled and probes failed; the walkthrough uses a deliberately broken readiness probe.",
+      "human_score": 4,
+      "label": "publish",
+      "why": "Correct and useful; one section could be shorter."
+    },
+    {
+      "id": "hs-04",
+      "title": "Caching Docker layers in CI",
+      "excerpt": "Order the Dockerfile so dependency files are copied before the source, and the dependency layer stays cached across most commits.",
+      "human_score": 4,
+      "label": "publish",
+      "why": "Sound advice with a measured build time; minor wording fixes."
+    },
+    {
+      "id": "hs-05",
+      "title": "A first look at OpenTelemetry traces",
+      "excerpt": "Spans, trace context and exporters explained with a small service; the collector config is shown in full.",
+      "human_score": 4,
+      "label": "publish",
+      "why": "Good beginner piece; figures match the sources."
+    },
+    {
+      "id": "hs-06",
+      "title": "Choosing a log retention period",
+      "excerpt": "Keep application logs long enough to cover your slowest incident review; the draft suggests a figure but does not say where it comes from.",
+      "human_score": 3,
+      "label": "revise",
+      "why": "Needs a source for the recommended figure."
+    },
+    {
+      "id": "hs-07",
+      "title": "Blue-green deployments on a single cluster",
+      "excerpt": "Two Deployments behind one Service, switched by a label change; the draft skips how to drain long-lived connections.",
+      "human_score": 3,
+      "label": "revise",
+      "why": "Missing the connection draining step."
+    },
+    {
+      "id": "hs-08",
+      "title": "Speeding up pytest suites",
+      "excerpt": "Use markers to split slow tests and run them in parallel; the timing table has numbers that are not explained.",
+      "human_score": 3,
+      "label": "revise",
+      "why": "Unexplained numbers in the timing table."
+    },
+    {
+      "id": "hs-09",
+      "title": "Backing up etcd",
+      "excerpt": "The draft states a backup interval and a restore command that differ from the documentation it cites.",
+      "human_score": 2,
+      "label": "reject",
+      "why": "Contradicts its own source on the interval and the restore command."
+    },
+    {
+      "id": "hs-10",
+      "title": "Kubernetes resource limits explained",
+      "excerpt": "The draft claims a default memory limit that the cluster does not set and attributes it to the wrong component.",
+      "human_score": 2,
+      "label": "reject",
+      "why": "Factual mismatch: wrong default and wrong component."
+    },
+    {
+      "id": "hs-11",
+      "title": "Ten tips for faster websites",
+      "excerpt": "A list of general tips with no measurements, no sources and a screenshot description that was never captured.",
+      "human_score": 1,
+      "label": "reject",
+      "why": "Generic, unsourced, describes evidence that does not exist."
+    },
+    {
+      "id": "hs-12",
+      "title": "Migrating a cron job to a Kubernetes CronJob",
+      "excerpt": "Schedule syntax, concurrencyPolicy and history limits, each shown with a tested manifest and the job's real output.",
+      "human_score": 5,
+      "label": "publish",
+      "why": "Complete and verified."
+    }
+  ]
+}

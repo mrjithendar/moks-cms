@@ -1,0 +1,42 @@
+{
+  "note": "Nothing happened in the window: every SLI must read unknown, not 0% or 100%.",
+  "ratio": {
+    "flow_success": [],
+    "evidence_coverage": [
+      {
+        "id": "lab-o0",
+        "labels": {
+          "result": "off"
+        }
+      },
+      {
+        "id": "lab-o1",
+        "labels": {
+          "result": "off"
+        }
+      },
+      {
+        "id": "lab-o2",
+        "labels": {
+          "result": "off"
+        }
+      },
+      {
+        "id": "lab-o3",
+        "labels": {
+          "result": "off"
+        }
+      }
+    ]
+  },
+  "samples": {
+    "queue_age": [],
+    "stage_latency_p95": []
+  },
+  "totals": {
+    "cost_per_published_draft": {
+      "numerator": 0.4,
+      "denominator": 0
+    }
+  }
+}

@@ -83,8 +83,31 @@ class CommittedFileTest(unittest.TestCase):
             self.skipTest("PyYAML not installed")
         groups = ba.load()
         self.assertEqual(ba.compare(groups, yaml.safe_load(ba.OUT.read_text())), [])
-        names = [r["alert"] for g in groups for r in g["rules"]]
+        names = [r["alert"] for g in groups for r in g["rules"] if "alert" in r]
         self.assertIn("EditorialEmergencyModeNotNormal", names)
+        # KAN-207 (D-412): the SLO recording rules and alerts are in the handoff file too.
+        self.assertIn("AgentSloFlowSuccessFastBurn", names)
+        self.assertTrue(any(r.get("record") == "slo:sli_error:ratio_rate6h" for g in groups for r in g["rules"]))
+
+
+class RecordingRulesTest(unittest.TestCase):
+    """KAN-207: recording rules are accepted, checked and compared by record name and labels."""
+
+    def record(self, name: str, slo: str, expr: str = "vector(1)") -> dict:
+        return {"record": name, "expr": expr, "labels": {"slo": slo}}
+
+    def test_a_recording_rule_passes_the_structural_check(self) -> None:
+        groups = [{"name": "g", "rules": [self.record("slo:x", "a"), self.record("slo:x", "b"), rule("A")]}]
+        self.assertEqual(ba.check(groups), [])
+
+    def test_a_recording_rule_with_alert_fields_or_no_expr_is_refused(self) -> None:
+        bad = {"record": "slo:x", "expr": "", "for": "5m"}
+        self.assertEqual(len(ba.check([{"name": "g", "rules": [bad]}])), 2)
+
+    def test_recording_rules_of_one_name_are_compared_per_label_set(self) -> None:
+        ours = [{"name": "g", "rules": [self.record("slo:x", "a"), self.record("slo:x", "b")]}]
+        theirs = {"groups": [{"name": "g", "rules": [self.record("slo:x", "a"), self.record("slo:x", "b", "vector(2)")]}]}
+        self.assertEqual(ba.compare(ours, theirs), ["g/slo:x{slo=b}: differs (expr)"])
 
 
 if __name__ == "__main__":

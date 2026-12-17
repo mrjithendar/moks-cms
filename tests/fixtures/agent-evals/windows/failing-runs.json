@@ -1,0 +1,461 @@
+{
+  "note": "A failing release: a third of the drafting runs fail (e.g. the fact-check step refuses every draft).",
+  "ratio": {
+    "flow_success": [
+      {
+        "id": "f-ok-0",
+        "attempt": 1,
+        "labels": {
+          "flow": "draft_topic_flow",
+          "status": "succeeded"
+        }
+      },
+      {
+        "id": "f-ok-1",
+        "attempt": 1,
+        "labels": {
+          "flow": "validate_calendar_topic_flow",
+          "status": "succeeded"
+        }
+      },
+      {
+        "id": "f-ok-2",
+        "attempt": 1,
+        "labels": {
+          "flow": "publish_flow",
+          "status": "succeeded"
+        }
+      },
+      {
+        "id": "f-ok-3",
+        "attempt": 1,
+        "labels": {
+          "flow": "add_images_to_draft_flow",
+          "status": "succeeded"
+        }
+      },
+      {
+        "id": "f-ok-4",
+        "attempt": 1,
+        "labels": {
+          "flow": "draft_topic_flow",
+          "status": "succeeded"
+        }
+      },
+      {
+        "id": "f-ok-5",
+        "attempt": 1,
+        "labels": {
+          "flow": "validate_calendar_topic_flow",
+          "status": "succeeded"
+        }
+      },
+      {
+        "id": "f-ok-6",
+        "attempt": 1,
+        "labels": {
+          "flow": "publish_flow",
+          "status": "succeeded"
+        }
+      },
+      {
+        "id": "f-ok-7",
+        "attempt": 1,
+        "labels": {
+          "flow": "add_images_to_draft_flow",
+          "status": "succeeded"
+        }
+      },
+      {
+        "id": "f-ok-8",
+        "attempt": 1,
+        "labels": {
+          "flow": "draft_topic_flow",
+          "status": "succeeded"
+        }
+      },
+      {
+        "id": "f-ok-9",
+        "attempt": 1,
+        "labels": {
+          "flow": "validate_calendar_topic_flow",
+          "status": "succeeded"
+        }
+      },
+      {
+        "id": "f-ok-10",
+        "attempt": 1,
+        "labels": {
+          "flow": "publish_flow",
+          "status": "succeeded"
+        }
+      },
+      {
+        "id": "f-ok-11",
+        "attempt": 1,
+        "labels": {
+          "flow": "add_images_to_draft_flow",
+          "status": "succeeded"
+        }
+      },
+      {
+        "id": "f-ok-12",
+        "attempt": 1,
+        "labels": {
+          "flow": "draft_topic_flow",
+          "status": "succeeded"
+        }
+      },
+      {
+        "id": "f-ok-13",
+        "attempt": 1,
+        "labels": {
+          "flow": "validate_calendar_topic_flow",
+          "status": "succeeded"
+        }
+      },
+      {
+        "id": "f-ok-14",
+        "attempt": 1,
+        "labels": {
+          "flow": "publish_flow",
+          "status": "succeeded"
+        }
+      },
+      {
+        "id": "f-ok-15",
+        "attempt": 1,
+        "labels": {
+          "flow": "add_images_to_draft_flow",
+          "status": "succeeded"
+        }
+      },
+      {
+        "id": "f-ok-16",
+        "attempt": 1,
+        "labels": {
+          "flow": "draft_topic_flow",
+          "status": "succeeded"
+        }
+      },
+      {
+        "id": "f-ok-17",
+        "attempt": 1,
+        "labels": {
+          "flow": "validate_calendar_topic_flow",
+          "status": "succeeded"
+        }
+      },
+      {
+        "id": "f-ok-18",
+        "attempt": 1,
+        "labels": {
+          "flow": "publish_flow",
+          "status": "succeeded"
+        }
+      },
+      {
+        "id": "f-ok-19",
+        "attempt": 1,
+        "labels": {
+          "flow": "add_images_to_draft_flow",
+          "status": "succeeded"
+        }
+      },
+      {
+        "id": "f-ok-20",
+        "attempt": 1,
+        "labels": {
+          "flow": "draft_topic_flow",
+          "status": "succeeded"
+        }
+      },
+      {
+        "id": "f-ok-21",
+        "attempt": 1,
+        "labels": {
+          "flow": "validate_calendar_topic_flow",
+          "status": "succeeded"
+        }
+      },
+      {
+        "id": "f-ok-22",
+        "attempt": 1,
+        "labels": {
+          "flow": "publish_flow",
+          "status": "succeeded"
+        }
+      },
+      {
+        "id": "f-ok-23",
+        "attempt": 1,
+        "labels": {
+          "flow": "add_images_to_draft_flow",
+          "status": "succeeded"
+        }
+      },
+      {
+        "id": "f-fail-0",
+        "attempt": 1,
+        "labels": {
+          "flow": "draft_topic_flow",
+          "status": "failed"
+        }
+      },
+      {
+        "id": "f-fail-1",
+        "attempt": 1,
+        "labels": {
+          "flow": "validate_calendar_topic_flow",
+          "status": "failed"
+        }
+      },
+      {
+        "id": "f-fail-2",
+        "attempt": 1,
+        "labels": {
+          "flow": "publish_flow",
+          "status": "failed"
+        }
+      },
+      {
+        "id": "f-fail-3",
+        "attempt": 1,
+        "labels": {
+          "flow": "add_images_to_draft_flow",
+          "status": "failed"
+        }
+      },
+      {
+        "id": "f-fail-4",
+        "attempt": 1,
+        "labels": {
+          "flow": "draft_topic_flow",
+          "status": "failed"
+        }
+      },
+      {
+        "id": "f-fail-5",
+        "attempt": 1,
+        "labels": {
+          "flow": "validate_calendar_topic_flow",
+          "status": "failed"
+        }
+      },
+      {
+        "id": "f-fail-6",
+        "attempt": 1,
+        "labels": {
+          "flow": "publish_flow",
+          "status": "failed"
+        }
+      },
+      {
+        "id": "f-fail-7",
+        "attempt": 1,
+        "labels": {
+          "flow": "add_images_to_draft_flow",
+          "status": "failed"
+        }
+      },
+      {
+        "id": "f-fail-8",
+        "attempt": 1,
+        "labels": {
+          "flow": "draft_topic_flow",
+          "status": "failed"
+        }
+      },
+      {
+        "id": "f-fail-9",
+        "attempt": 1,
+        "labels": {
+          "flow": "validate_calendar_topic_flow",
+          "status": "failed"
+        }
+      },
+      {
+        "id": "f-fail-10",
+        "attempt": 1,
+        "labels": {
+          "flow": "publish_flow",
+          "status": "failed"
+        }
+      },
+      {
+        "id": "f-fail-11",
+        "attempt": 1,
+        "labels": {
+          "flow": "add_images_to_draft_flow",
+          "status": "failed"
+        }
+      }
+    ],
+    "evidence_coverage": [
+      {
+        "id": "lab-0",
+        "labels": {
+          "result": "signed"
+        }
+      },
+      {
+        "id": "lab-1",
+        "labels": {
+          "result": "signed"
+        }
+      },
+      {
+        "id": "lab-2",
+        "labels": {
+          "result": "signed"
+        }
+      },
+      {
+        "id": "lab-3",
+        "labels": {
+          "result": "signed"
+        }
+      },
+      {
+        "id": "lab-4",
+        "labels": {
+          "result": "signed"
+        }
+      },
+      {
+        "id": "lab-5",
+        "labels": {
+          "result": "signed"
+        }
+      },
+      {
+        "id": "lab-6",
+        "labels": {
+          "result": "signed"
+        }
+      },
+      {
+        "id": "lab-7",
+        "labels": {
+          "result": "signed"
+        }
+      },
+      {
+        "id": "lab-8",
+        "labels": {
+          "result": "signed"
+        }
+      },
+      {
+        "id": "lab-9",
+        "labels": {
+          "result": "signed"
+        }
+      },
+      {
+        "id": "lab-10",
+        "labels": {
+          "result": "signed"
+        }
+      },
+      {
+        "id": "lab-11",
+        "labels": {
+          "result": "signed"
+        }
+      },
+      {
+        "id": "lab-12",
+        "labels": {
+          "result": "signed"
+        }
+      },
+      {
+        "id": "lab-13",
+        "labels": {
+          "result": "signed"
+        }
+      },
+      {
+        "id": "lab-14",
+        "labels": {
+          "result": "signed"
+        }
+      },
+      {
+        "id": "lab-15",
+        "labels": {
+          "result": "signed"
+        }
+      },
+      {
+        "id": "lab-16",
+        "labels": {
+          "result": "signed"
+        }
+      },
+      {
+        "id": "lab-17",
+        "labels": {
+          "result": "signed"
+        }
+      },
+      {
+        "id": "lab-18",
+        "labels": {
+          "result": "signed"
+        }
+      },
+      {
+        "id": "lab-r0",
+        "labels": {
+          "result": "rejected"
+        }
+      },
+      {
+        "id": "lab-o0",
+        "labels": {
+          "result": "off"
+        }
+      },
+      {
+        "id": "lab-o1",
+        "labels": {
+          "result": "off"
+        }
+      },
+      {
+        "id": "lab-o2",
+        "labels": {
+          "result": "off"
+        }
+      }
+    ]
+  },
+  "samples": {
+    "queue_age": [
+      1800,
+      2400,
+      3000,
+      3600
+    ],
+    "stage_latency_p95": [
+      45,
+      60,
+      75,
+      90,
+      120,
+      150,
+      180,
+      240,
+      300,
+      420
+    ]
+  },
+  "totals": {
+    "cost_per_published_draft": {
+      "numerator": 3.6,
+      "denominator": 4
+    }
+  }
+}

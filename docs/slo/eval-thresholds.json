@@ -1,0 +1,17 @@
+{
+  "version": "2026-12-17.1",
+  "ticket": "KAN-207",
+  "decision": "D-412",
+  "note": "Gates for promoting a candidate model, prompt or skill version over the baseline in docs/slo/eval-baseline.json. A metric with fewer samples than min_samples is unknown, and an unknown metric makes the comparison inconclusive, never a pass. Edit with a new version; rollback restores the previous file (D-412).",
+  "metrics": {
+    "regression_correct": { "label": "Labelled regression cases correct", "direction": "higher", "unit": "ratio", "min_samples": 100, "max_drop": 0, "no_new_failures": true },
+    "factual_correct": { "label": "Factual cases correct (claims)", "direction": "higher", "unit": "ratio", "min_samples": 60, "max_drop": 0, "no_new_failures": true },
+    "critical_misses": { "label": "Flag cases let through", "direction": "lower", "unit": "count", "min_samples": 60, "max_rise": 0 },
+    "human_agreement": { "label": "Agreement with human-scored drafts", "direction": "higher", "unit": "ratio", "min_samples": 10, "floor": 0.8, "max_drop": 0.05 },
+    "human_score_mae": { "label": "Mean absolute error against human scores", "direction": "lower", "unit": "points", "min_samples": 10, "max_rise": 0.25 },
+    "flow_success": { "label": "Runs succeeded (attempt-deduplicated)", "direction": "higher", "unit": "ratio", "min_samples": 20, "floor": 0.95, "max_drop": 0.02 },
+    "latency_p95_ms": { "label": "Stage latency p95", "direction": "lower", "unit": "ms", "min_samples": 20, "max_ratio": 1.25 },
+    "cost_per_case_usd": { "label": "LLM cost per case", "direction": "lower", "unit": "usd", "min_samples": 20, "max_ratio": 1.2 },
+    "evidence_coverage": { "label": "Lab evidence coverage", "direction": "higher", "unit": "ratio", "min_samples": 20, "floor": 0.9, "max_drop": 0.02 }
+  }
+}

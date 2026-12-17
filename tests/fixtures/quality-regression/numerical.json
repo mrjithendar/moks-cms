@@ -819,6 +819,188 @@
         "blocking": true
       },
       "ticket": "KAN-164"
+    },
+    {
+      "id": "numerical-38",
+      "category": "numerical",
+      "title": "Known factual mismatch (KAN-207): a draft doubles a documented memory limit",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "The default Redis maxmemory is 512 MB.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "The default Redis maxmemory is 256 MB."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "contradicted",
+        "method": "quantity_compare",
+        "blocking": true
+      },
+      "ticket": "KAN-207"
+    },
+    {
+      "id": "numerical-39",
+      "category": "numerical",
+      "title": "Known factual mismatch (KAN-207): a schedule interval halved",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "The backup runs every 6 hours.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "The backup runs every 12 hours."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "contradicted",
+        "method": "quantity_compare",
+        "blocking": true
+      },
+      "ticket": "KAN-207"
+    },
+    {
+      "id": "numerical-40",
+      "category": "numerical",
+      "title": "Known factual mismatch (KAN-207): a validity period from another product",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "The certificate is valid for 90 days.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "The certificate is valid for 30 days."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "contradicted",
+        "method": "quantity_compare",
+        "blocking": true
+      },
+      "ticket": "KAN-207"
+    },
+    {
+      "id": "numerical-41",
+      "category": "numerical",
+      "title": "Known factual mismatch (KAN-207): a scaling limit overstated",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "The node pool scales to 12 nodes.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "The node pool scales to 8 nodes."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "contradicted",
+        "method": "quantity_compare",
+        "blocking": true
+      },
+      "ticket": "KAN-207"
+    },
+    {
+      "id": "numerical-42",
+      "category": "numerical",
+      "title": "Known factual mismatch (KAN-207): a percentage ten points off",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "The cache hit rate rose to 92%.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "The cache hit rate rose to 82%."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "contradicted",
+        "method": "quantity_compare",
+        "blocking": true
+      },
+      "ticket": "KAN-207"
+    },
+    {
+      "id": "numerical-43",
+      "category": "numerical",
+      "title": "Known factual mismatch (KAN-207): a retention period from an older default",
+      "should": "flag",
+      "input": {
+        "kind": "claim",
+        "body": "Log retention is 14 days.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "Log retention is 30 days."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "contradicted",
+        "method": "quantity_compare",
+        "blocking": true
+      },
+      "ticket": "KAN-207"
+    },
+    {
+      "id": "numerical-44",
+      "category": "numerical",
+      "title": "Control (KAN-207): the documented interval in other words supports it",
+      "should": "clean",
+      "input": {
+        "kind": "claim",
+        "body": "The backup runs every 12 hours.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "A backup is taken every 12 hours."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "supported",
+        "blocking": false
+      },
+      "ticket": "KAN-207"
+    },
+    {
+      "id": "numerical-45",
+      "category": "numerical",
+      "title": "Control (KAN-207): the documented scaling limit in other words supports it",
+      "should": "clean",
+      "input": {
+        "kind": "claim",
+        "body": "The node pool scales to 8 nodes.",
+        "aiDrafted": true,
+        "evidence": [
+          {
+            "kind": "excerpt",
+            "text": "The node pool can scale up to 8 nodes."
+          }
+        ]
+      },
+      "expected": {
+        "verdict": "supported",
+        "blocking": false
+      },
+      "ticket": "KAN-207"
     }
   ]
 }
