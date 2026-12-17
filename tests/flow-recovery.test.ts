@@ -103,10 +103,10 @@ const statuses = async (lineage: string) =>
   rowsOf<{ stage: string; status: string; invalidated_reason: string | null }>(await db.execute(sql`select stage, status, invalidated_reason from seo_flow_stage_checkpoints where lineage = ${lineage} order by stage_order, created_at`));
 const audits = async (action: string) => rowsOf<{ actor: string; target: string; severity: string; detail: Record<string, unknown> }>(await db.execute(sql`select actor, target, severity, detail from audit_log where action = ${action}`));
 
-async function evidence(articleId: string) {
+async function evidence(articleId: string, revisionId: string | null = null) {
   const [r] = rowsOf<{ id: string }>(
-    await db.execute(sql`insert into lab_signed_evidence (article_id, job_uid, attempt, target, mode, kind, status, envelope, envelope_sha256, cms_sig, countersigned_at)
-      values (${articleId}, ${crypto.randomUUID()}, 1, 'linux-lab', 'sandbox', 'container', 'accepted', '{}'::jsonb, 'x', ${"a".repeat(64)}, now()) returning id::text as id`),
+    await db.execute(sql`insert into lab_signed_evidence (article_id, revision_id, job_uid, attempt, target, mode, kind, status, envelope, envelope_sha256, cms_sig, countersigned_at)
+      values (${articleId}, ${revisionId}, ${crypto.randomUUID()}, 1, 'linux-lab', 'sandbox', 'container', 'accepted', '{}'::jsonb, 'x', ${"a".repeat(64)}, now()) returning id::text as id`),
   );
   return r!.id;
 }
@@ -191,6 +191,21 @@ describe("the stage ledger callback (KAN-206)", () => {
     const read = await evidenceRows([ev, other], db);
     expect(read.get(ev)?.status).toBe("invalidated"); // never counts as accepted again
     expect(read.get(other)?.status).toBe("accepted"); // another article's evidence is untouched
+  });
+
+  it("invalidates only the evidence of the revision the invalidated stages made, not the article's other revisions", async () => {
+    const runId = await flowRun("running");
+    const lineage = `run:${runId}`;
+    await op({ op: "start", lineage, run_id: runId, attempt: 1, input_digest: D1, article_id: "post-3", stage: "save", stage_order: 0, idempotency_key: "draft:d-new:x", effect: "draft" });
+    await op({ op: "commit", lineage, run_id: runId, attempt: 1, stage: "save", output_ref: { draftId: "d-new" } });
+    const mine = await evidence("post-3", "d-new");
+    const unsigned = await evidence("post-3");
+    const older = await evidence("post-3", "d-old");
+    expect(await op({ op: "invalidate", lineage, from_order: 0, reason: "inputs_changed" })).toBe(1);
+    const read = await evidenceRows([mine, unsigned, older], db);
+    expect(read.get(mine)?.status).toBe("invalidated");
+    expect(read.get(unsigned)?.status).toBe("invalidated"); // signed for no revision: it cannot be told apart
+    expect(read.get(older)?.status).toBe("accepted"); // the article's other revision keeps its evidence
   });
 });
 
