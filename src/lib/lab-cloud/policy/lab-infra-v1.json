@@ -1,0 +1,29 @@
+{
+  "version": "lab-infra/v1",
+  "about": "Infrastructure policy for Lab cloud experiments (KAN-209, D-414). Version-controlled: a change is a reviewed pull request and a new version; approvals are bound to the version they were made under, so a changed bundle invalidates them. Anything not allowed here is denied.",
+  "providers": ["registry.terraform.io/hashicorp/aws"],
+  "regions": ["eu-central-1", "eu-west-1", "eu-north-1", "us-east-1"],
+  "maxResources": 8,
+  "maxTtlHours": 24,
+  "ownerTag": { "key": "moks:owner", "value": "moks-lab" },
+  "experimentTag": "moks:experiment",
+  "expiresTag": "moks:expires-at",
+  "namePrefix": "moks-lab-{experiment}-",
+  "actions": ["no-op", "read", "create", "update", "delete"],
+  "resources": {
+    "aws_lambda_function": {
+      "max": 2,
+      "tagged": true,
+      "name": "function_name",
+      "numbers": { "memory_size": { "max": 512 }, "timeout": { "max": 60 }, "reserved_concurrent_executions": { "min": 0, "max": 2 } },
+      "required": ["reserved_concurrent_executions"]
+    },
+    "aws_iam_role": { "max": 2, "tagged": true, "name": "name", "trustedServices": ["lambda.amazonaws.com"] },
+    "aws_iam_role_policy_attachment": { "max": 2, "tagged": false, "policyArns": ["arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"] },
+    "aws_iam_role_policy": { "max": 2, "tagged": false, "inlinePolicy": "policy" },
+    "aws_cloudwatch_log_group": { "max": 2, "tagged": true, "name": "name", "namePrefix": "/aws/lambda/moks-lab-{experiment}-", "numbers": { "retention_in_days": { "min": 1, "max": 7 } }, "required": ["retention_in_days"] },
+    "aws_lambda_function_url": { "max": 1, "tagged": false, "publicEndpoint": true }
+  },
+  "denyActions": ["*", "iam:*", "sts:*", "organizations:*", "account:*", "iam:PassRole", "iam:CreateUser", "iam:CreateAccessKey", "iam:AttachRolePolicy", "iam:PutRolePolicy", "iam:UpdateAssumeRolePolicy", "lambda:AddPermission"],
+  "denyPolicyArns": ["arn:aws:iam::aws:policy/AdministratorAccess", "arn:aws:iam::aws:policy/PowerUserAccess", "arn:aws:iam::aws:policy/IAMFullAccess"]
+}

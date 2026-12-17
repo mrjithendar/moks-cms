@@ -1,0 +1,289 @@
+{
+ "format_version": "1.2",
+ "terraform_version": "1.9.8",
+ "timestamp": "2026-12-17T08:00:00Z",
+ "configuration": {
+  "provider_config": {
+   "aws": {
+    "name": "aws",
+    "full_name": "registry.terraform.io/hashicorp/aws",
+    "expressions": {
+     "region": {
+      "constant_value": "eu-central-1"
+     }
+    }
+   }
+  },
+  "root_module": {
+   "resources": [
+    {
+     "address": "aws_iam_role.hello",
+     "mode": "managed",
+     "type": "aws_iam_role",
+     "name": "hello",
+     "provider_config_key": "aws"
+    },
+    {
+     "address": "aws_iam_role_policy_attachment.basic",
+     "mode": "managed",
+     "type": "aws_iam_role_policy_attachment",
+     "name": "basic",
+     "provider_config_key": "aws"
+    },
+    {
+     "address": "aws_cloudwatch_log_group.hello",
+     "mode": "managed",
+     "type": "aws_cloudwatch_log_group",
+     "name": "hello",
+     "provider_config_key": "aws"
+    },
+    {
+     "address": "aws_lambda_function.hello",
+     "mode": "managed",
+     "type": "aws_lambda_function",
+     "name": "hello",
+     "provider_config_key": "aws"
+    }
+   ]
+  }
+ },
+ "resource_changes": [
+  {
+   "address": "aws_iam_role.hello",
+   "mode": "managed",
+   "type": "aws_iam_role",
+   "name": "hello",
+   "provider_name": "registry.terraform.io/hashicorp/aws",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "before": null,
+    "after": {
+     "name": "moks-lab-exp-lambda-1-role",
+     "assume_role_policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Effect\": \"Allow\", \"Principal\": {\"Service\": \"lambda.amazonaws.com\"}, \"Action\": \"sts:AssumeRole\"}]}",
+     "tags": {
+      "moks:owner": "moks-lab",
+      "moks:experiment": "exp-lambda-1",
+      "moks:expires-at": "2026-12-17T20:00:00Z"
+     }
+    },
+    "after_unknown": {
+     "arn": true,
+     "id": true,
+     "unique_id": true,
+     "tags_all": true
+    },
+    "before_sensitive": false,
+    "after_sensitive": {}
+   }
+  },
+  {
+   "address": "aws_iam_role_policy_attachment.basic",
+   "mode": "managed",
+   "type": "aws_iam_role_policy_attachment",
+   "name": "basic",
+   "provider_name": "registry.terraform.io/hashicorp/aws",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "before": null,
+    "after": {
+     "policy_arn": "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole",
+     "role": "moks-lab-exp-lambda-1-role"
+    },
+    "after_unknown": {
+     "id": true
+    },
+    "before_sensitive": false,
+    "after_sensitive": {}
+   }
+  },
+  {
+   "address": "aws_cloudwatch_log_group.hello",
+   "mode": "managed",
+   "type": "aws_cloudwatch_log_group",
+   "name": "hello",
+   "provider_name": "registry.terraform.io/hashicorp/aws",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "before": null,
+    "after": {
+     "name": "/aws/lambda/moks-lab-exp-lambda-1-hello",
+     "retention_in_days": 3,
+     "tags": {
+      "moks:owner": "moks-lab",
+      "moks:experiment": "exp-lambda-1",
+      "moks:expires-at": "2026-12-17T20:00:00Z"
+     }
+    },
+    "after_unknown": {
+     "arn": true,
+     "id": true,
+     "tags_all": true
+    },
+    "before_sensitive": false,
+    "after_sensitive": {}
+   }
+  },
+  {
+   "address": "aws_lambda_function.hello",
+   "mode": "managed",
+   "type": "aws_lambda_function",
+   "name": "hello",
+   "provider_name": "registry.terraform.io/hashicorp/aws",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "before": null,
+    "after": {
+     "function_name": "moks-lab-exp-lambda-1-hello",
+     "runtime": "python3.12",
+     "handler": "main.handler",
+     "memory_size": 3008,
+     "timeout": 900,
+     "reserved_concurrent_executions": 50,
+     "publish": false,
+     "environment": [
+      {
+       "variables": {
+        "GREETING": "hello",
+        "API_TOKEN": "do-not-show-this-value"
+       }
+      }
+     ],
+     "tags": {
+      "moks:owner": "moks-lab",
+      "moks:experiment": "exp-lambda-1",
+      "moks:expires-at": "2026-12-17T20:00:00Z"
+     }
+    },
+    "after_unknown": {
+     "arn": true,
+     "role": true,
+     "id": true,
+     "qualified_arn": true,
+     "tags_all": true
+    },
+    "before_sensitive": false,
+    "after_sensitive": {
+     "environment": [
+      {
+       "variables": {
+        "API_TOKEN": true
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "address": "aws_lambda_function.extra2",
+   "mode": "managed",
+   "type": "aws_lambda_function",
+   "name": "extra2",
+   "provider_name": "registry.terraform.io/hashicorp/aws",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "before": null,
+    "after": {
+     "function_name": "moks-lab-exp-lambda-1-extra2",
+     "runtime": "python3.12",
+     "handler": "main.handler",
+     "memory_size": 3008,
+     "timeout": 900,
+     "reserved_concurrent_executions": 50,
+     "publish": false,
+     "environment": [
+      {
+       "variables": {
+        "GREETING": "hello",
+        "API_TOKEN": "do-not-show-this-value"
+       }
+      }
+     ],
+     "tags": {
+      "moks:owner": "moks-lab",
+      "moks:experiment": "exp-lambda-1",
+      "moks:expires-at": "2026-12-17T20:00:00Z"
+     }
+    },
+    "after_unknown": {
+     "arn": true,
+     "role": true,
+     "id": true,
+     "qualified_arn": true,
+     "tags_all": true
+    },
+    "before_sensitive": false,
+    "after_sensitive": {
+     "environment": [
+      {
+       "variables": {
+        "API_TOKEN": true
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "address": "aws_lambda_function.extra3",
+   "mode": "managed",
+   "type": "aws_lambda_function",
+   "name": "extra3",
+   "provider_name": "registry.terraform.io/hashicorp/aws",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "before": null,
+    "after": {
+     "function_name": "moks-lab-exp-lambda-1-extra3",
+     "runtime": "python3.12",
+     "handler": "main.handler",
+     "memory_size": 3008,
+     "timeout": 900,
+     "reserved_concurrent_executions": 50,
+     "publish": false,
+     "environment": [
+      {
+       "variables": {
+        "GREETING": "hello",
+        "API_TOKEN": "do-not-show-this-value"
+       }
+      }
+     ],
+     "tags": {
+      "moks:owner": "moks-lab",
+      "moks:experiment": "exp-lambda-1",
+      "moks:expires-at": "2026-12-17T20:00:00Z"
+     }
+    },
+    "after_unknown": {
+     "arn": true,
+     "role": true,
+     "id": true,
+     "qualified_arn": true,
+     "tags_all": true
+    },
+    "before_sensitive": false,
+    "after_sensitive": {
+     "environment": [
+      {
+       "variables": {
+        "API_TOKEN": true
+       }
+      }
+     ]
+    }
+   }
+  }
+ ]
+}

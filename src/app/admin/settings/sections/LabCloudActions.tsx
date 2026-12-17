@@ -119,3 +119,32 @@ export function LabCloudAccountForm() {
     </form>
   );
 }
+
+export function LabCloudApprovalActions({ id, status }: { id: string; status: string }) {
+  const { busy, error, send } = useSend();
+  const base = `/api/admin/lab/cloud/approvals/${encodeURIComponent(id)}`;
+  if (status !== "pending" && status !== "approved") return null;
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap gap-2">
+        {status === "pending" && (
+          <Button type="button" variant="secondary" loading={busy === "approve"} onClick={() => send("approve", base, "PATCH", { action: "approve", ttlMinutes: 60 })}>
+            Approve for 1 hour
+          </Button>
+        )}
+        <Button
+          type="button"
+          variant="secondary"
+          loading={busy === "invalidate"}
+          onClick={() => {
+            const reason = window.prompt("Why is this plan withdrawn?");
+            if (reason && reason.trim().length >= 3) void send("invalidate", base, "PATCH", { action: "invalidate", reason: reason.trim() });
+          }}
+        >
+          Invalidate
+        </Button>
+      </div>
+      {error && <Alert>{error}</Alert>}
+    </div>
+  );
+}

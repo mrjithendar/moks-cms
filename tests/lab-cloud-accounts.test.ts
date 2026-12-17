@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { eq, sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -96,6 +96,9 @@ describe("migration 0124 (KAN-208)", () => {
     await expect(ins("|")).rejects.toThrow(); // one registration per account
     await run(UP);
     expect(rowsOf(await db.execute(sql`select count(*)::int as n from lab_cloud_account`))).toEqual([{ n: 1 }]);
+    // Later Lab cloud migrations depend on these tables: roll them back first, newest first, as the runbook does.
+    const later = ["0126_lab_cloud_spend.down.sql", "0125_lab_infra_approval.down.sql"].map((f) => path.resolve(migrationsDir(), "..", "rollback", f)).filter((f) => existsSync(f));
+    for (const f of later) await run(f);
     await run(DOWN);
     for (const t of ["lab_cloud_account", "lab_cloud_session", "lab_cloud_revocation"]) expect(await hasTable(t)).toBe(false);
     expect(await hasTable("lab_target")).toBe(true);
@@ -325,7 +328,7 @@ describe("Lab settings page: cloud sandbox accounts (KAN-208)", () => {
     const a = await enabledAccount();
     await issueCredentials(WHO, { accountId: a.id, ...exp }, deps(fakeSts(() => ({ ok: false, error: "trust_missing", code: "AccessDenied", message: "no" }))));
     const html = renderToStaticMarkup(
-      LabCloudView({ data: { accounts: await listAccounts(REGISTRY), broker: { enabled: false, missing: ["LAB_CLOUD_OIDC_ISSUER"], audience: AUDIENCE, sessionSeconds: 900 }, registry: { version: 7, sandbox: 2, production: 1 }, error: null } }),
+      LabCloudView({ data: { accounts: await listAccounts(REGISTRY), broker: { enabled: false, missing: ["LAB_CLOUD_OIDC_ISSUER"], audience: AUDIENCE, sessionSeconds: 900 }, registry: { version: 7, sandbox: 2, production: 1 }, error: null, approvals: [], policyVersion: "lab-infra/v1", approvalsError: null } }),
     );
     expect(html).toContain("Cloud sandbox accounts (1)");
     expect(html).toContain(`AWS ${SANDBOX}`);
