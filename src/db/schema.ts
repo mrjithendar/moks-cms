@@ -1664,44 +1664,6 @@ export const labInfraApproval = pgTable(
     uniqueIndex("lab_infra_approval_one_open").on(t.experimentId, t.planDigest).where(sql`${t.status} in ('pending', 'approved')`),
     index("lab_infra_approval_created").on(t.createdAt),
     index("lab_infra_approval_account").on(t.accountId, t.status),
- * The Lab's execution history (KAN-218, D-423, migration 0132): one sanitised outcome per recipe run attempt, with the
- * digests that make runs comparable. Append-only; kept when suggestions and evidence reuse are switched off.
- */
-export const labExecutionOutcome = pgTable(
-  "lab_execution_outcome",
-  {
-    id: uuid("id").primaryKey().defaultRandom(),
-    runId: text("run_id").notNull(),
-    attempt: integer("attempt").notNull().default(1),
-    /** The site the run was for (its origin host): evidence is never reused across sites. */
-    site: text("site").notNull(),
-    recipeId: text("recipe_id").notNull(),
-    recipeVersion: integer("recipe_version").notNull(),
-    recipeDigest: text("recipe_digest").notNull(),
-    /** target/mode/kind, for example linux-lab/sandbox/container */
-    environment: text("environment").notNull(),
-    toolchainDigest: text("toolchain_digest").notNull(),
-    inputDigest: text("input_digest").notNull(),
-    commandDigest: text("command_digest"),
-    /** passed | failed | error | timeout | environment_unavailable | refused | paused | inconclusive */
-    outcome: text("outcome").notNull(),
-    /** null for a pass; else `<category>[:<detail>]`, for example exit:1:version or timeout:screenshot */
-    failureClass: text("failure_class"),
-    detail: text("detail").notNull().default(""),
-    inputs: jsonb("inputs").$type<Record<string, unknown>>().notNull().default({}),
-    inputsRedacted: boolean("inputs_redacted").notNull().default(false),
-    subject: text("subject"),
-    evidenceId: uuid("evidence_id"),
-    /** clean | quarantined */
-    session: text("session").notNull().default("clean"),
-    startedAt: ts("started_at"),
-    finishedAt: ts("finished_at"),
-    recordedAt: ts("recorded_at").notNull().defaultNow(),
-  },
-  (t) => [
-    uniqueIndex("lab_execution_outcome_one_attempt").on(t.runId, t.attempt),
-    index("lab_execution_outcome_recipe").on(t.recipeId, t.recipeVersion, t.recordedAt),
-    index("lab_execution_outcome_recorded").on(t.recordedAt),
   ],
 );
 
@@ -1802,6 +1764,51 @@ export const labCloudAudit = pgTable(
     detail: jsonb("detail").$type<Record<string, unknown>>().notNull().default({}),
   },
   (t) => [index("lab_cloud_audit_at").on(t.at)],
+);
+
+/**
+ * The Lab's execution history (KAN-218, D-423, migration 0132): one sanitised outcome per recipe run attempt, with the
+ * digests that make runs comparable. Append-only; kept when suggestions and evidence reuse are switched off.
+ */
+export const labExecutionOutcome = pgTable(
+  "lab_execution_outcome",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    runId: text("run_id").notNull(),
+    attempt: integer("attempt").notNull().default(1),
+    /** The site the run was for (its origin host): evidence is never reused across sites. */
+    site: text("site").notNull(),
+    recipeId: text("recipe_id").notNull(),
+    recipeVersion: integer("recipe_version").notNull(),
+    recipeDigest: text("recipe_digest").notNull(),
+    /** target/mode/kind, for example linux-lab/sandbox/container */
+    environment: text("environment").notNull(),
+    toolchainDigest: text("toolchain_digest").notNull(),
+    inputDigest: text("input_digest").notNull(),
+    commandDigest: text("command_digest"),
+    /** passed | failed | error | timeout | environment_unavailable | refused | paused | inconclusive */
+    outcome: text("outcome").notNull(),
+    /** null for a pass; else `<category>[:<detail>]`, for example exit:1:version or timeout:screenshot */
+    failureClass: text("failure_class"),
+    detail: text("detail").notNull().default(""),
+    inputs: jsonb("inputs").$type<Record<string, unknown>>().notNull().default({}),
+    inputsRedacted: boolean("inputs_redacted").notNull().default(false),
+    subject: text("subject"),
+    evidenceId: uuid("evidence_id"),
+    /** clean | quarantined */
+    session: text("session").notNull().default("clean"),
+    startedAt: ts("started_at"),
+    finishedAt: ts("finished_at"),
+    recordedAt: ts("recorded_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("lab_execution_outcome_one_attempt").on(t.runId, t.attempt),
+    index("lab_execution_outcome_recipe").on(t.recipeId, t.recipeVersion, t.recordedAt),
+    index("lab_execution_outcome_recorded").on(t.recordedAt),
+  ],
+);
+
+/**
  * Recipe improvement proposals drafted from the execution history (KAN-218, D-423, migration 0132). Only draft,
  * reviewed or rejected: nothing here promotes or edits a recipe; a reviewed proposal becomes a pull request a person
  * writes. Each is linked to the failing runs it is about (`outcome_ids`) and carries a reproducer and the tests to add.
@@ -1836,6 +1843,9 @@ export const labRecipeProposal = pgTable(
     uniqueIndex("lab_recipe_proposal_one_draft").on(t.problemKey).where(sql`${t.status} = 'draft'`),
     index("lab_recipe_proposal_created").on(t.createdAt),
   ],
+);
+
+/**
  * Approval-gated search engine submissions (KAN-221, D-426, migration 0135). One row per URL, provider and content
  * revision; a row is sent only after an admin approved it (`approved_by`, `approved_at`; CHECK in the migration). A
  * provider's acceptance makes the row `submitted`, never "indexed": indexing state lives in `seoIndexingStatus`.
