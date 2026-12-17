@@ -17,6 +17,37 @@ in production but not verified end to end.
 | binfmt and istio-cni exclusions | k8s-deployments still excludes nodes labelled `moks.io/workload=lab`. No node has that label now, so both run on worker-4 like on every worker. istio-cni is needed there for meshed normal workloads (brief item 6) | Not changed; not checked on the cluster (istio-system and binfmt are not readable here) |
 | moks-lab repository | Not reachable from this project (no access), so items 16 and the moks-lab half of item 8 cannot be checked | Owner action |
 
+## Worker-4 and infrastructure (brief items 1-10)
+
+| Item | Evidence (2026-12-17) | State |
+|---|---|---|
+| 1. Desktop image (#189 and later) | k8s-deployments #189-#198 merged; "Build Ubuntu desktop image" green on #194 and #197 | Merged; owned by the desktop task |
+| 2. RDP password | "Ubuntu Desktop - Management" copies the Contabo secret into Secret `ubuntu-desktop-password` (run 50062185489 ✓). The set-password step is the owner's | Implemented; not checked by a login here |
+| 3. XFCE desktop on worker-4 | Helm release in `minikube-infrastructure`, applied by "Create Contabo k3s". Last run 50074756293 (14:22 UTC) failed before any change: `postgres_allowed_ips` holds an entry that is not a CIDR | Blocked: the owner fixes that variable and runs the apply again |
+| 4. Desktop checks (login, reconnect, restart, password rotation, shutdown) | Namespace `ubuntu-desktop` is not readable through the read-only cluster connector | Not verified |
+| 5-6. Lab scheduling | moks-cms #765, jithendar.com #122 (D-440); `nodes.auto.tfvars` already gives worker-4 only `moks.io/gui=true` | Code ready, waits on the owner's yes |
+| 7. Lab isolation | `lab-*.yaml` (RBAC, NetworkPolicy, quotas, LimitRange, admission, Pod Security `restricted`, no tokens) with 183 passing tests | Never applied to the cluster |
+| 8. Kubernetes access | Positive and negative grants tested in `test_lab_isolation.py` and by `lab-isolation-verify.sh`; moks-lab write access not checkable (repository not reachable) | Partly verified (tests only) |
+| 9. Python vs Go on worker-4 | Needs #765 merged and `lab-*.yaml` applied | Blocked |
+| 10. Backup and recovery | See below | Partly verified |
+
+**Backups (item 10), read from the site's backup API.**
+- Schedule: the "website-full-backup" flow runs daily at 02:00 IST.
+- Archives: encrypted; stored in R2 bucket `jithendar`; retention keeps 30 per type.
+- Newest archive: `jithendar-com-backup-2026-12-16-203105-full.zip`, 305 MB.
+  - SHA-256 `dbebfdd2…`.
+  - Database: 175 tables, 131,116 rows, 10 secrets redacted, 20 tables excluded by policy (sessions, tokens, job queue, locks, caches, this deployment's own run history).
+  - Uploads: 774 files, none referenced but missing.
+  - Signature: valid. Verified again on 2026-12-17 at 03:31 UTC.
+- What the archive holds:
+  - Drafts, published posts, settings, crew and flow configuration, Lab targets and settings, and evidence rows all sit in included tables.
+  - `database/schema.json` records the schema version and the migrations.
+- Gaps:
+  - The 2026-12-15 run failed after three attempts, because the worker restarted during deployments. So one day has no backup.
+  - RPO is up to 24 hours.
+  - No isolated restore rehearsal has run on a real archive (KAN-185). The tooling for one exists: `scripts/restore-rehearsal-report.ts` and the `restore-rehearsal` namespace. Running it needs the owner's yes and key access.
+  - RTO is not measured.
+
 **Sources read**
 - **Jira:** descriptions, comments and statuses of KAN-143..157, KAN-189..198 and KAN-205..224.
 - **GitHub merged PRs:** moks-cms #570–#762; jithendar.com #115, #116, #119, #120; k8s-deployments #132–#193; moks-rag #49.
