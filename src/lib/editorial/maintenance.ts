@@ -417,6 +417,15 @@ export async function scanPost(db: Db, postId: string, opts: { now?: Date; chang
     await event(db, postId, "correction_discarded", { fingerprint: correction.fingerprint, reason: `the article was edited (version ${correction.baseVersion} → ${post.version}); its text is kept as edited` });
     correction = null;
   }
+  // A correction that passed its test while another draft was open goes to review once that draft is decided.
+  if (correction?.state === "passed" && !draftOpen) {
+    const sub = await submitCorrection(db, post, correction);
+    correction = afterSubmit(correction, sub);
+    if (sub.draftId) {
+      draftId = sub.draftId;
+      draftOpen = true;
+    }
+  }
   // 1. A dependency change, or a new reason to doubt the examples: the commands are re-executed in the lab first.
   const prevCodes = new Set(((json(prev?.signals) as Signal[] | null) ?? []).map((s) => `${s.code}:${s.dependency ?? ""}`));
   const fresh = signals.filter((s) => s.outcome === "potentially_outdated" && !prevCodes.has(`${s.code}:${s.dependency ?? ""}`));
@@ -519,8 +528,8 @@ async function startCorrection(db: Db, post: PostRow, c: Omit<Correction, "state
   const correction: Correction = { ...c, state: ok ? "passed" : "failed", tested: false, note: ok ? "No lab-verified command changes: the corrected text was scanned again and the fixed signals are gone." : "The corrected text still shows the same problems." };
   await event(db, post.id, "correction_tested", { fingerprint: c.fingerprint, passed: ok, lab: false });
   if (!ok) return { correction, requested: false, draftId: null };
-  const draftId = await submitCorrection(db, post, correction);
-  return { correction: draftId ? { ...correction, state: "submitted" as const } : correction, requested: false, draftId };
+  const sub = await submitCorrection(db, post, correction);
+  return { correction: afterSubmit(correction, sub), requested: false, draftId: sub.draftId };
 }
 
 const baseOf = (p: PostRow): BaseSnapshot => ({ collection: p.collection, slug: p.slug, title: p.title, description: p.description, seoTitle: p.seo_title, seoDescription: p.seo_description, body: p.body ?? "", version: Number(p.version), updatedAt: iso(p.updated_at) });
@@ -531,17 +540,24 @@ async function maintenanceValidation(db: Db, postId: string) {
   return validationContext(db, await getSeoSettings(), postId, ["freshness"]);
 }
 
-/** The tested correction becomes an optimisation draft waiting in the review queue (never published here). */
-async function submitCorrection(db: Db, post: PostRow, c: Correction): Promise<string | null> {
-  if (c.baseVersion !== Number(post.version)) return null;
+/**
+ * The tested correction becomes an optimisation draft waiting in the review queue (never published here). Only a draft
+ * that content maintenance reserved itself is filled: another flow's draft still being generated is never taken over
+ * (its writer would overwrite the correction). Another open draft: the correction waits and is submitted by a later
+ * scan once that draft is decided. An article edited since: the next scan discards it. Invalid: it fails.
+ */
+type Submitted = { draftId: string } | { draftId: null; why: "waiting" | "edited" | "invalid"; reason?: string };
+async function submitCorrection(db: Db, post: PostRow, c: Correction): Promise<Submitted> {
+  if (c.baseVersion !== Number(post.version)) return { draftId: null, why: "edited" };
   const { reserveDraft } = await import("../seo-intel/drafts");
   const base = baseOf(post);
   const d = await reserveDraft(db, post.id, base, "maintenance");
-  if (d.status !== "generating" || d.changes.length) return null; // another open draft: it waits
+  if (d.status !== "generating" || d.changes.length || d.trigger !== "maintenance" || d.thread_id) return { draftId: null, why: "waiting" };
   const v = validateChangeSet(base, c.changes, await maintenanceValidation(db, post.id), diffWords);
   if (v.errors.length) {
-    await db.execute(sql`update seo_drafts set status = 'superseded', failure_reason = ${`Content maintenance: ${v.errors.slice(0, 3).join("; ")}`.slice(0, 1000)}, updated_at = now() where id = ${d.id}`);
-    return null;
+    const reason = `Content maintenance: ${v.errors.slice(0, 3).join("; ")}`.slice(0, 1000);
+    await db.execute(sql`update seo_drafts set status = 'superseded', failure_reason = ${reason}, updated_at = now() where id = ${d.id}`);
+    return { draftId: null, why: "invalid", reason };
   }
   const summary = `Content maintenance (${c.codes.join(", ")}): ${c.fixes.map((f) => `${f.from.trim()} → ${f.to.trim()}`).join("; ")}. ${c.tested ? "Its changed commands passed the isolated lab before this draft was made." : c.note ?? ""}`.slice(0, 1000);
   await db.execute(sql`
@@ -550,7 +566,15 @@ async function submitCorrection(db: Db, post: PostRow, c: Correction): Promise<s
     where id = ${d.id}`);
   await event(db, post.id, "correction_submitted", { fingerprint: c.fingerprint, draftId: d.id });
   log.info("content maintenance correction submitted for review", { operation: "content_maintenance", postId: post.id, draftId: d.id });
-  return d.id;
+  return { draftId: d.id };
+}
+
+/** The correction after a submission attempt: submitted, failed (invalid), or passed and waiting (with why). */
+function afterSubmit(c: Correction, s: Submitted): Correction {
+  if (!("why" in s)) return { ...c, state: "submitted" };
+  if (s.why === "invalid") return { ...c, state: "failed", note: s.reason ?? "The correction is no longer a valid change." };
+  if (s.why === "waiting") return { ...c, state: "passed", note: "Passed its test; it goes to review once the article's open draft is decided." };
+  return c;
 }
 
 // --- The reverify flow's hooks --------------------------------------------------------------------------------------
@@ -596,8 +620,11 @@ export async function reportForCorrection(db: Db, postId: string, runId: string,
   let draftId: string | null = null;
   if (next.state === "passed") {
     const [post] = rowsOf<PostRow>(await db.execute(sql`select id, title, collection, slug, body, version, published_at, description, seo_title, seo_description, updated_at from post where id = ${postId}`));
-    draftId = post ? await submitCorrection(db, post, next) : null;
-    if (draftId) next = { ...next, state: "submitted" };
+    if (post) {
+      const sub = await submitCorrection(db, post, next);
+      draftId = sub.draftId;
+      next = afterSubmit(next, sub);
+    }
   }
   await db.execute(sql`update seo_post_maintenance set correction = ${JSON.stringify(next)}::jsonb, correction_run_id = null, ${draftId ? sql`draft_id = ${draftId},` : sql``} updated_at = now() where post_id = ${postId}`);
   if (next.state === "testing") await requestCheck(db, postId, results.length);
@@ -704,9 +731,9 @@ export type MaintenanceAttention = { id: string; title: string; href: string; st
  */
 export async function maintenanceAttention(db?: Db): Promise<MaintenanceAttention[]> {
   db ??= await getDb();
-  const rows = rowsOf<{ id: string; title: string; status: MaintenanceStatus; signals: unknown; draft_id: string | null }>(
+  const rows = rowsOf<{ id: string; title: string; status: MaintenanceStatus; signals: unknown; draft_id: string | null; correction: unknown }>(
     await db.execute(sql`
-      select p.id, p.title, m.status, m.signals, m.draft_id from seo_post_maintenance m
+      select p.id, p.title, m.status, m.signals, m.draft_id, m.correction from seo_post_maintenance m
       join post p on p.id = m.post_id and p.status = 'published' and p.deleted_at is null
       where m.status in ('potentially_outdated', 'documentation_changed', 'refresh_recommended', 'correction_proposed', 'awaiting_approval')
       order by array_position(array['awaiting_approval', 'correction_proposed', 'documentation_changed', 'potentially_outdated', 'refresh_recommended'], m.status), m.updated_at desc
@@ -714,7 +741,7 @@ export async function maintenanceAttention(db?: Db): Promise<MaintenanceAttentio
   );
   return rows.map((r) => {
     const signals = (json(r.signals) as Signal[]) ?? [];
-    const reason = r.status === "awaiting_approval" ? "a tested correction waits in the review queue" : r.status === "correction_proposed" ? "a correction is being tested in the lab" : (signals.find((s) => s.outcome === r.status)?.message ?? "");
+    const reason = r.status === "awaiting_approval" ? "a tested correction waits in the review queue" : r.status === "correction_proposed" ? (correctionOf(r.correction)?.state === "passed" ? "a tested correction waits for the article's open draft to be decided" : "a correction is being tested in the lab") : (signals.find((s) => s.outcome === r.status)?.message ?? "");
     return { id: r.id, title: r.title, href: r.status === "awaiting_approval" && r.draft_id ? `/admin/review/${r.draft_id}` : `/admin/posts/${r.id}`, status: r.status, label: STATUS_LABELS[r.status], reason: reason.slice(0, 200) };
   });
 }
