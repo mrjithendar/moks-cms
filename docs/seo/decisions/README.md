@@ -430,3 +430,11 @@ taint, so the dedicated-worker selector and toleration of D-405 and D-406 matche
 Lab pods now select `kubernetes.io/hostname=worker-4` and `moks.io/gui=true`, carry no Lab toleration, and the Lab
 Manager checks the node object's own name. No fallback to other workers. Migration 0141 refreshes the `linux-lab`
 target row's name and selector; the id is kept. See `D-440-lab-jobs-run-on-worker-4.md`.
+
+## Discovery validates what it finds, Invalid topics list, scheduling every 30 minutes (D-443, 2026-12-17)
+
+KAN-239 (child of KAN-188). `find_content_topics_flow` validates the topics it found in the same run through the shared
+`app/flows/topic_validation.py`; only valid topics go on to scheduling, the rest wait under Calendar → Invalid topics
+(Revalidate, Add anyway, Reject, Delete). Migration 0142 runs `schedule_topic_flow` every 30 minutes, skipped while
+nothing waits or editorial automation is paused. See
+`D-443-discovery-validates-topics-scheduling-every-30-minutes.md`.

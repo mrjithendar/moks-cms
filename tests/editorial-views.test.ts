@@ -97,7 +97,7 @@ describe("automation overview and pipeline board (D-155)", () => {
     };
     const Topics = (await import("@/app/admin/(growth)/calendar/topics/page")).default as unknown as (p: { searchParams: Promise<Record<string, string>> }) => Promise<unknown>;
     expect(await redirectOf(Topics({ searchParams: Promise.resolve({ status: "rejected", q: "terraform", sort: "score" }) }))).toBe("/admin/calendar?status=closed&q=terraform&sort=score");
-    expect(await redirectOf(Topics({ searchParams: Promise.resolve({ status: "invalid" }) }))).toBe("/admin/calendar?status=closed&validation=invalid");
+    expect(await redirectOf(Topics({ searchParams: Promise.resolve({ status: "invalid" }) }))).toBe("/admin/calendar?status=invalid&validation=invalid"); // KAN-239: Invalid topics
     expect(await redirectOf(Topics({ searchParams: Promise.resolve({}) }))).toBe("/admin/calendar?status=all");
     const Pipeline = (await import("@/app/admin/(growth)/calendar/pipeline/page")).default as unknown as () => unknown;
     expect(await redirectOf(Promise.resolve().then(() => Pipeline()))).toBe("/admin/calendar");

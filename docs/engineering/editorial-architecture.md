@@ -185,11 +185,11 @@ sequenceDiagram
   J->>J: news ingest inside the run, embedding merge
   J->>W: POST discovery candidates, finish
   W->>P: insert seo_topic_candidates
-  A->>J: event: validate_calendar_topic_flow
-  J->>W: claim topics (SKIP LOCKED, 30 min lease)
+  J->>W: same run (KAN-239): claim up to 30 new topics (SKIP LOCKED, 30 min lease)
   J->>L: Editorial Strategist agent
-  J->>W: POST validation result
-  A->>J: event: schedule_topic_flow
+  J->>W: POST validation result (invalid / held / failed: Calendar → Invalid topics)
+  A->>J: event: validate_calendar_topic_flow (only for topics the run left)
+  A->>J: event: schedule_topic_flow (also every 30 min, schedule-topics, skipped when nothing waits or paused)
   J->>W: candidates, deterministic rank, commit (max 5)
   W->>P: calendar item, events, topic scheduled
   W->>A: kickoff content_research_agent_flow (draftScheduled)

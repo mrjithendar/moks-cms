@@ -19,7 +19,7 @@ from app.index import MemoryRetriever
 from app.llm import FakeLlm
 from app.main import create_app, memory_container
 from app.runs import RunError
-from app.schedules import MemoryScheduleStore, SchedulesUnavailable, dispatch, reverify_precheck
+from app.schedules import MemoryScheduleStore, SchedulesUnavailable, dispatch, reverify_precheck, schedule_precheck
 from tests.conftest import FakeWebApp, sample_report, settings
 
 AUTH = {"Authorization": "Bearer " + "t" * 40}
@@ -144,6 +144,57 @@ async def test_reverify_starts_when_due_or_the_precheck_cannot_answer(answer: An
     out = await dispatch(store, runner, schedulable=CRON_FLOWS, now=NOW, prechecks={"reverify_published_flow": reverify_precheck(PeekWeb(answer))})
     assert [c[0] for c in runner.calls] == ["reverify_published_flow"]
     assert out["fired"][0]["status"] == "started"
+
+
+class ScheduleWeb:
+    """The web app's /editorial/topics/schedule/candidates with `peek`, as the schedule precheck sees it (KAN-239)."""
+
+    def __init__(self, answer: Any) -> None:
+        self.answer = answer
+        self.bodies: list[dict[str, Any]] = []
+
+    async def editorial_schedule_candidates(self, body: dict[str, Any]) -> dict[str, Any]:
+        self.bodies.append(body)
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer
+
+
+@pytest.mark.parametrize(
+    ("answer", "why"),
+    [
+        ({"peek": True, "waiting": 0, "paused": False, "due": False, "reason": "No valid topic waits for a date."}, "nothing to schedule: No valid topic waits for a date."),
+        ({"peek": True, "waiting": 4, "paused": True, "due": False, "reason": "Editorial automation is paused: budget. Timed scheduling waits for Resume."}, "nothing to schedule: Editorial automation is paused"),
+    ],
+)
+async def test_kan239_the_30_minute_schedule_starts_no_pod_with_nothing_waiting_or_while_paused(answer: dict[str, Any], why: str) -> None:
+    store, runner = MemoryScheduleStore(), Runner()
+    store.add(id="s", name="schedule-topics", flow_name="schedule_topic_flow", cron="*/30 * * * *")
+    web = ScheduleWeb(answer)
+    out = await dispatch(store, runner, schedulable=CRON_FLOWS, now=NOW, prechecks={"schedule_topic_flow": schedule_precheck(web)})
+    assert runner.calls == [] and web.bodies == [{"runId": "schedule-precheck", "peek": True}]
+    assert out["fired"][0]["status"] == "skipped" and store.rows["s"]["last_error"].startswith(why)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        {"peek": True, "waiting": 3, "paused": False, "due": True, "reason": None},
+        {"now": "2026-12-17T00:00:00Z", "topics": [], "maxPerRun": 1},  # an older web app ignores peek: start as before
+        RuntimeError("web app down"),  # a precheck never stops the run
+    ],
+)
+async def test_kan239_the_30_minute_schedule_starts_when_topics_wait_or_the_precheck_cannot_answer(answer: Any) -> None:
+    store, runner = MemoryScheduleStore(), Runner()
+    store.add(id="s", name="schedule-topics", flow_name="schedule_topic_flow", cron="*/30 * * * *")
+    out = await dispatch(store, runner, schedulable=CRON_FLOWS, now=NOW, prechecks={"schedule_topic_flow": schedule_precheck(ScheduleWeb(answer))})
+    assert [c[0] for c in runner.calls] == ["schedule_topic_flow"]
+    assert out["fired"][0]["status"] == "started"
+
+
+async def test_kan239_a_schedule_that_names_topics_is_never_prechecked() -> None:
+    web = ScheduleWeb({"peek": True, "waiting": 0, "paused": True, "due": False, "reason": "paused"})
+    assert await schedule_precheck(web)({"candidate_ids": ["00000000-0000-4000-8000-000000000001"]}) is None and web.bodies == []
 
 
 async def test_prechecks_only_apply_to_their_own_flow() -> None:

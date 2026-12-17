@@ -484,7 +484,7 @@ export function DiscoverySection({ data, raw, timeZone: tz }: { data: DiscoveryS
             <>
             <p className="mb-2 text-sm text-fg-muted">
               {periodLabel}, from the validator&apos;s decisions, most frequent first. Open a reason for examples and their evidence. Topics dropped before validation as already covered are under{" "}
-              <Link className="underline" href="/admin/calendar?status=closed&validation=invalid">Calendar → Closed, validation Invalid</Link>.
+              <Link className="underline" href="/admin/calendar?status=invalid&validation=invalid">Calendar → Invalid topics</Link>.
             </p>
             <Reasons reasons={d.reasons} />
             </>

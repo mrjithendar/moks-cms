@@ -23,7 +23,7 @@ export type EditorialWorkflow = { name: string; label: string; stage: WorkflowSt
 const W = (name: string, label: string, stage: WorkflowStage, description: string, startHint: string | null = null): EditorialWorkflow => ({ name, label, stage, description, startHint });
 
 export const EDITORIAL_WORKFLOWS: readonly EditorialWorkflow[] = [
-  W("find_content_topics_flow", "Find content topics", "Topics", "Discovers topic candidates from the configured sources, ranks them and explains each score."),
+  W("find_content_topics_flow", "Find content topics", "Topics", "Discovers topic candidates from the configured sources and validates them in the same run; invalid ones go to the Invalid topics list."),
   W("validate_calendar_topic_flow", "Validate topic", "Topics", "Checks a topic's premise against the site, the repositories and official documentation, and improves its title and description."),
   W("schedule_topic_flow", "Schedule topic", "Topics", "Puts a validated topic on the editorial calendar at the next free slot."),
   W("content_research_agent_flow", "Research", "Research and drafting", "The Researcher collects verified facts, sources and related articles for a calendar item."),

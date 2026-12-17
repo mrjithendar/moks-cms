@@ -128,15 +128,16 @@ afterEach(() => {
 });
 
 describe("migration 0037 + 0054", () => {
-  it("seeds the fourteen active built-in schedules (after retiring legacy news flows in 0054; topic discovery every minute since 0075, hourly since 0082; weekly re-verification since 0094), in UTC, enabled", async () => {
+  it("seeds the fifteen active built-in schedules (after retiring legacy news flows in 0054; topic discovery every minute since 0075, hourly since 0082; weekly re-verification since 0094; topic scheduling every 30 minutes since 0142), in UTC, enabled", async () => {
     const list = await schedules.listSchedules();
-    expect(list).toHaveLength(14);
+    expect(list).toHaveLength(15);
     expect(list.every((s) => s.builtin && s.enabled && s.timezone === "Etc/UTC" && s.defaults?.cron === s.cron)).toBe(true);
     const by = new Map(list.map((s) => [s.name, s]));
     expect(by.get("gsc-sync")).toMatchObject({ flow: "gsc_sync_flow", cron: "10 6 * * *" });
     expect(by.get("report-monthly")).toMatchObject({ flow: "report_flow", cron: "0 8 2 * *", inputs: { period: "monthly" } });
     expect(by.get("find-content-topics")).toMatchObject({ flow: "find_content_topics_flow", cron: "0 * * * *", inputs: {} });
     expect(by.get("reverify-published-posts")).toMatchObject({ flow: "reverify_published_flow", cron: "17 * * * *", inputs: {} }); // D-291
+    expect(by.get("schedule-topics")).toMatchObject({ flow: "schedule_topic_flow", cron: "*/30 * * * *", inputs: {} }); // KAN-239
     // Legacy news schedules were retired in migration 0054.
     expect(by.get("news-dispatch")).toBeUndefined();
     expect(by.get("news-train")).toBeUndefined();
@@ -294,7 +295,7 @@ describe("import and export", () => {
     const res = await configRoute.GET(req("/api/admin/crewai/config"));
     const exported = (await res.json()) as { kind: string; format: number; files: Record<string, string>; report: { counts: Record<string, number> } };
     expect(exported).toMatchObject({ kind: "moks-crewai-bundle", format: 3 });
-    expect(exported.report.counts).toMatchObject({ schedules: 14, crews: 1, agents: 1, tasks: 1 });
+    expect(exported.report.counts).toMatchObject({ schedules: 15, crews: 1, agents: 1, tasks: 1 });
     expect(exported.files["crews/report.yaml"]).toMatch(/- key: analyst\n[\s\S]*?backstory: \|-\n {6}Terse\.\n/); // the crew as it runs: defaults + active version
     expect(JSON.stringify(exported.files)).not.toMatch(/"id":|armed_at|last_run/);
     const zip = await configRoute.GET(req("/api/admin/crewai/config?format=zip"));

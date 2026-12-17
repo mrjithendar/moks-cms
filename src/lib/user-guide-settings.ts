@@ -377,7 +377,7 @@ const INTEGRATIONS: SettingsGroup[] = [
     id: "topic-discovery",
     area: areaOf("topic-discovery"),
     title: "Editorial calendar: topic discovery",
-    description: "What the flow Find content topics reads (D-150, D-178). It runs on its schedule and asks each source only when it is due; it stores only new topics with their sources, times and measurements, and never validates, ranks, schedules or writes. Filter and sample-size numbers start empty; rate limits start with sensible defaults while DataForSEO stays empty.",
+    description: "What the flow Find content topics reads (D-150, D-178). It runs on its schedule and asks each source only when it is due; it stores only new topics with their sources, times and measurements, then validates them in the same run (KAN-239, D-443; invalid ones go to Calendar → Invalid topics), and never ranks, schedules or writes. Filter and sample-size numbers start empty; rate limits start with sensible defaults while DataForSEO stays empty.",
     href: settingsHref("topic-discovery"),
     rows: [
       r("Discover topics", "The switch: the flow does nothing while it is off. Its built-in schedule (AI & automation → Schedules, find-content-topics) runs it every hour; Run now asks every source that is on, whatever its interval.", "off"),
