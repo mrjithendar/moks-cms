@@ -172,6 +172,12 @@ export async function validateNewArticle(db: Db, articleId: string, doc: Record<
     flags.push({ code: "primary_keyword", severity: "warning", message: `The primary keyword "${keyword.slice(0, 80)}" is in neither the title nor the meta description.` });
   }
   if (keyword && body.trim() && !body.toLowerCase().includes(keyword)) flags.push({ code: "primary_keyword_body", severity: "warning", message: `The primary keyword "${keyword.slice(0, 80)}" does not appear in the article.` });
+  // Phase 38 (KAN-217, D-434): a draft written from Lab experiment evidence is saved only while that evidence still
+  // holds and is the evidence it was written from (the run, its summary, its source and its spend are unchanged).
+  const { draftEvidenceRef, draftEvidenceProblems } = await import("../lab-experiments/article/evidence");
+  const labRef = draftEvidenceRef(doc);
+  if (labRef) for (const p of await draftEvidenceProblems(labRef, { db })) errors.push(`lab evidence: ${p}`);
+  else if (doc.lab_experiment !== undefined && doc.lab_experiment !== null) errors.push("lab evidence: the draft's experiment reference is malformed");
   if (doc.incomplete) flags.push({ code: "incomplete", severity: "error", message: `The crew stopped early: ${String(doc.incomplete_reason ?? "limit reached")}. Regenerate or finish it in the editor.` });
   return { errors, flags, changes: [] as Change[] };
 }
@@ -633,7 +639,10 @@ export async function calendarBrief(calendarId: string) {
   // only first-hand material besides the author's notes the writer may state in the first person.
   const author = await authorContextFor(db, { ownerId: (item.owner_id as string | null) ?? null, articleText: articleTopicText({ title: item.title, category: item.category, brief }) });
   const authorProfile = { expertise: author.expertise, writingPreferences: author.writingPreferences };
-  return { ...brief, researchRules, calendarSource, id: calendarId, postId: item.post_id ?? null, title: String(item.title), titleFixed: personsCalendarTitle(brief, signals), kind: String(item.kind), category: item.category ?? null, authorProfile, approvedExperiences: author.experiences.map(experienceForWriter), styleGuide: siteStyleGuide(), examples: await exampleArticles(db, (item.category as string | null) ?? null), currentDraft: written ? body.slice(0, CURRENT_DRAFT_CHARS) : null };
+  // Phase 38 (KAN-217, D-434): the evidence of the Lab experiment linked to this item, the only source of its measured
+  // figures. null when no experiment is linked; draft_topic_flow writes nothing while it is `blocked`.
+  const labExperiment = await (await import("../lab-experiments/article/evidence")).experimentEvidenceForCalendar(calendarId, { db });
+  return { ...brief, researchRules, labExperiment, calendarSource, id: calendarId, postId: item.post_id ?? null, title: String(item.title), titleFixed: personsCalendarTitle(brief, signals), kind: String(item.kind), category: item.category ?? null, authorProfile, approvedExperiences: author.experiences.map(experienceForWriter), styleGuide: siteStyleGuide(), examples: await exampleArticles(db, (item.category as string | null) ?? null), currentDraft: written ? body.slice(0, CURRENT_DRAFT_CHARS) : null };
 }
 
 /** Each example article is cut to this many characters (two examples ≈ 7k tokens for the writer). */

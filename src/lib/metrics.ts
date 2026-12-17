@@ -362,7 +362,7 @@ export const REFUSAL_PATHS = ["approve", "quality", "save", "request", "tick", "
 const REFUSAL_REASONS = [
   "critical_blocker", "quality_check", "state", "forbidden", "audit_failed",
   "not_found", "cancelled", "already_published", "publication_in_progress", "topic_not_validated", "no_post", "article_incomplete", "images_pending",
-  "quality_failed", "quality_pending", "visual_audit_failed", "visual_audit_pending", "approval_missing", "approval_stale", "not_scheduled", "not_due", "paused", "backoff",
+  "quality_failed", "quality_pending", "visual_audit_failed", "visual_audit_pending", "approval_missing", "approval_stale", "lab_evidence", "not_scheduled", "not_due", "paused", "backoff",
   "request_text_changed",
 ];
 const ged = globalThis as unknown as { __editorialMetrics?: EditorialRegistry };

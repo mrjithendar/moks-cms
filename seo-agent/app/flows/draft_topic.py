@@ -51,6 +51,7 @@ from ..runs import INSTANCE_ONLY
 from ..state import DraftTopicState
 from ..webapp import WebAppError
 from ..workflows.stages import DRAFT_EFFECT, checkpointed, draft_key
+from . import experiment_evidence as xe
 from .base import SeoFlow, log_validation
 from .content_research import RESEARCH_TAGS, evidence_assessment, researcher_spec, run_tags, seed_retrievals
 from .gap_research import gap_researcher_input, merge_gap_facts, unsupported_claims
@@ -107,12 +108,16 @@ def writer_input(
     style_guide: str = "",
     official_docs: tuple[str, ...] | list[str] = (),
     sections: tuple[str, ...] | list[str] = (),
+    experiment: dict[str, Any] | None = None,
 ) -> a.WriterInput:
     """The Content Writer's input: the calendar brief's plan and only the research brief's verified claims and sources;
     for a revision (D-197) the person's feedback and the current draft; the site's style guide and the documentation
     sites that count as official (D-203); the article's format, the author's notes and the examples and diagrams the
     brief asks for, and for a section rewrite the headings of the sections to rewrite (D-346); the author's approved
-    experiences, expertise and writing preferences (KAN-168)."""
+    experiences, expertise and writing preferences (KAN-168); for a Calendar item linked to a Lab experiment, its
+    measured facts first and the instructions that go with them (Phase 38, D-434)."""
+    if experiment:
+        research = xe.with_experiment_source(research, experiment)
     sources = [x for x in research.get("sources") or [] if isinstance(x, dict) and x.get("url")]
     by_id = {str(x.get("id")): x for x in sources}
     facts: list[a.ResearchFact] = []
@@ -124,6 +129,9 @@ def writer_input(
             continue
         facts.append(a.ResearchFact(claim=one_line(c.get("claim"), 1000), evidence=one_line(c.get("evidence"), 1500), source_url=str(refs[0]["url"]), source_title=one_line(refs[0].get("title"), 300), more_source_urls=[str(r["url"]) for r in refs[1:]], confidence=c.get("confidence")))
     notes: list[str] = []
+    if experiment:
+        facts = [*xe.experiment_facts(experiment), *facts]
+        notes.append(xe.experiment_notes(experiment))
     if brief.get("titleFixed"):
         # D-280: a person's title is kept as written; check_document enforces it whatever the writer returns.
         notes.append(f"The title is the author's own and is kept exactly as written: “{one_line(brief.get('title'), 300)}”. Return it unchanged as the title. If you would suggest a different one, add it as an editor_note in needs_fact_check.")
@@ -483,6 +491,12 @@ class DraftTopicFlow(LabVerification, SeoFlow[DraftTopicState]):
         if s.sections and not s.current_draft.strip():
             s.problems = ["the post has no text to rewrite sections of"]
             return "to_fail"
+        ev = xe.evidence_of(s.brief)
+        if ev and not xe.ready(ev):
+            # Phase 38 (D-434): a Lab-linked item is written only from evidence that holds (or by hand).
+            s.problems = [xe.blocked_reason(ev)]
+            log.warning(f"Not writing: {s.problems[0]}"[:500], extra={"event": "draft_topic_lab_blocked"})
+            return "to_fail"
         return "to_write" if s.research.get("status") == "complete" else "to_no_research"
 
     @listen(or_("to_write", "to_retry"))
@@ -500,6 +514,7 @@ class DraftTopicFlow(LabVerification, SeoFlow[DraftTopicState]):
                 style_guide=s.style_guide,
                 official_docs=d.settings.docs_allowlist,
                 sections=[str(x.get("heading") or "") for x in s.sections],
+                experiment=xe.evidence_of(s.brief),
             )
             runner = d.extra.get("run_agent") or run_agent
             if s.sections:
@@ -535,12 +550,16 @@ class DraftTopicFlow(LabVerification, SeoFlow[DraftTopicState]):
                 rec.detail.update({"status": "failed", "code": code})
                 log.warning(f"The writer did not finish ({code})", extra={"event": "draft_topic_agent_failed"})
                 return
+            ev = xe.evidence_of(s.brief)
+            research = xe.with_experiment_source(s.research, ev)
             if s.sections:
-                s.document, s.problems = check_sections(out, s.sections, s.brief, s.research, site_url=d.settings.site_url, research_id=s.research_id)
+                s.document, s.problems = check_sections(out, s.sections, s.brief, research, site_url=d.settings.site_url, research_id=s.research_id)
             else:
-                s.document, s.problems = check_document(out, s.brief, s.research, site_url=d.settings.site_url, research_id=s.research_id)
+                s.document, s.problems = check_document(out, s.brief, research, site_url=d.settings.site_url, research_id=s.research_id)
             s.unsupported = unsupported_claims(out.needs_fact_check)
             s.document["lab_evidence"] = list(s.evidence)
+            if ev:
+                s.document["lab_experiment"] = xe.draft_reference(ev)
             self._check_writing(s.document, rec)
             rec.detail.update({"words": len(str(s.document.get("body_mdx") or "").split()), "problems": len(s.problems), "sources": len(s.document.get("source_references") or [])})
 
@@ -548,9 +567,10 @@ class DraftTopicFlow(LabVerification, SeoFlow[DraftTopicState]):
         """D-346: the writing rules, checked without a model. While the writer has an attempt left, what is worth one
         goes back to it as problems; the rest (and everything on the last attempt) becomes warnings for the editor."""
         s = self.state
+        ev = xe.evidence_of(s.brief)
         issues = writing_issues(
             str(doc.get("body_mdx") or ""),
-            support=support_text(s.research, s.evidence),
+            support=support_text(s.research, s.evidence, *([xe.experiment_support(ev)] if ev else [])),
             author_notes=first_hand_basis(s.brief),
             focus_keyword="" if s.sections else str(doc.get("focus_keyword") or ""),
             exempt=s.current_draft,
@@ -558,12 +578,15 @@ class DraftTopicFlow(LabVerification, SeoFlow[DraftTopicState]):
             section=bool(s.sections),
             sources=source_texts(s.research),
         )
+        if ev:
+            issues += xe.experiment_issues(str(doc.get("body_mdx") or ""), ev, whole=not s.sections)
         if not issues:
             rec.detail["writing_issues"] = 0
             return
         last = s.attempts - s.gap_rewrites >= MAX_ATTEMPTS
         again = [i for i in issues if i.retry and not last]
-        doc["fact_check_flags"] = list(doc.get("fact_check_flags") or []) + issue_flags([i for i in issues if i not in again])
+        left = issue_flags([i for i in issues if i not in again])
+        doc["fact_check_flags"] = list(doc.get("fact_check_flags") or []) + (xe.lab_flags(left) if ev else left)
         s.problems += [f"writing: {i.message}" for i in again]
         rec.detail["writing_issues"] = {"total": len(issues), "sent_back": len(again), "codes": sorted({i.code for i in issues})}
         log.info(
