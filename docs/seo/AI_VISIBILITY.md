@@ -35,6 +35,29 @@ Settings: Settings → AI & drafts → AI visibility.
 No model is guessed for ChatGPT or Gemini: each stays "not ready" until its model id is set. Claude defaults to
 `claude-opus-5-5`; a cheaper model can be set in `models.claude`.
 
+## Measured visibility (D-428, KAN-223)
+
+Code: `src/lib/seo-intel/ai-geo/`. Tables: migration `0137_seo_ai_geo.sql`. Page: AI visibility → Measured visibility.
+API: `GET/POST /api/admin/seo/ai-visibility/geo` (admin only, audited as `seo.ai_visibility.*`).
+
+- **Query sets**: versioned questions with intent, locale, market and the page meant to answer. A draft becomes the
+  asked version only by **Approve and activate** (the editorial review); earlier versions can be restored.
+- **Budget approval for paid queries**: requested for the active version (assistants, runs, days, cap, estimate from
+  billed history or a stated cost per answer), approved / rejected / revoked by an admin. The job asks nothing without
+  it (`no_query_set`, `budget_approval_required`, `budget_approval_exceeded`) and stops when the next query would go
+  over (`budget_approval_exhausted`).
+- **Observations** (`seo_ai_observation`): date, provider, model, query version, canonical cited URLs, mention type
+  (`linked_citation`, `unlinked_mention`, `absent`, `unavailable`), rejected (invented) citations. Manual observations
+  are reviewed before they count.
+- **Visibility** is recomputed from observations: cited share = linked / answered, with numerator, denominator,
+  samples and dates; unavailable answers are shown apart and never counted as not cited; run coverage alongside.
+- **Suggestions** (category `ai_answer`, "AI answer clarity" in Recommendations): for verified pages only, with the
+  observations and page facts as evidence; never drafted or published; no ranking promise.
+- **Switches**: `SEO_AI_VISIBILITY_DISABLED_PROVIDERS` (per assistant or `all`), `SEO_AI_GEO_RECOMMENDATIONS_PAUSED`
+  or Pause suggestions. Rollback `src/db/rollback/0137_seo_ai_geo.down.sql` keeps observations and decisions.
+
+Requires manual configuration: an admin approves a query set version and a budget before the weekly run asks anything.
+
 ## Limits worth knowing
 
 - These are **API answers**. chatgpt.com, claude.ai and perplexity.ai can answer differently (other models, memory,

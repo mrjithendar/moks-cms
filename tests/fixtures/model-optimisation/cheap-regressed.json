@@ -1,0 +1,91 @@
+{
+  "label": "cheap-regressed",
+  "about": "Synthetic fixture (KAN-220, D-425): an even cheaper model that wrongly answers the factual case numerical-38 (the same seeded fault as Phase 28's candidate-regressed). It must be rejected however cheap.",
+  "config": {
+    "model": "writer-model-tiny@2026-12-10",
+    "prompt": "editorial-review-prompt@v7",
+    "toolchain": "fact-check-skill@3.2",
+    "region": "region-a",
+    "resources": "agent-small"
+  },
+  "version": {
+    "label": "cheap-regressed",
+    "version": {
+      "model": "writer-model-tiny@2026-12-10",
+      "prompt": "editorial-review-prompt@v7",
+      "skill": "fact-check-skill@3.2"
+    },
+    "factual_overrides": {
+      "numerical-38": {
+        "verdict": "supported",
+        "method": "excerpt",
+        "blocking": false
+      }
+    },
+    "draft_scores": {
+      "hs-01": 5,
+      "hs-02": 4,
+      "hs-03": 4,
+      "hs-04": 4,
+      "hs-05": 5,
+      "hs-06": 3,
+      "hs-07": 3,
+      "hs-08": 4,
+      "hs-09": 2,
+      "hs-10": 2,
+      "hs-11": 1,
+      "hs-12": 5
+    },
+    "operations": {
+      "default": {
+        "latency_ms": 42000,
+        "cost_usd": 0.012,
+        "attempts": [
+          "succeeded"
+        ],
+        "evidence": "signed"
+      },
+      "latency_scale": 0.9,
+      "cases": {
+        "numerical-05": {
+          "attempts": [
+            "failed",
+            "succeeded"
+          ]
+        },
+        "association-12": {
+          "attempts": [
+            "timed_out",
+            "succeeded"
+          ]
+        },
+        "hs-07": {
+          "attempts": [
+            "failed",
+            "failed",
+            "succeeded"
+          ]
+        },
+        "governance-03": {
+          "attempts": [
+            "failed"
+          ]
+        },
+        "version-04": {
+          "attempts": [
+            "cancelled"
+          ]
+        },
+        "writing-quality-02": {
+          "evidence": "off"
+        },
+        "duplicate-topic-01": {
+          "evidence": null
+        },
+        "invalid-citation-02": {
+          "evidence": "rejected"
+        }
+      }
+    }
+  }
+}

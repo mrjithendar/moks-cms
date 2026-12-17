@@ -2035,6 +2035,407 @@ export const labExperimentStage = pgTable(
   (t) => [uniqueIndex("lab_experiment_stage_once").on(t.idempotencyKey), index("lab_experiment_stage_experiment").on(t.experimentId, t.createdAt)],
 );
 
+/** KAN-219 / D-424: one Lab run attributed to its experiment, article and configuration for cost (written by the Lab Manager). */
+export const labCostRunLink = pgTable(
+  "lab_cost_run_link",
+  {
+    runId: text("run_id").primaryKey(),
+    experimentId: text("experiment_id"),
+    articleId: text("article_id"),
+    /** recipe@version, optionally /model: what a forecast is made for. */
+    configKey: text("config_key").notNull(),
+    model: text("model"),
+    /** sha256 (hex) of the benchmark controls the run used; an equivalent configuration must share it. */
+    controlsDigest: text("controls_digest"),
+    /** Flow runs whose LiteLLM calls (seo_llm_usage.run_id) served this Lab run. */
+    flowRunIds: text("flow_run_ids").array().notNull().default(sql`'{}'::text[]`),
+    cleanupSeconds: integer("cleanup_seconds"),
+    recordedBy: text("recorded_by"),
+    recordedAt: ts("recorded_at").notNull().defaultNow(),
+  },
+  (t) => [index("lab_cost_run_link_config").on(t.configKey)],
+);
+
+/** KAN-219 / D-424: a settled invoice: its currency, total and price date. */
+export const labCostInvoice = pgTable("lab_cost_invoice", {
+  invoiceId: text("invoice_id").primaryKey(),
+  provider: text("provider").notNull(),
+  currency: text("currency").notNull(),
+  total: numeric("total", { precision: 14, scale: 6 }).notNull(),
+  priceDate: date("price_date", { mode: "string" }).notNull(),
+  recordedBy: text("recorded_by"),
+  recordedAt: ts("recorded_at").notNull().defaultNow(),
+});
+
+/** KAN-219 / D-424: one invoice line, stored once per invoice and line id; it may settle one accrued charge key. */
+export const labCostInvoiceLine = pgTable(
+  "lab_cost_invoice_line",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    invoiceId: text("invoice_id")
+      .notNull()
+      .references(() => labCostInvoice.invoiceId, { onDelete: "restrict" }),
+    lineId: text("line_id").notNull(),
+    settlesKey: text("settles_key"),
+    /** llm | cloud | cleanup | other */
+    source: text("source").notNull(),
+    experimentId: text("experiment_id"),
+    runId: text("run_id"),
+    articleId: text("article_id"),
+    amount: numeric("amount", { precision: 14, scale: 6 }).notNull(),
+    /** This line completes its charge: the settled sum replaces the estimate. */
+    final: boolean("final").notNull().default(false),
+    recordedAt: ts("recorded_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("lab_cost_invoice_line_once").on(t.invoiceId, t.lineId)],
+);
+
+/** KAN-219 / D-424: a forecast recorded before approving an experiment, kept apart from accrued and settled amounts. */
+export const labCostForecast = pgTable(
+  "lab_cost_forecast",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    experimentId: text("experiment_id").notNull(),
+    configKey: text("config_key").notNull(),
+    /** baseline | candidate | static */
+    method: text("method").notNull(),
+    /** forecast | unknown */
+    state: text("state").notNull(),
+    currency: text("currency"),
+    priceDate: date("price_date", { mode: "string" }),
+    verifications: integer("verifications").notNull(),
+    point: numeric("point", { precision: 14, scale: 6 }),
+    low: numeric("low", { precision: 14, scale: 6 }),
+    high: numeric("high", { precision: 14, scale: 6 }),
+    durationSeconds: numeric("duration_seconds", { precision: 14, scale: 3 }),
+    basis: jsonb("basis").$type<Record<string, unknown>>().notNull().default({}),
+    createdBy: text("created_by"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("lab_cost_forecast_experiment").on(t.experimentId, t.createdAt)],
+);
+
+/**
+ * KAN-223 / D-428 (migration 0137): a versioned AI visibility query set. Activating a draft is its editorial review
+ * (`reviewed_by`); the active version is the one paid collection asks; an earlier version can be restored. One active.
+ */
+export const seoAiQuerySet = pgTable(
+  "seo_ai_query_set",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    version: integer("version").notNull(),
+    label: text("label").notNull(),
+    note: text("note"),
+    /** draft | active | retired */
+    status: text("status").notNull().default("draft"),
+    createdBy: text("created_by"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    reviewedBy: text("reviewed_by"),
+    reviewedAt: ts("reviewed_at"),
+    activatedAt: ts("activated_at"),
+    retiredAt: ts("retired_at"),
+    restoredFrom: integer("restored_from"),
+  },
+  (t) => [uniqueIndex("seo_ai_query_set_version_key").on(t.version)],
+);
+
+/** KAN-223 / D-428: one query of a query set version, with its intent, locale, market and the verified page meant to answer it. */
+export const seoAiQuerySetItem = pgTable("seo_ai_query_set_item", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  setId: uuid("set_id")
+    .notNull()
+    .references(() => seoAiQuerySet.id, { onDelete: "cascade" }),
+  position: integer("position").notNull().default(0),
+  query: text("query").notNull(),
+  /** informational | how_to | comparison | troubleshooting | navigational | commercial */
+  intent: text("intent").notNull(),
+  locale: text("locale").notNull().default("en"),
+  market: text("market").notNull().default("global"),
+  targetPath: text("target_path"),
+  /** seo_ai_prompts.id (raw SQL table, migration 0031) the job asks this query through. */
+  promptId: uuid("prompt_id"),
+});
+
+/** KAN-223 / D-428: an admin's budget approval for paid queries of one query set version (estimate, cap, validity). */
+export const seoAiBudgetApproval = pgTable(
+  "seo_ai_budget_approval",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    querySetId: uuid("query_set_id")
+      .notNull()
+      .references(() => seoAiQuerySet.id, { onDelete: "cascade" }),
+    queryVersion: integer("query_version").notNull(),
+    providers: jsonb("providers").$type<string[]>().notNull().default([]),
+    unitCosts: jsonb("unit_costs").$type<Record<string, unknown>>().notNull().default({}),
+    runs: integer("runs").notNull(),
+    estimateUsd: doublePrecision("estimate_usd").notNull(),
+    maxUsd: doublePrecision("max_usd").notNull(),
+    spentUsd: doublePrecision("spent_usd").notNull().default(0),
+    validFrom: ts("valid_from").notNull(),
+    validUntil: ts("valid_until").notNull(),
+    /** pending | approved | rejected | revoked */
+    status: text("status").notNull().default("pending"),
+    note: text("note"),
+    requestedBy: text("requested_by"),
+    requestedAt: ts("requested_at").notNull().defaultNow(),
+    decidedBy: text("decided_by"),
+    decidedAt: ts("decided_at"),
+    decisionNote: text("decision_note"),
+  },
+  (t) => [index("seo_ai_budget_approval_set_idx").on(t.querySetId, t.status)],
+);
+
+/** KAN-223 / D-428: one paid collection run: planned and collected answers (sampling coverage), estimate and spend. */
+export const seoAiCollectionRun = pgTable(
+  "seo_ai_collection_run",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    querySetId: uuid("query_set_id").references(() => seoAiQuerySet.id, { onDelete: "set null" }),
+    queryVersion: integer("query_version"),
+    approvalId: uuid("approval_id").references(() => seoAiBudgetApproval.id, { onDelete: "set null" }),
+    trigger: text("trigger"),
+    runOn: date("run_on", { mode: "string" }).notNull(),
+    providers: jsonb("providers").$type<string[]>().notNull().default([]),
+    notCollected: jsonb("not_collected").$type<unknown[]>().notNull().default([]),
+    planned: integer("planned").notNull().default(0),
+    collected: integer("collected").notNull().default(0),
+    unavailable: integer("unavailable").notNull().default(0),
+    estimateUsd: doublePrecision("estimate_usd").notNull().default(0),
+    spentUsd: doublePrecision("spent_usd").notNull().default(0),
+    status: text("status").notNull().default("running"),
+    note: text("note"),
+    startedAt: ts("started_at").notNull().defaultNow(),
+    finishedAt: ts("finished_at"),
+  },
+  (t) => [index("seo_ai_collection_run_day_idx").on(t.runOn)],
+);
+
+/**
+ * KAN-223 / D-428: one dated observation of one query in one assistant (API answer or reviewed manual entry). No foreign
+ * keys on purpose: observations are kept when query sets, runs or answers are rolled back or removed.
+ */
+export const seoAiObservation = pgTable(
+  "seo_ai_observation",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    observedOn: date("observed_on", { mode: "string" }).notNull(),
+    /** api | manual */
+    method: text("method").notNull(),
+    provider: text("provider").notNull(),
+    model: text("model"),
+    querySetId: uuid("query_set_id"),
+    queryVersion: integer("query_version"),
+    itemId: uuid("item_id"),
+    promptId: uuid("prompt_id"),
+    query: text("query").notNull(),
+    intent: text("intent"),
+    locale: text("locale"),
+    market: text("market"),
+    runId: uuid("run_id"),
+    answerId: uuid("answer_id"),
+    /** linked_citation | unlinked_mention | absent | unavailable */
+    mentionType: text("mention_type").notNull(),
+    canonicalCitedUrls: jsonb("canonical_cited_urls").$type<string[]>().notNull().default([]),
+    citedUrlsRaw: jsonb("cited_urls_raw").$type<string[]>().notNull().default([]),
+    rejectedCitations: jsonb("rejected_citations").$type<unknown[]>().notNull().default([]),
+    sources: jsonb("sources").$type<unknown[]>().notNull().default([]),
+    mention: jsonb("mention").$type<Record<string, unknown>>().notNull().default({}),
+    unavailableReason: text("unavailable_reason"),
+    answerExcerpt: text("answer_excerpt"),
+    evidence: text("evidence"),
+    /** accepted | pending_review | rejected */
+    reviewState: text("review_state").notNull().default("accepted"),
+    enteredBy: text("entered_by"),
+    reviewedBy: text("reviewed_by"),
+    reviewedAt: ts("reviewed_at"),
+    reviewNote: text("review_note"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("seo_ai_observation_day_idx").on(t.observedOn, t.provider), index("seo_ai_observation_item_idx").on(t.itemId, t.observedOn)],
+);
+
+/** KAN-224 / D-429: one delivery of an approved, published article to a channel, audience and account. */
+export const contentDistribution = pgTable(
+  "content_distribution",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    postId: uuid("post_id").notNull(),
+    postVersion: integer("post_version").notNull(),
+    sourceHash: text("source_hash").notNull(),
+    /** linkedin | x | newsletter | rss | github */
+    channel: text("channel").notNull(),
+    audience: text("audience").notNull(),
+    account: text("account").notNull(),
+    scheduleAt: ts("schedule_at").notNull(),
+    title: text("title"),
+    body: text("body").notNull(),
+    link: text("link").notNull(),
+    media: jsonb("media").$type<Record<string, unknown> | null>(),
+    campaign: jsonb("campaign").$type<Record<string, string>>().notNull().default({}),
+    checks: jsonb("checks").$type<unknown[]>().notNull().default([]),
+    digest: text("digest").notNull(),
+    /** draft | approved | sending | retry | ambiguous | parked | sent | stale | failed | cancelled */
+    status: text("status").notNull().default("draft"),
+    approvedBy: text("approved_by"),
+    approvedByLabel: text("approved_by_label"),
+    approvedAt: ts("approved_at"),
+    approvedDigest: text("approved_digest"),
+    idempotencyKey: text("idempotency_key"),
+    attempts: integer("attempts").notNull().default(0),
+    nextAttemptAt: ts("next_attempt_at"),
+    lastError: text("last_error"),
+    providerRef: text("provider_ref"),
+    providerUrl: text("provider_url"),
+    sentAt: ts("sent_at"),
+    statusReason: text("status_reason"),
+    followUpRequired: boolean("follow_up_required").notNull().default(false),
+    followUpNote: text("follow_up_note"),
+    createdBy: text("created_by").notNull(),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [index("content_distribution_due").on(t.status, t.scheduleAt), index("content_distribution_post").on(t.postId, t.createdAt)],
+);
+
+/** KAN-224 / D-429: every attempt and provider answer of a delivery (no address, no credential). Kept on rollback. */
+export const contentDistributionReceipt = pgTable(
+  "content_distribution_receipt",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    deliveryId: uuid("delivery_id").notNull(),
+    postId: uuid("post_id").notNull(),
+    channel: text("channel").notNull(),
+    event: text("event").notNull(),
+    idempotencyKey: text("idempotency_key"),
+    httpStatus: integer("http_status"),
+    providerRef: text("provider_ref"),
+    providerUrl: text("provider_url"),
+    detail: jsonb("detail").$type<Record<string, unknown>>().notNull().default({}),
+    actor: text("actor").notNull(),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("content_distribution_receipt_delivery").on(t.deliveryId, t.createdAt), index("content_distribution_receipt_channel").on(t.channel, t.event, t.createdAt)],
+);
+
+/** KAN-224 / D-429: newsletter recipients excluded from distribution, by Mailchimp member hash (no address stored). */
+export const contentDistributionSuppression = pgTable(
+  "content_distribution_suppression",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    channel: text("channel").notNull(),
+    recipientHash: text("recipient_hash").notNull(),
+    /** unsubscribed | bounced | complaint | manual */
+    reason: text("reason").notNull(),
+    createdBy: text("created_by").notNull(),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("content_distribution_suppression_once").on(t.channel, t.recipientHash)],
+);
+
+/**
+ * KAN-220 / D-425 (migration 0134): the pinned configuration of a task family (model, prompt, toolchain, region,
+ * resource size), versioned. A promotion or a reversal adds a version and supersedes the previous one; rows are never
+ * deleted, so every model reference a family has used stays on record. One pinned (not superseded) row per family.
+ */
+export const modelOptBaseline = pgTable(
+  "model_opt_baseline",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    family: text("family").notNull(),
+    version: integer("version").notNull(),
+    config: jsonb("config").$type<Record<string, unknown>>().notNull(),
+    configDigest: text("config_digest").notNull(),
+    /** initial | promotion | reversal */
+    source: text("source").notNull(),
+    reason: text("reason").notNull(),
+    rolloutId: uuid("rollout_id"),
+    pinnedBy: text("pinned_by").notNull(),
+    pinnedAt: ts("pinned_at").notNull().defaultNow(),
+    supersededAt: ts("superseded_at"),
+  },
+  (t) => [uniqueIndex("model_opt_baseline_version").on(t.family, t.version), uniqueIndex("model_opt_baseline_pinned").on(t.family).where(sql`superseded_at IS NULL`)],
+);
+
+/** KAN-220 / D-425: a recorded set of paired measurements (baseline and one candidate on the same cases). Immutable evidence. */
+export const modelOptMeasurement = pgTable(
+  "model_opt_measurement",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    family: text("family").notNull(),
+    label: text("label").notNull(),
+    source: text("source").notNull(),
+    baselineConfig: jsonb("baseline_config").$type<Record<string, unknown>>().notNull(),
+    baselineDigest: text("baseline_digest").notNull(),
+    candidateConfig: jsonb("candidate_config").$type<Record<string, unknown>>().notNull(),
+    candidateDigest: text("candidate_digest").notNull(),
+    pairs: jsonb("pairs").$type<unknown[]>().notNull(),
+    pairCount: integer("pair_count").notNull(),
+    contentDigest: text("content_digest").notNull(),
+    recordedBy: text("recorded_by").notNull(),
+    recordedAt: ts("recorded_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("model_opt_measurement_once").on(t.contentDigest), index("model_opt_measurement_family").on(t.family, t.recordedAt)],
+);
+
+/** KAN-220 / D-425: a qualified candidate put up for a person's review, with the comparison snapshot it was proposed on. */
+export const modelOptRecommendation = pgTable(
+  "model_opt_recommendation",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    family: text("family").notNull(),
+    baselineVersion: integer("baseline_version").notNull(),
+    measurementId: uuid("measurement_id")
+      .notNull()
+      .references(() => modelOptMeasurement.id),
+    candidateConfig: jsonb("candidate_config").$type<Record<string, unknown>>().notNull(),
+    candidateDigest: text("candidate_digest").notNull(),
+    /** qualified | rejected | insufficient_sample | needs_evidence | no_benefit | stale_baseline (only qualified is ever stored by the app) */
+    state: text("state").notNull(),
+    result: jsonb("result").$type<Record<string, unknown>>().notNull(),
+    thresholdsVersion: text("thresholds_version").notNull(),
+    /** proposed | approved | rejected | superseded */
+    status: text("status").notNull().default("proposed"),
+    createdBy: text("created_by").notNull(),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    reviewedBy: text("reviewed_by"),
+    reviewedAt: ts("reviewed_at"),
+    reviewReason: text("review_reason"),
+  },
+  (t) => [index("model_opt_recommendation_family").on(t.family, t.createdAt), uniqueIndex("model_opt_recommendation_open").on(t.measurementId, t.baselineVersion).where(sql`status IN ('proposed', 'approved')`)],
+);
+
+/**
+ * KAN-220 / D-425: the versioned change request an approved recommendation becomes, applied through the family's
+ * configuration owner by an admin: prepared → applied → promoted, or reversed / stopped. One open rollout per family.
+ */
+export const modelOptRollout = pgTable(
+  "model_opt_rollout",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    recommendationId: uuid("recommendation_id")
+      .notNull()
+      .references(() => modelOptRecommendation.id),
+    family: text("family").notNull(),
+    fromVersion: integer("from_version").notNull(),
+    fromConfig: jsonb("from_config").$type<Record<string, unknown>>().notNull(),
+    toConfig: jsonb("to_config").$type<Record<string, unknown>>().notNull(),
+    /** runtime_setting | git */
+    ownerKind: text("owner_kind").notNull(),
+    ownerRef: text("owner_ref").notNull(),
+    /** prepared | applied | promoted | reversed | stopped */
+    stage: text("stage").notNull().default("prepared"),
+    priorValue: text("prior_value"),
+    appliedValue: text("applied_value"),
+    changeRef: text("change_ref"),
+    revertRef: text("revert_ref"),
+    history: jsonb("history").$type<{ stage: string; at: string; by: string; note: string }[]>().notNull().default([]),
+    createdBy: text("created_by").notNull(),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("model_opt_rollout_open").on(t.family).where(sql`stage IN ('prepared', 'applied')`), index("model_opt_rollout_recommendation").on(t.recommendationId)],
+);
+
 /**
  * One execution of an approved cloud experiment (KAN-213, D-418): approval, digests, its own remote state key, the
  * worker's lease, phase and outcome, sanitised inventory before and after, evidence and actual timestamps.

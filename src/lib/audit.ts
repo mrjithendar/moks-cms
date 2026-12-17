@@ -72,10 +72,17 @@ const SEVERITY: [string, Severity][] = [
   ["seo.calendar.publication_cancel", "notice"],
   ["seo.calendar.publication_retry", "notice"],
   ["seo.calendar.reject", "notice"],
+  // KAN-223 (D-428): a budget for paid AI visibility queries, and the query set version they ask, are approvals.
+  ["seo.ai_visibility.budget.", "notice"],
+  ["seo.ai_visibility.query_set.", "notice"],
   ["seo.draft.rollback", "warning"],
   ["seo.draft.", "notice"],
   ["seo.links.auto_publish", "notice"],
   ["seo.mcp.grant_revoked", "warning"],
+  // KAN-220 (D-425): model and recipe optimisation. Reversing a rollout or stopping every trial restores configuration.
+  ["model_opt.rollout.reverse", "warning"],
+  ["model_opt.trials.stop", "warning"],
+  ["model_opt.", "notice"],
   ["post.delete", "warning"],
   ["post.publish.scheduled", "notice"],
   ["news.job.rollback", "warning"],

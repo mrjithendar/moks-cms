@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { schema, setDbForTests, type Db } from "@/db";
 import { rowsOf } from "@/db/rows";
+import type { AiProvider } from "@/lib/seo-intel/ai-visibility";
 import { freshDb } from "./db-helpers";
 import { settingsInput } from "./seo-fixtures";
 
@@ -63,6 +64,18 @@ function vendors(opts: { refuseAfter?: number } = {}) {
   return { fetchImpl, calls, asked };
 }
 
+/**
+ * KAN-223 (D-428): paid queries need a reviewed query set version and an admin-approved budget. The approval an admin
+ * gives on the AI visibility page, made here directly (stated cost per answer, no billed history in a fresh database).
+ */
+async function approvePaidQueries(db: Db, providers: AiProvider[] = ["claude", "perplexity", "google_ai_overview"]) {
+  const geo = await import("@/lib/seo-intel/ai-geo/store");
+  const set = await geo.createQuerySetFromPrompts(db, "admin@example.com");
+  await geo.activateQuerySet(db, set.id, "admin@example.com", NOW);
+  const r = await geo.requestBudget(db, { querySetId: set.id, providers, runs: 1, validDays: 7, maxUsd: 10, assumedUnitUsd: Object.fromEntries(providers.map((p) => [p, 0.1])) }, "admin@example.com", 20, NOW);
+  await geo.decideBudget(db, r.id, "approve", "admin@example.com", null, NOW);
+}
+
 describe("matching", () => {
   it("finds this site among the sources (www and subdomains) with its rank, and whole-word mentions", () => {
     const sources = dedupeSources([{ url: "https://kubernetes.io/x" }, { url: "https://kubernetes.io/x/" }, { url: "https://docs.jithendar.com/a" }, { url: "ftp://nope" }]);
@@ -121,6 +134,9 @@ describe("AI visibility job", () => {
   it("asks every prompt to every ready assistant, stores citations and costs, and does not re-buy the same day", async () => {
     await saveSeoSettings(on(), "admin");
     const { fetchImpl, calls, asked } = vendors();
+    expect(await runSeoJob({ type: "ai_visibility", trigger: "manual" }, { env: ENV, fetchImpl, now: () => NOW })).toMatchObject({ status: "skipped", errorCode: "no_query_set" });
+    expect(calls).toEqual([]);
+    await approvePaidQueries(db);
     const out = await runSeoJob({ type: "ai_visibility", trigger: "manual" }, { env: ENV, fetchImpl, now: () => NOW });
     expect(out.status).toBe("succeeded");
     expect(out.rows).toBe(6);
@@ -156,6 +172,7 @@ describe("AI visibility job", () => {
   it("stops when LiteLLM refuses for its budget, and books what it charged in seo_llm_usage", async () => {
     await saveSeoSettings(on({ providers: { ...AV.providers, claude: false, perplexity: true, google_ai_overview: false } }), "admin");
     const { fetchImpl } = vendors({ refuseAfter: 1 });
+    await approvePaidQueries(db, ["perplexity"]);
     const out = await runSeoJob({ type: "ai_visibility", trigger: "manual" }, { env: ENV, fetchImpl, now: () => NOW });
     expect(out).toMatchObject({ status: "partial", errorCode: "budget" });
     expect(out.error).toMatch(/Stopped by LiteLLM: LiteLLM refused the call: the budget of this key is used up/);
@@ -186,6 +203,7 @@ describe("admin MCP data views", () => {
   it("serve AI visibility, a prompt's answers, tracked keywords and backlinks to the agent", async () => {
     const { data } = await import("@/lib/seo-agent/callbacks-v4");
     const { fetchImpl } = vendors();
+    await approvePaidQueries(db);
     await runSeoJob({ type: "ai_visibility", trigger: "manual" }, { env: ENV, fetchImpl, now: () => NOW });
     const av = (await data("ai-visibility", new URLSearchParams())) as { prompts: { id: string; answers: Record<string, { cited: boolean } | null> }[] };
     expect(av.prompts[0]!.answers.claude).toMatchObject({ cited: true });
