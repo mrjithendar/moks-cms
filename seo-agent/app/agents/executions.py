@@ -18,6 +18,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Protocol
 
+from .. import lineage
+
 log = logging.getLogger("seo_agent.agents")
 
 RECORD_TIMEOUT_S = 5.0
@@ -133,6 +135,7 @@ async def record_execution(meta: Any, error_code: str | None = None, error_messa
         return
     try:
         row = row_of(meta, error_code, error_message)
+        lineage.tally_skills(row["run_id"], row["skills"])  # KAN-205: the stage record keeps the skill versions too
         if not row["started_at"]:
             row["started_at"] = row["finished_at"] = datetime.now().astimezone().isoformat()
         await asyncio.wait_for(store.record(row), timeout=RECORD_TIMEOUT_S)

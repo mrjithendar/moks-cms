@@ -1,5 +1,6 @@
 import "server-only";
 import { context, propagation } from "@opentelemetry/api";
+import { withLineageBaggage } from "../lineage";
 import { agentToken } from "./config";
 import { agentBaseUrl } from "./endpoint";
 
@@ -98,7 +99,15 @@ async function call<T>(method: string, path: string, body: unknown, deps: AgentD
 
 /** `idempotencyKey`: the agent returns the run an earlier kickoff with the same key made, finished or not (app/runs.py). */
 export const kickoff = (flow: FlowName, inputs: Record<string, unknown>, opts: { triggeredBy?: "manual" | "cron"; actor?: string; idempotencyKey?: string } = {}, deps?: AgentDeps) =>
-  call<{ run_id: string; status: string; existing: boolean }>("POST", `/flows/${flow}/kickoff`, { inputs, triggered_by: opts.triggeredBy ?? "manual", actor: opts.actor ?? null }, deps, undefined, opts.idempotencyKey ? { "Idempotency-Key": opts.idempotencyKey.slice(0, 200) } : {});
+  call<{ run_id: string; status: string; existing: boolean }>(
+    "POST",
+    `/flows/${flow}/kickoff`,
+    { inputs, triggered_by: opts.triggeredBy ?? "manual", actor: opts.actor ?? null },
+    deps,
+    undefined,
+    // KAN-205 (LINEAGE_EXPORT_ENABLED): the Calendar item, draft and post ids as W3C baggage, beside the traceparent.
+    withLineageBaggage(opts.idempotencyKey ? { "Idempotency-Key": opts.idempotencyKey.slice(0, 200) } : {}, inputs, deps?.env),
+  );
 /** One flow as the agent's GET /flows describes it (CrewAI console: Run with parameters, schedules, crews). */
 export type AgentFlow = {
   name: string;

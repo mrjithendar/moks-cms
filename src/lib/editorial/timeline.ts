@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { getDb, type Db } from "@/db";
 import { rowsOf } from "@/db/rows";
 import { FAILED_RUN_STATUSES, lineageRunIdsSql, runCostSql } from "./costs";
+import { stagesForRuns, type TimelineStage } from "./lineage";
 import { EVENT_STAGE, FLOW_STAGE, parseKey, WORKFLOW_STAGE_LABEL, type WorkflowStageId } from "./workspace";
 
 /**
@@ -61,7 +62,14 @@ export type TimelineEntry = {
   parentRunId: string | null;
   note: string | null;
   links: TimelineLink[];
+  /**
+   * KAN-205 (D-410): a run's stage records (stage, attempt, models, prompt and configuration digests, tokens, cost and
+   * its source, trace). Null for other kinds and when stage details are off or not available; [] when none was recorded.
+   */
+  stages: TimelineStage[] | null;
 };
+
+export type { TimelineStage };
 
 export type TimelinePage = {
   entries: TimelineEntry[];
@@ -74,6 +82,8 @@ export type TimelinePage = {
   runs: number;
   failedRuns: number;
   costUsd: number;
+  /** KAN-205: stage records were read for this page's runs (off by switch, or the table is not there: false). */
+  stageDetails: boolean;
 };
 
 export type TimelineIds = { calendarId: string | null; topicId: string | null };
@@ -192,6 +202,7 @@ function toEntry(r: Record<string, unknown>): TimelineEntry {
     parentRunId: null,
     note: null,
     links: [] as TimelineLink[],
+    stages: null,
   };
   if (kind === "run") {
     const runId = String(r.id);
@@ -267,13 +278,17 @@ function toEntry(r: Record<string, unknown>): TimelineEntry {
  * so a recent failure is on screen; a page past the end shows the last page. One statement: the lineage, the four
  * sources, the totals and the page.
  */
-export async function timelineOf(ids: TimelineIds, opts: { page?: number | null; pageSize?: number } = {}, db?: Db): Promise<TimelinePage> {
+export async function timelineOf(
+  ids: TimelineIds,
+  opts: { page?: number | null; pageSize?: number; traceLinks?: boolean; env?: Record<string, string | undefined> } = {},
+  db?: Db,
+): Promise<TimelinePage> {
   db ??= await getDb();
   const size = Math.min(TIMELINE_PAGE_MAX, Math.max(1, Math.trunc(opts.pageSize ?? TIMELINE_PAGE_SIZE)));
   const page = opts.page === null || opts.page === undefined ? null : Math.max(1, Math.trunc(opts.page));
   const cal = ids.calendarId;
   const topic = ids.topicId;
-  if (!cal && !topic) return { entries: [], total: 0, page: 1, pages: 1, pageSize: size, runs: 0, failedRuns: 0, costUsd: 0 };
+  if (!cal && !topic) return { entries: [], total: 0, page: 1, pages: 1, pageSize: size, runs: 0, failedRuns: 0, costUsd: 0, stageDetails: false };
   const post = sql`(select c.post_id::text from seo_editorial_calendar c where c.id = ${cal}::uuid)`;
   const runIds = lineageRunIdsSql(sql`${cal}::text`, post, sql`${topic}::text`);
   const failed = sql.raw([...FAILED].map((s) => `'${s}'`).join(", "));
@@ -319,8 +334,13 @@ export async function timelineOf(ids: TimelineIds, opts: { page?: number | null;
       order by x.at, x.ord, x.id`),
   );
   const head = rows[0];
+  const entries = rows.filter((r) => r.kind !== null && r.kind !== undefined).map(toEntry);
+  // KAN-205 (D-410): this page's runs' stage records; trace ids and links only for a real admin (opts.traceLinks).
+  const pageRuns = entries.flatMap((e) => (e.kind === "run" && e.runId ? [e.runId] : []));
+  const stages = await stagesForRuns(pageRuns, { traceLinks: opts.traceLinks === true, env: opts.env }, db);
+  if (stages) for (const e of entries) if (e.kind === "run" && e.runId) e.stages = stages.get(e.runId) ?? [];
   return {
-    entries: rows.filter((r) => r.kind !== null && r.kind !== undefined).map(toEntry),
+    entries,
     total: Number(head?.total ?? 0),
     page: Number(head?.page ?? 1),
     pages: Number(head?.pages ?? 1),
@@ -328,6 +348,7 @@ export async function timelineOf(ids: TimelineIds, opts: { page?: number | null;
     runs: Number(head?.runs ?? 0),
     failedRuns: Number(head?.failed_runs ?? 0),
     costUsd: usd(head?.cost_usd),
+    stageDetails: stages !== null,
   };
 }
 

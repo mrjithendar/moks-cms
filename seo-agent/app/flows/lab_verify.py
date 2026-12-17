@@ -1035,9 +1035,9 @@ class LabVerification:
         token = lab_run_token(st.callback_token) or st.agent_token
         headers = {"Authorization": f"Bearer {token}"} if token else {}
         # D-274: the lab run's span joins this flow step's trace, and its logs say what the run is for.
-        from .. import tracing
+        from .. import lineage, tracing
 
-        tracing.inject(headers)
+        headers = lineage.headers(tracing.inject(headers))  # KAN-205: + the step's lineage ids as baggage
         what = f"command block {blk.index}" if getattr(blk, "full_match", "") else "a capture_output call"
         draft = getattr(self.state, "draft_id", "") or ""
         # D-301: re-verification runs a live post's blocks through _verify_in_lab, so the run names the post.

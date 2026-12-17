@@ -39,6 +39,7 @@ from typing import Any, TypeVar
 import httpx
 from pydantic import BaseModel, ValidationError
 
+from . import lineage
 from .llm import PROVIDER, BudgetExceeded, CallSpec, InvalidOutput, Refused, Truncated, Usage, UsageCallback, UsageLedger, book_call, estimated_usage
 
 log = logging.getLogger("seo_agent.llm_gateway")
@@ -236,7 +237,9 @@ class GatewayLlm:
             body["stream"] = True
             body["stream_options"] = {"include_usage": True}
         # LiteLLM attributes the call in its own logs (no prompt text): what it is for and which run made it.
-        body["metadata"] = {"purpose": spec.purpose, "prompt_version": spec.prompt_version, **({"run_id": spec.run_id} if spec.run_id else {})}
+        # KAN-205 (LINEAGE_EXPORT_ENABLED): the article, revision, stage and attempt ids too, so its spend and logs line up
+        # with the stage records. Ids only, never text.
+        body["metadata"] = {"purpose": spec.purpose, "prompt_version": spec.prompt_version, **({"run_id": spec.run_id} if spec.run_id else {}), **lineage.llm_metadata()}
         return body
 
     def _check_configured(self) -> None:

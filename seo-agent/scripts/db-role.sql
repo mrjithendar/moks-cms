@@ -72,6 +72,8 @@ GRANT SELECT, UPDATE ON news_jobs, news_sources TO seo_agent;
 GRANT INSERT ON seo_llm_usage TO seo_agent;
 -- One row per Phase 3 agent execution (app/agents/executions.py; moks-cms migration 0080, D-183): written, never read.
 GRANT INSERT ON seo_agent_executions TO seo_agent;
+-- One row per flow stage and attempt (app/lineage.py; moks-cms migration 0121, KAN-205, D-410): written, never read.
+GRANT INSERT ON seo_stage_executions TO seo_agent;
 
 -- The agent's working tables.
 GRANT SELECT, INSERT ON

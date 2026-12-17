@@ -60,7 +60,7 @@ import psycopg
 from crewai.flow.persistence.base import FlowPersistence
 from pydantic import BaseModel, ConfigDict, PrivateAttr
 
-from . import metrics, narrate, tracing
+from . import lineage, metrics, narrate, tracing
 from .workflows.retry import backoff_s, max_attempts, should_retry
 
 log = logging.getLogger("seo_agent.runs")
@@ -1316,6 +1316,7 @@ class FlowRunner:
         # carry the parent's run id here (the task copies the caller's context) and log "started" into the parent's log.
         CURRENT_RUN_ID.set(run_id)
         CURRENT_CORRELATION_ID.set(correlation or run_id)
+        lineage.CURRENT_ATTEMPT.set(max(1, int(attempt or 1)))  # KAN-205: each stage record names its attempt
         RUN_DEFINITION.set({"build": BUILD, "flow": spec.name, **({"traceparent": parent} if parent else {})} if claim else None)
         wf = self.workflows.get(spec.name)
         # One root span per run (flow.<name>): its steps, crews, model calls, tool calls and web app calls nest under it.

@@ -26,13 +26,13 @@ from typing import Any, ClassVar, TypeVar
 from crewai.flow import Flow
 from pydantic import BaseModel, PrivateAttr
 
-from .. import metrics, narrate
+from .. import lineage, metrics, narrate
 from ..config import Settings
 from ..llm import BudgetExceeded, Llm
 from ..logs import RUN_ONLY
 from ..run_history import CURRENT_STEP
-from ..runs import CURRENT_RUN_ID, EmergencyStop
-from ..tracing import span
+from ..runs import CURRENT_CORRELATION_ID, CURRENT_RUN_ID, EmergencyStop
+from ..tracing import current_ids, span
 from ..webapp import IDEMPOTENCY_KEY, WebApp, WebAppError
 
 log = logging.getLogger("seo_agent.flows")
@@ -130,9 +130,17 @@ class SeoFlow(Flow[S]):
         token = CURRENT_RUN_ID.set(str(run_id)) if run_id else None  # model calls in this step carry CallSpec.run_id
         step_token = CURRENT_STEP.set(name)  # this step's log lines (crew threads: RunHistory's per-run map)
         history = getattr(self.deps, "history", None) if run_id else None
+        # KAN-205 (D-410): the stage's lineage (article, revision, run, stage, attempt) and its tally of model calls,
+        # closed into one immutable stage record when the step ends, whatever the outcome.
+        lin = lineage.lineage_of_state(self.state, str(run_id) if run_id else None, name)
+        lin_token = lineage.CURRENT_LINEAGE.set(lin)
+        tally = lineage.open_tally(str(run_id)) if run_id else None
+        attrs: dict[str, Any] = {"flow": self.FLOW, "step": name, "run_id": run_id or ""}
+        if lineage.export_enabled():
+            attrs.update(lin.attrs())
         try:
             step_id = await history.step_started(str(run_id), name) if history is not None else None
-            with span(f"flow.{self.FLOW}.{name}", {"flow": self.FLOW, "step": name, "run_id": run_id or ""}):
+            with span(f"flow.{self.FLOW}.{name}", attrs):
                 failed: str | None = None
                 detail: str | None = None
                 record = StepRecord(name)
@@ -157,12 +165,22 @@ class SeoFlow(Flow[S]):
                         msg,
                         extra={"event": "flow_step", "flow": self.FLOW, "step": name, "seconds": round(seconds, 3), "status": "error" if failed else "ok", "error": failed},
                     )
+                    status = "succeeded" if failed is None else ("cancelled" if failed in ("CancelledError", "EmergencyStop") else "failed")
                     if history is not None:
                         if record.detail:
                             await history.step_detail(step_id, record.detail)
-                        status = "succeeded" if failed is None else ("cancelled" if failed in ("CancelledError", "EmergencyStop") else "failed")
                         await history.step_finished(str(run_id), step_id, name, status, detail, seconds)
+                    if tally is not None:
+                        lineage.close_tally(str(run_id), tally)
+                        ids = current_ids()
+                        await lineage.record_stage(
+                            lineage.stage_execution(lin, self.FLOW, status, tally, correlation_id=CURRENT_CORRELATION_ID.get(), trace_id=ids[0] if ids else None, error_type=failed)
+                        )
+                        tally = None
         finally:
+            if tally is not None:  # the history write above raised: the tally is still dropped
+                lineage.close_tally(str(run_id), tally)
+            lineage.CURRENT_LINEAGE.reset(lin_token)
             CURRENT_STEP.reset(step_token)
             if token is not None:
                 CURRENT_RUN_ID.reset(token)

@@ -1640,12 +1640,14 @@ class LabManager:
     @staticmethod
     def _run_env(run: dict[str, Any]) -> dict[str, str]:
         """D-274: the env the runner's log lines need: run id, purpose, run hint, what the run was given, the trace."""
+        from ..lineage import lab_env
         from ..tracing import inject
 
         tp = inject({}).get("traceparent", "")
         return {
             "LAB_RUN_ID": str(run.get("run_id") or ""), "LAB_PURPOSE": str(run.get("purpose") or ""), "LAB_RUN_HINT": str(run.get("run_hint") or ""),
             "LAB_WHY": "; ".join(run.get("why") or []), "TRACEPARENT": tp,
+            **lab_env(),  # KAN-205 (LINEAGE_EXPORT_ENABLED): BAGGAGE with the article, revision, run, stage and attempt ids
         }
 
 

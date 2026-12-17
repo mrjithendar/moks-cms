@@ -59,7 +59,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 from prometheus_client import generate_latest
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import metrics, seo_intel, site_context
+from . import lineage, metrics, seo_intel, site_context, tracing
 from .admin_settings import MemorySettingsStore, PgSettingsStore, SettingsInvalid, UnknownGroup
 from .admin_settings import overview as settings_overview
 from .admin_settings import save_group as save_settings_group
@@ -321,6 +321,8 @@ async def build_container(settings: Settings, *, pool_max: int = 6, sync_pool_ma
     # only reads states and appends execution rows. The service also records the versions it ships (registration).
     # Every agent execution's durable row (D-183, app/agents/executions.py; the web app's migration 0080).
     agent_executions.install(agent_executions.PgExecutionStore(pool))
+    # Every flow stage's immutable record (KAN-205, D-410, app/lineage.py; the web app's migration 0121).
+    lineage.install(lineage.PgStageStore(pool))
     skills = install_skill_registry(PgSkillStore(pool))
     if prepare_schema:
         try:
@@ -360,6 +362,7 @@ def memory_container(settings: Settings, *, llm: Any, web: Any, retriever: Any =
     store = MemoryRunStore()
     install_skill_registry(MemorySkillStore())
     agent_executions.install(agent_executions.MemoryExecutionStore())
+    lineage.install(lineage.MemoryStageStore())
     run_history = RunHistory(MemoryHistorySink(runs=store.rows), getattr(web, "run_history_settings", None)) if history else None
     if run_history is not None:
         llm = RecordingLlm(llm, run_history)
@@ -1002,6 +1005,7 @@ def create_app(container: Container | None = None) -> FastAPI:
     @app.post("/internal/lab/run", dependencies=[Depends(lab_auth)])
     async def internal_lab_run(body: LabRunBody, request: Request) -> dict[str, Any]:
         c = ctr(request)
+        lineage.bind_baggage(request.headers.get("baggage"))  # KAN-205: the Lab Job carries the step's lineage ids
         if c.lab is None:
             raise HTTPException(503, "ephemeral lab verification is not configured")
         try:
@@ -1113,6 +1117,7 @@ def create_app(container: Container | None = None) -> FastAPI:
     @app.post("/internal/lab/research", dependencies=[Depends(lab_auth)])
     async def internal_lab_research(body: LabResearchBody, request: Request) -> dict[str, Any]:
         c = ctr(request)
+        lineage.bind_baggage(request.headers.get("baggage"))  # KAN-205
         if c.lab is None:
             raise HTTPException(503, "ephemeral lab verification is not configured")
         missing = c.settings.lab_research_missing()
@@ -1143,6 +1148,8 @@ def create_app(container: Container | None = None) -> FastAPI:
             raise HTTPException(400, "invalid JSON") from e
         if not isinstance(payload, dict) or not token or not c.lab.submit_callback(job_id, token, payload):
             raise HTTPException(401, "invalid lab callback token")
+        if (lin := lineage.bind_baggage(request.headers.get("baggage"))) is not None:  # KAN-205: the Job's lineage ids
+            tracing.annotate(dict(lin.attrs()))
         return {"ok": True}
 
     return app

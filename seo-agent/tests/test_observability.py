@@ -27,10 +27,15 @@ EXPORTER = InMemorySpanExporter()
 
 @pytest.fixture(autouse=True)
 def spans():
-    if not isinstance(trace.get_tracer_provider(), TracerProvider):
+    # One process has one tracer provider: whichever test module sets it, each module's exporter is added to it once.
+    provider = trace.get_tracer_provider()
+    if not isinstance(provider, TracerProvider):
         provider = TracerProvider()
-        provider.add_span_processor(SimpleSpanProcessor(EXPORTER))
         trace.set_tracer_provider(provider)
+    exporters = provider.__dict__.setdefault("_test_exporters", [])
+    if EXPORTER not in exporters:
+        provider.add_span_processor(SimpleSpanProcessor(EXPORTER))
+        exporters.append(EXPORTER)
     EXPORTER.clear()
     yield EXPORTER
     EXPORTER.clear()

@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { context, propagation } from "@opentelemetry/api";
 import { log } from "../log";
+import { lineageAttributes, lineageExportEnabled, parseLineageBaggage } from "../lineage";
 import { withSpan } from "../trace";
 import { DraftError } from "../seo-intel/drafts";
 import * as cb from "./callbacks";
@@ -239,7 +240,10 @@ export async function handleCallback(method: string, rawUrl: string, authorizati
     const route = routeName(re);
     const run = async (): Promise<CallbackResponse> => {
       try {
-        const out = await context.with(parent, () => withSpan(`seo-agent.callback ${method} ${route}`, { "http.request.method": method, "http.route": `${PREFIX}${route}` }, () => fn(match, body, url.searchParams, headers)));
+        // KAN-205: with lineage export on, the agent's baggage (article, revision, run, stage, attempt ids) goes on the span.
+        const lineage = lineageExportEnabled(env) ? parseLineageBaggage(header(headers, "baggage")) : null;
+        const attrs = { "http.request.method": method, "http.route": `${PREFIX}${route}`, ...(lineage ? lineageAttributes(lineage) : {}) };
+        const out = await context.with(parent, () => withSpan(`seo-agent.callback ${method} ${route}`, attrs, () => fn(match, body, url.searchParams, headers)));
         return { status: 200, body: out };
       } catch (e) {
         if (e instanceof cb.CallbackError) return { status: e.status, body: { error: e.message, code: e.code } };

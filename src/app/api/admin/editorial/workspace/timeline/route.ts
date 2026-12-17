@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { canSeeTraces } from "@/lib/editorial/lineage";
 import { TIMELINE_PAGE_MAX, TIMELINE_PAGE_SIZE, timelineIdsForKey, timelineOf } from "@/lib/editorial/timeline";
 import { json, parse, SeoApiError, seoRoute } from "@/lib/seo-intel/http";
 
@@ -20,5 +21,6 @@ export const GET = seoRoute("editorial-item-timeline", { auditPrefix: "editorial
   const q = parse(query, Object.fromEntries(ctx.query));
   const ids = await timelineIdsForKey(q.key);
   if (!ids) throw new SeoApiError("This Calendar item is no longer there. Reload the page.", 404, "not_found");
-  return json(await timelineOf(ids, { page: q.page ?? null, pageSize: q.size }));
+  // KAN-205: trace ids and links only for a real admin (not a demo account reading as one).
+  return json(await timelineOf(ids, { page: q.page ?? null, pageSize: q.size, traceLinks: canSeeTraces(ctx.user) }));
 });
