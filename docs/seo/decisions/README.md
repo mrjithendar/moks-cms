@@ -438,3 +438,10 @@ KAN-239 (child of KAN-188). `find_content_topics_flow` validates the topics it f
 (Revalidate, Add anyway, Reject, Delete). Migration 0142 runs `schedule_topic_flow` every 30 minutes, skipped while
 nothing waits or editorial automation is paused. See
 `D-443-discovery-validates-topics-scheduling-every-30-minutes.md`.
+
+## The Ubuntu desktop on worker-4 is the only Lab; the Lab pods are retired (D-444, 2026-12-18)
+
+KAN-188 final acceptance, owner's decision. seo-agent pauses Lab dispatch (`SEO_LAB_DISPATCH_PAUSED=1`) and turns the
+article Lab check and crew research runs off; the tool cache, emulator pool, vCluster slots and the moks-lab isolation
+group leave Git (jithendar.com #124, k8s-deployments #204), and the owner deletes the live objects by hand. No code
+changes. See `D-444-gui-desktop-is-the-only-lab.md`.
