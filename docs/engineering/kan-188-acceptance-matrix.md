@@ -202,7 +202,7 @@ jithendar.com #120 and moks-cms #758/#759 turned these switches on around 15:34 
 - KAN-149 and KAN-157: descriptions also show old status lines.
 
 **Repo docs (not Jira) that are also stale**
-- `docs/engineering/lab-production-readiness.md`: says #735 is not deployed and linux-lab has not joined.
+- `docs/engineering/lab-production-readiness.md`: rewritten for D-440 on 2026-12-17 (fixed). The KAN-188 verdict now lives in `docs/engineering/production-readiness.md`.
 - `docs/engineering/lab-transformation-progress.md`: says "not deployed", and says capture redaction is not built. Redaction code now exists in `lab_media.py`, `lab_evidence.py` and `media/safety.ts`.
 
 **Still accurate (not stale)**
