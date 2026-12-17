@@ -1,3 +1,4 @@
+import { runtimeEnv } from "@/lib/runtime-env";
 import fs from "node:fs";
 import path from "node:path";
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
@@ -42,7 +43,7 @@ export function currentTolerances(root = process.cwd()): Tolerances {
   return tolerancesFrom(evalThresholds.parse(JSON.parse(fs.readFileSync(path.join(root, EVAL_THRESHOLDS_FILE), "utf8"))));
 }
 
-const deps0 = async (deps: OptDeps) => ({ db: deps.db ?? (await getDb()), cfg: deps.cfg ?? optimisationConfig(), families: deps.families ?? FAMILIES, tolerances: deps.tolerances ?? currentTolerances(), now: deps.now ?? new Date() });
+const deps0 = async (deps: OptDeps) => ({ db: deps.db ?? (await getDb()), cfg: deps.cfg ?? optimisationConfig(await runtimeEnv()), families: deps.families ?? FAMILIES, tolerances: deps.tolerances ?? currentTolerances(), now: deps.now ?? new Date() });
 
 function needFamily(id: string, families: Family[]): Family {
   const f = familyOf(id, families);

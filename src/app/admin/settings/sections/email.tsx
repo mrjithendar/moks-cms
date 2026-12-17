@@ -1,3 +1,4 @@
+import { runtimeEnv } from "@/lib/runtime-env";
 import { SectionHeading } from "@/components/admin/SettingsParts";
 import { Card } from "@/components/admin/ui";
 import { webhookToken } from "@/lib/alerts/alertmanager";
@@ -31,7 +32,7 @@ async function EmailPart({ part }: { part: "provider" | "test" }) {
       </Card>
       {part === "test" && (
         <Card>
-          <AlertTest webhookOn={!!webhookToken()} />
+          <AlertTest webhookOn={!!webhookToken(await runtimeEnv())} />
         </Card>
       )}
     </section>

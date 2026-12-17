@@ -59,6 +59,12 @@ export type Group = { id: string; title: string; description: string; fields: Fi
 export { toShown, toStored } from "./setting-units";
 import { toShown, toStored } from "./setting-units";
 
+/** A switch the admin can force either way; empty ("Deployment default") leaves the deployment's value. */
+const ON_OFF = [
+  { value: "on", label: "On" },
+  { value: "off", label: "Off" },
+];
+
 const TOKEN_LIST = /^$|^[A-Za-z0-9_-]{10,100}(\s*,\s*[A-Za-z0-9_-]{10,100})*$/;
 
 export const GROUPS: Group[] = [
@@ -331,6 +337,127 @@ export const GROUPS: Group[] = [
       { env: "AVATAR_MAX_BYTES", label: "Largest upload", type: "number", min: 65536, max: 10485760, placeholder: "2", scale: { factor: 1048576, unit: "MB" } },
       { env: "AVATAR_MAX_DIMENSION", label: "Largest side (px)", type: "number", min: 256, max: 12000, placeholder: "4096" },
       { env: "AVATAR_MIN_DIMENSION", label: "Smallest side (px)", type: "number", min: 16, max: 1024, placeholder: "64" },
+    ],
+  },
+  // KAN-188 (D-435): the Lab, distribution, indexing and tracing settings that were environment-only. The switches are
+  // selects (on / off / the deployment's value) so a saved value wins both ways, unlike a checkbox that can only add.
+  {
+    id: "lab-switches",
+    title: "Lab switches",
+    description:
+      "Which parts of the Lab work. Each one only allows a feature: nothing here creates cloud accounts, starts cloud resources or publishes. Real AWS access and provisioning stay deploy-time switches with the kill switch in Lab (read-only there).",
+    fields: [
+      { env: "LAB_CLOUD_PLANNING", label: "Cloud experiment planning", type: "select", options: ON_OFF, hint: "Plan, probe, approve and resume Lab experiments. Off: nothing can be approved or resumed. Deployment default: on." },
+      { env: "LAB_EVIDENCE_DRAFTS", label: "Draft articles from experiment evidence", type: "select", options: ON_OFF, hint: "A Lab-linked Calendar item is drafted from its experiment's evidence (KAN-217). Such articles still need a person's approval. Deployment default: off." },
+      { env: "LAB_MEDIA", label: "Experiment screenshots, recordings and charts", type: "select", options: ON_OFF, hint: "Off refuses every new capture and render. Deployment default: on." },
+      { env: "LAB_MEDIA_KINDS", label: "Media kinds allowed", type: "text", pattern: /^$|^[a-z_]{2,30}(\s*,\s*[a-z_]{2,30}){0,19}$/, placeholder: "all kinds", hint: "Comma-separated kinds (for example screenshot, chart). Empty: every kind." },
+      { env: "LAB_EVIDENCE_INGEST", label: "Accept signed Lab evidence", type: "select", options: ON_OFF, hint: "Off refuses evidence callbacks from Lab runs. Deployment default: on." },
+      { env: "LAB_LEARNING_SUGGESTIONS", label: "Learning suggestions", type: "select", options: ON_OFF, hint: "Draft recipe-change suggestions from repeated failures, for a person to approve. Deployment default: off." },
+      { env: "LAB_EVIDENCE_REUSE", label: "Reuse recent evidence", type: "select", options: ON_OFF, hint: "Reuse a matching, still-valid signed result instead of running the same check again. Deployment default: off." },
+      { env: "LAB_COST_FORECAST", label: "Cost forecasts", type: "select", options: ON_OFF, hint: "Forecast each experiment's cost from past runs, with an interval. Deployment default: off." },
+      { env: "MODEL_OPT_TRIALS", label: "Model and recipe trials", type: "select", options: ON_OFF, hint: "Allow an approved recommendation to be rolled out (a person starts each rollout; Stop restores the pinned setting). Off: the pinned configuration stays in force. Deployment default: off." },
+    ],
+  },
+  {
+    id: "lab-limits",
+    title: "Lab learning and cost limits",
+    description: "How much history the Lab's learning, cost forecasts and model trials need before they act, and how long reused evidence stays valid.",
+    fields: [
+      { env: "LAB_EVIDENCE_REUSE_MAX_AGE_HOURS", label: "Reused evidence valid for (hours)", type: "number", min: 1, max: 168, placeholder: "24" },
+      { env: "LAB_LEARNING_MIN_SAMPLE", label: "Runs before a suggestion", type: "number", min: 3, max: 100, placeholder: "5" },
+      { env: "LAB_LEARNING_WINDOW_DAYS", label: "Learning window (days)", type: "number", min: 1, max: 180, placeholder: "30" },
+      { env: "LAB_COST_MIN_HISTORY", label: "Past runs before a forecast", type: "number", min: 3, max: 100, placeholder: "5" },
+      { env: "LAB_COST_WINDOW_DAYS", label: "Cost history window (days)", type: "number", min: 7, max: 730, placeholder: "180" },
+      { env: "MODEL_OPT_MIN_PAIRS", label: "Paired runs before a recommendation", type: "number", min: 10, max: 1000, placeholder: "30" },
+      { env: "MODEL_OPT_MIN_HELD_OUT", label: "Held-out runs before a recommendation", type: "number", min: 5, max: 500, placeholder: "10" },
+    ],
+  },
+  {
+    id: "lab-publishing",
+    title: "Experiment code publishing",
+    description:
+      "Where approved experiment code is published (a pull request to the Lab's GitHub repository). Nothing is published without a person's approval of each bundle, and nothing at all without the token in Settings → Integrations → GitHub (Lab experiment code).",
+    fields: [
+      { env: "LAB_PUBLISH", label: "Publishing", type: "select", options: [{ value: "on", label: "On" }, { value: "off", label: "Paused: prepared bundles are kept" }], hint: "Deployment default: on (it still needs the token and each bundle's approval)." },
+      { env: "LAB_PUBLISH_REPO", label: "Repository (owner/name)", type: "text", pattern: /^$|^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/, placeholder: "moks-tech/moks-lab" },
+    ],
+  },
+  {
+    id: "distribution-settings",
+    title: "Distribution",
+    description:
+      "Sending published articles to LinkedIn, X, the newsletter, GitHub and the RSS feed. Each delivery still needs a person's approval; the channels' accounts are in Settings → Integrations → Distribution channels.",
+    fields: [
+      { env: "DISTRIBUTION_LIVE_ADAPTERS", label: "Deliver to outside channels", type: "select", options: ON_OFF, hint: "Off: only the RSS feed is available; LinkedIn, X, newsletter and GitHub deliveries cannot be approved. Deployment default: off." },
+      { env: "DISTRIBUTION_PAUSED", label: "Emergency pause", type: "select", options: [{ value: "on", label: "Paused: nothing is sent" }, { value: "off", label: "Not paused" }], hint: "Deployment default: not paused." },
+      { env: "DISTRIBUTION_MAX_ATTEMPTS", label: "Attempts per delivery", type: "number", min: 1, max: 20, placeholder: "5" },
+      { env: "DISTRIBUTION_TIMEOUT_MS", label: "Send timeout", type: "number", min: 1000, max: 120000, placeholder: "20", scale: { factor: 1000, unit: "seconds" } },
+      { env: "DISTRIBUTION_RATE_LINKEDIN", label: "LinkedIn posts per day", type: "number", min: 0, max: 1000, placeholder: "5" },
+      { env: "DISTRIBUTION_RATE_X", label: "X posts per day", type: "number", min: 0, max: 1000, placeholder: "10" },
+      { env: "DISTRIBUTION_RATE_NEWSLETTER", label: "Newsletter campaigns per day", type: "number", min: 0, max: 1000, placeholder: "1" },
+      { env: "DISTRIBUTION_RATE_RSS", label: "RSS items per day", type: "number", min: 0, max: 1000, placeholder: "60" },
+      { env: "DISTRIBUTION_RATE_GITHUB", label: "GitHub cross-links per day", type: "number", min: 0, max: 1000, placeholder: "10" },
+    ],
+  },
+  {
+    id: "distribution-channels",
+    title: "Distribution channels",
+    description: "The accounts distribution posts as. Delivery also needs Deliver to outside channels on (Settings → Integrations → LinkedIn → Distribution delivery) and a person's approval of each delivery.",
+    fields: [
+      { env: "LINKEDIN_ACCESS_TOKEN", label: "LinkedIn access token", type: "secret", pattern: /^$|^[\x21-\x7e]{20,2000}$/, hint: "w_member_social (or w_organization_social). Never shown again after saving." },
+      { env: "LINKEDIN_AUTHOR_URN", label: "LinkedIn author", type: "text", pattern: /^$|^urn:li:(person|organization):[A-Za-z0-9_-]+$/, placeholder: "urn:li:person:…" },
+      { env: "LINKEDIN_API_VERSION", label: "LinkedIn API version", type: "text", pattern: /^$|^\d{6}(\.\d{2})?$/, placeholder: "202412" },
+      { env: "X_USER_ACCESS_TOKEN", label: "X user access token", type: "secret", pattern: /^$|^[\x21-\x7e]{20,2000}$/, hint: "A user-context token with tweet.write. The X API bearer token (topic discovery) cannot post. Never shown again after saving." },
+      { env: "X_ACCOUNT_HANDLE", label: "X account", type: "text", pattern: /^$|^@?[A-Za-z0-9_]{1,15}$/, placeholder: "@handle" },
+      { env: "GITHUB_CROSSLINK_TOKEN", label: "GitHub token", type: "secret", pattern: /^$|^[\x21-\x7e]{20,300}$/, hint: "Discussions or issues on the repository below only. Never shown again after saving." },
+      { env: "GITHUB_CROSSLINK_REPO", label: "GitHub repository (owner/name)", type: "text", pattern: /^$|^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/ },
+    ],
+  },
+  {
+    id: "indexing-settings",
+    title: "Indexing submissions",
+    description: "How approved URLs are sent to IndexNow and Bing: the emergency pause, attempts and daily quotas. The Bing key is in Settings → Integrations → Bing Webmaster.",
+    fields: [
+      { env: "INDEXING_SUBMISSIONS_PAUSED", label: "Emergency pause", type: "select", options: [{ value: "on", label: "Paused: approved URLs wait" }, { value: "off", label: "Not paused" }], hint: "Deployment default: not paused." },
+      { env: "INDEXING_MAX_ATTEMPTS", label: "Attempts per URL", type: "number", min: 1, max: 20, placeholder: "6" },
+      { env: "INDEXNOW_DAILY_QUOTA", label: "IndexNow URLs per day", type: "number", min: 0, max: 10000, placeholder: "1000" },
+      { env: "BING_WEBMASTER_DAILY_QUOTA", label: "Bing URLs per day", type: "number", min: 0, max: 10000, placeholder: "10" },
+    ],
+  },
+  {
+    id: "bing-webmaster",
+    title: "Bing Webmaster",
+    description: "The Bing Webmaster API key used to submit approved URLs to Bing (Settings → AI & SEO → Indexing submissions).",
+    fields: [{ env: "BING_WEBMASTER_API_KEY", label: "API key", type: "secret", pattern: /^$|^[A-Za-z0-9]{16,100}$/, hint: "Bing Webmaster Tools → Settings → API access. Never shown again after saving." }],
+  },
+  {
+    id: "lab-github",
+    title: "GitHub (Lab experiment code)",
+    description: "The token approved experiment code is published with (Settings → AI & SEO → Experiment code publishing names the repository and can pause it).",
+    fields: [{ env: "LAB_PUBLISH_GITHUB_TOKEN", label: "GitHub token", type: "secret", pattern: /^$|^[\x21-\x7e]{20,300}$/, hint: "Contents and pull requests on that repository only. Never shown again after saving." }, ],
+  },
+  {
+    id: "alertmanager",
+    title: "Alertmanager",
+    description: "The token the cluster's Alertmanager sends alerts to this site with. Which alerts exist is set in Git (the SLO rules), not here.",
+    fields: [{ env: "ALERTMANAGER_WEBHOOK_TOKEN", label: "Alertmanager webhook token", type: "secret", pattern: /^$|^[\x21-\x7e]{20,300}$/, hint: "The bearer token Alertmanager sends to /api/alerts/alertmanager. Never shown again after saving." }, ],
+  },
+  {
+    id: "seo-intel-pauses",
+    title: "SEO intelligence pauses",
+    description: "Emergency pauses that override the switches on the SEO pages: the attention list, AI answer-engine recommendations, and which AI assistants are asked.",
+    fields: [
+      { env: "SEO_ATTENTION_PAUSED", label: "Pause the attention list", type: "select", options: [{ value: "on", label: "Paused" }, { value: "off", label: "Not paused" }] },
+      { env: "SEO_AI_GEO_RECOMMENDATIONS_PAUSED", label: "Pause AI answer-engine recommendations", type: "select", options: [{ value: "on", label: "Paused" }, { value: "off", label: "Not paused" }] },
+      { env: "SEO_AI_VISIBILITY_DISABLED_PROVIDERS", label: "AI assistants not asked", type: "text", pattern: /^$|^[a-z0-9_-]{2,30}(\s*,\s*[a-z0-9_-]{2,30}){0,19}$/, placeholder: "none", hint: "Comma-separated (for example chatgpt, gemini), or all." },
+    ],
+  },
+  {
+    id: "editorial-timeline",
+    title: "Editorial timeline",
+    description: "Stage details on the Calendar timeline. Article lineage in traces (LINEAGE_EXPORT_ENABLED) stays in the deployment: it is read when a pod starts, together with the span filter that strips prompts and secrets.",
+    fields: [
+      { env: "EDITORIAL_TIMELINE_STAGE_DETAILS", label: "Stage details on the Calendar timeline", type: "select", options: ON_OFF, hint: "Deployment default: on." },
     ],
   },
 ];

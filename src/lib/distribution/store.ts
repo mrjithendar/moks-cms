@@ -1,3 +1,4 @@
+import { runtimeEnv } from "@/lib/runtime-env";
 import { randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { schema, type Db } from "@/db";
@@ -285,7 +286,7 @@ export async function createPreview(db: Db, who: Who, input: PreviewInput, deps:
   const origin = deps.origin ?? siteOrigin(deps.env);
   const src = await loadSource(db, input.postId, now, origin);
   if (!src.ok) throw new DistributionError(EXCLUSION_TEXT[src.reason] ?? src.reason, 409, [src.reason]);
-  const cfg = distributionConfig(deps.env);
+  const cfg = distributionConfig(await runtimeEnv(deps.env));
   const id = randomUUID();
   const c = compose(src.source, src.notes, input.channel, id, input, cfg, origin, deps.mediaHosts ?? [], now);
   const [dup] = rowsOf<{ id: string; status: string }>(
@@ -319,7 +320,7 @@ export async function editPreview(db: Db, who: Who, id: string, patch: Omit<Prev
     await markStale(db, [cur], src.ok ? "The article changed since this preview was made." : (EXCLUSION_TEXT[src.reason] ?? src.reason));
     throw new DistributionError("The article changed since this preview was made: prepare a new one.", 409);
   }
-  const cfg = distributionConfig(deps.env);
+  const cfg = distributionConfig(await runtimeEnv(deps.env));
   const c = compose(
     src.source,
     src.notes,
@@ -400,7 +401,7 @@ export async function approveDelivery(db: Db, who: Who, id: string, seenDigest: 
   if (cur.status === "stale") throw new DistributionError(`This delivery is stale: ${cur.statusReason ?? "the article changed"}. Prepare a new one.`, 409);
   if (cur.status !== "draft") throw new DistributionError(`A ${cur.status} delivery cannot be approved.`, 409);
   if (seenDigest !== cur.digest) throw new DistributionError("The delivery changed since you looked at it: review it again.", 409);
-  const cfg = distributionConfig(deps.env);
+  const cfg = distributionConfig(await runtimeEnv(deps.env));
   const state = cfg.channels[cur.channel];
   if (!state.available) throw new DistributionError(`${CHANNEL_SPECS[cur.channel].label} is disabled: ${state.why}`, 409);
   if (state.account !== cur.account) throw new DistributionError(`The configured account is now ${state.account}, not ${cur.account}: prepare a new preview.`, 409);
@@ -506,7 +507,7 @@ async function sentInLastHour(db: Db, channel: DistChannel, now: Date): Promise<
 export async function processDistribution(db: Db, deps: DispatchDeps = {}): Promise<DispatchResult> {
   const now = deps.now ?? new Date();
   const origin = deps.origin ?? siteOrigin(deps.env);
-  const cfg = distributionConfig(deps.env);
+  const cfg = distributionConfig(await runtimeEnv(deps.env));
   const settings = await getDistributionSettings(db);
   const results = new Map<DistChannel, ChannelResult>(DIST_CHANNELS.map((c) => [c, { channel: c, sent: 0, retry: 0, ambiguous: 0, parked: 0, failed: 0, deferred: 0, reconciled: 0 }]));
   if (settings.paused || cfg.pausedByEnv) return { paused: true, stale: 0, channels: [...results.values()] };
@@ -677,7 +678,7 @@ export async function reconcileDelivery(db: Db, who: Who, id: string, input: { o
 /** After a credential is renewed: parked deliveries of this channel only go back to the queue. */
 export async function resumeChannel(db: Db, who: Who, channel: DistChannel, deps: { env?: Env; enqueueJob?: typeof enqueue } = {}): Promise<{ resumed: number }> {
   requireAdmin(who, "resume a channel");
-  const state = distributionConfig(deps.env).channels[channel];
+  const state = distributionConfig(await runtimeEnv(deps.env)).channels[channel];
   if (!state.available) throw new DistributionError(`${CHANNEL_SPECS[channel].label} is still disabled: ${state.why}`, 409);
   const rows = rowsOf<{ id: string; post_id: string }>(
     await db.execute(sql`update content_distribution set status = 'retry', next_attempt_at = now(), status_reason = 'Resumed by an admin.', updated_at = now() where channel = ${channel} and status = 'parked' and account = ${state.account} and approved_digest = digest returning id, post_id`),

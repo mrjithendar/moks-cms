@@ -17,6 +17,7 @@
  * it, and any later change to the data or the code makes the draft's evidence stale (`labArticleHold`), so its
  * claims are checked again before anyone can publish it. Simulated (fixture) runs are labelled and never publishable.
  */
+import { runtimeEnv } from "@/lib/runtime-env";
 import { createHash } from "node:crypto";
 import { and, desc, eq, inArray, ne, notInArray, sql } from "drizzle-orm";
 import { getDb, schema, type Db } from "@/db";
@@ -237,7 +238,7 @@ export async function experimentEvidenceForCalendar(calendarItemId: string, deps
     .orderBy(desc(schema.labExperiment.createdAt))
     .limit(1);
   if (!exp) return null;
-  if (!labDraftingEnabled(deps.env)) {
+  if (!labDraftingEnabled(await runtimeEnv(deps.env))) {
     const off = await experimentEvidence(exp.experimentId, { ...deps, db });
     if (!off) return null;
     const blockers = ["Cloud-backed drafting is switched off (LAB_EVIDENCE_DRAFTS): write this article by hand from the Lab experiment."];

@@ -5,6 +5,9 @@ coverage
 # and scripts/seo-seed-fixtures.ts import tests/seo-fixtures. Nothing of it reaches the image (the runtime stage copies
 # only .next/standalone, .next/static and public/).
 docs
+# Except the SLO spec and evaluation thresholds that Settings → Agent SLOs shows (D-435).
+!docs/slo/agent-slos.yml
+!docs/slo/eval-thresholds.json
 **/.site-copy
 deploy
 Dockerfile

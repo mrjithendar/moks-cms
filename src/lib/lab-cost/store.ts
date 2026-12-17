@@ -1,3 +1,4 @@
+import { runtimeEnv } from "@/lib/runtime-env";
 import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, schema, type Db } from "@/db";
@@ -51,7 +52,7 @@ export type Ledger = {
 /** The reconciled ledger for the window: charges, units (cost per success), articles and invoice checks. */
 export async function loadLedger(deps: CostDeps = {}): Promise<Ledger> {
   const db = deps.db ?? (await getDb());
-  const cfg = deps.cfg ?? costConfig();
+  const cfg = deps.cfg ?? costConfig(await runtimeEnv());
   const now = deps.now ?? new Date();
   const since = new Date(now.getTime() - cfg.windowDays * 86_400_000);
   const linkRows = await db.select().from(schema.labCostRunLink);
@@ -164,7 +165,7 @@ export async function staticEstimateFor(db: Db, experimentId: string): Promise<S
 /** The pre-approval panel for one experiment. Read-only. `configKey` defaults to the experiment's recipe@version. */
 export async function experimentPanel(experimentId: string, deps: CostDeps & { configKey?: string; ledger?: Ledger } = {}): Promise<Panel> {
   const db = deps.db ?? (await getDb());
-  const cfg = deps.cfg ?? costConfig();
+  const cfg = deps.cfg ?? costConfig(await runtimeEnv());
   const now = deps.now ?? new Date();
   const [row] = await db.select().from(schema.labExperiment).where(eq(schema.labExperiment.experimentId, experimentId));
   if (!row) throw new PostError("No such experiment.", 404);
@@ -357,7 +358,7 @@ export type CostOverview = {
 /** Everything the Lab page shows: the ledger, per-configuration forecasts (when on), panels for experiments being planned. */
 export async function costOverview(deps: CostDeps = {}): Promise<CostOverview> {
   const db = deps.db ?? (await getDb());
-  const cfg = deps.cfg ?? costConfig();
+  const cfg = deps.cfg ?? costConfig(await runtimeEnv());
   const now = deps.now ?? new Date();
   const ledger = await loadLedger({ ...deps, db, cfg, now });
   const keys = [...new Set(ledger.units.map((u) => u.configKey))].sort();

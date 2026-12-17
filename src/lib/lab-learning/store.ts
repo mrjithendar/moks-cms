@@ -1,3 +1,4 @@
+import { runtimeEnv } from "@/lib/runtime-env";
 import { and, desc, eq, gte, sql } from "drizzle-orm";
 import { getDb, schema, type Db } from "@/db";
 import { audit } from "@/lib/audit";
@@ -105,14 +106,14 @@ export async function recordOutcome(input: OutcomeInput, deps: Deps = {}): Promi
 
 export async function listOutcomes(deps: Deps = {}): Promise<OutcomeRecord[]> {
   const db = deps.db ?? (await getDb());
-  const cfg = deps.cfg ?? learningConfig();
+  const cfg = deps.cfg ?? learningConfig(await runtimeEnv());
   const since = new Date((deps.now ?? new Date()).getTime() - cfg.windowDays * 86_400_000);
   const rows = await db.select().from(schema.labExecutionOutcome).where(gte(schema.labExecutionOutcome.recordedAt, since)).orderBy(desc(schema.labExecutionOutcome.recordedAt)).limit(5000);
   return rows.map(outcomeRecord);
 }
 
 export async function learningAnalysis(deps: Deps = {}): Promise<{ analysis: Analysis; outcomes: OutcomeRecord[] }> {
-  const cfg = deps.cfg ?? learningConfig();
+  const cfg = deps.cfg ?? learningConfig(await runtimeEnv());
   const outcomes = await listOutcomes({ ...deps, cfg });
   return { analysis: analyse(outcomes, cfg), outcomes };
 }
@@ -168,7 +169,7 @@ export async function listProposals(deps: Deps = {}): Promise<ProposalView[]> {
 /** Draft a proposal for one actionable problem. Refused while suggestions are off, for a problem that is not
  * actionable, or when a draft for it is open already. Changes nothing but the proposal table and the audit log. */
 export async function createProposal(who: Who, problemKey: string, deps: Deps = {}): Promise<ProposalView> {
-  const cfg = deps.cfg ?? learningConfig();
+  const cfg = deps.cfg ?? learningConfig(await runtimeEnv());
   if (!cfg.suggestions) throw new PostError("Suggestions are off (LAB_LEARNING_SUGGESTIONS is not on): nothing is drafted.", 409);
   const db = deps.db ?? (await getDb());
   const { analysis, outcomes } = await learningAnalysis({ ...deps, db, cfg });
@@ -230,8 +231,9 @@ export async function reviewProposal(who: Who, id: string, action: "review" | "r
  * (the furthest check it reached) says why.
  */
 export async function findReusableEvidence(req: ReuseRequest, deps: Deps & { env?: Record<string, string | undefined> } = {}): Promise<ReuseDecision> {
-  const cfg = deps.cfg ?? learningConfig(deps.env);
-  const ctx = { enabled: cfg.reuse, key: countersignKey(deps.env), now: deps.now ?? new Date(), maxAgeMs: cfg.reuseMaxAgeMs };
+  const env = await runtimeEnv(deps.env);
+  const cfg = deps.cfg ?? learningConfig(env);
+  const ctx = { enabled: cfg.reuse, key: countersignKey(env), now: deps.now ?? new Date(), maxAgeMs: cfg.reuseMaxAgeMs };
   if (!cfg.reuse) return checkReuse(req, null, ctx);
   const db = deps.db ?? (await getDb());
   const rows = await db

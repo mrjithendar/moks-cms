@@ -50,6 +50,8 @@ COPY --from=web-build --chown=1000:1000 /app/public ./public
 # Bundled fonts for the MOKS-Labs watermark and rasterised Lab charts and terminal captures (KAN-195, D-430): the image
 # has no system fonts, so fontconfig reads only these (FONTCONFIG_FILE below, cache under /tmp).
 COPY --from=web-build --chown=1000:1000 /app/src/lib/lab-brand/fonts ./src/lib/lab-brand/fonts
+# Settings → System & operations → Agent SLOs reads the committed SLO spec and evaluation thresholds (D-435).
+COPY --from=web-build --chown=1000:1000 /app/docs/slo/agent-slos.yml /app/docs/slo/eval-thresholds.json ./docs/slo/
 # Reported by /api/health so CI can confirm which build is live; scripts/published-sha.sh reads it from the registry to
 # decide whether the next release must rebuild this image.
 ARG GIT_SHA=dev

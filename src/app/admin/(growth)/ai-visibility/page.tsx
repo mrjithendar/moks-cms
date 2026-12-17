@@ -1,3 +1,4 @@
+import { runtimeEnv } from "@/lib/runtime-env";
 import Link from "@/components/admin/AdminLink";
 import { AdminHeader, Card, Table, td, th } from "@/components/admin/ui";
 import { AddPromptForm } from "@/components/seo/AddPromptForm";
@@ -29,7 +30,7 @@ function CellView({ c }: { c: Cell }) {
 /** Are AI assistants citing this site for the questions its readers ask? Weekly API answers; see docs/seo/AI_VISIBILITY.md. */
 export default async function AiVisibilityPage() {
   const s = await getSeoSettings();
-  const [o, ready] = [await aiVisibilityOverview(), providerReadiness(s)];
+  const [o, ready] = [await aiVisibilityOverview(), providerReadiness(s, await runtimeEnv())];
   const geo = await geoOverview(await getDb(), { maxPrompts: s.aiVisibility.maxPrompts });
   const active = ready.filter((r) => r.ready);
   const shown = AI_PROVIDERS.filter((id) => active.some((a) => a.id === id) || o.prompts.some((p) => p.cells[id]));

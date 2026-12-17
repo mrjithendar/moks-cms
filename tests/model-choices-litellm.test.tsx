@@ -19,7 +19,8 @@ const { AliasField, aliasOptions } = await import("@/components/seo/AliasPicker"
 
 describe("model choices pick from LiteLLM's list", () => {
   it("every runtime setting that names a model is an alias pick", () => {
-    const models = GROUPS.flatMap((g) => g.fields).filter((f) => /MODEL/.test(f.env) || /LiteLLM alias/i.test(f.label));
+    // MODEL_OPT_* are the model-optimisation trials' switch and limits (D-435), not model names.
+    const models = GROUPS.flatMap((g) => g.fields).filter((f) => (/MODEL/.test(f.env) && !/^MODEL_OPT_/.test(f.env)) || /LiteLLM alias/i.test(f.label));
     expect(models.map((f) => f.env)).toContain("MEDIA_ALT_TEXT_MODEL");
     for (const f of models) expect(f.alias, f.env).toBe(true);
   });

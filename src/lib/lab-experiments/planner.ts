@@ -1,3 +1,4 @@
+import { runtimeEnv } from "@/lib/runtime-env";
 import { and, desc, eq } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { audit } from "@/lib/audit";
@@ -251,7 +252,7 @@ export async function probeExperiment(who: Who, experimentId: string, deps: Plan
   const now = deps.now ?? new Date();
   const db = deps.db ?? (await getDb());
   const row = await load(db, experimentId);
-  if (!planningEnabled(deps.env)) return { experiment: view(row, await stagesOf(db, experimentId)), disabled: true, notified: false, drift: [] };
+  if (!planningEnabled(await runtimeEnv(deps.env))) return { experiment: view(row, await stagesOf(db, experimentId)), disabled: true, notified: false, drift: [] };
   if (row.status === "queued" || row.status === "cancelled") return { experiment: view(row, await stagesOf(db, experimentId)), disabled: false, notified: false, drift: [] };
   const r = await runProbe(who, db, row, deps, now);
   return { experiment: view(r.row, await stagesOf(db, experimentId)), disabled: false, notified: r.notified, drift: r.drift };
@@ -265,7 +266,7 @@ export async function approveExperiment(who: Who, experimentId: string, digest: 
   const now = deps.now ?? new Date();
   const db = deps.db ?? (await getDb());
   const row = await load(db, experimentId);
-  if (!planningEnabled(deps.env)) throw new PostError("Cloud planning is off (LAB_CLOUD_PLANNING=off); nothing can be approved until it is on again.", 409);
+  if (!planningEnabled(await runtimeEnv(deps.env))) throw new PostError("Cloud planning is off (LAB_CLOUD_PLANNING=off); nothing can be approved until it is on again.", 409);
   if (!who.id) throw new PostError("Approval needs a signed-in owner.", 403);
   if (digest !== row.specDigest) throw new PostError("This approval is for a different version of the experiment. Review the current specification and approve that.", 409);
   if (row.status !== "ready_for_approval") throw new PostError(`The experiment is ${row.status.replace(/_/g, " ")}; it can be approved only when every prerequisite is ready.`, 409);
@@ -301,7 +302,7 @@ export async function resumeExperiment(who: Who, experimentId: string, deps: Pla
   const now = deps.now ?? new Date();
   const db = deps.db ?? (await getDb());
   let row = await load(db, experimentId);
-  if (!planningEnabled(deps.env)) return { experiment: view(row, await stagesOf(db, experimentId)), result: "disabled", stage: null, drift: [], notified: false };
+  if (!planningEnabled(await runtimeEnv(deps.env))) return { experiment: view(row, await stagesOf(db, experimentId)), result: "disabled", stage: null, drift: [], notified: false };
   if (row.status === "cancelled") throw new PostError("The experiment is cancelled.", 409);
   if (row.status === "queued" && row.approvedDigest) {
     const key = stageKey(experimentId, row.approvedDigest);

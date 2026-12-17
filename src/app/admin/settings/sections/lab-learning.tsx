@@ -1,3 +1,4 @@
+import { runtimeEnv } from "@/lib/runtime-env";
 import type { ReactNode } from "react";
 import { Card, StatusPill, Table, td, th } from "@/components/admin/ui";
 import type { Analysis, Problem } from "@/lib/lab-learning/analysis";
@@ -140,7 +141,7 @@ export function LabLearningView({ data }: { data: LabLearningData }) {
 }
 
 export async function loadLabLearning(): Promise<LabLearningData> {
-  const cfg = learningConfig();
+  const cfg = learningConfig(await runtimeEnv());
   const switches = { suggestions: cfg.suggestions, reuse: cfg.reuse, reuseMaxAgeHours: cfg.reuseMaxAgeMs / 3600_000, minSample: cfg.minSample, windowDays: cfg.windowDays };
   try {
     const [{ analysis }, proposals] = await Promise.all([learningAnalysis({ cfg }), listProposals()]);

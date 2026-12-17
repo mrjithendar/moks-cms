@@ -121,7 +121,8 @@ describe("where every setting lives (lib/settings-areas.ts)", () => {
     expect(without.some((c) => c.id === "editorial" || c.id === "content")).toBe(false);
     expect(sectionsOf("editorial", { seoAgent: false }).map((s) => s.id)).toEqual(["media-generation", "media-limits", "media-ai-label", "media-alt-text", "editorial-publishing", "stuck-alerts", "promotion", "editorial-history"]);
     // Robots, verification, IndexNow and the Hybrid RAG collection work without the agent.
-    expect(ids("ai-seo")).toEqual(["robots", "verification", "indexnow", "rag"]);
+    // So do the Lab switches, limits and publishing and the SEO intelligence pauses: the web app reads them (D-435).
+    expect(ids("ai-seo")).toEqual(["lab-switches", "lab-limits", "lab-publishing", "seo-intel-pauses", "robots", "verification", "indexnow", "indexing-settings", "rag"]);
     // Every connection is set up without the agent, the agent's own included; only its embeddings and repository wait.
     expect(ids("integrations")).not.toContain("embeddings");
     expect(ids("integrations")).not.toContain("crewai-repository");
@@ -342,7 +343,9 @@ describe("the Settings pages (one workspace, D-169)", () => {
   it("say how to set up the SEO agent when a group's settings wait for it", async () => {
     agentInstalled = false;
     const html = await page("ai-seo", "mcp");
-    expect(html).toContain("Every setting of this page belongs to the SEO agent, which is not set up.");
+    // The Lab's own switches stay on this page without the agent (D-435); the agent's sections wait for it.
+    expect(html).toMatch(/\d+ more settings of this page belong to the SEO agent, which is not set up\./);
+    expect(html).toContain('id="section-lab-switches"');
     expect(html).toContain(`href="${settingsHref("seo-agent")}"`);
     expect(html).not.toContain('id="section-mcp"');
     // What works without the agent stays one choice away (D-317): the category's other pages, which the menu does not
@@ -350,13 +353,15 @@ describe("the Settings pages (one workspace, D-169)", () => {
     expect(html).toContain('data-href="/admin/settings/ai-seo/search-engines?section=robots"');
     expect(html).toContain('href="/admin/settings/ai-seo/search-engines"');
     expect(html).toContain('href="/admin/settings/ai-seo/ml-retrieval"');
-    expect(html).not.toContain('href="/admin/settings/ai-seo/seo-rules"');
+    expect(html).toContain('href="/admin/settings/ai-seo/seo-rules"');
     const ml = await partPage("ai-seo", "ml-retrieval");
     expect(ml).toContain("1 more setting of this page belongs to the SEO agent, which is not set up.");
     expect(ml).toContain('id="section-rag"');
     expect(ml).not.toContain('id="section-ml"');
     expect(await partPage("ai-seo", "search-engines")).not.toContain("belong");
-    expect(await partPage("ai-seo", "seo-rules")).toContain("Every setting of this page belongs to the SEO agent");
+    const rules = await partPage("ai-seo", "seo-rules");
+    expect(rules).toMatch(/\d+ more settings? of this page belongs? to the SEO agent/);
+    expect(rules).toContain('id="section-seo-intel-pauses"');
     // An Integrations section of the agent's says so under its row.
     const emb = await page("integrations", "embeddings");
     expect(emb).toContain("The SEO agent is not set up");

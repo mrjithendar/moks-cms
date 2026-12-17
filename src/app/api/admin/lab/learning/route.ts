@@ -1,3 +1,4 @@
+import { runtimeEnv } from "@/lib/runtime-env";
 import { learningConfig } from "@/lib/lab-learning/config";
 import { learningAnalysis, listProposals } from "@/lib/lab-learning/store";
 import { json, seoRoute } from "@/lib/seo-intel/http";
@@ -11,7 +12,7 @@ export const dynamic = "force-dynamic";
  * Admins only.
  */
 export const GET = seoRoute("lab-learning", {}, async () => {
-  const cfg = learningConfig();
+  const cfg = learningConfig(await runtimeEnv());
   const { analysis } = await learningAnalysis({ cfg });
   return json({
     switches: { suggestions: cfg.suggestions, reuse: cfg.reuse, reuseMaxAgeHours: cfg.reuseMaxAgeMs / 3600_000, minSample: cfg.minSample, windowDays: cfg.windowDays, minConfidence: cfg.minConfidence },

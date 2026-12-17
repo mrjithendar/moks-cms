@@ -1,3 +1,4 @@
+import { runtimeEnv } from "@/lib/runtime-env";
 import { sql } from "drizzle-orm";
 import { site } from "@/config/site";
 import { getDb, type Db } from "@/db";
@@ -198,7 +199,7 @@ export async function aiMonthSpend(db: Db, now = new Date()): Promise<number> {
  */
 export async function runAiVisibility(ctx: RunContext, deps: AiDeps = {}): Promise<RunOutcome> {
   const s = ctx.settings.aiVisibility;
-  const env = deps.env ?? ctx.deps.env ?? process.env;
+  const env = deps.env ?? ctx.deps.env ?? (await runtimeEnv(undefined, { fresh: true }));
   if (!s.enabled) throw new SkipRun("AI visibility is switched off (Settings → AI visibility).", "disabled");
   const llm = deps.llm !== undefined ? deps.llm : llmConfig(env);
   const readiness = providerReadiness(ctx.settings, env, llm);

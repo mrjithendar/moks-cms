@@ -1,3 +1,4 @@
+import { runtimeEnv } from "@/lib/runtime-env";
 import { sql } from "drizzle-orm";
 import type { Db } from "@/db";
 import { rowsOf } from "@/db/rows";
@@ -88,7 +89,7 @@ const missingTable = (e: unknown) => {
  * switched off (EDITORIAL_TIMELINE_STAGE_DETAILS=false) or the table is not there.
  */
 export async function stagesForRuns(runIds: string[], opts: { traceLinks: boolean; env?: Record<string, string | undefined> }, db: Db): Promise<Map<string, TimelineStage[]> | null> {
-  const env = opts.env ?? process.env;
+  const env = await runtimeEnv(opts.env);
   if (!timelineStageDetailsEnabled(env)) return null;
   const ids = runIds.filter((id) => /^[0-9a-f-]{36}$/i.test(id));
   const out = new Map<string, TimelineStage[]>(ids.map((id) => [id, []]));

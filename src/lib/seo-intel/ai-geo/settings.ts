@@ -1,3 +1,4 @@
+import { runtimeEnv } from "@/lib/runtime-env";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { schema, type Db } from "@/db";
@@ -33,7 +34,8 @@ export const DEFAULT_GEO_SETTINGS: z.infer<typeof geoSettingsSchema> = { ambiguo
 const on = (v: string | undefined) => /^(1|true|on|yes)$/i.test((v ?? "").trim());
 export const envRecommendationsPaused = (env: Record<string, string | undefined> = process.env) => on(env.SEO_AI_GEO_RECOMMENDATIONS_PAUSED);
 
-export async function getGeoSettings(db: Db, env: Record<string, string | undefined> = process.env): Promise<GeoSettings> {
+export async function getGeoSettings(db: Db, given?: Record<string, string | undefined>): Promise<GeoSettings> {
+  const env = await runtimeEnv(given);
   const [row] = await db.select().from(schema.setting).where(eq(schema.setting.key, SETTING_KEY));
   // A stored value that no longer validates falls back to its default, field by field.
   const stored = (row?.value && typeof row.value === "object" ? row.value : {}) as Record<string, unknown>;

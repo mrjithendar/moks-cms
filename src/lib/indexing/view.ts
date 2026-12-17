@@ -1,3 +1,4 @@
+import { runtimeEnv } from "@/lib/runtime-env";
 import { latestIndexingAudit, type ReportRow } from "./audit";
 import { BING_KEY_ENV, indexingConfig, PROVIDERS, type Provider } from "./config";
 import { indexingOverview, providerReadiness, type IndexingOverview } from "./queue";
@@ -18,7 +19,8 @@ export type IndexingProtectionData = {
   error: string | null;
 };
 
-export async function loadIndexingProtection(env: Record<string, string | undefined> = process.env): Promise<IndexingProtectionData> {
+export async function loadIndexingProtection(given?: Record<string, string | undefined>): Promise<IndexingProtectionData> {
+  const env = await runtimeEnv(given);
   const cfg = indexingConfig(env);
   const settings = await getProtectionSettings();
   const ready = await providerReadiness(cfg).catch(() => ({ indexnow: { configured: false, why: "IndexNow could not be read." }, bing: { configured: cfg.bingConfigured, why: null } }));

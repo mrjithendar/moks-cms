@@ -1,3 +1,4 @@
+import { runtimeEnv } from "@/lib/runtime-env";
 import { createHash } from "node:crypto";
 import { and, desc, eq, lt, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -140,7 +141,7 @@ export type Registered = { asset: AssetView; blocked: boolean; findings: Finding
  */
 export async function registerCapture(actor: Actor, experimentId: string, raw: z.input<typeof captureInput>, deps: MediaDeps = {}): Promise<Registered> {
   const input = captureInput.parse(raw);
-  assertEnabled(input.kind, deps.env);
+  assertEnabled(input.kind, await runtimeEnv(deps.env));
   const now = deps.now ?? new Date();
   const run = await runFor(experimentId, input.runId);
   if (!CAPTURE_PHASES.includes(run.phase)) throw new PostError("The run has not started its workload: there is nothing to capture yet.", 409);
@@ -203,7 +204,7 @@ export async function registerCapture(actor: Actor, experimentId: string, raw: z
  */
 export async function registerRender(actor: Actor, experimentId: string, raw: z.input<typeof renderInput>, deps: MediaDeps = {}): Promise<Registered> {
   const input = renderInput.parse(raw);
-  assertEnabled(input.kind, deps.env);
+  assertEnabled(input.kind, await runtimeEnv(deps.env));
   const now = deps.now ?? new Date();
   const run = await runFor(experimentId, input.runId);
   const db = await getDb();
@@ -253,7 +254,7 @@ export async function registerRender(actor: Actor, experimentId: string, raw: z.
 }
 
 async function chartFrom(actor: Actor, experimentId: string, req: ChartRequest, deps: MediaDeps): Promise<Registered> {
-  assertEnabled("chart", deps.env);
+  assertEnabled("chart", await runtimeEnv(deps.env));
   const now = deps.now ?? new Date();
   const db = await getDb();
   const [sum] = await db.select().from(schema.labBenchmarkSummary).where(and(eq(schema.labBenchmarkSummary.id, req.summaryId), eq(schema.labBenchmarkSummary.experimentId, experimentId)));

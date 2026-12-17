@@ -1,3 +1,4 @@
+import { runtimeEnv } from "@/lib/runtime-env";
 import type { ReactNode } from "react";
 import { Card, StatusPill, Table, td, th } from "@/components/admin/ui";
 import type { ArmConfig, CandidateResult } from "@/lib/model-optimisation/compare";
@@ -179,7 +180,7 @@ export function ModelOptimisationView({ data }: { data: { data: OptimisationOver
 }
 
 export async function loadModelOptimisation(): Promise<{ data: OptimisationOverview | null; trials: boolean; error: string | null }> {
-  const trials = optimisationConfig().trials;
+  const trials = optimisationConfig(await runtimeEnv()).trials;
   try {
     return { data: await optimisationOverview(), trials, error: null };
   } catch {

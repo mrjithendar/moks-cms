@@ -406,3 +406,9 @@ Numbers D-125, D-129, D-133, D-135–D-137, D-186 and D-187 have no entry (taken
   receipts. Hooks in `seo-intel/submission.ts` (routing setting, inspection state, job kind) and `technical.ts`.
 - Settings → AI & SEO → IndexNow: Indexing protection sections; `/api/admin/seo/indexing`; alerts
   `SeoIndexingSubmissionsFailing`, `SeoIndexingQuotaExhausted`. Tests: `tests/indexing-protection.test.ts`.
+## Every KAN-188 switch, limit and credential in Admin settings (D-435, 2026-12-17)
+
+- New runtime-setting groups and sections for the Lab, distribution, indexing, SEO intelligence pauses, the editorial
+  timeline and Alertmanager; secrets in Integrations. `runtimeEnv()` lets an admin-saved value win over the
+  deployment's. SLO targets and alert thresholds shown read-only (they stay in Git). Cloud access, provisioning and
+  lineage export stay deploy-time. Tests: `tests/kan188-admin-settings.test.ts`.

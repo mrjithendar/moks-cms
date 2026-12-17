@@ -1,3 +1,4 @@
+import { runtimeEnv } from "@/lib/runtime-env";
 import { sql } from "drizzle-orm";
 import { getDb, type Db } from "@/db";
 import { rowsOf } from "@/db/rows";
@@ -21,8 +22,8 @@ export type DistributionData = {
   error: string | null;
 };
 
-export async function loadDistribution(env: Record<string, string | undefined> = process.env, db?: Db): Promise<DistributionData> {
-  const cfg = distributionConfig(env);
+export async function loadDistribution(given?: Record<string, string | undefined>, db?: Db): Promise<DistributionData> {
+  const cfg = distributionConfig(await runtimeEnv(given));
   const base = { pausedByEnv: cfg.pausedByEnv, liveAdapters: cfg.liveAdapters, channels: DIST_CHANNELS.map((c) => cfg.channels[c]), rates: cfg.rates };
   try {
     const d = db ?? (await getDb());
