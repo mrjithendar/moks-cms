@@ -31,6 +31,9 @@ const { createAccount, updateAccount } = await import("@/lib/lab-cloud/accounts"
 const { submitPlan, approvePlan } = await import("@/lib/lab-cloud/approvals");
 const mediaRoute = await import("@/app/api/admin/lab/experiments/[id]/media/route");
 const fileRoute = await import("@/app/api/admin/lab/experiments/[id]/media/[assetId]/route");
+const brand = await import("@/lib/lab-brand/service");
+const brandRoute = await import("@/app/api/admin/lab/brand/route");
+const { default: sharp } = await import("sharp");
 type RawRecord = import("@/lib/lab-experiments/benchmark/analysis").RawRecord;
 type BenchmarkMatrix = import("@/lib/lab-experiments/benchmark/analysis").BenchmarkMatrix;
 type BuildInfo = import("@/lib/lab-experiments/benchmark/analysis").BuildInfo;
@@ -213,8 +216,12 @@ describe("storage, review and routes (KAN-215)", () => {
     const { asset } = await media.renderSummaryChart(OWNER, EXP, chartReq(), deps);
     expect(storage.put).not.toHaveBeenCalled();
     const approved = await media.approveAsset(OWNER, EXP, { assetId: asset.id }, deps);
-    expect(approved).toMatchObject({ status: "approved", r2Key: `jithendar/www/media/lab/${EXP}/${asset.id}.svg`, approvedBy: "owner@example.com" });
-    expect(stored.get(approved.r2Key!)!.equals((await row(asset.id)).body!)).toBe(true);
+    // Only MOKS-Labs branded copies are published; the SVG master stays private in the database (D-430).
+    expect(approved).toMatchObject({ status: "approved", approvedBy: "owner@example.com" });
+    expect(approved.r2Key).toMatch(new RegExp(`^jithendar/www/media/lab/${EXP}/${asset.id}/article-[0-9a-f]{16}\\.png$`));
+    const master = (await row(asset.id)).body!;
+    expect([...stored.keys()].sort().map((k) => k.split("/").pop()!.split("-")[0])).toEqual(["article", "download", "preview", "thumbnail"]);
+    for (const b of stored.values()) expect(b.equals(master)).toBe(false);
     await expect(media.approveAsset(OWNER, EXP, { assetId: asset.id }, deps)).rejects.toMatchObject({ status: 409 });
 
     const q = await media.quarantineAsset(OWNER, EXP, { assetId: asset.id, reason: "Caption names the wrong run" }, deps);
@@ -328,6 +335,107 @@ describe("storage, review and routes (KAN-215)", () => {
     expect((await fileRoute.GET(req(`${base}/${id}`), { params: Promise.resolve({ id: EXP, assetId: id }) })).status).toBe(403);
   });
 
+  const realShot = async (seed: number) => {
+    const png = await sharp({ create: { width: 640, height: 400, channels: 3, background: { r: 20 + seed, g: 24, b: 30 } } }).png().toBuffer();
+    return capture("screenshot", { contentBase64: png.toString("base64"), artifact: { name: `shot-${seed}.png`, sha256: safety.sha256(png) }, textLayer: "Lab home" });
+  };
+  const derivs = async (assetId: string) => db.select().from(schema.labMediaDerivative).where(eq(schema.labMediaDerivative.assetId, assetId));
+
+  it("watermarks on approval: branded copies public, master private, every variant checked (D-430)", async () => {
+    const shot = await media.registerCapture(LAB, EXP, await realShot(1), deps);
+    const approved = await media.approveAsset(OWNER, EXP, { assetId: shot.asset.id, altText: "The Lab home page after deploy", caption: "Home page served by the Lambda" }, deps);
+    const master = (await row(shot.asset.id)).body!;
+    const rows = await derivs(shot.asset.id);
+    expect(rows.map((r) => r.variant).sort()).toEqual(["article", "download", "export", "preview", "thumbnail"]);
+    for (const r of rows) {
+      expect(r).toMatchObject({ masterSha256: shot.asset.sha256, brandVersion: 0, tone: "dark" });
+      expect(r.sha256).not.toBe(shot.asset.sha256);
+      expect((r.verification as { ok: boolean }).ok).toBe(true);
+      expect(r.status).toBe(r.variant === "export" ? "ready" : "published");
+    }
+    expect(stored.size).toBe(4);
+    for (const [k, b] of stored) {
+      expect(b.equals(master)).toBe(false);
+      expect(k).not.toContain("export");
+    }
+    expect(approved.r2Key).toBe(rows.find((r) => r.variant === "article")!.r2Key);
+    // The master is unchanged, and a branded copy is never taken as a new original.
+    expect(safety.sha256(master)).toBe(shot.asset.sha256);
+    const article = rows.find((r) => r.variant === "article")!.body!;
+    await expect(media.registerCapture(LAB, EXP, capture("screenshot", { contentBase64: article.toString("base64"), artifact: { name: "again.png", sha256: safety.sha256(article) }, textLayer: "x" }), deps)).rejects.toMatchObject({ status: 409 });
+  });
+
+  it("rebrands from the master: same settings replay, new settings publish new copies and retire the old", async () => {
+    const shot = await media.registerCapture(LAB, EXP, await realShot(2), deps);
+    await media.approveAsset(OWNER, EXP, { assetId: shot.asset.id, altText: "The Lab home page after deploy", caption: "Home page served by the Lambda" }, deps);
+    const first = (await derivs(shot.asset.id)).filter((r) => r.status === "published");
+    const replay = await media.rebrandAsset(OWNER, EXP, { assetId: shot.asset.id, reason: "check again" }, deps);
+    expect(replay.outcome.replay).toBe(true);
+    expect(replay.outcome.published.map((d) => d.sha256).sort()).toEqual(first.map((r) => r.sha256).sort());
+
+    const saved = await brand.saveBrand(OWNER, { settings: { ...brand.DEFAULT_BRAND_INPUT, position: "top-left", attribution: { enabled: true, text: "jithendar.com" } } });
+    expect(saved.version).toBe(1);
+    expect(await brand.saveBrand(OWNER, { settings: { ...brand.DEFAULT_BRAND_INPUT, position: "top-left", attribution: { enabled: true, text: "jithendar.com" } } })).toMatchObject({ version: 1 });
+    const next = await media.rebrandAsset(OWNER, EXP, { assetId: shot.asset.id, reason: "new branding" }, deps);
+    expect(next.outcome.replay).toBe(false);
+    expect(next.outcome.brand.version).toBe(1);
+    const all = await derivs(shot.asset.id);
+    for (const old of first) {
+      expect(all.find((r) => r.id === old.id)).toMatchObject({ status: "retired", r2Key: null, body: null });
+      expect(stored.has(old.r2Key!)).toBe(false);
+    }
+    expect(stored.size).toBe(4);
+    expect(next.asset.r2Key).toBe(next.outcome.published.find((d) => d.variant === "article")!.r2Key);
+
+    const back = await brand.rollbackBrand(OWNER, { version: 0 + 1, note: "same again" });
+    expect(back).toMatchObject({ version: 2 });
+    const history = await brand.brandHistory();
+    expect(history.versions.map((v) => [v.version, v.active])).toEqual([[2, true], [1, false]]);
+  });
+
+  it("quarantine and expiry remove every branded copy; paused branding and clips publish nothing", async () => {
+    const shot = await media.registerCapture(LAB, EXP, await realShot(3), deps);
+    await media.approveAsset(OWNER, EXP, { assetId: shot.asset.id, altText: "The Lab home page after deploy", caption: "Home page served by the Lambda" }, deps);
+    expect(stored.size).toBe(4);
+    await media.quarantineAsset(OWNER, EXP, { assetId: shot.asset.id, reason: "Shows a private tab" }, deps);
+    expect(stored.size).toBe(0);
+    expect((await derivs(shot.asset.id)).every((r) => r.status === "retired" && r.body === null)).toBe(true);
+    expect((await row(shot.asset.id)).body).not.toBeNull();
+
+    await brand.saveBrand(OWNER, { settings: { ...brand.DEFAULT_BRAND_INPUT, enabled: false } });
+    const other = await media.registerCapture(LAB, EXP, await realShot(4), deps);
+    await expect(media.approveAsset(OWNER, EXP, { assetId: other.asset.id, altText: "The Lab home page after deploy", caption: "Home page served by the Lambda" }, deps)).rejects.toMatchObject({ status: 409 });
+    expect(await row(other.asset.id)).toMatchObject({ status: "pending_review", r2Key: null });
+    expect(stored.size).toBe(0);
+
+    const rec = await media.registerCapture(LAB, EXP, capture("recording"), deps);
+    await brand.saveBrand(OWNER, { settings: brand.DEFAULT_BRAND_INPUT });
+    await expect(media.approveAsset(OWNER, EXP, { assetId: rec.asset.id, altText: "Recording of the deploy run", caption: "The deploy, start to finish" }, deps)).rejects.toMatchObject({ status: 409 });
+    expect(await row(rec.asset.id)).toMatchObject({ status: "pending_review", r2Key: null });
+    expect(stored.size).toBe(0);
+  });
+
+  it("brand route: admin only, saves, previews and rolls back; bad logos refused", async () => {
+    const req = (method = "GET", body?: unknown) =>
+      new Request("https://jithendar.com/api/admin/lab/brand", { method, headers: { origin: "https://jithendar.com", host: "jithendar.com", "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    const got = (await (await brandRoute.GET(req())).json()) as { active: { version: number; settings: { text: string; opacity: number } } };
+    expect(got.active).toMatchObject({ version: 0, settings: { text: "MOKS-Labs", opacity: 0.45 } });
+    const preview = await brandRoute.POST(req("POST", { action: "preview", settings: brand.DEFAULT_BRAND_INPUT, background: "light", device: "mobile" }));
+    expect(preview.status).toBe(200);
+    const png = Buffer.from(((await preview.json()) as { png: string }).png, "base64");
+    expect((await sharp(png).metadata()).width).toBe(390);
+    const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>').toString("base64");
+    expect((await brandRoute.POST(req("POST", { action: "save", settings: { ...brand.DEFAULT_BRAND_INPUT, logo: { type: "svg", base64: svg } } }))).status).toBe(422);
+    expect((await brandRoute.POST(req("POST", { action: "save", settings: { ...brand.DEFAULT_BRAND_INPUT, opacity: 2 } }))).status).toBe(400);
+    expect((await brandRoute.POST(req("POST", { action: "save", settings: { ...brand.DEFAULT_BRAND_INPUT, opacity: 0.6 } }))).status).toBe(200);
+    expect((await brandRoute.POST(req("POST", { action: "rollback", version: 9 }))).status).toBe(404);
+    currentUser = { ...ADMIN, role: "author" };
+    expect((await brandRoute.GET(req())).status).toBe(403);
+    expect((await brandRoute.POST(req("POST", { action: "save", settings: brand.DEFAULT_BRAND_INPUT }))).status).toBe(403);
+    const audits = rowsOf<{ action: string }>(await db.execute(sql`select action from audit_log where action like 'lab.brand.%'`)).map((r) => r.action);
+    expect(audits).toEqual(["lab.brand.saved"]);
+  });
+
   it("migration 0130: idempotent; rollback refuses while media exist", async () => {
     const statements = (file: string) => readFileSync(file, "utf8").split("--> statement-breakpoint").map((x) => x.trim()).filter(Boolean);
     const exec = async (file: string) => {
@@ -338,6 +446,8 @@ describe("storage, review and routes (KAN-215)", () => {
     expect(existsSync(DOWN)).toBe(true);
     const hasTable = async (n: string) => rowsOf(await db.execute(sql`select 1 from information_schema.tables where table_name = ${n}`)).length > 0;
     await exec(UP);
+    // 0139 (branded copies) refers to these tables, so it is rolled back first.
+    await exec(path.resolve(migrationsDir(), "..", "rollback", "0139_lab_brand.down.sql"));
     await exec(DOWN);
     expect(await hasTable("lab_media_asset")).toBe(false);
     expect(await hasTable("lab_benchmark_raw")).toBe(true);

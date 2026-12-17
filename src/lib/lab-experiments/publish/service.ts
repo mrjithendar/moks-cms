@@ -90,38 +90,53 @@ async function update(id: string, set: Partial<typeof schema.labPublication.$inf
   return row ?? null;
 }
 
-/** Approved media of the run, each checked in storage: a missing or changed object is a broken evidence link. */
+/**
+ * Approved media of the run, each linked through its published MOKS-Labs branded article copy and checked in storage: a
+ * missing or changed object, or an asset with no branded copy (an unbranded clip, say), is a broken evidence link that
+ * names the file to regenerate. Private originals are never linked (D-430).
+ */
 async function evidenceFor(runId: string, deps: PublishDeps): Promise<{ links: EvidenceLink[]; findings: BundleFinding[] }> {
   const db = await getDb();
   const assets = await db
     .select()
     .from(schema.labMediaAsset)
     .where(and(eq(schema.labMediaAsset.runId, runId), eq(schema.labMediaAsset.status, "approved")));
+  const copies = assets.length
+    ? await db
+        .select()
+        .from(schema.labMediaDerivative)
+        .where(and(inArray(schema.labMediaDerivative.assetId, assets.map((a) => a.id)), eq(schema.labMediaDerivative.variant, "article"), eq(schema.labMediaDerivative.status, "published")))
+    : [];
   const head = deps.head ?? defaultHead;
   const url = deps.publicUrl ?? defaultUrl;
   const links: EvidenceLink[] = [];
   const findings: BundleFinding[] = [];
   for (const a of assets.sort((x, y) => (x.id < y.id ? -1 : 1))) {
     const where = `evidence:${a.id}`;
-    if (!a.r2Key || !a.sha256 || !a.altText || !a.caption) {
-      findings.push({ code: "broken_evidence", path: where, detail: "The approved asset has no stored copy, hash, alt text or caption." });
+    if (!a.sha256 || !a.altText || !a.caption) {
+      findings.push({ code: "broken_evidence", path: where, detail: "The approved asset has no hash, alt text or caption." });
       continue;
     }
-    const info = await head(a.r2Key).catch(() => null);
+    const copy = copies.find((c) => c.assetId === a.id && c.masterSha256 === a.sha256);
+    if (!copy || !copy.r2Key || !copy.sha256 || copy.r2Key !== a.r2Key) {
+      findings.push({ code: "broken_evidence", path: where, detail: `The ${a.kind} has no published MOKS-Labs branded copy: brand it again from its original before exporting.` });
+      continue;
+    }
+    const info = await head(copy.r2Key).catch(() => null);
     if (!info) {
-      findings.push({ code: "broken_evidence", path: where, detail: "The approved asset is missing from storage." });
+      findings.push({ code: "broken_evidence", path: where, detail: "The branded copy is missing from storage: brand it again from its original." });
       continue;
     }
-    if (a.bytes !== null && info.size !== a.bytes) {
-      findings.push({ code: "broken_evidence", path: where, detail: `Storage holds ${info.size} bytes, the asset recorded ${a.bytes}.` });
+    if (copy.bytes !== null && info.size !== copy.bytes) {
+      findings.push({ code: "broken_evidence", path: where, detail: `Storage holds ${info.size} bytes, the branded copy recorded ${copy.bytes}.` });
       continue;
     }
-    const link = await url(a.r2Key).catch(() => null);
+    const link = await url(copy.r2Key).catch(() => null);
     if (!link || !/^https:\/\//.test(link)) {
-      findings.push({ code: "broken_evidence", path: where, detail: "The asset has no public https address." });
+      findings.push({ code: "broken_evidence", path: where, detail: "The branded copy has no public https address." });
       continue;
     }
-    links.push({ assetId: a.id, kind: a.kind, sha256: a.sha256, r2Key: a.r2Key, url: link, altText: a.altText, caption: a.caption });
+    links.push({ assetId: a.id, kind: a.kind, sha256: copy.sha256, masterSha256: a.sha256, brandVersion: copy.brandVersion, brandDigest: copy.brandDigest, r2Key: copy.r2Key, url: link, altText: a.altText, caption: a.caption });
   }
   return { links, findings };
 }

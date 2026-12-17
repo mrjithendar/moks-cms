@@ -189,6 +189,19 @@ describe("signed Lab evidence v3: the reader's page", () => {
     expect(v.limitations.join(" ")).toContain("this site checked and countersigned it");
   });
 
+  it("shows \"Verified by MOKS-Labs\" only when signed evidence verification succeeds (D-430)", async () => {
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { createElement } = await import("react");
+    const { HowWeTested } = await import("@/components/HowWeTested");
+    const html = (v: ReturnType<typeof sum>) => renderToStaticMarkup(createElement(HowWeTested, { v }));
+    const good = html(sum());
+    expect(good).toContain("Verified by MOKS-Labs");
+    expect(good).toContain('data-testid="verified-by-moks-labs"');
+    for (const v of [sum({ countersignKey: null }), sum({ evidence: new Map() }), sum({ records: [rec({ output: "forged" })] })]) {
+      expect(html(v)).not.toContain("Verified by MOKS-Labs");
+    }
+  });
+
   it("shows no pass without the countersign key, the row, or with a changed record (and no unsigned v2 to fall back on)", () => {
     for (const v of [sum({ countersignKey: null }), sum({ evidence: new Map() }), sum({ records: [rec({ output: "forged" })] })]) {
       expect(v.passed).toBe(0);

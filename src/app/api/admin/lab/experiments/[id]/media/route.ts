@@ -7,6 +7,7 @@ import {
   mediaView,
   quarantineAsset,
   quarantineInput,
+  rebrandAsset,
   regenerateChart,
   regenerateInput,
   registerCapture,
@@ -25,6 +26,7 @@ const body = z.discriminatedUnion("action", [
   approveInput.extend({ action: z.literal("approve") }),
   quarantineInput.extend({ action: z.literal("quarantine") }),
   regenerateInput.extend({ action: z.literal("regenerate") }),
+  regenerateInput.extend({ action: z.literal("rebrand") }),
 ]);
 
 /**
@@ -36,8 +38,10 @@ const body = z.discriminatedUnion("action", [
  * POST `{action: "render", …}` — records a clip or GIF a bounded FFmpeg job rendered offline (or its failure).
  * POST `{action: "chart", summaryId, metric, statistic, start, payload?}` — draws a chart from a validated summary after
  * checking every value against the raw records.
- * POST `{action: "approve", assetId, altText?, caption?}` — re-checks the asset and copies it to R2.
- * POST `{action: "quarantine", assetId, reason}` — removes the R2 copy and keeps the source data.
+ * POST `{action: "approve", assetId, altText?, caption?}` — re-checks the asset and publishes its MOKS-Labs branded
+ * copies to R2 (D-430); the unbranded master stays private.
+ * POST `{action: "quarantine", assetId, reason}` — removes the public copies and keeps the source data.
+ * POST `{action: "rebrand", assetId, reason}` — brands an approved asset again from its private master.
  * POST `{action: "regenerate", assetId, reason}` — draws a chart again from the current valid summary.
  */
 export const GET = seoRoute<{ id: string }>("lab-media", { mutating: false, rate: { max: 60, windowSeconds: 600 } }, async (_req, _ctx, { id }) => json(await mediaView(id)));
@@ -58,5 +62,7 @@ export const POST = seoRoute<{ id: string }>("lab-media-write", { mutating: true
       return json({ asset: await quarantineAsset(ctx.actor, id, rest as z.input<typeof quarantineInput>) });
     case "regenerate":
       return json(await regenerateChart(ctx.actor, id, rest as z.input<typeof regenerateInput>));
+    case "rebrand":
+      return json(await rebrandAsset(ctx.actor, id, rest as z.input<typeof regenerateInput>));
   }
 });

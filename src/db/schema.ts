@@ -2591,6 +2591,73 @@ export const labMediaAsset = pgTable(
   ],
 );
 
+/** MOKS-Labs branding settings (KAN-195, KAN-197, D-430, migration 0139): versioned, one active row. */
+export const labBrandSettings = pgTable(
+  "lab_brand_settings",
+  {
+    version: integer("version").primaryKey(),
+    settings: jsonb("settings").$type<Record<string, unknown>>().notNull(),
+    digest: text("digest").notNull(),
+    active: boolean("active").notNull().default(false),
+    note: text("note"),
+    createdBy: text("created_by").notNull(),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("lab_brand_settings_active").on(t.active).where(sql`${t.active}`)],
+);
+
+/**
+ * A branded derivative of a Lab media master (KAN-195, D-430, migration 0139): article, preview, thumbnail, download or
+ * export copy, its own checksum beside the master's, the branding it was made with, placement, transformation history
+ * and the per-frame verification. Only published derivatives are in public R2; masters never are.
+ */
+export const labMediaDerivative = pgTable(
+  "lab_media_derivative",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    assetId: uuid("asset_id")
+      .notNull()
+      .references(() => labMediaAsset.id, { onDelete: "restrict" }),
+    experimentId: text("experiment_id").notNull(),
+    runId: uuid("run_id").notNull(),
+    /** article | preview | thumbnail | download | export */
+    variant: text("variant").notNull(),
+    /** ready | published | failed | retired */
+    status: text("status").notNull(),
+    masterSha256: text("master_sha256").notNull(),
+    sha256: text("sha256"),
+    bytes: integer("bytes"),
+    contentType: text("content_type"),
+    width: integer("width"),
+    height: integer("height"),
+    frames: integer("frames"),
+    body: bytea("body"),
+    brandVersion: integer("brand_version").notNull(),
+    brandDigest: text("brand_digest").notNull(),
+    placement: jsonb("placement").$type<Record<string, unknown> | null>(),
+    tone: text("tone"),
+    transform: jsonb("transform").$type<string[]>().notNull().default([]),
+    verification: jsonb("verification").$type<Record<string, unknown> | null>(),
+    r2Key: text("r2_key"),
+    error: text("error"),
+    articlePostId: uuid("article_post_id"),
+    articleRevision: text("article_revision"),
+    createdBy: text("created_by").notNull(),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    publishedAt: ts("published_at"),
+    retiredAt: ts("retired_at"),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("lab_media_derivative_once")
+      .on(t.assetId, t.variant, t.brandDigest, t.masterSha256)
+      .where(sql`${t.status} IN ('ready', 'published')`),
+    index("lab_media_derivative_asset").on(t.assetId, t.createdAt),
+    index("lab_media_derivative_sha").on(t.sha256).where(sql`${t.sha256} IS NOT NULL`),
+    index("lab_media_derivative_experiment").on(t.experimentId, t.status),
+  ],
+);
+
 /**
  * Publication of an experiment's reproducible code and sanitised results (KAN-216, D-421, migration 0131): one
  * bundle per digest, its files as checked, findings, the owner's approval of that digest, the review branch and pull

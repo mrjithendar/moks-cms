@@ -47,6 +47,9 @@ WORKDIR /app
 COPY --from=web-build --chown=1000:1000 /app/.next/standalone ./
 COPY --from=web-build --chown=1000:1000 /app/.next/static ./.next/static
 COPY --from=web-build --chown=1000:1000 /app/public ./public
+# Bundled fonts for the MOKS-Labs watermark and rasterised Lab charts and terminal captures (KAN-195, D-430): the image
+# has no system fonts, so fontconfig reads only these (FONTCONFIG_FILE below, cache under /tmp).
+COPY --from=web-build --chown=1000:1000 /app/src/lib/lab-brand/fonts ./src/lib/lab-brand/fonts
 # Reported by /api/health so CI can confirm which build is live; scripts/published-sha.sh reads it from the registry to
 # decide whether the next release must rebuild this image.
 ARG GIT_SHA=dev
@@ -55,7 +58,8 @@ ARG GIT_SHA=dev
 # No PORT: Next's standalone server listens on 3000 when PORT is unset. Writable state under /tmp (the pod mounts an
 # emptyDir there; root is read-only). MALLOC_ARENA_MAX=2 keeps glibc from giving each thread its own arena (sharp/libvips).
 ENV NODE_ENV=production APP_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 GIT_SHA=$GIT_SHA \
-    HOME=/tmp XDG_DATA_HOME=/tmp XDG_CACHE_HOME=/tmp MALLOC_ARENA_MAX=2
+    HOME=/tmp XDG_DATA_HOME=/tmp XDG_CACHE_HOME=/tmp MALLOC_ARENA_MAX=2 \
+    FONTCONFIG_FILE=/app/src/lib/lab-brand/fonts/fonts.conf
 USER 1000:1000
 EXPOSE 3000
 CMD ["node", "server.js"]

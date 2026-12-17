@@ -38,7 +38,7 @@ const nextConfig: NextConfig = {
   // Content is the one-time import source for /setup; migrations run at server start (instrumentation.ts).
   // site/ (site.json, config/) is read at run time too (src/config/site-files.ts): the image ships the copy it was built
   // with, and a site's Deployment mounts its own over /app/site.
-  outputFileTracingIncludes: { "/**/*": [path.join("content", "**", "*"), path.join("site", "**", "*"), path.join("src", "db", "migrations", "**", "*")] },
+  outputFileTracingIncludes: { "/**/*": [path.join("content", "**", "*"), path.join("site", "**", "*"), path.join("src", "db", "migrations", "**", "*"), path.join("src", "lib", "lab-brand", "fonts", "*")] },
   // ISR: public pages are rendered once and served from memory (cache-handler.mjs), re-rendered after their
   // `revalidate` and cleared at once on every replica when content or settings change (src/lib/page-cache.ts).
   // The handler is the only cache layer (cacheMaxMemorySize: 0) and never writes to disk (read-only root filesystem).
