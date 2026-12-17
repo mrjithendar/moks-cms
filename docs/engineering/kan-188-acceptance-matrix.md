@@ -1,0 +1,195 @@
+# KAN-188 (MOKS-CMS) acceptance matrix
+
+**Updated:** 2026-12-17, about 14:45 UTC (final implementation brief, workstream 1).
+**Owner of this file:** the KAN-188 final acceptance task. Workstreams 4-6 add their results here as they land.
+
+**Final verdict:** not given yet. It comes after the 72-hour observation (item 45), which has not started because the
+critical Lab blockers below are still open. Current position: **NO-GO** for the Lab and cloud parts, editorial parts
+in production but not verified end to end.
+
+## What changed since the audit
+
+| Item | Change | State |
+|---|---|---|
+| Lab node contract (brief item 6) | Decided by the owner's final brief: worker-4 is an ordinary worker, Lab runs only there, picked by name and the `moks.io/gui` label, no Lab taint. Recorded as D-440 | Code ready |
+| Lab placement (item 5) | moks-cms #765: seo-agent, the Lab target, the admin pages and migration 0141 select `kubernetes.io/hostname=worker-4` and `moks.io/gui=true`, check the node's name, refuse tainted nodes, never fall back | Draft PR, CI green except running jobs; waits on the owner's yes to merge |
+| Lab admission (item 5, 7) | jithendar.com #122: `moks-lab-pods` requires the same selector and refuses Lab or wildcard tolerations; `moks-lab-placement` removed; verify script checks worker-4 | Draft PR; applying it to the cluster needs the owner's yes |
+| binfmt and istio-cni exclusions | k8s-deployments still excludes nodes labelled `moks.io/workload=lab`. No node has that label now, so both run on worker-4 like on every worker. istio-cni is needed there for meshed normal workloads (brief item 6) | Not changed; not checked on the cluster (istio-system and binfmt are not readable here) |
+| moks-lab repository | Not reachable from this project (no access), so items 16 and the moks-lab half of item 8 cannot be checked | Owner action |
+
+**Sources read**
+- **Jira:** descriptions, comments and statuses of KAN-143..157, KAN-189..198 and KAN-205..224.
+- **GitHub merged PRs:** moks-cms #570–#762; jithendar.com #115, #116, #119, #120; k8s-deployments #132–#193; moks-rag #49.
+- **GitHub Actions runs:**
+  - moks-cms `ci-moks-cms.yml`, jobs `publish` and `rollout`.
+  - jithendar.com "deploy to kubernetes".
+  - k8s-deployments cluster, infra and desktop workflows.
+- **Code and tests in local clones:**
+  - moks-cms at ad79b0b; jithendar.com at abeee7b; k8s-deployments at 9684ae2; moks-rag at fbdb177.
+  - moks-cms docs: `docs/engineering/*readiness*`, `lab-transformation-progress.md`, `docs/progress/2026-12-17-*`.
+- **Runtime facts** (read-only cluster check, 2026-12-17):
+  - 5 nodes are Ready: master-1, worker-1..4.
+  - worker-4 has only the custom label `moks.io/gui=true` and no taint.
+  - Until #765 and #122 land, Lab placement and admission still require `moks.io/workload=lab`, `moks.io/platform=linux` and the taint `moks.io/dedicated=lab`, so no Lab Job can schedule.
+
+**Definitions**
+- **Deployed:**
+  - moks-cms: a successful `rollout` job in a CI release run that started after the PR merged. That run is either the PR's own run, or a later one that carried it ("covered by"). Releases are cancelled when a newer one supersedes them, and every later rollout ships master HEAD (D-362). The latest successful rollout is **50046367526**, for #762 at ad79b0b, so every moks-cms PR listed here is in production code.
+  - jithendar.com: a successful "deploy to kubernetes" run.
+  - k8s-deployments: a successful apply run.
+- **Verified:** test files exist for the area, and CI was green at merge.
+  - This review did not re-run any tests.
+  - **Production verification** means someone saw it working in production: a browser check, a real run or a measured result. A successful rollout alone does not count. No browser has opened the live site or the admin pages, because a Cloudflare check blocks automated browsers. So no row has browser-level production verification.
+- **moks-cms run ids:** "not matched" means no release run was found within 30 minutes of the merge. Code from those PRs still shipped with later rollouts.
+
+**Counts**
+
+| Classification | Rows |
+|---|---|
+| Already completed and verified | 2 |
+| Implemented but unverified | 20 |
+| Partially implemented | 7 |
+| Missing implementation | 0 |
+| Blocked by external dependency | 16 |
+| **Total** | **45** |
+
+## Matrix
+
+| Jira | Phase | Requirement | Jira status | Implementation status | Repo | PRs / merge SHA | Deployment | Automated tests | Production verification | Remaining blockers | Owner action |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| KAN-143 | 01 | Editorial architecture audit | Done | Already completed and verified | moks-cms | #570 080497a, #581 3c69103 | Docs only; rollout skipped (49572439025, 49639790490) | n/a (docs) | n/a (audit document) | None | None |
+| KAN-144 | 02 | Editorial workflow reliability | Done | Implemented but unverified | moks-cms | #574 043be1b, #578 a0d3d47, #585 4ffec5e, #588 03a0ff2, #589 3d04727, #593 0f2e345, #596 5b8f0a0, #612 001fae3, #577 320d92b | 49580757308 ✓, 49634604797 ✓, 49640966612 ✓, 49645583181 ✓; others not matched, shipped in later rollouts | flow-recovery, flow-checkpoints, editorial-workflow-e2e | None observed | Readiness report says "mostly met"; no live end-to-end run | Run one supervised end-to-end draft |
+| KAN-145 | 03 | Unified Editorial Calendar | Done | Implemented but unverified | moks-cms | #580 7f48090 | 49638410344 ✓ | calendar-panels | None; readiness report: not browser verified | Browser check blocked by Cloudflare | Open the calendar in a browser |
+| KAN-146 | 04 | Intelligent topic discovery | Done | Implemented but unverified | moks-cms | #575 b63ed8f, #579 67d47a0, #653 1708100, #657 b292873 | 49583509396 ✓, 49634379249 ✓, 49721770000 ✓, 49723952892 ✓ | editorial-discovery-funnel, test_find_content_topics | None; topic finder paused, not measured | Topic finder is off | Decide on the supervised finder restart (KAN-186) |
+| KAN-147 | 05 | Topic validation and ranking | Done | Implemented but unverified | moks-cms | #582 26a0434, #603 71a5ecc | 49687795376 ✓; #603 run 49695681515 failed, covered by 49699393426 ✓ | test_topic_ranking, test_validate_calendar_topic | None | No live ranking run | Covered by finder restart |
+| KAN-148 | 06 | Intelligent editorial scheduling | Done | Implemented but unverified | moks-cms | #594 0c15003, #610 0e37275 | #594 cancelled, covered by 49699393426 ✓; #610 not matched, shipped later | test_schedule_topic | None; no production scheduling run | Finder off | Covered by finder restart |
+| KAN-149 | 07 | Evidence-driven content research | In Progress | Implemented but unverified | moks-cms, moks-rag | #583 159b8e3, #604 1c2bed6, #620 99d46bb, #628 5cfd18a; moks-rag #49 9e8749f | 49690411013 ✓; others not matched, shipped later | test_research_evidence, test_research_drafting | None; no production research run | Phase 07 evaluation result due 2026-12-20 noon IST | Run or approve the Phase 07 evaluation |
+| KAN-150 | 08 | Engineering-grade content writing | Done | Implemented but unverified | moks-cms | #584 9eeb7f5, #587 a37723c (docs) | 49642142179 ✓ | test_writing, test_section_rewrite, article-quality | None | 20-draft human evaluation not done | Do the 20-draft human evaluation (KAN-187) |
+| KAN-151 | 09 | Content-aware visual generation | Done | Implemented but unverified | moks-cms | #586 08cbbea, #632 344425d, #641 da3e45c | 49644106515 ✓; others not matched, shipped later | content-aware-visuals | None; readiness report: partly met | No live visual-quality review | Review generated visuals on 2–3 drafts |
+| KAN-152 | 10 | Engineering Lab verification | Done | Implemented but unverified | moks-cms | #595 08dc803, #602 100129f, #607 25e71b3, #629 fbc9392, #638 00f1780 | 49693146835 ✓, 49699393426 ✓; #602 cancelled and covered; others shipped later | test_drafting_and_lab, lab-article-evidence | None; no Lab node, so no Lab run | No Lab Job can schedule until #765 (same as KAN-193) | Approve merging #765 |
+| KAN-153 | 11 | Content quality and factual accuracy | Done | Implemented but unverified | moks-cms | #598 8a95ac7 | 49695499592 ✓ | quality-claims, quality-regression, test_quality_flows | None | Readiness report said "partly"; quality-gate-off gap fixed later per enterprise-hardening-progress.md | None beyond the human evaluation |
+| KAN-154 | 12 | Enterprise publishing governance | Done | Implemented but unverified | moks-cms | #605 b2e0969, #630 f288634, #648 98166cb, #654 b9d6c0e, #656 4da7a4f, #663 66bdf71 | 49704869304 ✓, 49722722181 ✓, 49729046931 ✓; #630/#648/#656 cancelled, covered by 49716262440/49721770000/49723952892 ✓ | publishing-governance, editorial-publication | None | 10 statuses exist in the API only, not in the UI | Accept the API-only statuses, or ask for UI |
+| KAN-155 | 13 | Self-maintaining technical content | Done | Implemented but unverified | moks-cms | #613 2dac5b0, #762 ad79b0b | 49704770381 ✓, 50046367526 ✓ | editorial-maintenance, maintenance, test_reverify_flow | None | Rows 26/27 done per implementation-progress.md; no live maintenance run | None |
+| KAN-156 | 14 | SEO intelligence and continuous improvement | Done | Partially implemented | moks-cms | #601 54c5a6e, #622 8a257c7, #647 3205fba, #614 680e8de, #618 bfd2109, #627 35a10e1, #631 7d26fe4 | 49695281895 ✓, 49706003712 ✓, 49716262440 ✓; others shipped later | seo-intel-*, seo-market-readers, seo-attention | None | Competitor gaps and competitor backlinks not built; no paid sources by owner default | Accept the gap or approve a paid data source |
+| KAN-157 | 15 | Enterprise production readiness | In Progress | Blocked by external dependency | moks-cms, k8s-deployments, jithendar.com | #655 e9300ff, #659 27c11e2, #662 10a3710 (docs), #615 3232ebd, #621 817b115; k8s #132 b0471d2; jithendar.com #115 ae42a05, #116 0fc6df5 | 49727933695 ✓ (#655 covered); jithendar.com 49726405297 ✓, 49725141396 ✓ | backup-*, alertmanager-webhook | None; readiness verdict "not ready", browser tests could not run | Alertmanager token plus terraform apply; ruleset import; isolated restore not run | Create the Alertmanager token, import the ruleset, run the isolated restore (KAN-185) |
+| KAN-189 | 16 | Existing Lab audit and consolidation plan | Done | Already completed and verified | moks-cms, k8s-deployments | #732 57b741a, #734 be12e43; k8s #153 6d6444b | 49824248167 ✓, 49861474894 ✓ | n/a (audit) | n/a | #153 checks removed by k8s #174 | None |
+| KAN-190 | 17 | Join the GUI VPS as a K3s worker | In Review | Partially implemented | moks-cms, k8s-deployments | #733 2f1c835; k8s #154 b3994d2, #155 fc3a4a2, #156 6705e20, #157 28952f4, #158 2b68f78, #173 5733041, then #174 2c9bd24, #175 659652f | worker-4 create runs 50032502118, 50035989767, 50036630021 ✓ | test_contabo_desktop, test_binfmt | Node worker-4 Ready, label `moks.io/gui=true`, no taint (cluster check) | Ticket text still describes a dedicated, tainted node; the final brief replaces that (D-440) | Accept worker-4 as the Lab worker per the brief |
+| KAN-191 | 18 | Isolate GUI worker, enforce K8s access controls | In Review | Blocked by external dependency | jithendar.com | #119 c64f387; #122 (draft, D-440 admission) | `lab-*.yaml` are not in any CI group, so **not applied** | test_lab_isolation.py (183 passed with #122), lab-isolation-verify.sh | None | Manifests never applied; admission at Warn; capacity with RDP active not measured | Approve applying `lab-*.yaml` (#122), then `lab-isolation-verify.sh --live` |
+| KAN-192 | 19 | Manage Lab targets and capabilities in CMS | In Review | Blocked by external dependency | moks-cms | #735 9050715; #765 (draft, migration 0141) | 49884342713 ✓ | lab-targets, lab-status, test_lab_probes | None; no probe has run | Lab target selector matches no node until #765 | Approve merging #765 |
+| KAN-193 | 20 | Route every Lab Job to worker-4 | In Review | Partially implemented | moks-cms, jithendar.com | #735 9050715; #765 and jithendar.com #122 (drafts, D-440) | 49884342713 ✓ | test_lab_placement (identity, spoof, taint and fallback cases) | None; no Lab Job can schedule yet | #765 merge and #122 apply | Approve merging #765 and applying #122 |
+| KAN-194 | 21 | Automate browsers, GNOME, Claude Code, dependencies | In Review | Partially implemented | moks-cms, k8s-deployments | #735 9050715, #755 2babc76; k8s #176 2a605a0 | 49884342713 ✓, 50001295159 ✓; Ubuntu Desktop Management 50062185489 ✓ | test_lab_recipes, lab-brand | None | GNOME helper, RDP responsiveness check and live Claude Code via LiteLLM not built; Chromium, AWS CLI and Helm pinning plus VS Code seccomp still open | Decide how the Lab LLM key reaches a pod |
+| KAN-195 | 22 | Signed Lab evidence and media per revision | In Review | Blocked by external dependency | moks-cms | #735 9050715, #753 391832a | 49884342713 ✓, 49995363319 ✓ | lab-signed-evidence, test_lab_evidence, test_lab_media | None; no signed evidence exists | No Lab run | Approve merging #765 |
+| KAN-196 | 23 | Lab verification in CrewAI editorial flows | In Review | Blocked by external dependency | moks-cms | #735 9050715 | 49884342713 ✓ | test_drafting_and_lab, test_reverify_flow | None | No Lab run | Approve merging #765 |
+| KAN-197 | 24 | Unified Lab admin, monitoring, alerts | In Review | Partially implemented | moks-cms | #735 9050715, #754 c508f43, #760 eabb309 | 49884342713 ✓, 49996344067 ✓, 50031348520 ✓ | lab-settings, lab-status, kan188-admin-settings | None; Lab settings page not browser checked | No admin pause, resume or cancel for Lab verification runs found; desktop backups and alerts open | Open Lab settings in a browser |
+| KAN-198 | 25 | Validate migration, retire components, acceptance | In Progress | Partially implemented | moks-cms | #735 9050715, #736 41dab5e (docs) | 49884342713 ✓ | n/a | None; readiness doc says NO-GO and is stale | Parity, failure-mode and 72h checks not run; old D-302 moks-lab namespace still present | Delete the old moks-lab namespace; approve the 72h run |
+| KAN-205 | 26 | Trace articles across agents, version prompts/skills/models | In Review | Implemented but unverified | moks-cms | #739 eb17d5b | Cancelled 49970259461, covered by 49970304808 ✓ | lineage, editorial-lineage, test_lineage | None | LINEAGE_EXPORT_ENABLED is on but not checked live | Open the lineage view in a browser |
+| KAN-206 | 27 | Recover interrupted workflows, replay stages | In Review | Implemented but unverified | moks-cms | #742 37bc3e7, #744 dc32569, #746 b7a5b87 | 49972037597 ✓, 49974288030 ✓, 49975452168 ✓ | flow-recovery, stage-replay-panel, test_flow_recovery(_live) | None | Prometheus rules not applied | None beyond the alert rules |
+| KAN-207 | 28 | Agent SLOs, quality evaluations, alerts | In Review | Blocked by external dependency | moks-cms, k8s-deployments | #737 872daf5; k8s #163 bd2377e | Cancelled 49969628878, covered by 49970304808 ✓; k8s rules **not applied** | slo-rules, slo-evaluate, slo-alert-delivery; test_moks_cms_agent_slo_alerts.py | None | Alert rules and SLO targets need the owner's yes | Approve SLO targets and apply the rules (#163) |
+| KAN-208 | 29 | Cloud sandbox accounts, workload identity | In Review | Blocked by external dependency | moks-cms, k8s-deployments | #738 8ba4beb; k8s #161 d49c988 | 49968035129 ✓; k8s #161 merged, **not applied** | lab-cloud-accounts; test_lab_sandbox_aws.py | None | No AWS sandbox account; LAB_CLOUD_CREDENTIALS off | Provide an AWS sandbox account; apply #161 |
+| KAN-209 | 30 | Infra policy, plan approvals, limits | In Review | Blocked by external dependency | moks-cms | #740 c9c5f1d | 49969191541 ✓ | lab-cloud-plans | None | No AWS account; LAB_CLOUD_PROVISIONING off | Approve the first plan once the account exists |
+| KAN-210 | 31 | Cloud spend control, audit, recovery of abandoned resources | In Review | Blocked by external dependency | moks-cms, k8s-deployments | #741 ea34aa1; k8s #161 d49c988 | 49970304808 ✓; #161 not applied | lab-cloud-spend; test_lab_sandbox_aws.py | None | No billing or inventory feed | Connect a billing feed and inventory adapter |
+| KAN-211 | 32 | Design experiments, resume after prerequisites | In Review | Implemented but unverified | moks-cms | #743 f490063 | 49973894387 ✓ | lab-experiments-plan, lab-experiments-lifecycle, test_lab_plan | None | No experiment has run | None |
+| KAN-212 | 33 | Generate reproducible Terraform, code, benchmarks | In Review | Implemented but unverified | moks-cms | #747 3f86cd6 | 49977212799 ✓ | lab-experiments-generate | None | No experiment has run | None |
+| KAN-213 | 34 | Provision approved cloud experiments, verify destruction | In Review | Blocked by external dependency | moks-cms, k8s-deployments | #748 a8b3679; k8s #166 4abcc05 | 49979668423 ✓; #166 not applied | test_lab_sandbox_aws.py | None | AWS trial not approved; LAB_CLOUD_PROVISIONING off | Approve the AWS trial; apply #166 |
+| KAN-214 | 35 | Benchmark Python vs Go on Lambda | In Review | Blocked by external dependency | moks-cms | #749 c98ee45 | 49981821406 ✓ | lab-benchmark-analysis | None | AWS trial not approved | Approve the Python-vs-Go trial |
+| KAN-215 | 36 | Capture screenshots, charts, recordings, GIFs | In Review | Blocked by external dependency | moks-cms | #751 a8843c8, #752 fa87e87, #755 2babc76 | 49983806271 ✓, 49990461639 ✓, 50001295159 ✓ | lab-media, test_lab_media, test_lab_brand_motion | None; no branded asset in production | No Lab run, so no media | Approve merging #765 |
+| KAN-216 | 37 | Publish experiment code via moks-lab PRs | In Review | Blocked by external dependency | moks-cms | #752 fa87e87, #756 2000630 | 49990461639 ✓, 50002341130 ✓ | lab-publication | None | No Lab GitHub token; moks-lab repo not reachable | Provide a Lab GitHub token and moks-lab access |
+| KAN-217 | 38 | Evidence-backed articles, full cloud workflow | In Review | Blocked by external dependency | moks-cms | #757 66973f9 | 50006537456 ✓ | lab-article-evidence, test_lab_flagship | None | Needs the owner-approved AWS trial plus a Lab node | Approve the AWS trial (after the Lab node) |
+| KAN-218 | 39 | Learn from execution history, propose recipe improvements | In Review | Partially implemented | moks-cms | #745 9b28437 | 49978210325 ✓ | lab-learning | None | `recordOutcome` and `findReusableEvidence` have no callers outside the lib, though the switches are on | Ask for the wiring fix |
+| KAN-219 | 40 | Predict cloud and AI cost per verification | In Review | Partially implemented | moks-cms | #750 0e60198 | 49985867045 ✓ | lab-cost-forecast | None | `linkRun` has no callers, though LAB_COST_FORECAST is on | Ask for the wiring fix |
+| KAN-220 | 41 | Validate model and recipe optimisation recommendations | In Review | Implemented but unverified | moks-cms | #750 0e60198 | 49985867045 ✓ | model-recipe-optimisation | None | Model baselines, allowed regions and the cheaper-equivalents list are empty | Fill the baselines, regions and equivalents |
+| KAN-221 | 42 | Protect technical SEO, indexing, search integrations | In Review | Implemented but unverified | moks-cms | #745 9b28437 | 49978210325 ✓ | indexing-protection, indexing | None; only post-release Search Console and GA4 syncs per Jira | INDEXING_SUBMISSIONS_PAUSED unchanged | None |
+| KAN-222 | 43 | Detect ranking changes, decay, overlapping intent | In Review | Implemented but unverified | moks-cms | #745 9b28437 | 49978210325 ✓ | seo-attention, seo-intel-* | None | algorithm-changes.json is empty | Fill the algorithm-change list |
+| KAN-223 | 44 | Measure AI search visibility, review GEO/AEO | In Review | Implemented but unverified | moks-cms | #750 0e60198 | 49985867045 ✓ | seo-ai-visibility, seo-ai-geo | None | Query set and budget not approved; ambiguous-brands list empty | Approve the query set and budget; fill the ambiguous-brands list |
+| KAN-224 | 45 | Distribute content across channels, measure attribution | In Review | Blocked by external dependency | moks-cms | #750 0e60198 | 49985867045 ✓ | content-distribution | None | DISTRIBUTION_LIVE_ADAPTERS off; no channel credentials | Provide channel credentials and approve live delivery |
+
+**PRs that span several phases**
+- moks-cms #758 abade62 and #759 38e4609 put the admin settings under KAN-188.
+  - #758's run 50019915540 failed; it was covered by #759's run 50025571453 ✓.
+- jithendar.com #120 abeee7b turned on the switches; run 50019812279 ✓.
+- moks-cms #761 f043b1e: 50044769738 ✓.
+
+**Out of scope:** KAN-225, 226, 227, 228, 229, 230, 231, 232, 233, 234.
+
+## Stale Jira comments
+
+**Comments that say "not deployed", contradicted by successful rollouts**
+- KAN-192, KAN-193, KAN-196: latest comments (Dec 17, 07:25 IST) say Phase 19-25 code is not deployed. #735 rolled out in 49884342713.
+- KAN-191, KAN-198: say "#735 not deployed".
+- KAN-205: comment on #739 (09:15 IST) says not deployed. It was covered by 49970304808.
+- KAN-206: says #744 and #746 are not deployed. Both rolled out.
+- KAN-208: says "not deployed", and calls k8s #161 a "draft PR". #161 merged at 03:31Z, though it is not applied.
+- KAN-209, 210, 218, 219, 220, 222, 223: "not deployed" comments. All have successful rollouts.
+
+**Comments that describe linux-lab as a dedicated, tainted worker**
+k8s #174 and #175 replaced this setup. worker-4 now has only `moks.io/gui=true` and no taint.
+- KAN-190: the 14:56 comment says "labels and NoSchedule taint as the contract says". The latest comment (16:04) is accurate.
+- KAN-193: "linux-lab joined as a tainted worker".
+- KAN-192: "probe against joined linux-lab".
+- KAN-196: "verifying a draft on linux-lab".
+- KAN-191: "capacity once linux-lab joined", and an open binfmt/istio-cni decision. #173 settled that decision, and it is now moot.
+- KAN-198: "linux-lab has not joined", listed among the NO-GO reasons.
+- KAN-189: the #153 checks "reach linux-lab on next configure run". #174 removed those checks.
+
+**Comments that say the switches stay off**
+jithendar.com #120 and moks-cms #758/#759 turned these switches on around 15:34 IST.
+- KAN-212, KAN-213: "Lab feature switches stay at their defaults (off)" (13:56 IST).
+- KAN-217: the same comment, naming LAB_EVIDENCE_DRAFTS, which is now on.
+- KAN-194: still says the switches are off.
+
+**Descriptions with old status lines**
+- KAN-143..148 and KAN-150..156 are Done, but their descriptions still say "not started" or "in progress" (Dec 16).
+- KAN-149 and KAN-157: descriptions also show old status lines.
+
+**Repo docs (not Jira) that are also stale**
+- `docs/engineering/lab-production-readiness.md`: says #735 is not deployed and linux-lab has not joined.
+- `docs/engineering/lab-transformation-progress.md`: says "not deployed", and says capture redaction is not built. Redaction code now exists in `lab_media.py`, `lab_evidence.py` and `media/safety.ts`.
+
+**Still accurate (not stale)**
+- KAN-157: "Automated browser tests could not run."
+
+## Consolidated owner actions
+
+1. **Lab placement on worker-4.** Say yes to merging moks-cms #765 (Lab Jobs run only on worker-4, D-440). This
+   unblocks KAN-152, 192, 193, 195, 196 and 215, and partly 217.
+2. **Lab isolation.**
+   - Apply jithendar.com `lab-*.yaml` with #122; CI does not apply them.
+   - Delete the old D-302 moks-lab namespace.
+   - Switch admission from Warn to Deny.
+   - Run `scripts/lab-isolation-verify.sh --live`.
+   - Measure capacity with personal RDP active.
+   - Covers KAN-191 and 198.
+3. **Lab LLM key and tooling.**
+   - Decide how the Lab LLM key reaches a pod (live Claude Code via LiteLLM).
+   - Accept or schedule the remaining items: GNOME helper, RDP responsiveness check, Chromium/AWS CLI/Helm pinning, VS Code seccomp, and worker-4 desktop backups and alerts.
+   - Covers KAN-194 and 197.
+4. **Monitoring.**
+   - Approve SLO targets and apply the Prometheus rules (k8s #163).
+   - Create the Alertmanager token and run terraform apply.
+   - Import the master ruleset JSON.
+   - Covers KAN-157, 206 and 207.
+5. **Recovery and validation.**
+   - Run the isolated production backup restore (KAN-185).
+   - Approve the workload and spend limits for the 72-hour validation (KAN-178, 198).
+   - Take the Contabo snapshot.
+6. **AWS.**
+   - Provide a real sandbox account; apply k8s #161 and #166.
+   - Turn on LAB_CLOUD_CREDENTIALS and LAB_CLOUD_PROVISIONING.
+   - Approve the first plan and the Python-vs-Go trial.
+   - Connect a billing feed and inventory adapter.
+   - Covers KAN-208, 209, 210, 213, 214 and 217.
+7. **External publishing.**
+   - Lab GitHub token plus moks-lab repo access for this project (KAN-216; brief items 8 and 16).
+   - Channel credentials plus DISTRIBUTION_LIVE_ADAPTERS (KAN-224).
+8. **SEO admin data.**
+   - Approve the AI-visibility query set and budget; fill the ambiguous-brands list (KAN-223).
+   - Fill `algorithm-changes.json` (KAN-222).
+   - Pin model baselines and allowed regions, and fill the cheaper-equivalents list (KAN-220).
+   - Accept the competitor-gap and backlink gap, or approve a paid source (KAN-156).
+9. **Editorial runs.**
+   - Supervised topic finder restart (KAN-186; covers Phases 04-06).
+   - Phase 07 evaluation, result due 2026-12-20 (KAN-149).
+   - 20-draft human evaluation (KAN-187).
+10. **Wiring fixes.** Ask for follow-up PRs to call `recordOutcome` and `findReusableEvidence` (KAN-218) and `linkRun` (KAN-219). Their switches are already on in production.
+11. **Browser check.** Open the live site and the admin pages yourself: calendar, Lab settings, lineage and governance statuses. Cloudflare blocks automated browsers. Decide whether the 10 governance statuses that exist only in the API are acceptable (KAN-154).
+12. **Jira hygiene.** Refresh the stale comments and descriptions listed above. That needs a session with permission to comment.
