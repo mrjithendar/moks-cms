@@ -415,6 +415,79 @@ describe("storage, review and routes (KAN-215)", () => {
     expect(stored.size).toBe(0);
   });
 
+  it("brands clips and recordings through the Lab Manager's FFmpeg pass, then publishes only the branded copies (D-432)", async () => {
+    const { labMotionBrandCallback } = await import("@/lib/lab-brand/motion-callback");
+    const rec = await media.registerCapture(LAB, EXP, capture("recording"), deps);
+    const master = { width: 1920, height: 1080 };
+    const poster = await sharp({ create: { width: 1920, height: 1080, channels: 3, background: { r: 12, g: 12, b: 16 } } }).png().toBuffer();
+    expect(await labMotionBrandCallback({ action: "pending" })).toMatchObject({ pending: [{ experimentId: EXP, assetId: rec.asset.id, kind: "recording", masterSha256: rec.asset.sha256 }] });
+    const m = await labMotionBrandCallback({ action: "master", experimentId: EXP, assetId: rec.asset.id });
+    expect(m).toMatchObject({ sha256: rec.asset.sha256, contentType: "video/webm" });
+    await expect(labMotionBrandCallback({ action: "spec", experimentId: EXP, assetId: rec.asset.id, master: { width: 640, height: 360 }, posters: [poster.toString("base64")] })).rejects.toMatchObject({ status: 422 });
+    await expect(labMotionBrandCallback({ action: "nope" })).rejects.toMatchObject({ status: 400 });
+    const spec = (await labMotionBrandCallback({ action: "spec", experimentId: EXP, assetId: rec.asset.id, master, posters: [poster.toString("base64")] })) as Awaited<ReturnType<typeof import("@/lib/lab-brand/motion").motionSpec>>;
+    expect(spec.variants.map((v) => [v.variant, v.width, v.height])).toEqual([["article", 1280, 720], ["download", 1920, 1080]]);
+    expect(spec.variants.map((v) => [v.tone, v.band, v.position])).toEqual([["dark", null, "bottom-right"], ["dark", null, "bottom-right"]]);
+    const body = (variant: (typeof spec.variants)[number], over: Record<string, unknown> = {}, result: Record<string, unknown> = {}) => ({
+      action: "branded",
+      experimentId: EXP,
+      assetId: rec.asset.id,
+      variant: variant.variant,
+      masterSha256: spec.masterSha256,
+      brandDigest: spec.brandDigest,
+      master,
+      plan: { width: variant.width, height: variant.height, tone: variant.tone, overlaySha256: variant.overlay.sha256, left: variant.overlay.left, top: variant.overlay.top, band: variant.band, ...over },
+      job: { tool: "ffmpeg", argvSha256: "b".repeat(64) },
+      result: { status: "ok", contentBase64: WEBM(`branded-${variant.variant}`).toString("base64"), verification: { ok: true, frames: 30, checked: 30, minInside: 20, maxOutside: 5, metadataStripped: true }, ...result },
+    });
+    const [article, download] = spec.variants;
+    // What the CMS does not draw, or a copy that is the master or not checked on every frame, is refused and recorded.
+    const refusals = [
+      body(article!, { overlaySha256: "0".repeat(64) }),
+      body(article!, { top: article!.overlay.top - 40 }),
+      body(article!, {}, { verification: { ok: true, frames: 30, checked: 29, minInside: 20, maxOutside: 5, metadataStripped: true } }),
+      body(article!, {}, { contentBase64: WEBM().toString("base64") }),
+    ];
+    for (const r of refusals) expect(await labMotionBrandCallback(r)).toMatchObject({ derivative: { status: "failed" }, complete: false });
+    expect((await derivs(rec.asset.id)).map((r) => r.error)).toEqual([
+      expect.stringContaining("not the one the CMS draws"),
+      expect.stringContaining("not where the CMS places it"),
+      expect.stringContaining("29 of 30"),
+      expect.stringContaining("the master itself"),
+    ]);
+    // Three failures stop the pass from retrying this master with this branding until something changes.
+    expect(((await labMotionBrandCallback({ action: "pending" })) as { pending: unknown[] }).pending).toEqual([]);
+    await db.delete(schema.labMediaDerivative).where(eq(schema.labMediaDerivative.assetId, rec.asset.id));
+    expect(await labMotionBrandCallback({ ...body(article!), result: { status: "failed", reason: "FFmpeg did not finish within 300s" } })).toMatchObject({ derivative: { status: "failed", error: "FFmpeg: FFmpeg did not finish within 300s" } });
+
+    // One variant is not enough to publish: approval waits for every branded copy.
+    expect(await labMotionBrandCallback(body(article!))).toMatchObject({ derivative: { status: "ready", variant: "article" }, complete: false, replay: false });
+    expect(await labMotionBrandCallback(body(article!))).toMatchObject({ replay: true });
+    await expect(media.approveAsset(OWNER, EXP, { assetId: rec.asset.id, altText: "Recording of the deploy run", caption: "The deploy, start to finish" }, deps)).rejects.toMatchObject({ status: 409 });
+    expect(stored.size).toBe(0);
+    expect(await labMotionBrandCallback(body(download!))).toMatchObject({ derivative: { status: "ready" }, complete: true });
+    expect(((await labMotionBrandCallback({ action: "pending" })) as { pending: unknown[] }).pending).toEqual([]);
+
+    const approved = await media.approveAsset(OWNER, EXP, { assetId: rec.asset.id, altText: "Recording of the deploy run", caption: "The deploy, start to finish" }, deps);
+    const rows = (await derivs(rec.asset.id)).filter((r) => r.status !== "failed");
+    expect(rows.map((r) => [r.variant, r.status, r.width, r.height]).sort()).toEqual([["article", "published", 1280, 720], ["download", "published", 1920, 1080]]);
+    expect([...stored.keys()].sort()).toEqual(rows.map((r) => r.r2Key).sort());
+    expect([...stored.keys()].every((k) => k.endsWith(".webm") && k.includes("/media/lab/"))).toBe(true);
+    const masterBody = (await row(rec.asset.id)).body!;
+    for (const b of stored.values()) expect(b.equals(masterBody)).toBe(false);
+    expect(approved.r2Key).toBe(rows.find((r) => r.variant === "article")!.r2Key);
+    expect(rows[0]!.transform).toEqual(expect.arrayContaining(["strip-metadata", `ffmpeg:ffmpeg:${"b".repeat(16)}`]));
+
+    // New branding: the copies from the old branding are stale, so the pass lists the recording again.
+    await brand.saveBrand(OWNER, { settings: { ...brand.DEFAULT_BRAND_INPUT, position: "top-left" } });
+    expect(((await labMotionBrandCallback({ action: "pending" })) as { pending: { assetId: string }[] }).pending.map((p) => p.assetId)).toEqual([rec.asset.id]);
+    await expect(labMotionBrandCallback(body(article!))).rejects.toMatchObject({ status: 409 });
+    // Paused video branding lists nothing and refuses specs.
+    await brand.saveBrand(OWNER, { settings: { ...brand.DEFAULT_BRAND_INPUT, apply: { image: true, gif: true, video: false } } });
+    expect(await labMotionBrandCallback({ action: "pending" })).toEqual({ pending: [] });
+    await expect(labMotionBrandCallback({ action: "spec", experimentId: EXP, assetId: rec.asset.id, master, posters: [poster.toString("base64")] })).rejects.toMatchObject({ status: 409 });
+  });
+
   it("brand route: admin only, saves, previews and rolls back; bad logos refused", async () => {
     const req = (method = "GET", body?: unknown) =>
       new Request("https://jithendar.com/api/admin/lab/brand", { method, headers: { origin: "https://jithendar.com", host: "jithendar.com", "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });

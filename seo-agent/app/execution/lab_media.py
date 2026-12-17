@@ -349,6 +349,10 @@ async def _upload(manifest: Mapping[str, Any], experiment_id: str, renders: Sequ
     web = HttpWebApp(url, token)
     try:
         out = await send_captures(web, experiment_id, manifest, renders=renders)
+        if renders and find_ffmpeg():
+            from .lab_brand_motion import brand_pass
+
+            out["branding"] = await brand_pass(web)  # D-432: branded copies of the recordings and clips just sent
     finally:
         await web.close()
     print(json.dumps(out))

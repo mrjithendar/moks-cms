@@ -15,8 +15,12 @@ import { checkFrame, markPresent, toneOf, type FrameCheck, type Raw } from "./pi
 export const VARIANTS = { article: 1600, preview: 800, thumbnail: 320, download: null, export: null } as const;
 export type Variant = keyof typeof VARIANTS;
 export const VARIANT_NAMES = Object.keys(VARIANTS) as Variant[];
+/** Clips and recordings get an article copy (at most 1280 px wide, as the clip render) and a full-size download (D-432). */
+export const MOTION_VARIANTS = { article: 1280, download: null } as const;
+export type MotionVariant = keyof typeof MOTION_VARIANTS;
+export const MOTION_VARIANT_NAMES = Object.keys(MOTION_VARIANTS) as MotionVariant[];
 
-const MIN_EDGE = 96;
+export const MIN_EDGE = 96;
 const MAX_GIF_FRAMES = 900;
 const MAX_GIF_PIXELS = 160_000_000;
 /** GIF frames go through a palette, so an unmarked pixel may move by a little; no more than this. */
@@ -57,7 +61,7 @@ function target(variant: Variant, size: Size): Size {
 }
 
 /** Add the band (if any) to a raw frame, in a colour that matches the edge it extends. */
-function withBand(f: Raw, p: Placement, colour: number): Raw {
+export function withBand(f: Raw, p: Placement, colour: number): Raw {
   if (!p.band) return f;
   const height = f.height + p.band.height;
   const data = Buffer.alloc(f.width * height * 4);
@@ -72,7 +76,7 @@ function withBand(f: Raw, p: Placement, colour: number): Raw {
   return { data, width: f.width, height };
 }
 
-function bandColour(frames: readonly Raw[], p: Placement): number {
+export function bandColour(frames: readonly Raw[], p: Placement): number {
   if (!p.band) return 0;
   const f = frames[0]!;
   const rows = Math.max(1, Math.round(f.height * 0.03));
@@ -81,7 +85,7 @@ function bandColour(frames: readonly Raw[], p: Placement): number {
 }
 
 /** Where the mark's box is, in the banded frame's coordinates. */
-function box(p: Placement, mark: Size): Rect {
+export function box(p: Placement, mark: Size): Rect {
   return { left: p.left, top: p.top, width: mark.width, height: mark.height };
 }
 
@@ -108,7 +112,7 @@ async function markFrames(s: BrandSettings, frames: Raw[], master: Size, protect
   return { banded, out, placement, tone, mark, markBox, size: placedSize(size, placement) };
 }
 
-function transformOf(master: Size, size: Size, r: { placement: Placement; tone: Tone }, format: string): string[] {
+export function transformOf(master: Size, size: Size, r: { placement: Placement; tone: Tone }, format: string): string[] {
   const t: string[] = [];
   if (size.width !== master.width || size.height !== master.height) t.push(`resize:${master.width}x${master.height}->${size.width}x${size.height}`);
   if (r.placement.band) t.push(`band:${r.placement.band.edge}:${r.placement.band.height}`);

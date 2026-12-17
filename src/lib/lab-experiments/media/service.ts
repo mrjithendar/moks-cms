@@ -319,8 +319,8 @@ async function assetFor(experimentId: string, assetId: string): Promise<Row> {
 
 /**
  * Approve an asset: re-check it, then publish its MOKS-Labs branded copies (D-430). The master never leaves the CMS: it
- * stays private in the database, and only derivatives drawn from it go to R2. Clips and recordings wait until the Lab
- * Manager's FFmpeg job can send their branded copy back (KAN-215): until then they cannot be approved.
+ * stays private in the database, and only derivatives drawn from it go to R2. Clips and recordings are published from
+ * the branded copies the Lab Manager's FFmpeg job sent back (D-432); until those arrive they cannot be approved.
  */
 export async function approveAsset(actor: Actor, experimentId: string, raw: z.input<typeof approveInput>, deps: MediaDeps = {}): Promise<AssetView> {
   const input = approveInput.parse(raw);

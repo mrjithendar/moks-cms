@@ -4,7 +4,7 @@ import { getDb, schema } from "@/db";
 import { audit } from "@/lib/audit";
 import { PostError } from "@/lib/posts";
 import type { Actor } from "@/lib/lab-cloud/cloud-audit";
-import { deriveStill, VARIANT_NAMES, type Derived, type Variant } from "./derive";
+import { deriveStill, MOTION_VARIANT_NAMES, VARIANT_NAMES, type Derived, type Variant } from "./derive";
 import type { Rect } from "./place";
 import { BRAND_VERSION, BrandError, DEFAULT_BRAND, brandDigest, brandSettings, logoInput, sanitiseLogo, type BrandSettings } from "./settings";
 
@@ -196,11 +196,9 @@ export async function brandAsset(actor: Actor, asset: Asset, deps: BrandDeps = {
   const storage = deps.storage ?? defaultStorage;
   const now = deps.now ?? new Date();
   if (!asset.body || !asset.sha256 || !asset.contentType) throw new PostError("The asset has no private master to brand.", 409);
-  if ((MOTION_KINDS as readonly string[]).includes(asset.kind)) {
-    throw new PostError("Clips and recordings are branded by the Lab Manager's FFmpeg job, which sends the branded copy back (KAN-215).", 409);
-  }
+  const motion = (MOTION_KINDS as readonly string[]).includes(asset.kind);
   const brand = await activeBrand();
-  const kind = asset.kind === "gif" ? "gif" : "image";
+  const kind = motion ? "video" : asset.kind === "gif" ? "gif" : "image";
   if (!brand.settings.enabled || !brand.settings.apply[kind]) throw new PostError("Watermarking is paused in the Lab settings, so no public copy is made. The master stays private.", 409);
   const db = await getDb();
   const existing = await db
@@ -211,7 +209,14 @@ export async function brandAsset(actor: Actor, asset: Asset, deps: BrandDeps = {
   const protect = protectedAreas(asset);
   let made = 0;
   const rows: DerivRow[] = [];
-  for (const variant of VARIANT_NAMES) {
+  if (motion) {
+    // Clips and recordings come back branded from the Lab Manager's FFmpeg job (lab-brand/motion.ts, D-432).
+    const missing = MOTION_VARIANT_NAMES.filter((v) => !byVariant.has(v));
+    if (missing.length) {
+      throw new PostError(`The Lab Manager has not sent the branded ${missing.join(" and ")} copy of this ${asset.kind} for the current branding yet. It makes them on its next pass; try again after that. Nothing was published.`, 409);
+    }
+  }
+  for (const variant of motion ? MOTION_VARIANT_NAMES : VARIANT_NAMES) {
     const have = byVariant.get(variant);
     if (have) {
       rows.push(have);

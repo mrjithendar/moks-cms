@@ -15,6 +15,7 @@ on:
       - seo-agent/app/execution/lab_recipes.py
       - seo-agent/app/execution/lab_recipe_runner.py
       - seo-agent/app/execution/lab_media.py
+      - seo-agent/app/execution/lab_brand_motion.py
       - seo-agent/app/execution/lab_tools.py
       - seo-agent/app/data/lab_recipes/**
       - seo-agent/app/data/lab_tools.toml
@@ -27,6 +28,7 @@ on:
       - seo-agent/app/execution/lab_recipes.py
       - seo-agent/app/execution/lab_recipe_runner.py
       - seo-agent/app/execution/lab_media.py
+      - seo-agent/app/execution/lab_brand_motion.py
       - seo-agent/app/data/lab_recipes/**
       - .github/workflows/lab-gui-image.yml
   workflow_dispatch:
@@ -93,6 +95,25 @@ jobs:
               rec=$(python3 -c "import json; m=json.load(open(\"/tmp/m.json\")); print(next(c[\"file\"] for c in m[\"captures\"] if c[\"kind\"] == \"recording\"))")
               for k in clip gif; do python3 -m app.execution.lab_media render --kind "$k" --recording "$rec" --out /tmp/renders; done' | tee renders.jsonl
           jq -e -s 'length == 2 and all(.status == "ok" and .sourceUnchanged and .bytes > 0)' renders.jsonl
+      - name: MOKS-Labs mark on a real recording (pinned FFmpeg, every frame checked, no metadata, recording unchanged; D-432)
+        run: |
+          set -euo pipefail
+          docker run --rm --user 1001:1001 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:exec,mode=1777 \
+            --shm-size 1g --entrypoint sh lab-gui:ci -c '
+              set -eu
+              mkdir -p /tmp/out
+              python3 -m app.execution.lab_recipe_runner --recipe browser-headed-check --inputs "{\"url\": \"https://example.com/\"}" --out /tmp/out > /tmp/raw.txt
+              tail -1 /tmp/raw.txt > /tmp/out/ev.json
+              python3 -m app.execution.lab_media manifest --evidence /tmp/out/ev.json --out /tmp/out --run-id ci --captured-at 2026-01-01T00:00:00Z > /tmp/m.json
+              rec=$(python3 -c "import json; m=json.load(open(\"/tmp/m.json\")); print(next(c[\"file\"] for c in m[\"captures\"] if c[\"kind\"] == \"recording\"))")
+              before=$(sha256sum "$rec" | cut -d" " -f1)
+              ffmpeg -nostdin -loglevel error -y -f lavfi -i "color=c=0xd03030@0.8:s=120x32,format=rgba" -frames:v 1 /tmp/mark.png
+              for plan in "{\"width\": 640, \"height\": 360, \"band\": null, \"overlay\": {\"left\": 508, \"top\": 320}}" \
+                          "{\"width\": 640, \"height\": 360, \"band\": {\"edge\": \"bottom\", \"height\": 40, \"colour\": 18}, \"overlay\": {\"left\": 508, \"top\": 364}}"; do
+                python3 -m app.execution.lab_brand_motion check --recording "$rec" --mark /tmp/mark.png --plan "$plan" --out /tmp/branded
+              done
+              test "$(sha256sum "$rec" | cut -d" " -f1)" = "$before"' | tee branded.jsonl
+          jq -e -s 'length == 2 and all(.status == "ok" and .verification.ok and .verification.checked == .verification.frames and .verification.metadataStripped)' branded.jsonl
       - name: Refusals (no downgrade, no internal addresses, no Claude without the gateway)
         run: |
           set -euo pipefail

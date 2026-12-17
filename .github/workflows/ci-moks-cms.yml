@@ -405,9 +405,18 @@ jobs:
             sudo apt-get install -y -q --no-install-recommends postgresql
           fi
           ls /usr/lib/postgresql/*/bin/initdb
+      - name: FFmpeg for the Lab video branding tests (D-432; installed only if the runner image lacks it)
+        run: |
+          set -euo pipefail
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            sudo apt-get update -q
+            sudo apt-get install -y -q --no-install-recommends ffmpeg
+          fi
+          ffmpeg -hide_banner -version | head -n 1
       - name: Tests (pytest, incl. Postgres + pgvector and the contract tests against this repository)
         env:
           LAB_FLAGSHIP_REQUIRED: "1"
+          LAB_BRAND_FFMPEG_REQUIRED: "1"
         run: uv run --frozen pytest -q -rs
       - name: Linux Lab runner (lab-runner/, D-404; standard library only, checked with this job's ruff, mypy and pytest)
         working-directory: lab-runner
