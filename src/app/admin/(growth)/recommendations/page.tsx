@@ -2,9 +2,12 @@ import Link from "@/components/admin/AdminLink";
 import { AdminHeader, StatusPill } from "@/components/admin/ui";
 import { FilterBar } from "@/components/seo/FilterBar";
 import { ApiButton } from "@/components/seo/ApiButton";
+import { AttentionSection } from "@/components/seo/AttentionSection";
 import { RecommendationItem } from "@/components/seo/RecommendationItem";
 import { TrendChart } from "@/components/seo/TrendChart";
 import { Empty, Pager } from "@/components/seo/ui";
+import { getDb } from "@/db";
+import { attentionOverview } from "@/lib/seo-intel/attention/store";
 import { listRecommendations, recommendationStatusCounts } from "@/lib/seo-intel/recommendations";
 
 export const metadata = { title: "Recommendations" };
@@ -34,7 +37,7 @@ const fmtVal = (metric: string, v: number | null) => (v === null ? "—" : /ctr|
 
 export default async function RecommendationsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const sp = await searchParams;
-  const [d, counts] = await Promise.all([listRecommendations(sp), recommendationStatusCounts()]);
+  const [d, counts, attention] = await Promise.all([listRecommendations(sp), recommendationStatusCounts(), getDb().then(attentionOverview)]);
   const base = new URLSearchParams(Object.entries(sp).filter(([, v]) => v) as [string, string][]);
   const filterLink = (k: string, v: string) => { const p = new URLSearchParams(base); if (v) p.set(k, v); else p.delete(k); p.delete("offset"); return `?${p}`; };
   const status = sp.status ?? "pending";
@@ -45,6 +48,8 @@ export default async function RecommendationsPage({ searchParams }: { searchPara
         description="Rule-based, evidence-backed suggestions. Scores are priorities, not forecasts. Approving records your decision; nothing is changed on the site. AI explanations (when enabled) are labelled and must be verified."
         actions={<ApiButton url="/api/admin/seo/recommendations/generate" label="Generate now" variant="primary" />}
       />
+      {/* KAN-222 (D-427): ranking changes, content decay and pages sharing a query, as an expandable section. */}
+      <AttentionSection data={attention} />
       {/* Status and category narrow the list (D-168: a filter bar, not another row of tabs). */}
       <FilterBar
         label="Filter recommendations"

@@ -3,6 +3,7 @@ import {
   bigint,
   boolean,
   date,
+  doublePrecision,
   foreignKey,
   index,
   integer,
@@ -1902,4 +1903,65 @@ export const seoIndexingStatus = pgTable(
     checkedAt: ts("checked_at").notNull(),
   },
   (t) => [primaryKey({ name: "seo_indexing_status_pk", columns: [t.url, t.source] })],
+);
+
+/**
+ * The attention scan's runs (KAN-222, D-427, migration 0136): which Search Console day they read, whether new
+ * suggestions were paused, the method and thresholds used, counts per verdict and each evaluated page's verdict.
+ */
+export const seoAttentionScan = pgTable(
+  "seo_attention_scan",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    asOf: date("as_of", { mode: "string" }),
+    trigger: text("trigger").notNull().default("manual"),
+    actor: text("actor"),
+    paused: boolean("paused").notNull().default(false),
+    methodVersion: text("method_version").notNull(),
+    thresholdVersion: text("threshold_version").notNull(),
+    thresholds: jsonb("thresholds").$type<Record<string, unknown>>().notNull().default({}),
+    summary: jsonb("summary").$type<Record<string, unknown>>().notNull().default({}),
+    evaluations: jsonb("evaluations").$type<unknown[]>().notNull().default([]),
+    startedAt: ts("started_at").notNull().defaultNow(),
+    finishedAt: ts("finished_at"),
+  },
+  (t) => [index("seo_attention_scan_started_idx").on(t.startedAt)],
+);
+
+/**
+ * One issue the attention scan found (KAN-222, D-427): a sustained loss, volatility or two of the site's pages sharing a
+ * query. `issue_key` is stable across scans (the suggestion's fingerprint), so an issue is one row and at most one
+ * suggestion however often it is seen. `calendar_id` is the article's existing Calendar item, never a new one.
+ * `before_window` / `after_window` are observations around an accepted refresh, not a measure of its effect.
+ */
+export const seoAttentionIssue = pgTable(
+  "seo_attention_issue",
+  {
+    issueKey: text("issue_key").primaryKey(),
+    /** sustained_loss | cannibalisation | volatility */
+    kind: text("kind").notNull(),
+    page: text("page").notNull(),
+    articleId: uuid("article_id").references(() => post.id, { onDelete: "set null" }),
+    query: text("query"),
+    /** open | resolved */
+    state: text("state").notNull().default("open"),
+    score: doublePrecision("score").notNull().default(0),
+    confidence: text("confidence").notNull().default("low"),
+    baseline: jsonb("baseline").$type<Record<string, unknown>>().notNull().default({}),
+    affectedQueries: jsonb("affected_queries").$type<unknown[]>().notNull().default([]),
+    reasons: jsonb("reasons").$type<string[]>().notNull().default([]),
+    annotations: jsonb("annotations").$type<unknown[]>().notNull().default([]),
+    recommendationId: uuid("recommendation_id"),
+    calendarId: uuid("calendar_id"),
+    lastScanId: uuid("last_scan_id").references(() => seoAttentionScan.id, { onDelete: "set null" }),
+    seenCount: integer("seen_count").notNull().default(1),
+    firstSeenAt: ts("first_seen_at").notNull().defaultNow(),
+    lastSeenAt: ts("last_seen_at").notNull().defaultNow(),
+    resolvedAt: ts("resolved_at"),
+    acceptedAt: ts("accepted_at"),
+    acceptedBy: text("accepted_by"),
+    beforeWindow: jsonb("before_window").$type<Record<string, unknown>>(),
+    afterWindow: jsonb("after_window").$type<Record<string, unknown>>(),
+  },
+  (t) => [index("seo_attention_issue_state_idx").on(t.state, t.score), index("seo_attention_issue_recommendation_idx").on(t.recommendationId)],
 );

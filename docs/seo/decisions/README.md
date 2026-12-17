@@ -46,6 +46,14 @@ The old file grouped the first decisions under version headings; they are kept h
 The old file also held D-128 twice, word for word (a restore after a conflict resolution, #280); it is one file here.
 Numbers D-125, D-129, D-133, D-135–D-137, D-186 and D-187 have no entry (taken by work that recorded none).
 
+## Pages that need attention: ranking changes, content decay and overlapping search intent (D-427, 2026-12-17)
+
+- `src/lib/seo-intel/attention/`: `detect.ts` (pure detector), `store.ts` (scan, issues, accepted refresh windows),
+  `settings.ts` (pause, thresholds), `algorithm-changes.json` (reviewed list, empty).
+- Migration 0136 (`seo_attention_scan`, `seo_attention_issue`); rollback `src/db/rollback/0136_seo_attention.down.sql`.
+- `recommendations.ts` and the `outcomes` job; API `/api/admin/seo/attention` and `/scan`; Recommendations section.
+- Tests: `tests/seo-attention.test.ts`.
+
 ## A create-mode push parks a Git draft that has no calendar item (D-369, 2026-12-16)
 
 - `src/lib/post-files.ts` `pushPostFile`: `createOnly` on a draft or review post with no calendar item parks it.

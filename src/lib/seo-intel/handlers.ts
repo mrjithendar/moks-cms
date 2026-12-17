@@ -27,7 +27,10 @@ registerSeoHandler("report_monthly", async (ctx) => {
 registerSeoHandler("outcomes", async (ctx) => {
   // Calendar articles' outcomes (D-156) are measured with the recommendations' and drafts'.
   const topics = await (await import("../editorial/feedback")).captureTopicOutcomes(ctx.now);
-  return { status: "succeeded", rows: (await captureOutcomes(ctx.now)) + (await captureDraftOutcomes(ctx.now)) + topics.added + topics.measured };
+  // KAN-222 (D-427): the window after an accepted refresh, next to the window before it (an observation).
+  const { getDb } = await import("@/db");
+  const attention = await (await import("./attention/store")).captureAttentionOutcomes(await getDb(), ctx.now);
+  return { status: "succeeded", rows: (await captureOutcomes(ctx.now)) + (await captureDraftOutcomes(ctx.now)) + topics.added + topics.measured + attention };
 });
 
 registerSeoHandler("drafts_weekly", async () => {
