@@ -1975,3 +1975,61 @@ export const seoAttentionIssue = pgTable(
   },
   (t) => [index("seo_attention_issue_state_idx").on(t.state, t.score), index("seo_attention_issue_recommendation_idx").on(t.recommendationId)],
 );
+
+/** KAN-211 / D-416: a designed cloud experiment, its compiled specification, the last prerequisite checks and approval. */
+export const labExperiment = pgTable(
+  "lab_experiment",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    experimentId: text("experiment_id").notNull(),
+    title: text("title").notNull(),
+    recipeId: text("recipe_id").notNull(),
+    recipeVersion: integer("recipe_version").notNull(),
+    calendarItemId: text("calendar_item_id"),
+    provider: text("provider").notNull().default("aws"),
+    accountId: uuid("account_id").references(() => labCloudAccount.id, { onDelete: "restrict" }),
+    region: text("region").notNull(),
+    spec: jsonb("spec").$type<Record<string, unknown>>().notNull(),
+    specDigest: text("spec_digest").notNull(),
+    /** draft | waiting_for_prerequisites | ready_for_approval | approved | queued | cancelled */
+    status: text("status").notNull().default("draft"),
+    checks: jsonb("checks").$type<unknown[]>().notNull().default([]),
+    reasons: jsonb("reasons").$type<unknown[]>().notNull().default([]),
+    reasonFingerprint: text("reason_fingerprint"),
+    notifiedFingerprint: text("notified_fingerprint"),
+    notifiedAt: ts("notified_at"),
+    lastProbedAt: ts("last_probed_at"),
+    approvedDigest: text("approved_digest"),
+    approvedBy: text("approved_by"),
+    approvedAt: ts("approved_at"),
+    queuedAt: ts("queued_at"),
+    teardownOwner: text("teardown_owner").notNull(),
+    deadline: ts("deadline").notNull(),
+    createdBy: text("created_by"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    updatedBy: text("updated_by"),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("lab_experiment_one_id").on(t.experimentId), index("lab_experiment_status").on(t.status, t.updatedAt)],
+);
+
+/** KAN-211 / D-416: one queued stage job per experiment, specification digest and stage (the idempotency key). */
+export const labExperimentStage = pgTable(
+  "lab_experiment_stage",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    experimentId: text("experiment_id")
+      .notNull()
+      .references(() => labExperiment.experimentId, { onDelete: "restrict" }),
+    stage: text("stage").notNull(),
+    specDigest: text("spec_digest").notNull(),
+    idempotencyKey: text("idempotency_key").notNull(),
+    /** queued | running | succeeded | failed | cancelled */
+    status: text("status").notNull().default("queued"),
+    detail: jsonb("detail").$type<Record<string, unknown>>().notNull().default({}),
+    createdBy: text("created_by"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("lab_experiment_stage_once").on(t.idempotencyKey), index("lab_experiment_stage_experiment").on(t.experimentId, t.createdAt)],
+);

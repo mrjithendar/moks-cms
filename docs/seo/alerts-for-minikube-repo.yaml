@@ -348,6 +348,14 @@ groups:
     annotations:
       summary: '{{ $value }} Lab cloud reservation(s) wait for a cost estimate'
       runbook_url: https://github.com/moks-tech/moks-cms/blob/master/docs/seo/decisions/D-415-lab-cloud-spend-audit-and-cleanup.md#runbook-spend-needs-review
+  - alert: LabExperimentWaiting
+    expr: max(moks_lab_experiments{job="jithendar-com", status="waiting_for_prerequisites"}) > 0
+    for: 24h
+    labels:
+      severity: info
+    annotations:
+      summary: '{{ $value }} Lab cloud experiment(s) have waited a day for prerequisites: open each one for its reasons and remedies, fix them, then resume'
+      runbook_url: https://github.com/moks-tech/moks-cms/blob/master/docs/seo/decisions/D-416-lab-cloud-experiment-planner.md#runbook-experiment-waiting
 - name: jithendar-com-news
   rules:
   - alert: NewsJobFailingRepeatedly

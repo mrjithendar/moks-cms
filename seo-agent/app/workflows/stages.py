@@ -232,6 +232,50 @@ class StageLedger:
         metrics.STAGE_CHECKPOINTS.labels(flow=metrics.flow_label(self.flow), stage="any", result=what).inc()
 
 
+DRAFT_EFFECT = "draft"
+
+
+def draft_key(draft_id: str, document: Any) -> str:
+    """The idempotency key of a draft save: the draft and what is saved into it (the save is an upsert by draft id)."""
+    return f"{DRAFT_EFFECT}:{draft_id}:{input_digest(document)[:32]}"
+
+
+async def checkpointed(
+    stage: str,
+    order: int,
+    inputs: Any,
+    fn: Callable[[], Awaitable[dict[str, Any]]],
+    *,
+    effect: str | None = None,
+    key: str | None = None,
+    article_id: str | None = None,
+) -> dict[str, Any]:
+    """A live flow's stage: through the run's ledger when FLOW_RECOVERY gave the attempt one, else just `fn()` as before."""
+    led = CURRENT_LEDGER.get()
+    if led is None:
+        return dict(await fn() or {})
+    return await led.run(stage, order, inputs, fn, effect=effect, key=key, article_id=article_id)
+
+
+def draft_reconciler(web: Any) -> Reconciler:
+    """Settles a draft save that started and was never confirmed, from the draft's own status in the web app: only a
+    save makes a draft ready_for_review (committed); one still generating was not saved (absent: the upsert runs again
+    under the same key); anything else (rejected, published …) is for a person."""
+
+    async def check(row: Mapping[str, Any]) -> dict[str, Any] | bool | None:
+        parts = str(row.get("idempotency_key") or "").split(":")
+        if len(parts) < 3 or parts[0] != DRAFT_EFFECT or not parts[1]:
+            return None
+        status = str((await web.draft_summary(parts[1])).get("status") or "")
+        if status == "ready_for_review":
+            return {"draftId": parts[1]}
+        if status == "generating":
+            return False
+        return None
+
+    return check
+
+
 async def reconcile(store: CheckpointStore, row: Mapping[str, Any], reconcilers: Mapping[str, Reconciler]) -> str:
     """Decides an effect that started and was never confirmed: committed (found under its idempotency key: nothing is
     made again), absent (shown never to have happened: the stage may run again under the same key) or manual."""

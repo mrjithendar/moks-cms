@@ -82,9 +82,16 @@
   failed). Turn `LLM_CIRCUIT_BREAKER` off and clear `LLM_FAILOVER` to return to plain gateway retries. Only if the
   schema itself must go: `src/db/rollback/0122_flow_recovery.down.sql` drops the table and the two evidence columns
   (the evidence reader works with or without them).
-- **Not done yet.** No production flow runs its stages through the ledger yet (opt-in per flow; tests use fake flows),
-  and no flow registers a reconciler beyond the ledger's key lookup; Lab evidence is invalidated per article, not per
-  revision; the admin pages have no Replay or Reconcile buttons yet (the API routes exist and are audited).
+- **Live flows (follow-up, same day).** draft_topic_flow (`save`) and optimize_article_flow (`save_draft`) run their
+  draft save through the ledger with `checkpointed(...)` (a plain call when FLOW_RECOVERY is off), keyed
+  `draft:<draft id>:<digest of what is saved>`, so a resumed or repeated attempt with the same content never saves it
+  twice. The `draft` reconciler settles an unconfirmed save from the draft's own status: `ready_for_review` (only a
+  save makes it so) is committed, `generating` is absent (the upsert runs again), anything else waits for a person.
+  publish_flow keeps its own idempotency (web app Idempotency-Key, one publication per attempt), not the ledger.
+- **Admin buttons.** The CrewAI run page (`/admin/crewai/runs/{id}`) shows the run's stage checkpoints with Replay on
+  each finished stage of an ended run and, for an unconfirmed effect, "It happened" / "It didn't happen"; both go
+  through the audited routes above, and the replay and reconciliation history is listed under them.
+- **Not done yet.** Lab evidence is invalidated per article, not per revision.
 
 ### Runbook
 
