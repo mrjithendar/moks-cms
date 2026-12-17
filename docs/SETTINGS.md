@@ -371,6 +371,7 @@ its sections, each heading once, no duplicate element ids, `?section=` flash, re
 | `SEO_ATTENTION_PAUSED`, `SEO_AI_GEO_RECOMMENDATIONS_PAUSED`, `SEO_AI_VISIBILITY_DISABLED_PROVIDERS` | AI & SEO → SEO intelligence pauses |
 | `INDEXING_SUBMISSIONS_PAUSED`, `INDEXING_MAX_ATTEMPTS`, `INDEXNOW_DAILY_QUOTA`, `BING_WEBMASTER_DAILY_QUOTA` | AI & SEO → Indexing submissions |
 | `BING_WEBMASTER_API_KEY` | Integrations → Bing Webmaster |
+| `CLAIM_VERIFICATION_PILOT` (KAN-238, D-445) | AI & SEO → Claim verification pilot (ML & retrieval) |
 | `DISTRIBUTION_LIVE_ADAPTERS`, `DISTRIBUTION_PAUSED`, `DISTRIBUTION_MAX_ATTEMPTS`, `DISTRIBUTION_TIMEOUT_MS`, `DISTRIBUTION_RATE_*` | Integrations → LinkedIn (distribution) → Distribution delivery |
 | `LINKEDIN_ACCESS_TOKEN`, `LINKEDIN_AUTHOR_URN`, `LINKEDIN_API_VERSION`, `X_USER_ACCESS_TOKEN`, `X_ACCOUNT_HANDLE`, `GITHUB_CROSSLINK_TOKEN`, `GITHUB_CROSSLINK_REPO` | Integrations → LinkedIn (distribution) → Distribution channels |
 | `EDITORIAL_TIMELINE_STAGE_DETAILS` | System & operations → Editorial timeline |

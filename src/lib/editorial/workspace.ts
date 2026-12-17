@@ -528,6 +528,7 @@ export const FLOW_STAGE: Record<string, WorkflowStageId> = {
   add_images_to_draft_flow: "article_image_generation",
   editorial_quality_flow: "quality_validation",
   visual_auditor_flow: "quality_validation",
+  claim_verification_flow: "quality_validation",
   reverify_published_flow: "lab_verification",
   promotion_flow: "promotion",
   editorial_feedback_flow: "performance_monitoring",

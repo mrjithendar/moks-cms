@@ -270,6 +270,7 @@ class DraftTopicState(RunState):
     gap_rewrites: int = 0  # D-205: rewrites after a gap check, not counted in MAX_ATTEMPTS
     sections: list[dict[str, Any]] = Field(default_factory=list)  # D-346: the sections to rewrite ({heading, base_hash})
     stale: bool = False  # D-346: a section changed in the post since it was picked; another attempt cannot help
+    claim_check: dict[str, Any] = Field(default_factory=dict)  # KAN-238: the verify step's claim verification, stored after save
 
 
 class DraftImagesState(RunState):

@@ -53,6 +53,7 @@ from ..webapp import WebAppError
 from ..workflows.stages import DRAFT_EFFECT, checkpointed, draft_key
 from . import experiment_evidence as xe
 from .base import SeoFlow, log_validation
+from .claim_verification import claim_revision, describe, pilot_text, report_after_save, verify_claims
 from .content_research import RESEARCH_TAGS, evidence_assessment, researcher_spec, run_tags, seed_retrievals
 from .gap_research import gap_researcher_input, merge_gap_facts, unsupported_claims
 from .lab_plan import writer_feedback
@@ -672,13 +673,40 @@ class DraftTopicFlow(LabVerification, SeoFlow[DraftTopicState]):
     async def verify(self) -> None:
         """The owner's fact check in the lab (content.txt, D-179): a marked command that fails is an error flag on the
         draft, so the editorial pipeline stops the item at validation and it is not scheduled. Then every link in the
-        draft is checked (KAN-133): a broken one is a warning."""
+        draft is checked (KAN-133): a broken one is a warning. KAN-238: a draft opted in to the claim-verification
+        pilot also has its claims checked by moks-rag's verifier; the result is stored once the draft is saved."""
         async with self.step("verify") as rec:
             doc = self.state.document
             if doc is not None:
                 await self._verify_in_lab(doc, rec, log)
                 await self._check_links(doc, rec, log)
                 self._check_output_provenance(doc, rec)
+                await self._check_claims(doc, rec)
+
+    async def _check_claims(self, doc: dict[str, Any], rec: Any) -> None:
+        """KAN-238: only when the pilot is on and this draft is opted in (the web app says so); never a flag on the
+        draft and never a reason to stop it: the editor reads the verdicts on the review page. A repeated attempt with
+        the same text reuses the result instead of asking again."""
+        s = self.state
+        body = str(doc.get("body_mdx") or "")
+        if s.claim_check.get("revision") == claim_revision(body):
+            return
+        s.claim_check = {}
+        if not s.draft_id or s.sections or not body.strip():
+            return
+        try:
+            why, _rev, _text = await pilot_text(self.deps.web, s.draft_id)
+        except WebAppError as e:
+            log.warning(f"Claim verification pilot not checked: the web app answered {e.status} ({e.code})", extra={"event": "claim_pilot_unknown"})
+            return
+        if why:
+            return
+        revision = claim_revision(body)
+        result = await verify_claims(self.deps.extra.get("rag"), draft_id=s.draft_id, revision=revision, text=body)
+        s.add_cost(float((result.get("usage") or {}).get("cost_usd") or 0), int((result.get("usage") or {}).get("tokens") or 0))
+        s.claim_check = result
+        rec.detail["claim_verification"] = {"status": result["status"], "claims": len(result["claims"]), "summary": result["summary"], "latency_ms": result.get("latencyMs")}
+        log.info(f"Claim verification pilot: {describe(result)}; stored with the draft once it is saved", extra={"event": "claim_pilot_checked", "status": result["status"]})
 
     def _check_output_provenance(self, doc: dict[str, Any], rec: Any) -> None:
         """D-202 (KAN-47): every output block must copy a recording of this run (or quote a source page). One that does
@@ -758,6 +786,8 @@ class DraftTopicFlow(LabVerification, SeoFlow[DraftTopicState]):
             # KAN-206 (D-411): with FLOW_RECOVERY on, the save is the run's checkpointed side effect, keyed by the draft and
             # its document: a resumed or repeated attempt with the same document reuses it instead of saving it again.
             await checkpointed("save", 50, {"draft_id": s.draft_id, "document": doc}, save, effect=DRAFT_EFFECT, key=draft_key(str(s.draft_id), doc), article_id=str(s.article_id) if s.article_id else None)
+            if s.claim_check and s.claim_check.get("revision") == claim_revision(str(doc.get("body_mdx") or "")):
+                await report_after_save(self.deps.web, str(s.draft_id), s.claim_check)
             s.problems = []
             s.outcome = "draft_ready"
             s.result = {"research_id": s.research_id, "title": doc.get("title"), "slug": doc.get("slug"), "content_type": doc.get("content_type"), "schema_type": doc.get("schema_type"), "sources": len(doc.get("source_references") or []), "attempts": s.attempts}

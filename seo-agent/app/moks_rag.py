@@ -54,6 +54,11 @@ MAX_RETRY_AFTER_S = 30.0
 MAX_TEXT_CHARS = 400_000  # one document; rag-api chunks it (1,500 characters each by default)
 MAX_QUERY_CHARS = 4000
 MAX_TOP_K = 50  # rag-api's own limit
+# KAN-238: the claim verifier's bounds (moks-rag verification/contract.py: 60,000 characters, 25 claims, 120 s).
+CLAIM_TEXT_MAX = 60_000
+CLAIM_MAX = 25
+CLAIM_DEADLINE_S = 60.0
+CLAIM_DEADLINE_MAX_S = 120.0
 DOC_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9:_.\-]{0,299}")
 
 
@@ -216,6 +221,16 @@ class RagClient:
         data = await self._request("list", "POST", "/documents/list", collection=collection, json=body, wait_s=self.query_timeout_s)
         return [str(d) for d in (data.get("doc_ids") or []) if isinstance(d, str)]
 
+    async def verify_claims(self, *, draft_id: str, revision: str, text: str, deadline_s: float = CLAIM_DEADLINE_S, max_claims: int | None = None) -> dict[str, Any]:
+        """KAN-238: moks-rag's claim verifier (KAN-235 contract v1, POST /internal/v1/claims/verify) on one exact draft
+        revision of an article in cms_content's knowledge. Sent once, never retried: the verifier spends LiteLLM tokens,
+        and a timeout or an outage is reported to the editor as such (a dependency error is never an evidence gap).
+        Needs the "verify" access rule for this service in rag-api's policy."""
+        body: dict[str, Any] = {"draft_id": draft_id, "revision": revision, "collection": self.cms_collection, "text": text[:CLAIM_TEXT_MAX], "deadline_seconds": max(1.0, min(CLAIM_DEADLINE_MAX_S, float(deadline_s)))}
+        if max_claims is not None:
+            body["max_claims"] = max(1, min(CLAIM_MAX, int(max_claims)))
+        return await self._request("verify", "POST", "/internal/v1/claims/verify", collection=self.cms_collection, doc_id=draft_id, json=body, wait_s=body["deadline_seconds"] + 15.0, attempts=1)
+
     # --- transport -------------------------------------------------------------------------------------------------
 
     def _writable(self, op: str, collection: str) -> None:
@@ -224,7 +239,8 @@ class RagClient:
             log.warning("moks-rag write refused", extra={"event": "moks_rag_refused", "op": op, "collection": collection})
             raise RagWriteRefused(op, collection, (self.seo_collection,))
 
-    async def _request(self, op: str, method: str, path: str, *, collection: str, doc_id: str | None = None, json: Any = None, params: dict[str, str] | None = None, wait_s: float | None = None) -> dict[str, Any]:
+    async def _request(self, op: str, method: str, path: str, *, collection: str, doc_id: str | None = None, json: Any = None, params: dict[str, str] | None = None, wait_s: float | None = None, attempts: int | None = None) -> dict[str, Any]:
+        tries = max(1, attempts) if attempts is not None else self.attempts
         request_id = uuid.uuid4().hex
         started = time.monotonic()
         status = 0
@@ -232,7 +248,7 @@ class RagClient:
         error: RagError | None = None
         attempt = 0
         with tracing.span(f"moks_rag.{op}", {"collection": collection, "request_id": request_id}):
-            for attempt in range(1, self.attempts + 1):
+            for attempt in range(1, tries + 1):
                 wait: float | None = None
                 try:
                     headers = tracing.inject({"X-Request-ID": request_id})
@@ -253,11 +269,11 @@ class RagClient:
                 except ValueError:  # a 2xx whose body is not JSON
                     error = RagError(status, "the answer is not JSON", op=op, request_id=request_id)
                     break
-                if not error.transient or attempt == self.attempts:
+                if not error.transient or attempt == tries:
                     break
                 delay = wait if wait is not None else self.backoff_s * (2 ** (attempt - 1))
                 log.warning(
-                    f"moks-rag {_what(op, collection, doc_id)}: {_answer(status, error.message)}, retrying in {delay:.1f} s (attempt {attempt} of {self.attempts})",
+                    f"moks-rag {_what(op, collection, doc_id)}: {_answer(status, error.message)}, retrying in {delay:.1f} s (attempt {attempt} of {tries})",
                     extra={"event": "moks_rag_retry", "op": op, "collection": collection, "status": status, "attempt": attempt, "delay_s": round(delay, 2), "request_id": request_id},
                 )
                 await self.sleep(delay)
@@ -279,6 +295,9 @@ class RagClient:
             result = f"{fields['hits']} hit{'' if fields['hits'] == 1 else 's'}"
         elif op == "delete":
             result = "deleted"
+        elif op == "verify":
+            fields["claims"] = len(data.get("claims") or [])
+            result = f"{fields['claims']} claim{'' if fields['claims'] == 1 else 's'}" + (" (partial)" if data.get("partial") else "")
         log.info(f"moks-rag {_what(op, collection, doc_id)}: {result}, {seconds:.1f} s" + (f" ({_attempts(attempt)})" if attempt > 1 else ""), extra=fields)
         return data if isinstance(data, dict) else {}
 

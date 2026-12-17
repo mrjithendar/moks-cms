@@ -6,9 +6,11 @@ import { AgentRunStatus } from "@/components/seo/AgentRunStatus";
 import { DiffReview, type SubmissionRow } from "@/components/seo/DiffReview";
 import { NewArticleReview, type NewArticleDoc } from "@/components/seo/NewArticleReview";
 import { DraftDiagrams, type DraftDiagram } from "@/components/editorial/DraftDiagrams";
+import { ClaimPilotPanel } from "@/components/editorial/ClaimPilotPanel";
 import { NewsReview } from "@/components/news/NewsReview";
 import { newsArticleForDraft } from "@/lib/news/service";
 import { labTranscriptOf } from "@/lib/editorial/lab-transcript";
+import { claimPilotView, showPilotPanel } from "@/lib/editorial/claim-pilot";
 import { markdownToHtml } from "@/lib/mdx/html";
 import { getDraft } from "@/lib/seo-intel/drafts";
 import { UUID } from "@/lib/seo-intel/http";
@@ -92,10 +94,13 @@ export default async function DraftPage({ params }: { params: Promise<{ draftId:
           };
         })
       : [];
+    // KAN-238: the claim verification pilot (lib/editorial/claim-pilot.ts), when it is on or the draft was in it.
+    const pilot = await claimPilotView(d.id, { db });
     return (
       <>
         {runStrip}
         <NewArticleReview draft={{ id: d.id, status: d.status, flags: d.flags, failureReason: (d.failure_reason as string | null) ?? null, calendarId: d.calendar_id ? String(d.calendar_id) : null }} doc={doc} html={doc?.body_mdx ? await markdownToHtml(doc.body_mdx.slice(0, 200_000)) : ""} editorUrl={`/admin/posts/${d.article_id}`} labTranscript={labTranscript} />
+        {showPilotPanel(pilot) && <ClaimPilotPanel draftId={d.id} view={pilot} />}
         {diagrams.length > 0 && <DraftDiagrams diagrams={diagrams} editable={["draft", "review"].includes(d.article.status) && !["scheduled", "publishing", "published"].includes(d.status)} />}
       </>
     );

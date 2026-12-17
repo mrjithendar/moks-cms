@@ -122,7 +122,7 @@ describe("where every setting lives (lib/settings-areas.ts)", () => {
     expect(sectionsOf("editorial", { seoAgent: false }).map((s) => s.id)).toEqual(["media-generation", "media-limits", "media-ai-label", "media-alt-text", "editorial-publishing", "stuck-alerts", "promotion", "editorial-history"]);
     // Robots, verification, IndexNow and the Hybrid RAG collection work without the agent.
     // So do the Lab switches, limits and publishing and the SEO intelligence pauses: the web app reads them (D-435).
-    expect(ids("ai-seo")).toEqual(["lab-switches", "lab-limits", "lab-publishing", "seo-intel-pauses", "robots", "verification", "indexnow", "indexing-settings", "rag"]);
+    expect(ids("ai-seo")).toEqual(["lab-switches", "lab-limits", "lab-publishing", "seo-intel-pauses", "robots", "verification", "indexnow", "indexing-settings", "rag", "claim-verification-pilot"]);
     // Every connection is set up without the agent, the agent's own included; only its embeddings and repository wait.
     expect(ids("integrations")).not.toContain("embeddings");
     expect(ids("integrations")).not.toContain("crewai-repository");

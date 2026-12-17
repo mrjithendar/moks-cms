@@ -121,6 +121,7 @@ export const SECTION_RENDERS: Record<string, SectionImpl> = {
   verification: { render: runtimeSection("verification"), ownHeading: true },
   indexnow: { render: IndexNowSection, ownHeading: true },
   rag: { render: RagSection, ownHeading: true },
+  "claim-verification-pilot": { render: runtimeSection("claim-verification-pilot"), ownHeading: true },
   lab: { render: LabSection },
   "lab-switches": { render: runtimeSection("lab-switches"), ownHeading: true },
   "lab-limits": { render: runtimeSection("lab-limits", { fold: true }), ownHeading: true },

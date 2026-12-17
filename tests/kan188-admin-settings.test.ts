@@ -35,6 +35,8 @@ const KAN188 = [
   "GITHUB_CROSSLINK_REPO", "INDEXING_SUBMISSIONS_PAUSED", "INDEXING_MAX_ATTEMPTS", "INDEXNOW_DAILY_QUOTA",
   "BING_WEBMASTER_DAILY_QUOTA", "BING_WEBMASTER_API_KEY", "SEO_ATTENTION_PAUSED", "SEO_AI_GEO_RECOMMENDATIONS_PAUSED",
   "SEO_AI_VISIBILITY_DISABLED_PROVIDERS", "EDITORIAL_TIMELINE_STAGE_DETAILS", "ALERTMANAGER_WEBHOOK_TOKEN",
+  // KAN-238: the claim verification pilot.
+  "CLAIM_VERIFICATION_PILOT",
 ];
 
 describe("KAN-188 settings in Admin settings (D-435)", () => {
@@ -49,7 +51,7 @@ describe("KAN-188 settings in Admin settings (D-435)", () => {
       if (f!.type === "secret") expect(section!.category, env).toBe("integrations");
     }
     // The switches offer On, Off and the deployment's default, so the admin can turn a feature either way.
-    for (const env of ["LAB_EVIDENCE_DRAFTS", "LAB_COST_FORECAST", "MODEL_OPT_TRIALS", "DISTRIBUTION_LIVE_ADAPTERS"]) {
+    for (const env of ["LAB_EVIDENCE_DRAFTS", "LAB_COST_FORECAST", "MODEL_OPT_TRIALS", "DISTRIBUTION_LIVE_ADAPTERS", "CLAIM_VERIFICATION_PILOT"]) {
       const field = GROUPS.flatMap((g) => g.fields).find((x) => x.env === env)!;
       expect(field.options?.map((o) => o.value), env).toEqual(["on", "off"]);
     }
@@ -64,6 +66,10 @@ describe("KAN-188 settings in Admin settings (D-435)", () => {
     const { labDraftingEnabled } = await import("@/lib/lab-experiments/article/evidence");
     const { costConfig } = await import("@/lib/lab-cost/config");
     const { distributionConfig } = await import("@/lib/distribution/config");
+    const { claimPilotEnabled } = await import("@/lib/editorial/claim-pilot");
+    saved.CLAIM_VERIFICATION_PILOT = "on";
+    expect(claimPilotEnabled(await runtimeEnv())).toBe(true);
+    expect(claimPilotEnabled(await runtimeEnv({ CLAIM_VERIFICATION_PILOT: "off" }))).toBe(false);
     saved.LAB_EVIDENCE_DRAFTS = "on";
     saved.LAB_COST_FORECAST = "on";
     saved.DISTRIBUTION_PAUSED = "on";

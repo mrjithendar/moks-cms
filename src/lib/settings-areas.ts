@@ -243,6 +243,7 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
   { id: "indexing-settings", label: "Indexing submissions", category: "ai-seo", subgroup: "search", description: "The emergency pause, attempts and daily quotas for sending approved URLs to IndexNow and Bing.", keywords: ["indexing", "indexnow", "bing", "quota", "pause", "submission", "attempts"] },
   { id: "ml", label: "ML & retrieval", category: "ai-seo", subgroup: "ml", description: "Machine-learning models, ranking and the agent's retrieval.", keywords: ["machine learning", "retrieval", "ranking", "content intelligence"], module: AGENT },
   { id: "rag", label: "Hybrid RAG", category: "ai-seo", subgroup: "ml", description: "The collection published posts are indexed into, the index's state, reindexing and a test search.", keywords: ["moks-rag", "rag", "search", "embeddings", "reindex", "collection", "content indexing"] },
+  { id: "claim-verification-pilot", label: "Claim verification pilot", category: "ai-seo", subgroup: "ml", description: "Whether editors can opt a draft into the claim verification pilot, which checks its claims against the knowledge base through moks-rag (KAN-238).", keywords: ["claim verification", "claims", "fact-check", "moks-rag", "pilot", "crewai", "evidence", "KAN-238"] },
 
   // Media & storage
   { id: "video-destinations", label: "Video destinations", category: "storage", description: "Which destinations generated videos can go to: the media library, Cloudflare Stream, Mux or Bunny Stream.", keywords: ["stream", "mux", "bunny", "video", "video storage"] },
