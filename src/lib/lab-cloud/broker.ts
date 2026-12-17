@@ -36,7 +36,12 @@ export type BrokerDeps = {
   jwks?: () => Promise<Jwks>;
   now?: () => Date;
 };
-export type IssueRequest = { accountId: string; experimentId: string; tenant: string; region: string; durationSeconds?: number };
+/**
+ * purpose "cleanup" (D-441): a session for destroy only. It is issued after the experiment was revoked or its account
+ * quarantined (a hard limit, a kill switch, a failed run), because what an experiment left must still be removed; its
+ * session policy can only read and delete the experiment's own resources and state, never create or attach anything.
+ */
+export type IssueRequest = { accountId: string; experimentId: string; tenant: string; region: string; durationSeconds?: number; purpose?: "experiment" | "cleanup" };
 export type BrokerRefusal =
   | "disabled" | "invalid_request" | "experiment_revoked" | "unknown_account" | "unsupported" | "account_not_enabled" | "region_not_allowed" | "wrong_tenant"
   | "production_account" | "not_in_registry" | "trust_missing" | "token_invalid" | "identity_mismatch" | "lifetime_too_long" | "sts_error" | "account_quarantined";
@@ -51,10 +56,15 @@ export const sessionName = (experimentId: string) => `moks-lab-${experimentId}`.
 export const LAB_BOUNDARY_POLICY = "moks-lab-boundary";
 /** The only managed policy an experiment may attach to its roles: Lambda's basic execution (logs only). */
 export const LAMBDA_BASIC_EXECUTION = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole";
+/** Reads that cannot name one resource (lists, account settings): the only actions the session allows on "*". */
+export const READ_ONLY_ACCOUNT_WIDE = ["lambda:ListFunctions", "lambda:GetAccountSettings", "logs:DescribeLogGroups", "tag:GetResources"] as const;
+/** Creates that must carry moks:owner=moks-lab in the call itself, so cleanup can always find what an experiment made. */
+export const TAGGED_CREATES = ["lambda:CreateFunction", "logs:CreateLogGroup", "iam:CreateRole"] as const;
 
 /**
  * The session policy: STS intersects it with the role's own policy, so a session can never do more than both allow.
- * An experiment session may manage Lambda functions and their log groups only in its region, and roles named
+ * An experiment session may manage only its own Lambda functions and log groups (moks-lab-<experiment>-*, D-441) in its
+ * region, must tag what it creates with moks:owner=moks-lab, may read account-wide only what cannot name one resource, and roles named
  * moks-lab-<experiment>-* only when each carries the moks-lab-boundary permissions boundary, may attach only Lambda's
  * basic execution policy, may pass those roles only to Lambda, and may never write inline role policies. It may read and
  * write only its own experiment's Terraform state and lock file (KAN-213, D-418). It may never
@@ -62,24 +72,44 @@ export const LAMBDA_BASIC_EXECUTION = "arn:aws:iam::aws:policy/service-role/AWSL
  * profiles, change a trust or boundary, touch Organizations or the account, or assume another role. The connection
  * test's session may only read its own identity.
  */
-export function sessionPolicy(x: { accountRef: string; region: string; experimentId: string; identityOnly?: boolean }): string {
+export function sessionPolicy(x: { accountRef: string; region: string; experimentId: string; identityOnly?: boolean; cleanup?: boolean }): string {
   if (x.identityOnly) return JSON.stringify({ Version: "2012-10-17", Statement: [{ Effect: "Allow", Action: ["sts:GetCallerIdentity"], Resource: "*" }] });
+  if (x.cleanup) return cleanupSessionPolicy(x);
   const roles = `arn:aws:iam::${x.accountRef}:role/moks-lab-${x.experimentId}-*`;
   const boundary = `arn:aws:iam::${x.accountRef}:policy/${LAB_BOUNDARY_POLICY}`;
+  // KAN-188 WS4 (D-441): Lambda and Logs only on this experiment's own names, in its region, as the AWS module's broker
+  // role allows (k8s-deployments terraform/modules/lab-sandbox-aws); only list and settings reads name "*".
+  const functions = `arn:aws:lambda:${x.region}:${x.accountRef}:function:moks-lab-${x.experimentId}-*`;
+  const logGroups = `arn:aws:logs:${x.region}:${x.accountRef}:log-group:/aws/lambda/moks-lab-${x.experimentId}-*`;
   return JSON.stringify({
     Version: "2012-10-17",
     Statement: [
       {
         Sid: "ExperimentInRegion",
         Effect: "Allow",
-        Action: ["lambda:*", "logs:CreateLogGroup", "logs:DeleteLogGroup", "logs:PutRetentionPolicy", "logs:TagResource", "logs:DescribeLogGroups", "tag:GetResources", "sts:GetCallerIdentity"],
+        Action: ["lambda:*", "logs:CreateLogGroup", "logs:DeleteLogGroup", "logs:PutRetentionPolicy", "logs:TagResource", "logs:UntagResource", "logs:ListTagsForResource", "logs:ListTagsLogGroup"],
+        Resource: [functions, `${functions}:*`, logGroups, `${logGroups}:*`],
+        Condition: { StringEquals: { "aws:RequestedRegion": x.region } },
+      },
+      {
+        Sid: "ReadOnlyInRegion",
+        Effect: "Allow",
+        Action: [...READ_ONLY_ACCOUNT_WIDE],
         Resource: "*",
         Condition: { StringEquals: { "aws:RequestedRegion": x.region } },
+      },
+      { Sid: "Identity", Effect: "Allow", Action: ["sts:GetCallerIdentity"], Resource: "*" },
+      {
+        Sid: "TagOnCreate",
+        Effect: "Deny",
+        Action: [...TAGGED_CREATES],
+        Resource: "*",
+        Condition: { StringNotEquals: { "aws:RequestTag/moks:owner": "moks-lab" } },
       },
       {
         Sid: "ExperimentRolesOnly",
         Effect: "Allow",
-        Action: ["iam:GetRole", "iam:TagRole", "iam:DeleteRole", "iam:DetachRolePolicy", "iam:ListAttachedRolePolicies"],
+        Action: ["iam:GetRole", "iam:TagRole", "iam:UntagRole", "iam:ListRoleTags", "iam:DeleteRole", "iam:DetachRolePolicy", "iam:ListAttachedRolePolicies", "iam:ListRolePolicies", "iam:ListInstanceProfilesForRole"],
         Resource: roles,
       },
       {
@@ -144,6 +174,64 @@ export function sessionPolicy(x: { accountRef: string; region: string; experimen
   });
 }
 
+/** D-441: destroy only. Reads, and deletes of the experiment's own functions, log groups, roles and state. */
+export function cleanupSessionPolicy(x: { accountRef: string; region: string; experimentId: string }): string {
+  const roles = `arn:aws:iam::${x.accountRef}:role/moks-lab-${x.experimentId}-*`;
+  const functions = `arn:aws:lambda:${x.region}:${x.accountRef}:function:moks-lab-${x.experimentId}-*`;
+  const logGroups = `arn:aws:logs:${x.region}:${x.accountRef}:log-group:/aws/lambda/moks-lab-${x.experimentId}-*`;
+  const region = { StringEquals: { "aws:RequestedRegion": x.region } };
+  return JSON.stringify({
+    Version: "2012-10-17",
+    Statement: [
+      {
+        Sid: "DeleteExperimentFunctions",
+        Effect: "Allow",
+        Action: ["lambda:Get*", "lambda:List*", "lambda:DeleteFunction", "lambda:DeleteFunctionUrlConfig", "lambda:DeleteFunctionConcurrency", "lambda:DeleteFunctionEventInvokeConfig", "lambda:RemovePermission"],
+        Resource: [functions, `${functions}:*`],
+        Condition: region,
+      },
+      {
+        Sid: "DeleteExperimentLogGroups",
+        Effect: "Allow",
+        Action: ["logs:DeleteLogGroup", "logs:ListTagsForResource", "logs:ListTagsLogGroup"],
+        Resource: [logGroups, `${logGroups}:*`],
+        Condition: region,
+      },
+      { Sid: "ReadOnlyInRegion", Effect: "Allow", Action: [...READ_ONLY_ACCOUNT_WIDE], Resource: "*", Condition: region },
+      { Sid: "Identity", Effect: "Allow", Action: ["sts:GetCallerIdentity"], Resource: "*" },
+      {
+        Sid: "DeleteExperimentRoles",
+        Effect: "Allow",
+        Action: ["iam:GetRole", "iam:ListRoleTags", "iam:ListAttachedRolePolicies", "iam:ListRolePolicies", "iam:ListInstanceProfilesForRole", "iam:DetachRolePolicy", "iam:DeleteRole"],
+        Resource: roles,
+      },
+      {
+        Sid: "ExperimentStateOnly",
+        Effect: "Allow",
+        Action: ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"],
+        Resource: `arn:aws:s3:::${stateBucketName(x.accountRef)}/${statePrefix(x.experimentId)}*`,
+      },
+      {
+        Sid: "ExperimentStateList",
+        Effect: "Allow",
+        Action: ["s3:ListBucket"],
+        Resource: `arn:aws:s3:::${stateBucketName(x.accountRef)}`,
+        Condition: { StringLike: { "s3:prefix": [`${statePrefix(x.experimentId)}*`] } },
+      },
+      {
+        Sid: "NeverCreate",
+        Effect: "Deny",
+        Action: [
+          "lambda:CreateFunction", "lambda:UpdateFunctionCode", "lambda:UpdateFunctionConfiguration", "lambda:InvokeFunction", "lambda:AddPermission",
+          "lambda:CreateFunctionUrlConfig", "logs:CreateLogGroup", "iam:CreateRole", "iam:AttachRolePolicy", "iam:PassRole", "iam:PutRolePolicy",
+          "iam:CreateUser", "iam:CreateAccessKey", "iam:UpdateAssumeRolePolicy", "iam:CreatePolicy", "organizations:*", "account:*", "sts:AssumeRole",
+        ],
+        Resource: "*",
+      },
+    ],
+  });
+}
+
 function refuse(reason: BrokerRefusal, detail: string, fields: Record<string, unknown> = {}): Refused {
   recordLabCloudRefusal(reason);
   log.warn("lab cloud credentials refused", redact({ operation: "lab_cloud_broker", outcome: reason, ...fields }));
@@ -170,7 +258,7 @@ const defaults = (deps: BrokerDeps) => {
 /** The checks shared by issuance and the connection test, up to and including the token. */
 async function preflight(
   account: AccountRow,
-  req: { experimentId: string; tenant: string; region: string; purpose: "experiment" | "connection_test" },
+  req: { experimentId: string; tenant: string; region: string; purpose: "experiment" | "cleanup" | "connection_test" },
   d: ReturnType<typeof defaults>,
 ): Promise<Refused | { ok: true; token: string }> {
   const at = { account: account.accountRef, experiment: req.experimentId, purpose: req.purpose };
@@ -222,7 +310,7 @@ async function loadAccount(id: string): Promise<AccountRow | null> {
 }
 
 /** Ask STS and check the identity it reports; on any mismatch the credentials are dropped here. */
-async function exchange(account: AccountRow, token: string, req: { experimentId: string; region: string; durationSeconds: number; identityOnly: boolean }, d: ReturnType<typeof defaults>) {
+async function exchange(account: AccountRow, token: string, req: { experimentId: string; region: string; durationSeconds: number; identityOnly: boolean; cleanup?: boolean }, d: ReturnType<typeof defaults>) {
   const at = { account: account.accountRef, experiment: req.experimentId };
   const res = await d.adapter(account.provider as Provider).assume({
     roleArn: account.trustRef!,
@@ -230,7 +318,7 @@ async function exchange(account: AccountRow, token: string, req: { experimentId:
     sessionName: sessionName(req.experimentId),
     durationSeconds: req.durationSeconds,
     region: req.region,
-    sessionPolicy: sessionPolicy({ accountRef: account.accountRef, region: req.region, experimentId: req.experimentId, identityOnly: req.identityOnly }),
+    sessionPolicy: sessionPolicy({ accountRef: account.accountRef, region: req.region, experimentId: req.experimentId, identityOnly: req.identityOnly, cleanup: req.cleanup }),
   });
   if (!res.ok) {
     if (res.error === "trust_missing") {
@@ -261,14 +349,15 @@ export async function issueCredentials(actor: BrokerActor, req: IssueRequest, de
   if (!d.config.enabled) return refuse("disabled", "Lab cloud credentials are off (LAB_CLOUD_CREDENTIALS is not on).", { experiment: req.experimentId });
   if (!EXPERIMENT_RE.test(req.experimentId) || !TENANT_RE.test(req.tenant) || !/^[a-z0-9-]{3,30}$/.test(req.region)) return refuse("invalid_request", "Invalid experiment id, tenant or region.");
   const db = await getDb();
+  const cleanup = req.purpose === "cleanup";
   const [revoked] = await db.select().from(schema.labCloudRevocation).where(eq(schema.labCloudRevocation.experimentId, req.experimentId));
-  if (revoked) return refuse("experiment_revoked", `Experiment ${req.experimentId} is revoked: no new session.`, { experiment: req.experimentId });
+  if (revoked && !cleanup) return refuse("experiment_revoked", `Experiment ${req.experimentId} is revoked: no new session.`, { experiment: req.experimentId });
   const account = await loadAccount(req.accountId);
   if (!account) return refuse("unknown_account", "No such cloud account.", { experiment: req.experimentId });
-  const pre = await preflight(account, { ...req, purpose: "experiment" }, d);
+  const pre = await preflight(account, { ...req, purpose: cleanup ? "cleanup" : "experiment" }, d);
   if (!pre.ok) return pre;
   const duration = Math.min(MAX_SESSION_SECONDS, Math.max(MIN_SESSION_SECONDS, Math.round(req.durationSeconds ?? d.config.sessionSeconds)));
-  const got = await exchange(account, pre.token, { experimentId: req.experimentId, region: req.region, durationSeconds: duration, identityOnly: false }, d);
+  const got = await exchange(account, pre.token, { experimentId: req.experimentId, region: req.region, durationSeconds: duration, identityOnly: false, cleanup }, d);
   if (!got.ok) return got;
   const now = d.now();
   const expiresAt = new Date(Math.min(got.credentials.expiration.getTime(), now.getTime() + MAX_SESSION_SECONDS * 1000));
@@ -276,14 +365,14 @@ export async function issueCredentials(actor: BrokerActor, req: IssueRequest, de
   const saved = await db.transaction(async (tx) => {
     // A revocation that landed while STS answered still wins: the credentials are dropped.
     const [late] = await tx.select().from(schema.labCloudRevocation).where(eq(schema.labCloudRevocation.experimentId, req.experimentId));
-    if (late) return null;
+    if (late && !cleanup) return null;
     const [row] = await tx.insert(schema.labCloudSession).values({ accountId: account.id, experimentId: req.experimentId, tenant: req.tenant, sessionName: name, region: req.region, issuedAt: now, expiresAt }).returning();
     await tx.update(schema.labCloudAccount).set({ connectionStatus: "ok", connectionDetail: { identity: got.identity.account }, lastCheckedAt: now }).where(eq(schema.labCloudAccount.id, account.id));
-    await audit(actor, "lab.cloud.session.issue", account.id, { account: account.accountRef, experiment: req.experimentId, tenant: req.tenant, region: req.region, session: name, expiresAt: expiresAt.toISOString() }, { db: tx });
+    await audit(actor, "lab.cloud.session.issue", account.id, { account: account.accountRef, experiment: req.experimentId, tenant: req.tenant, region: req.region, session: name, expiresAt: expiresAt.toISOString(), purpose: cleanup ? "cleanup" : "experiment" }, { db: tx });
     return row!;
   });
   if (!saved) return refuse("experiment_revoked", `Experiment ${req.experimentId} was revoked while the session was issued: it is dropped.`, { experiment: req.experimentId });
-  recordLabCloudIssued(account.provider, "experiment");
+  recordLabCloudIssued(account.provider, cleanup ? "cleanup" : "experiment");
   log.info("lab cloud session issued", redact({ operation: "lab_cloud_broker", outcome: "issued", account: account.accountRef, experiment: req.experimentId, region: req.region, expiresAt: expiresAt.toISOString() }));
   return { ok: true, credentials: got.credentials, identity: got.identity, sessionId: saved.id, sessionName: name, expiresAt };
 }
