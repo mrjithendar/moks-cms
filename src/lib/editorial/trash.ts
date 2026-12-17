@@ -26,6 +26,7 @@ import type { Actor } from "../posts";
  */
 
 const AUTOMATION_NOTE_TRASHED = "Moved to the trash with its article.";
+type TrashRules = { requireApproval?: boolean };
 type ItemState = { status: string; pipeline_state: string | null; target_date: string | null; target_time: string | null; schedule_origin: string | null; scheduled_by: string | null };
 
 async function pushSoon(ids: string[]) {
@@ -34,8 +35,12 @@ async function pushSoon(ids: string[]) {
   for (const id of ids) pushItemSoon(id);
 }
 
-/** Moves calendar items (not already deleted or in the trash) and their topics to the trash. Returns the item ids. */
-export async function trashItems(db: Db, where: ReturnType<typeof sql>, actor: Actor): Promise<string[]> {
+/**
+ * Moves calendar items (not already deleted or in the trash) and their topics to the trash. Returns the item ids.
+ * Writes only through `db`, so a caller's transaction commits them with its own change; the connected calendar is told
+ * afterwards (`trashItems`, or `afterPostTrashCommitted` for a post).
+ */
+async function trashItemsIn(db: Db, where: ReturnType<typeof sql>, actor: Actor, rules: TrashRules = {}): Promise<string[]> {
   const items = rowsOf<ItemState & { id: string }>(
     await db.execute(sql`select id, status, pipeline_state, target_date::text, target_time::text, schedule_origin, scheduled_by from seo_editorial_calendar c
       where ${where} and c.status <> 'dropped' and c.trashed_at is null`),
@@ -44,11 +49,16 @@ export async function trashItems(db: Db, where: ReturnType<typeof sql>, actor: A
   for (const it of items) {
     const state: ItemState = { status: it.status, pipeline_state: it.pipeline_state, target_date: it.target_date, target_time: it.target_time, schedule_origin: it.schedule_origin, scheduled_by: it.scheduled_by };
     await db.execute(sql`update seo_editorial_calendar set status = 'dropped', trashed_at = now(), trashed_state = ${JSON.stringify(state)}::jsonb, updated_at = now() where id = ${it.id}`);
-    await moveTo(it.id, "cancelled", { actor: actor.label, db, note: AUTOMATION_NOTE_TRASHED });
+    await moveTo(it.id, "cancelled", { actor: actor.label, db, note: AUTOMATION_NOTE_TRASHED, ...rules });
   }
   if (items.length) await trashTopicsOf(db, items.map((i) => i.id));
-  await pushSoon(items.map((i) => i.id));
   return items.map((i) => i.id);
+}
+
+export async function trashItems(db: Db, where: ReturnType<typeof sql>, actor: Actor): Promise<string[]> {
+  const ids = await trashItemsIn(db, where, actor);
+  await pushSoon(ids);
+  return ids;
 }
 
 async function trashTopicsOf(db: Db, itemIds: string[]) {
@@ -57,8 +67,8 @@ async function trashTopicsOf(db: Db, itemIds: string[]) {
     where calendar_id in (${sql.join(itemIds.map((i) => sql`${i}::uuid`), sql`, `)}) and status not in ('trashed', 'deleted')`);
 }
 
-/** Brings calendar items in the trash, and their topics, back as they were. */
-async function restoreItems(db: Db, where: ReturnType<typeof sql>, actor: Actor): Promise<string[]> {
+/** Brings calendar items in the trash, and their topics, back as they were. Writes only through `db`, as trashItemsIn. */
+async function restoreItemsIn(db: Db, where: ReturnType<typeof sql>, actor: Actor): Promise<string[]> {
   const items = rowsOf<{ id: string; trashed_state: ItemState | string | null }>(await db.execute(sql`select id, trashed_state from seo_editorial_calendar c where ${where} and c.trashed_at is not null`));
   for (const it of items) {
     const s = (typeof it.trashed_state === "string" ? JSON.parse(it.trashed_state) : it.trashed_state) as ItemState | null;
@@ -74,48 +84,73 @@ async function restoreItems(db: Db, where: ReturnType<typeof sql>, actor: Actor)
       update seo_topic_candidates set status = coalesce(trashed_status, 'scheduled'), trashed_status = null, trashed_at = null, updated_at = now()
       where calendar_id in (${sql.join(items.map((i) => sql`${i.id}::uuid`), sql`, `)}) and status = 'trashed'`);
   }
-  await pushSoon(items.map((i) => i.id));
   return items.map((i) => i.id);
 }
 
-/** Deletes for good: items stay dropped without the trash marks, their topics become deleted. */
-async function purgeItems(db: Db, where: ReturnType<typeof sql>, actor: Actor): Promise<string[]> {
+async function restoreItems(db: Db, where: ReturnType<typeof sql>, actor: Actor): Promise<string[]> {
+  const ids = await restoreItemsIn(db, where, actor);
+  await pushSoon(ids);
+  return ids;
+}
+
+/** Deletes for good: items stay dropped without the trash marks, their topics become deleted. Writes only through `db`. */
+async function purgeItemsIn(db: Db, where: ReturnType<typeof sql>, actor: Actor, rules: TrashRules = {}): Promise<string[]> {
   const items = rowsOf<{ id: string; status: string }>(await db.execute(sql`select id, status from seo_editorial_calendar c where ${where}`));
   if (!items.length) return [];
   const { moveTo } = await import("./pipeline");
   for (const it of items) {
-    if (it.status !== "dropped") await moveTo(it.id, "cancelled", { actor: actor.label, db, note: "Deleted for good with its article." });
+    if (it.status !== "dropped") await moveTo(it.id, "cancelled", { actor: actor.label, db, note: "Deleted for good with its article.", ...rules });
   }
   const ids = sql.join(items.map((i) => sql`${i.id}::uuid`), sql`, `);
   await db.execute(sql`update seo_editorial_calendar set status = 'dropped', trashed_at = null, trashed_state = null, target_date = null, target_time = null, updated_at = now() where id in (${ids})`);
   await db.execute(sql`
     update seo_topic_candidates set status = 'deleted', trashed_status = null, trashed_at = null, decided_at = now(), explanation = ${`Deleted for good by ${actor.label}.`}, updated_at = now()
     where calendar_id in (${ids}) and status <> 'deleted'`);
-  await pushSoon(items.map((i) => i.id));
   return items.map((i) => i.id);
 }
 
-// --- called by posts.ts -------------------------------------------------------------------------------------------
-
-/** After an article went to the trash. */
-export async function afterPostTrashed(postId: string, actor: Actor) {
-  const db = await getDb();
-  const ids = await trashItems(db, sql`c.post_id = ${postId}`, actor);
-  if (ids.length) await auditSafe({ id: actor.id, label: actor.label }, "editorial.trash.with_post", postId, { calendarIds: ids });
+async function purgeItems(db: Db, where: ReturnType<typeof sql>, actor: Actor): Promise<string[]> {
+  const ids = await purgeItemsIn(db, where, actor);
+  await pushSoon(ids);
+  return ids;
 }
 
-/** After an article came back from the trash. */
-export async function afterPostRestored(postId: string, actor: Actor) {
-  const db = await getDb();
-  const ids = await restoreItems(db, sql`c.post_id = ${postId}`, actor);
-  if (ids.length) await auditSafe({ id: actor.id, label: actor.label }, "editorial.restore.with_post", postId, { calendarIds: ids });
+// --- called by posts.ts -------------------------------------------------------------------------------------------
+//
+// KAN-188 finding 6: posts.ts runs these inside the transaction that moves the post itself, passing it as `db`, so the
+// post, its calendar item and its topic change together or not at all. The connected calendar and the audit entry
+// follow once that transaction has committed (afterPostTrashCommitted).
+
+type PostTrashStep = "trash" | "restore" | "delete";
+
+/** Read before the transaction opens: the settings the follow-up needs (nothing may wait on a second connection inside it). */
+export async function trashRules(): Promise<TrashRules> {
+  const { getEditorialSettings } = await import("./settings");
+  return { requireApproval: (await getEditorialSettings()).requireApproval };
+}
+
+/** With an article going to the trash: its items and topics follow. */
+export async function afterPostTrashed(postId: string, actor: Actor, db?: Db, rules: TrashRules = {}): Promise<string[]> {
+  return trashItemsIn(db ?? (await getDb()), sql`c.post_id = ${postId}`, actor, rules);
+}
+
+/** With an article coming back from the trash: its items and topics come back. */
+export async function afterPostRestored(postId: string, actor: Actor, db?: Db): Promise<string[]> {
+  return restoreItemsIn(db ?? (await getDb()), sql`c.post_id = ${postId}`, actor);
 }
 
 /** Before an article is deleted for good (the post row goes; calendar.post_id would be cleared). */
-export async function beforePostDeletedForever(postId: string, actor: Actor) {
-  const db = await getDb();
-  const ids = await purgeItems(db, sql`c.post_id = ${postId}`, actor);
-  if (ids.length) await auditSafe({ id: actor.id, label: actor.label }, "editorial.delete.with_post", postId, { calendarIds: ids });
+export async function beforePostDeletedForever(postId: string, actor: Actor, db?: Db, rules: TrashRules = {}): Promise<string[]> {
+  return purgeItemsIn(db ?? (await getDb()), sql`c.post_id = ${postId}`, actor, rules);
+}
+
+const POST_STEP_AUDIT: Record<PostTrashStep, string> = { trash: "editorial.trash.with_post", restore: "editorial.restore.with_post", delete: "editorial.delete.with_post" };
+
+/** After the transaction committed: the connected calendar hears of the items, and the move is audited. Never throws. */
+export async function afterPostTrashCommitted(step: PostTrashStep, postId: string, calendarIds: string[], actor: Actor): Promise<void> {
+  if (!calendarIds.length) return;
+  await pushSoon(calendarIds).catch(() => {});
+  await auditSafe({ id: actor.id, label: actor.label }, POST_STEP_AUDIT[step], postId, { calendarIds });
 }
 
 // --- Topics and Calendar -------------------------------------------------------------------------------------------

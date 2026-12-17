@@ -135,3 +135,63 @@ describe("topics and articles share the trash (D-220)", () => {
     expect(await postRow(postId)).toEqual({ status: "published", deleted: false });
   });
 });
+
+/** KAN-188 finding 6: the post, its calendar item and its topic move in one transaction. */
+describe("trash, restore and delete forever are all or nothing", () => {
+  /** Makes every update of a calendar item fail, as a lost connection or a bad row would mid-way. */
+  async function breakCalendarUpdates() {
+    await db.execute(sql`create or replace function fail_calendar_update() returns trigger language plpgsql as $$ begin raise exception 'calendar update refused (test)'; end $$`);
+    await db.execute(sql`create trigger fail_calendar_update before update on seo_editorial_calendar for each row execute function fail_calendar_update()`);
+  }
+  const mendCalendarUpdates = async () => db.execute(sql`drop trigger fail_calendar_update on seo_editorial_calendar`);
+
+  it("a failed trash leaves the post, item and topic as they were, and trying again moves all three", async () => {
+    const { id, postId, topicId } = await setup("Istio ambient mode in practice");
+    await breakCalendarUpdates();
+    await expect(posts.trashPost(ADMIN, postId)).rejects.toThrow();
+    expect(await postRow(postId)).toMatchObject({ deleted: false });
+    expect(await itemRow(id)).toMatchObject({ trashed: false });
+    expect(await topic(topicId)).toEqual({ status: "scheduled", trashed_status: null });
+    await mendCalendarUpdates();
+    await posts.trashPost(ADMIN, postId);
+    expect(await postRow(postId)).toMatchObject({ deleted: true });
+    expect(await itemRow(id)).toMatchObject({ status: "dropped", trashed: true });
+    expect(await topic(topicId)).toEqual({ status: "trashed", trashed_status: "scheduled" });
+  });
+
+  it("trashing a post that an earlier half-done move left in the trash takes its item and topic along", async () => {
+    const { id, postId, topicId } = await setup("Karpenter consolidation tuning");
+    await db.execute(sql`update post set deleted_at = now() where id = ${postId}`); // the post moved, the rest did not
+    await posts.trashPost(ADMIN, postId);
+    expect(await itemRow(id)).toMatchObject({ status: "dropped", trashed: true });
+    expect(await topic(topicId)).toEqual({ status: "trashed", trashed_status: "scheduled" });
+  });
+
+  it("a failed restore leaves everything in the trash, and trying again brings all three back", async () => {
+    const { id, postId, topicId } = await setup("Argo CD sync waves explained");
+    await posts.trashPost(ADMIN, postId);
+    await breakCalendarUpdates();
+    await expect(posts.restorePost(ADMIN, postId)).rejects.toThrow();
+    expect(await postRow(postId)).toMatchObject({ deleted: true });
+    expect(await itemRow(id)).toMatchObject({ trashed: true });
+    await mendCalendarUpdates();
+    await posts.restorePost(ADMIN, postId);
+    expect(await postRow(postId)).toMatchObject({ deleted: false });
+    expect(await itemRow(id)).toMatchObject({ trashed: false, target_date: "2027-07-01" });
+    expect(await topic(topicId)).toEqual({ status: "scheduled", trashed_status: null });
+  });
+
+  it("a failed delete forever keeps the post in the trash, and trying again deletes it with its item and topic", async () => {
+    const { id, postId, topicId } = await setup("Velero restores to a new cluster");
+    await posts.trashPost(ADMIN, postId);
+    await breakCalendarUpdates();
+    await expect(posts.deletePostPermanently(ADMIN, postId)).rejects.toThrow();
+    expect(await postRow(postId)).toMatchObject({ deleted: true });
+    expect(await topic(topicId)).toEqual({ status: "trashed", trashed_status: "scheduled" });
+    await mendCalendarUpdates();
+    await posts.deletePostPermanently(ADMIN, postId);
+    expect(await postRow(postId)).toBeUndefined();
+    expect(await itemRow(id)).toMatchObject({ status: "dropped", trashed: false });
+    expect(await topic(topicId)).toMatchObject({ status: "deleted" });
+  });
+});

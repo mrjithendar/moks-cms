@@ -20,6 +20,10 @@ import { addLocalDays, zonedParts, zonedToUtc } from "./zoned";
  *   other dated items and the scheduled and published posts, as the automation counts them;
  * - the item keeps its time of day; the date becomes a person's (schedule_origin "person"), so the automation does not
  *   plan it again by itself, as when they pick a date in a connected calendar (calendars/sync.ts moveHere).
+ *
+ * The check and the move are one transaction that holds the planner's slot lock (KAN-188 finding 12): two items dragged
+ * to the same day at the same moment are checked one after the other, so the second one sees the first, and the move
+ * only lands if the item is still where it was read.
  */
 export type MoveResult = { id: string; date: string; time: string | null; from?: string | null };
 
@@ -29,11 +33,19 @@ const CONFLICT: Record<"day" | "week" | "gap", string> = {
   gap: "That time is too close to another publication for the minimum gap in Editorial Settings.",
 };
 
+/** One lock for every planner move, held until its transaction ends. */
+const SLOT_LOCK = sql`select pg_advisory_xact_lock(hashtext('moks:editorial-planner-slots'))`;
+
 export async function moveItemDate(id: string, date: string, actor: Actor, opts: { db?: Db; now?: Date } = {}): Promise<MoveResult> {
   if (!isDay(date)) throw new CalendarError("Use a date as YYYY-MM-DD.", 400);
-  const db = opts.db ?? (await getDb());
-  const now = opts.now ?? new Date();
+  const settings = await getEditorialSettings(); // before the transaction: nothing inside it waits on a second connection
+  const outer = opts.db ?? (await getDb());
+  return outer.transaction(async (tx) => moveWithin(tx as unknown as Db, id, date, actor, settings, opts.now ?? new Date()));
+}
+
+async function moveWithin(db: Db, id: string, date: string, actor: Actor, settings: Awaited<ReturnType<typeof getEditorialSettings>>, now: Date): Promise<MoveResult> {
   const tz = editorialTimeZone();
+  await db.execute(SLOT_LOCK);
   const [item] = rowsOf<{ id: string; status: string; trashed_at: string | null; pipeline_state: string | null; target_date: string | null; target_time: string | null; post_id: string | null; post_status: string | null }>(
     await db.execute(sql`
       select c.id, c.status, c.trashed_at, c.pipeline_state, c.target_date::text as target_date, to_char(c.target_time, 'HH24:MI') as target_time,
@@ -48,7 +60,6 @@ export async function moveItemDate(id: string, date: string, actor: Actor, opts:
   if (date < zonedParts(now, tz).date) throw new CalendarError("Pick today or a later day.", 400);
   if (item.target_date === date) return { id, date, time: item.target_time };
 
-  const settings = await getEditorialSettings();
   const rules = slotRules(settings, tz);
   const time = item.target_time ?? [...settings.times].sort()[0] ?? "09:00";
   const at = zonedToUtc(date, time, tz);
@@ -73,10 +84,17 @@ export async function moveItemDate(id: string, date: string, actor: Actor, opts:
   const conflict = conflictAt(at, taken, rules);
   if (conflict) throw new CalendarError(`${CONFLICT[conflict]} The date was not changed.`, 409);
 
-  await db.execute(sql`update seo_editorial_calendar set target_date = ${date}::date, schedule_origin = 'person', updated_at = now() where id = ${id}`);
-  await db.execute(sql`
-    insert into seo_calendar_events (calendar_id, state, note, actor, detail)
-    select id, pipeline_state, ${`Date moved to ${date} on the planner.`}, ${actor.label}, ${JSON.stringify({ planner: true, from: item.target_date, to: date })}::jsonb
-    from seo_editorial_calendar where id = ${id}`);
+  // Only if the item is still as it was read; the move and its history row commit together.
+  const moved = rowsOf<{ calendar_id: string }>(
+    await db.execute(sql`
+      with moved as (
+        update seo_editorial_calendar set target_date = ${date}::date, schedule_origin = 'person', updated_at = now()
+        where id = ${id} and target_date is not distinct from ${item.target_date}::date and status <> 'dropped' and trashed_at is null
+        returning id, pipeline_state)
+      insert into seo_calendar_events (calendar_id, state, note, actor, detail)
+      select id, pipeline_state, ${`Date moved to ${date} on the planner.`}, ${actor.label}, ${JSON.stringify({ planner: true, from: item.target_date, to: date })}::jsonb
+      from moved returning calendar_id`),
+  );
+  if (!moved.length) throw new CalendarError("The item changed while it was being moved. Reload the planner and try again.", 409);
   return { id, date, time: item.target_time, from: item.target_date };
 }
