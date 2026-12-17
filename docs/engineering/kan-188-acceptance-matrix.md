@@ -1,6 +1,6 @@
 # KAN-188 (MOKS-CMS) acceptance matrix
 
-**Updated:** 2026-12-17, about 16:55 UTC (final implementation brief, workstream 1).
+**Updated:** 2026-12-17, about 16:10 UTC (final implementation brief, workstream 1).
 **Owner of this file:** the KAN-188 final acceptance task. Workstreams 4-6 add their results here as they land.
 
 **Final verdict:** not given yet. It comes after the 72-hour observation (item 45), which has not started because the
@@ -69,7 +69,7 @@ nothing in this section is verified in production.
 
 | Id | Severity | Finding (read-only cluster check, 2026-12-17) | Owner | State |
 |---|---|---|---|---|
-| D1 | P2 | practice-dispatcher restarts on `redis.exceptions.TimeoutError: Timeout connecting to server`: 14 restarts on the worker-4 pod and 7 on the worker-2 pod in about 2.5 hours, last at about 16:05 UTC. valkey-0/1/2 are 5/5 Running with 0 restarts | Valkey fix task | Open; intermittent |
+| D1 | P2 | practice-dispatcher restarts on `redis.exceptions.TimeoutError: Timeout connecting to server`: 14 restarts on the worker-4 pod and 7 on the worker-2 pod in about 2.5 hours, last at about 15:20 UTC. valkey-0/1/2 are 5/5 Running with 0 restarts | Valkey fix task | Open; intermittent |
 | D2 | P2 | Lab Jobs are created in namespace `jithendar`, with no `priorityClassName` or `moks.io/lab-role`, so they do not meet the moks-lab admission rules (#122) once applied | KAN-193 | Open; needs the lab group applied first |
 | D3 | P3 | The Lab wait queue is held in memory, so a seo-agent restart drops queued Lab runs instead of re-queueing them | KAN-193 | Open |
 | D4 | P3 | The desktop's egress NetworkPolicy allows 0.0.0.0/0 minus RFC 1918, which does not exclude worker-4's own public address | KAN-191 | Open |
