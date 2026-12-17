@@ -50,6 +50,7 @@ from ..research_evidence import RETRIEVAL_SINK
 from ..runs import INSTANCE_ONLY
 from ..state import DraftTopicState
 from ..webapp import WebAppError
+from ..workflows.stages import DRAFT_EFFECT, checkpointed, draft_key
 from .base import SeoFlow, log_validation
 from .content_research import RESEARCH_TAGS, evidence_assessment, researcher_spec, run_tags, seed_retrievals
 from .gap_research import gap_researcher_input, merge_gap_facts, unsupported_claims
@@ -725,12 +726,15 @@ class DraftTopicFlow(LabVerification, SeoFlow[DraftTopicState]):
                 return
             r = s.validation_report
             model = str((s.agent.get("models") or [None])[0] or s.agent.get("model_alias") or self.deps.settings.llm_model)[:80]
-            await self.retry(
-                lambda: self.deps.web.save_draft(
-                    s.draft_id,
-                    {"kind": "new_article", "document": doc, "changes": [], "flags": r.get("flags") or [], "summary": f"New article: {doc.get('title', '')}", "model": model, "promptVersion": str(s.agent.get("prompt_version") or "")[:40] or None, "threadId": s.draft_id, "runId": s.id, "researchId": s.research_id},
-                )
-            )
+            body = {"kind": "new_article", "document": doc, "changes": [], "flags": r.get("flags") or [], "summary": f"New article: {doc.get('title', '')}", "model": model, "promptVersion": str(s.agent.get("prompt_version") or "")[:40] or None, "threadId": s.draft_id, "runId": s.id, "researchId": s.research_id}
+
+            async def save() -> dict[str, Any]:
+                await self.retry(lambda: self.deps.web.save_draft(s.draft_id, body))
+                return {"draftId": s.draft_id}
+
+            # KAN-206 (D-411): with FLOW_RECOVERY on, the save is the run's checkpointed side effect, keyed by the draft and
+            # its document: a resumed or repeated attempt with the same document reuses it instead of saving it again.
+            await checkpointed("save", 50, {"draft_id": s.draft_id, "document": doc}, save, effect=DRAFT_EFFECT, key=draft_key(str(s.draft_id), doc), article_id=str(s.article_id) if s.article_id else None)
             s.problems = []
             s.outcome = "draft_ready"
             s.result = {"research_id": s.research_id, "title": doc.get("title"), "slug": doc.get("slug"), "content_type": doc.get("content_type"), "schema_type": doc.get("schema_type"), "sources": len(doc.get("source_references") or []), "attempts": s.attempts}

@@ -23,6 +23,7 @@ from ..logs import RUN_ONLY
 from ..narrate import count
 from ..runs import INSTANCE_ONLY
 from ..state import OptimizeState
+from ..workflows.stages import DRAFT_EFFECT, checkpointed, draft_key
 from .base import SeoFlow, log_validation
 
 log = logging.getLogger("seo_agent.flows.optimize_article")
@@ -181,7 +182,13 @@ class OptimizeArticleFlow(SeoFlow[OptimizeState]):
             }
             # The one write an automated step makes: the draft (never the article). Idempotent upsert by draft id;
             # the web app stores every change as `pending` and the draft as `ready_for_review`.
-            await self.retry(lambda: self.deps.web.save_draft(s.draft_id, body))
+
+            async def save() -> dict[str, Any]:
+                await self.retry(lambda: self.deps.web.save_draft(s.draft_id, body))
+                return {"draftId": s.draft_id}
+
+            # KAN-206 (D-411): checkpointed like draft_topic_flow's save (FLOW_RECOVERY on): one save per draft and change set.
+            await checkpointed("save_draft", 50, {"draft_id": s.draft_id, "changes": s.changes}, save, effect=DRAFT_EFFECT, key=draft_key(str(s.draft_id), s.changes), article_id=str(s.article_id) if s.article_id else None)
             s.feedback = s.validator_feedback = None
             s.outcome = "draft_ready"
             log.info(f"Saved for review: draft {s.draft_id} with {count(len(s.changes), 'change')} waits in the review queue (the article changes only after a person approves)", extra={"event": "draft_saved", "draft_id": s.draft_id})

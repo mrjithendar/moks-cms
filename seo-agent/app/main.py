@@ -116,7 +116,7 @@ from .tools import ToolContext
 from .tracing import setup_tracing
 from .webapp import WEBAPP_TIMEOUT_S, HttpWebApp
 from .workflows.registry import default_registry
-from .workflows.stages import Recovery, WebCheckpointStore
+from .workflows.stages import DRAFT_EFFECT, Recovery, WebCheckpointStore, draft_reconciler
 
 log = logging.getLogger("seo_agent")
 ALIAS_REFRESH_SECONDS = 600  # how often the crew editor's alias list is read again from LiteLLM
@@ -357,7 +357,7 @@ async def build_container(settings: Settings, *, pool_max: int = 6, sync_pool_ma
     _rag(deps, rag, PgRagDocStore(pool))
     runner = FlowRunner(SPECS, store, PgAdvisoryLocks(settings.database_url), lambda: PgFlowPersistence().bind(sync_pool), deps, timeout_s=settings.flow_timeout_s, policy=check_kickoff, workflows=default_registry())
     runner.switches = FlowSwitches(web)
-    runner.recovery = Recovery.from_settings(settings, WebCheckpointStore(web))  # D-411: None unless FLOW_RECOVERY
+    runner.recovery = Recovery.from_settings(settings, WebCheckpointStore(web), {DRAFT_EFFECT: draft_reconciler(web)})  # D-411: None unless FLOW_RECOVERY
     runner.isolated = settings.flow_execution == "kubernetes"  # D-114: this service only records runs
     deps.runner = runner
     # The admin's Ask the Blog settings (web app → `setting` row "ask_blog") apply on top of the environment's switch.
@@ -388,7 +388,7 @@ def memory_container(settings: Settings, *, llm: Any, web: Any, retriever: Any =
     _rag(deps, None, MemoryRagDocStore())
     runner = FlowRunner(SPECS, store, MemoryLocks(), lambda: MemoryFlowPersistence().bind(store), deps, timeout_s=settings.flow_timeout_s, policy=check_kickoff, workflows=default_registry())
     runner.switches = FlowSwitches(web)
-    runner.recovery = Recovery.from_settings(settings, WebCheckpointStore(web))  # D-411: None unless FLOW_RECOVERY
+    runner.recovery = Recovery.from_settings(settings, WebCheckpointStore(web), {DRAFT_EFFECT: draft_reconciler(web)})  # D-411: None unless FLOW_RECOVERY
     runner.isolated = settings.flow_execution == "kubernetes"
     deps.runner = runner
     ledger = getattr(llm, "ledger", None) or UsageLedger(MemorySpendStore())
