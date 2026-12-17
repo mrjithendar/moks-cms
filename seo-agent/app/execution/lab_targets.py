@@ -87,7 +87,7 @@ def capabilities(worker: WorkerState, probe: dict[str, Any] | None) -> list[dict
     nodes = {n.name: n for n in worker.nodes}
     ready = [n for n in worker.nodes if n.schedulable]
     out: list[dict[str, Any]] = [
-        {"id": "k8s.node", "ok": bool(ready), "detail": f"{ready[0].name} is Ready, labelled, tainted and not cordoned" if ready else (worker.reason or "no Lab node")},
+        {"id": "k8s.node", "ok": bool(ready), "detail": f"{ready[0].name} is Ready, labelled, untainted and not cordoned" if ready else (worker.reason or "no Lab node")},
     ]
     stdout = str((probe or {}).get("stdout") or "")
     node = str((probe or {}).get("node") or "")
@@ -101,12 +101,12 @@ def capabilities(worker: WorkerState, probe: dict[str, Any] | None) -> list[dict
         out.append({"id": "linux.cli", "ok": False, "detail": why})
     else:
         view = nodes.get(node)
-        placed = bool(view and view.labels_ok and view.taint_ok)
+        placed = bool(view and view.labels_ok and view.identity_ok)
         out.append({"id": "k8s.placement", "ok": placed, "detail": f"the probe pod ran on {node}" if placed else f"the probe pod ran on {node or 'an unknown node'}, not a Lab node"})
         lines = [ln.strip() for ln in stdout.splitlines() if ln.strip()]
         linux = int(probe.get("exit_code", 1)) == 0 and bool(lines) and lines[0] == "Linux"
         out.append({"id": "linux.cli", "ok": linux, "detail": " ".join(lines[:2])[:80] if linux else f"exit code {probe.get('exit_code')}"})
-    gui = any((n.labels_ok and n.schedulable) for n in worker.nodes)
+    gui = any((n.labels_ok and n.identity_ok and n.schedulable) for n in worker.nodes)
     out.append({"id": "gui", "ok": gui, "detail": f"node label {GUI_LABEL}=true; a functional display check comes with the Phase 21 recipes" if gui else "no Ready node labelled for GUI work"})
     out.append({"id": "windows", "ok": False, "detail": "unsupported: Windows is a future external target (D-405)"})
     return out
@@ -120,7 +120,7 @@ def health(worker: WorkerState) -> str:
         return "absent"
     if any(n.schedulable for n in worker.nodes):
         return "ready"
-    if any(not (n.labels_ok and n.taint_ok) or n.os not in ("", "linux") for n in worker.nodes):
+    if any(not (n.labels_ok and n.identity_ok) or n.os not in ("", "linux") for n in worker.nodes):
         return "misconfigured"
     if any(n.cordoned for n in worker.nodes):
         return "cordoned"

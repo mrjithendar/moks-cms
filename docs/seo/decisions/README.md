@@ -422,3 +422,11 @@ Numbers D-125, D-129, D-133, D-135–D-137, D-186 and D-187 have no entry (taken
 - `src/lib/post-files.ts` `pushPostFile`: a live update from a file records the post as a Git article.
 - `src/db/migrations/0140_git_recorded_dates.sql` and its rollback: the D-373 items move to their publication time.
 - Tests: `tests/editorial-git-parked.test.ts`.
+
+## Lab Jobs run only on worker-4, by name and the GUI label, with no Lab taint (D-440, 2026-12-17)
+
+KAN-188 final acceptance. The Lab VM rejoined the cluster as worker-4, an ordinary worker with `moks.io/gui=true` and no
+taint, so the dedicated-worker selector and toleration of D-405 and D-406 matched no node and every Lab run queued.
+Lab pods now select `kubernetes.io/hostname=worker-4` and `moks.io/gui=true`, carry no Lab toleration, and the Lab
+Manager checks the node object's own name. No fallback to other workers. Migration 0141 refreshes the `linux-lab`
+target row's name and selector; the id is kept. See `D-440-lab-jobs-run-on-worker-4.md`.

@@ -801,13 +801,13 @@ async def test_without_failover_a_pod_that_cannot_pull_its_image_is_reported_at_
     assert len(kube.jobs) == 1 and "failover_tried" not in res
 
 
-SKIPPED_NODE = "another node: skipped (Lab Jobs run only on the dedicated worker linux-lab, D-406)"
-SKIPPED_ARCH = "the other CPU type: skipped (Lab Jobs run only on the dedicated worker linux-lab, D-406)"
-LAB_SELECTOR = {"moks.io/workload": "lab", "moks.io/gui": "true", "moks.io/platform": "linux"}
+SKIPPED_NODE = "another node: skipped (Lab Jobs run only on worker-4, D-440)"
+SKIPPED_ARCH = "the other CPU type: skipped (Lab Jobs run only on worker-4, D-440)"
+LAB_SELECTOR = {"kubernetes.io/hostname": "worker-4", "moks.io/gui": "true"}
 
 
 async def test_a_pod_that_does_not_start_never_runs_on_another_node(tmp_path) -> None:
-    """D-406 (KAN-193): the node and CPU-type layers of D-233 would move the run to another worker; they are skipped."""
+    """D-440 (KAN-193): the node and CPU-type layers of D-233 would move the run to another worker; they are skipped."""
     answer = {"exit_code": 0, "stdout": "ok", "stderr": "", "node": "worker-1", "arch": "amd64"}
     kube = _FailoverKube([_pod_on("worker-2", "waiting", reason="ErrImagePull"), _pod_on("worker-1", "running", image_id="ghcr.io/x/lab@sha256:" + "a" * 64)], answer)
     mgr = _failover_mgr(tmp_path, kube, ("node", "arch", "digest"))
@@ -822,10 +822,10 @@ async def test_a_pod_that_does_not_start_never_runs_on_another_node(tmp_path) ->
 
 async def test_the_previous_image_is_tried_on_the_same_dedicated_worker(tmp_path) -> None:
     good = "ghcr.io/x/lab@sha256:" + "b" * 64
-    answer = {"exit_code": 0, "stdout": "ok", "stderr": "", "node": "linux-lab", "arch": "amd64"}
-    kube = _FailoverKube([_pod_on("linux-lab", "waiting", reason="ErrImagePull"), _pod_on("linux-lab", "running")], answer)
+    answer = {"exit_code": 0, "stdout": "ok", "stderr": "", "node": "worker-4", "arch": "amd64"}
+    kube = _FailoverKube([_pod_on("worker-4", "waiting", reason="ErrImagePull"), _pod_on("worker-4", "running")], answer)
     mgr = _failover_mgr(tmp_path, kube, ("node", "arch", "digest"))
-    mgr._node_arch = {"linux-lab": "amd64"}
+    mgr._node_arch = {"worker-4": "amd64"}
     mgr._good_image = good
     res = await mgr.run(mode="sandbox", command="echo ok")
     assert res["exit_code"] == 0
@@ -835,14 +835,14 @@ async def test_the_previous_image_is_tried_on_the_same_dedicated_worker(tmp_path
     assert retry["containers"][0]["image"] == good
     # The retry is pinned like the first try and does not avoid the failed node: it is the only Lab worker.
     assert _affinity(kube.jobs[1]) == [] and retry["nodeSelector"] == LAB_SELECTOR
-    assert {"key": "moks.io/dedicated", "operator": "Equal", "value": "lab", "effect": "NoSchedule"} in retry["tolerations"]
+    assert "tolerations" not in retry  # D-440: worker-4 has no Lab taint, so Lab pods carry no Lab toleration
 
 
 async def test_a_pod_the_dedicated_worker_cannot_take_queues_and_tries_no_failover(tmp_path) -> None:
     kube = _FailoverKube([_pod_on("", "waiting", unschedulable=True)], {})
     res = await _failover_mgr(tmp_path, kube, ("node", "arch", "digest")).run(mode="sandbox", command="echo ok")
     assert res["not_started"] and res["queued"] == "unschedulable"
-    assert res["stderr"].startswith("linux-lab could not take the Lab pod within 1s") and "no other worker is used" in res["stderr"]
+    assert res["stderr"].startswith("worker-4 could not take the Lab pod within 1s") and "no other worker is used" in res["stderr"]
     assert "failover_tried" not in res and len(kube.jobs) == 1
 
 

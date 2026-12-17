@@ -9,7 +9,7 @@ import type { SessionUser } from "@/lib/session";
 import { freshDb } from "./db-helpers";
 
 /**
- * Lab execution targets (KAN-192, KAN-203, D-406, migration 0119): linux-lab is the only target that can be enabled;
+ * Lab execution targets (KAN-192, KAN-203, D-406, D-440, migrations 0119 and 0141): linux-lab is the only target that can be enabled;
  * admins edit, probe, disable and put it in maintenance, audit-logged; credential references never leave the database;
  * 0119 reconciles 0118's lab_runner without changing it. The SEO agent is a fake fetch.
  */
@@ -25,7 +25,7 @@ const { clearAgentCache } = await import("@/lib/seo-agent/endpoint");
 const listRoute = await import("@/app/api/admin/lab/targets/route");
 const oneRoute = await import("@/app/api/admin/lab/targets/[id]/route");
 const probeRoute = await import("@/app/api/admin/lab/targets/[id]/probe/route");
-const { LAB_NODE_SELECTOR, LAB_TOLERATION, targetProblems } = await import("@/lib/lab-targets/model");
+const { LAB_NODE_NAME, LAB_NODE_SELECTOR, targetProblems } = await import("@/lib/lab-targets/model");
 const { listTargets, discover } = await import("@/lib/lab-targets/store");
 const { default: LabSection, LabTargets } = await import("@/app/admin/settings/sections/lab");
 const { renderToStaticMarkup } = await import("react-dom/server");
@@ -38,18 +38,18 @@ const req = (url: string, method = "GET", body?: unknown) =>
   new Request(`https://jithendar.com${url}`, { method, headers: { origin: "https://jithendar.com", host: "jithendar.com", "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
 const params = (id: string) => ({ params: Promise.resolve({ id }) });
 
-const NODE = { name: "linux-lab", ready: true, cordoned: false, labels_ok: true, taint_ok: true, schedulable: true, reason: null, other_taints: [], pressure: [], os: "linux", arch: "amd64", kubelet: "v1.33.1+k3s1", allocatable: { cpu: "4" } };
+const NODE = { name: "worker-4", ready: true, cordoned: false, labels_ok: true, identity_ok: true, blocking_taints: [], schedulable: true, reason: null, other_taints: [], pressure: [], os: "linux", arch: "amd64", kubelet: "v1.33.1+k3s1", allocatable: { cpu: "4" } };
 const WORKER = { available: true, known: true, reason: null, nodes: [NODE] };
 const PROBE = {
   target: "linux-lab", health: "ready", worker: WORKER, checked_at: "2026-12-16T10:00:00+00:00",
   capabilities: [
-    { id: "k8s.node", ok: true, detail: "linux-lab is Ready, labelled, tainted and not cordoned" },
-    { id: "k8s.placement", ok: true, detail: "the probe pod ran on linux-lab" },
+    { id: "k8s.node", ok: true, detail: "worker-4 is Ready, labelled, untainted and not cordoned" },
+    { id: "k8s.placement", ok: true, detail: "the probe pod ran on worker-4" },
     { id: "linux.cli", ok: true, detail: "Linux x86_64" },
     { id: "gui", ok: true, detail: "node label moks.io/gui=true" },
     { id: "windows", ok: false, detail: "unsupported: Windows is a future external target (D-405)" },
   ],
-  probe: { exit_code: 0, not_started: false, timed_out: false, queued: null, node: "linux-lab" },
+  probe: { exit_code: 0, not_started: false, timed_out: false, queued: null, node: "worker-4" },
   dispatch: { target: "linux-lab", enabled: true, maintenance: false, concurrency: 2, timeout_s: 1800, known: true },
 };
 
@@ -152,7 +152,7 @@ describe("Lab targets in the CMS (KAN-192)", () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as { targets: { id: string; hasCredentialRef: boolean }[]; policy: unknown; discovery: { health: string }; discoveryError: string | null };
     expect(body.targets.map((t) => t.id)).toEqual(["linux-lab"]);
-    expect(body.policy).toEqual({ nodeSelector: LAB_NODE_SELECTOR, toleration: LAB_TOLERATION, fallback: false });
+    expect(body.policy).toEqual({ node: LAB_NODE_NAME, nodeSelector: LAB_NODE_SELECTOR, toleration: null, fallback: false });
     expect(body.discovery.health).toBe("ready");
     expect(agentCalls).toContain("GET /internal/lab/targets");
   });
@@ -197,9 +197,11 @@ describe("Lab targets in the CMS (KAN-192)", () => {
   });
 
   it.each([
-    ["a wider selector", { selector: { "moks.io/workload": "lab" } }, "Invalid selector"],
+    ["a wider selector", { selector: { "moks.io/gui": "true" } }, "Invalid selector"],
+    ["the old dedicated-worker selector", { selector: { "moks.io/workload": "lab", "moks.io/gui": "true", "moks.io/platform": "linux" } }, "Invalid selector"],
     ["another selector", { selector: { ...LAB_NODE_SELECTOR, "moks.io/gui": "false" } }, "Invalid selector"],
-    ["an extra selector label", { selector: { ...LAB_NODE_SELECTOR, "kubernetes.io/hostname": "worker-1" } }, "Invalid selector"],
+    ["another worker", { selector: { ...LAB_NODE_SELECTOR, "kubernetes.io/hostname": "worker-1" } }, "Invalid selector"],
+    ["an extra selector label", { selector: { ...LAB_NODE_SELECTOR, "kubernetes.io/arch": "amd64" } }, "Invalid selector"],
     ["a hostname", { hostname: "lab.example.com" }, "no hostname"],
     ["a credential", { credentialRef: "secret:lab" }, "needs no credential"],
   ])("refuses %s on linux-lab", async (_n, patch, words) => {
@@ -269,7 +271,7 @@ describe("Lab targets in the CMS (KAN-192)", () => {
     expect(row).toMatchObject({ health: "ready", maintenance: true });
     expect(row!.healthCheckedAt).toBeInstanceOf(Date);
     expect(row!.capabilities.map((c) => [c.id, c.ok])).toEqual([["k8s.node", true], ["k8s.placement", true], ["linux.cli", true], ["gui", true], ["windows", false]]);
-    expect(row!.healthDetail).toMatchObject({ available: true, probe: { node: "linux-lab", exitCode: 0 } });
+    expect(row!.healthDetail).toMatchObject({ available: true, probe: { node: "worker-4", exitCode: 0 } });
     expect(await audits("lab.target.probe")).toHaveLength(1);
   });
 
@@ -284,11 +286,12 @@ describe("Lab targets in the CMS (KAN-192)", () => {
 
   it("keeps the policy constants the same as the Lab Manager's", () => {
     const py = readFileSync(path.resolve(import.meta.dirname, "../seo-agent/app/execution/lab_placement.py"), "utf8");
-    expect(py).toContain('LAB_NODE_SELECTOR: dict[str, str] = {WORKLOAD_LABEL: "lab", GUI_LABEL: "true", PLATFORM_LABEL: "linux"}');
-    expect(py).toContain('WORKLOAD_LABEL = "moks.io/workload"');
-    expect(py).toContain('TAINT_KEY = "moks.io/dedicated"');
-    expect(LAB_NODE_SELECTOR).toEqual({ "moks.io/workload": "lab", "moks.io/gui": "true", "moks.io/platform": "linux" });
-    expect(LAB_TOLERATION).toEqual({ key: "moks.io/dedicated", operator: "Equal", value: "lab", effect: "NoSchedule" });
+    expect(py).toContain('LAB_NODE_SELECTOR: dict[str, str] = {HOSTNAME_LABEL: LAB_NODE_NAME, GUI_LABEL: "true"}');
+    expect(py).toContain('LAB_NODE_NAME = "worker-4"');
+    expect(py).toContain('HOSTNAME_LABEL = "kubernetes.io/hostname"');
+    expect(py).not.toContain("LAB_TOLERATION");
+    expect(LAB_NODE_NAME).toBe("worker-4");
+    expect(LAB_NODE_SELECTOR).toEqual({ "kubernetes.io/hostname": "worker-4", "moks.io/gui": "true" });
     expect(targetProblems({ id: "linux-lab", os: "linux", connection: "kubernetes-node", selector: { ...LAB_NODE_SELECTOR }, enabled: true })).toEqual([]);
   });
 
@@ -296,11 +299,12 @@ describe("Lab targets in the CMS (KAN-192)", () => {
     await listRoute.POST(req("/api/admin/lab/targets", "POST", { id: "windows-lab", name: "Windows lab", os: "windows", connection: "external", hostname: "windows-lab.example.com", credentialRef: SECRET_REF }));
     const found = await discover();
     const html = renderToStaticMarkup(LabTargets({ targets: await listTargets(), discovery: found.discovery, discoveryError: found.error }));
-    expect(html).toContain("linux-lab (dedicated K3s worker)");
-    expect(html).toContain("moks.io/workload=lab, moks.io/gui=true, moks.io/platform=linux");
+    expect(html).toContain("worker-4 (K3s worker, Linux GUI Lab)");
+    expect(html).toContain("kubernetes.io/hostname=worker-4, moks.io/gui=true");
+    expect(html).toContain("never run on worker-1, worker-2 or worker-3");
     expect(html).toContain("credential reference set");
     expect(html).toContain("Unsupported");
-    expect(html).toContain("linux-lab (Ready)");
+    expect(html).toContain("worker-4 (Ready)");
     expect(html).not.toContain(SECRET_REF);
     agentReply = () => ({ status: 503, json: { error: "down" } });
     clearAgentCache();

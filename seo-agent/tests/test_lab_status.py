@@ -16,8 +16,8 @@ from app.execution.lab_status import bind_metrics, job_view, lab_status, node_vi
 NOW = datetime(2026, 12, 16, 12, 0, tzinfo=UTC)
 
 NODE = {
-    "metadata": {"name": "lab-node-1", "labels": {"moks.io/workload": "lab", "moks.io/gui": "true"}, "annotations": {"rdp-password": "hunter2"}},
-    "spec": {"taints": [{"key": "moks.io/dedicated", "value": "lab", "effect": "NoSchedule"}]},
+    "metadata": {"name": "worker-4", "labels": {"kubernetes.io/hostname": "worker-4", "moks.io/gui": "true", "kubernetes.io/os": "linux"}, "annotations": {"rdp-password": "hunter2"}},
+    "spec": {},
     "status": {
         "conditions": [{"type": "Ready", "status": "True", "lastTransitionTime": "2026-12-16T10:00:00Z"}, {"type": "MemoryPressure", "status": "False"}],
         "addresses": [{"type": "InternalIP", "address": "10.1.2.3"}, {"type": "ExternalIP", "address": "203.0.113.9"}],
@@ -32,7 +32,7 @@ class Kube:
         self.nodes, self.jobs, self.pods = nodes, jobs or [], pods or []
 
     async def list_nodes(self, selector: str) -> list[dict[str, Any]]:
-        assert selector == "moks.io/workload=lab"
+        assert selector == "moks.io/gui=true"
         if isinstance(self.nodes, Exception):
             raise self.nodes
         return self.nodes
@@ -55,7 +55,7 @@ class Manager:
 def test_node_view_keeps_state_and_drops_addresses_and_annotations() -> None:
     v = node_view(NODE)
     assert v == {
-        "name": "lab-node-1", "ready": True, "ready_since": "2026-12-16T10:00:00Z", "schedulable": True, "dedicated_taint": True, "lab_label": True,
+        "name": "worker-4", "ready": True, "ready_since": "2026-12-16T10:00:00Z", "schedulable": True, "lab_node": True, "blocking_taints": [],
         "gui": True, "pressure": [], "kubelet": "v1.31.4+k3s1", "allocatable": {"cpu": "2500m", "memory": "3584Mi"},
     }
     text = json.dumps(v)
@@ -63,18 +63,19 @@ def test_node_view_keeps_state_and_drops_addresses_and_annotations() -> None:
         assert secret not in text
 
 
-async def test_a_ready_tainted_node_is_ready_and_sets_the_gauge() -> None:
+async def test_a_ready_worker_4_is_ready_and_sets_the_gauge() -> None:
     out = await lab_status(Kube([NODE]), Manager(2), "moks-lab", now=NOW, env={})
-    assert out["target"]["state"] == "ready" and out["target"]["name"] == "linux-lab"
+    assert out["target"]["state"] == "ready" and out["target"]["name"] == "worker-4"
     assert out["queue"]["in_flight"] == 2 and out["queue"]["demand"] == {"tool_cache": 0, "emulator_pool": 1}
     assert metrics.LAB_TARGET_READY._value.get() == 1
 
 
-async def test_not_ready_cordoned_or_untainted_is_unavailable_and_none_is_not_joined() -> None:
+async def test_not_ready_cordoned_tainted_or_another_node_is_unavailable_and_none_is_not_joined() -> None:
     cordoned = {**NODE, "spec": {**NODE["spec"], "unschedulable": True}}
     notready = {**NODE, "status": {**NODE["status"], "conditions": [{"type": "Ready", "status": "False"}]}}
-    untainted = {**NODE, "spec": {}}
-    for n in (cordoned, notready, untainted):
+    tainted = {**NODE, "spec": {"taints": [{"key": "moks.io/dedicated", "value": "lab", "effect": "NoSchedule"}]}}
+    other = {**NODE, "metadata": {**NODE["metadata"], "name": "worker-3"}}  # a GUI label on another node is not worker-4
+    for n in (cordoned, notready, tainted, other):
         assert (await lab_status(Kube([n]), Manager(), "moks-lab", now=NOW, env={}))["target"]["state"] == "unavailable"
         assert metrics.LAB_TARGET_READY._value.get() == 0
     assert (await lab_status(Kube([]), Manager(), "moks-lab", now=NOW, env={}))["target"]["state"] == "not_joined"
@@ -125,5 +126,5 @@ def test_the_status_endpoint_needs_the_agent_token_and_says_unknown_without_a_cl
         pod = client.get("/internal/lab/status", headers={"Authorization": f"Bearer {lab_run_token('c' * 40)}"})
     assert none.status_code == 401 and pod.status_code == 401
     body = ok.json()
-    assert ok.status_code == 200 and body["target"]["name"] == "linux-lab" and body["target"]["state"] in ("unknown", "not_joined")
+    assert ok.status_code == 200 and body["target"]["name"] == "worker-4" and body["target"]["state"] in ("unknown", "not_joined")
     assert "password" not in ok.text.lower() and "token" not in ok.text.lower()

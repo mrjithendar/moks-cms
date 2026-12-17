@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Card, StatusPill, Table, td, th } from "@/components/admin/ui";
-import { LAB_NODE_SELECTOR, LAB_TOLERATION } from "@/lib/lab-targets/model";
+import { LAB_NODE_NAME, LAB_NODE_SELECTOR } from "@/lib/lab-targets/model";
 import { discover, listTargets, type TargetView } from "@/lib/lab-targets/store";
 import { AgentError, labSettings, type LabSettingRow, type LabSettings, type LabTargetsDiscovery } from "@/lib/seo-agent/client";
 import { LabTargetActions } from "./LabTargetActions";
@@ -201,7 +201,7 @@ export function LabOverview({ lab }: { lab: LabSettings }) {
 const HEALTH_PILL: Record<string, string> = { ready: "ok", unknown: "unknown", unsupported: "off", absent: "down", not_ready: "down", cordoned: "warning", misconfigured: "down" };
 
 /**
- * Execution targets (KAN-192, KAN-203, D-406): the targets in the CMS and what the Lab Manager discovers of linux-lab
+ * Execution targets (KAN-192, KAN-203, D-406): the targets in the CMS and what the Lab Manager discovers of worker-4
  * from the Kubernetes API. Exported for the render test. Credential references are never shown (only whether one is set).
  */
 export function LabTargets({ targets, discovery, discoveryError }: { targets: TargetView[]; discovery: LabTargetsDiscovery | null; discoveryError: string | null }) {
@@ -210,12 +210,11 @@ export function LabTargets({ targets, discovery, discoveryError }: { targets: Ta
     <Part
       id="lab-targets"
       title={`Execution targets (${targets.length})`}
-      aside={<StatusPill status={worker ? (worker.available ? "ok" : "down") : "unknown"} label={worker ? (worker.available ? "linux-lab can take Lab Jobs" : "Lab runs queue") : "not discovered"} />}
+      aside={<StatusPill status={worker ? (worker.available ? "ok" : "down") : "unknown"} label={worker ? (worker.available ? `${LAB_NODE_NAME} can take Lab Jobs` : "Lab runs queue") : "not discovered"} />}
     >
       <p className="mb-3 text-sm text-fg-muted">
-        Lab Jobs run only on linux-lab, the dedicated K3s worker: every Lab pod gets the node selector{" "}
-        <Code>{Object.entries(LAB_NODE_SELECTOR).map(([k, v]) => `${k}=${v}`).join(", ")}</Code> and the toleration{" "}
-        <Code>{`${LAB_TOLERATION.key}=${LAB_TOLERATION.value}:${LAB_TOLERATION.effect}`}</Code>, set in the Lab Manager&apos;s code. When linux-lab is absent, NotReady, cordoned, full, disabled or in maintenance, runs wait in the queue and an alert fires; they never run on another worker.
+        Lab Jobs run only on {LAB_NODE_NAME}, an ordinary K3s worker that also runs normal workloads: every Lab pod gets the node selector{" "}
+        <Code>{Object.entries(LAB_NODE_SELECTOR).map(([k, v]) => `${k}=${v}`).join(", ")}</Code> and no toleration, set in the Lab Manager&apos;s code, and the Lab Manager checks the node&apos;s own name. When {LAB_NODE_NAME} is absent, NotReady, cordoned, tainted, full, disabled or in maintenance, runs wait in the queue and an alert fires; they never run on worker-1, worker-2 or worker-3.
       </p>
       <Table head={<tr><th className={th}>Target</th><th className={th}>Kind</th><th className={th}>State</th><th className={th}>Health</th><th className={th}>Capabilities</th><th className={th}>Actions</th></tr>}>
         {targets.map((t) => (

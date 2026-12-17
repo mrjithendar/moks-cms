@@ -1,6 +1,6 @@
-"""Lab Jobs run only on linux-lab (D-406, KAN-192, KAN-193, KAN-203).
+"""Lab Jobs run only on worker-4 (D-440, which replaces D-406's linux-lab; KAN-192, KAN-193, KAN-203).
 
-Every Lab pod gets the three labels and the one toleration; a Job without them is refused before it is created; when
+Every Lab pod gets worker-4's hostname and GUI labels and no Lab toleration; a Job without them is refused before it is created; when
 the worker is absent, NotReady, cordoned, full, disabled or in maintenance the run waits in the queue and then does not
 start: it never runs on another worker. A pod lost with its node ends the wait. Discovery and probes come from the
 Kubernetes API and a Lab Job, never from a registration.
@@ -19,7 +19,6 @@ import pytest
 from app.execution.lab import LabManager, build_lab_job
 from app.execution.lab_placement import (
     LAB_NODE_SELECTOR,
-    LAB_TOLERATION,
     NODE_LABEL_SELECTOR,
     LabPlacementRefused,
     apply_placement,
@@ -30,13 +29,13 @@ from app.execution.lab_placement import (
 )
 from app.execution.lab_targets import PROBE_COMMAND, PgLabTargets, TargetDispatch, capabilities, health
 
-TAINT = {"key": "moks.io/dedicated", "value": "lab", "effect": "NoSchedule"}
+TAINT = {"key": "moks.io/dedicated", "value": "lab", "effect": "NoSchedule"}  # the old linux-lab taint: now it blocks Lab pods
 
 
-def _node(name: str = "linux-lab", *, ready: bool = True, cordoned: bool = False, labels: dict[str, str] | None = None, taints: list[dict[str, str]] | None = None) -> dict[str, Any]:
+def _node(name: str = "worker-4", *, ready: bool = True, cordoned: bool = False, labels: dict[str, str] | None = None, taints: list[dict[str, str]] | None = None) -> dict[str, Any]:
     return {
-        "metadata": {"name": name, "labels": {**LAB_NODE_SELECTOR, "kubernetes.io/os": "linux", "kubernetes.io/arch": "amd64"} if labels is None else labels},
-        "spec": {"taints": [TAINT] if taints is None else taints, **({"unschedulable": True} if cordoned else {})},
+        "metadata": {"name": name, "labels": {**LAB_NODE_SELECTOR, "kubernetes.io/hostname": name, "kubernetes.io/os": "linux", "kubernetes.io/arch": "amd64"} if labels is None else labels},
+        "spec": {"taints": [] if taints is None else taints, **({"unschedulable": True} if cordoned else {})},
         "status": {"conditions": [{"type": "Ready", "status": "True" if ready else "False"}], "nodeInfo": {"kubeletVersion": "v1.33.1+k3s1"}, "allocatable": {"cpu": "4", "memory": "8Gi"}},
     }
 
@@ -47,7 +46,7 @@ def _template(tmp_path: Path, spec: dict[str, Any] | None = None) -> str:
     return str(p)
 
 
-def _running(node: str = "linux-lab", phase: str = "Running") -> dict[str, Any]:
+def _running(node: str = "worker-4", phase: str = "Running") -> dict[str, Any]:
     return {"spec": {"nodeName": node}, "status": {"phase": phase, "containerStatuses": [{"name": "lab", "state": {"running": {}}}], "conditions": []}}
 
 
@@ -55,7 +54,7 @@ class Kube:
     """The API as the Lab Manager sees it. `nodes` is what the Lab label selector returns (None: nodes cannot be read).
     A pod runs on `pod_node` and answers at once unless `answer` is None."""
 
-    def __init__(self, nodes: list[dict[str, Any]] | None = None, *, pod_node: str = "linux-lab", answer: dict[str, Any] | None = None, quota_full: int = 0) -> None:
+    def __init__(self, nodes: list[dict[str, Any]] | None = None, *, pod_node: str = "worker-4", answer: dict[str, Any] | None = None, quota_full: int = 0) -> None:
         self.nodes = [_node()] if nodes is None else nodes
         self.pod_node = pod_node
         self.answer = {"exit_code": 0, "stdout": "Linux\nx86_64\n1000\n", "stderr": ""} if answer is None else answer
@@ -115,45 +114,45 @@ def _switches(**kw: Any) -> Any:
 # --- The placement policy ------------------------------------------------------------------------------------------
 
 
-def test_the_policy_is_the_three_labels_and_the_one_taint() -> None:
-    assert LAB_NODE_SELECTOR == {"moks.io/workload": "lab", "moks.io/gui": "true", "moks.io/platform": "linux"}
-    assert LAB_TOLERATION == {"key": "moks.io/dedicated", "operator": "Equal", "value": "lab", "effect": "NoSchedule"}
+def test_the_policy_is_worker_4_by_name_and_capability_with_no_taint() -> None:
+    assert LAB_NODE_SELECTOR == {"kubernetes.io/hostname": "worker-4", "moks.io/gui": "true"}
+    assert NODE_LABEL_SELECTOR == "moks.io/gui=true"
     # The CMS shows and stores the same constants (src/lib/lab-targets/model.ts); keep them in step.
     model = (Path(__file__).resolve().parents[2] / "src" / "lib" / "lab-targets" / "model.ts").read_text(encoding="utf-8")
     for k, v in LAB_NODE_SELECTOR.items():
         assert f'"{k}": "{v}"' in model
-    assert 'key: "moks.io/dedicated", operator: "Equal", value: "lab", effect: "NoSchedule"' in model
+    assert "moks.io/dedicated" not in model and "moks.io/workload" not in model
 
 
 def test_a_template_is_pinned_whatever_it_says() -> None:
     spec: dict[str, Any] = {
         "nodeName": "worker-1",
-        "nodeSelector": {"moks.io/workload": "web", "disktype": "ssd"},
+        "nodeSelector": {"moks.io/gui": "false", "disktype": "ssd"},
         "tolerations": [{"operator": "Exists"}, {"key": "moks.io/dedicated", "operator": "Exists"}, {"key": "gpu", "operator": "Exists", "effect": "NoSchedule"}],
         "containers": [{"name": "lab"}],
     }
     apply_placement(spec)
     assert "nodeName" not in spec
     assert spec["nodeSelector"] == {**LAB_NODE_SELECTOR, "disktype": "ssd"}
-    assert spec["tolerations"] == [{"key": "gpu", "operator": "Exists", "effect": "NoSchedule"}, LAB_TOLERATION]
+    assert spec["tolerations"] == [{"key": "moks.io/dedicated", "operator": "Exists"}, {"key": "gpu", "operator": "Exists", "effect": "NoSchedule"}]
     assert placement_problems({"kind": "Pod", "spec": spec}) == []
 
 
 @pytest.mark.parametrize(
     ("spec", "problem"),
     [
-        ({"tolerations": [LAB_TOLERATION]}, "nodeSelector moks.io/workload=lab is missing"),  # a toleration alone
-        ({"nodeSelector": LAB_NODE_SELECTOR}, "the toleration moks.io/dedicated=lab:NoSchedule is missing"),
-        ({"nodeSelector": LAB_NODE_SELECTOR, "tolerations": [LAB_TOLERATION], "nodeName": "worker-1"}, "nodeName is set"),
-        ({"nodeSelector": LAB_NODE_SELECTOR, "tolerations": [LAB_TOLERATION, {"operator": "Exists"}]}, "tolerates every taint"),
-        ({"nodeSelector": LAB_NODE_SELECTOR, "tolerations": [LAB_TOLERATION, {"key": "moks.io/dedicated", "operator": "Exists"}]}, "other than lab:NoSchedule"),
-        ({"nodeSelector": {**LAB_NODE_SELECTOR, "moks.io/gui": "false"}, "tolerations": [LAB_TOLERATION]}, "moks.io/gui is 'false'"),
+        ({}, "nodeSelector kubernetes.io/hostname=worker-4 is missing"),
+        ({"nodeSelector": {"moks.io/gui": "true"}}, "nodeSelector kubernetes.io/hostname=worker-4 is missing"),  # the capability alone: any GUI node
+        ({"nodeSelector": {**LAB_NODE_SELECTOR, "kubernetes.io/hostname": "worker-3"}}, "kubernetes.io/hostname is 'worker-3'"),
+        ({"nodeSelector": LAB_NODE_SELECTOR, "nodeName": "worker-1"}, "nodeName is set"),
+        ({"nodeSelector": LAB_NODE_SELECTOR, "tolerations": [{"operator": "Exists"}]}, "tolerates every taint"),
+        ({"nodeSelector": {**LAB_NODE_SELECTOR, "moks.io/gui": "false"}}, "moks.io/gui is 'false'"),
         (
             {
-                "nodeSelector": LAB_NODE_SELECTOR, "tolerations": [LAB_TOLERATION],
-                "affinity": {"nodeAffinity": {"requiredDuringSchedulingIgnoredDuringExecution": {"nodeSelectorTerms": [{"matchExpressions": [{"key": "moks.io/workload", "operator": "In", "values": ["lab", "web"]}]}]}}},
+                "nodeSelector": LAB_NODE_SELECTOR,
+                "affinity": {"nodeAffinity": {"requiredDuringSchedulingIgnoredDuringExecution": {"nodeSelectorTerms": [{"matchExpressions": [{"key": "kubernetes.io/hostname", "operator": "In", "values": ["worker-4", "worker-1"]}]}]}}},
             },
-            "widens or contradicts moks.io/workload",
+            "widens or contradicts kubernetes.io/hostname",
         ),
     ],
 )
@@ -187,7 +186,7 @@ def test_every_job_mode_is_pinned(mode: str) -> None:
     job = build_lab_job(template, job_name=f"seo-lab-{mode}-x", namespace="jithendar", mode=mode, command="true", capture="none", callback_url="http://cb", callback_token="t", deadline_s=60, ttl_s=60)  # type: ignore[arg-type]
     spec = job["spec"]["template"]["spec"]
     assert spec["nodeSelector"] == {"kubernetes.io/arch": "amd64", **LAB_NODE_SELECTOR}
-    assert spec["tolerations"] == [LAB_TOLERATION]
+    assert "tolerations" not in spec  # the wildcard is dropped; Lab pods tolerate no taint
     assert placement_problems({**job, "kind": "Job"}) == []
     assert template["spec"]["template"]["spec"]["tolerations"] == [{"operator": "Exists"}]  # the template is not changed
 
@@ -198,22 +197,31 @@ def test_every_job_mode_is_pinned(mode: str) -> None:
 def test_the_worker_state_from_the_nodes() -> None:
     assert worker_state([_node()]).available and health(worker_state([_node()])) == "ready"
     absent = worker_state([])
-    assert not absent.available and "linux-lab is absent" in absent.reason and health(absent) == "absent"
+    assert not absent.available and "worker-4 is absent" in absent.reason and health(absent) == "absent"
     down = worker_state([_node(ready=False)])
     assert not down.available and "NotReady" in down.reason and health(down) == "not_ready"
     cordoned = worker_state([_node(cordoned=True)])
     assert not cordoned.available and "cordoned" in cordoned.reason and health(cordoned) == "cordoned"
-    untainted = worker_state([_node(taints=[])])
-    assert not untainted.available and "lacks the taint" in untainted.reason and health(untainted) == "misconfigured"
+    tainted = worker_state([_node(taints=[TAINT])])  # a taint Lab pods do not tolerate: runs queue, nothing works around it
+    assert not tainted.available and "moks.io/dedicated=lab:NoSchedule" in tainted.reason
+    transient = worker_state([_node(taints=[{"key": "node.kubernetes.io/unreachable", "effect": "NoExecute"}])])
+    assert transient.available  # the API server's own taints are not the worker's configuration
+    # Identity: another node with the GUI label is reported and never used; the hostname label alone proves nothing.
+    impostor = worker_state([_node("worker-3")])
+    assert not impostor.available and "worker-3 is not the Lab worker worker-4" in impostor.reason and health(impostor) == "misconfigured"
+    spoofed = worker_state([_node("worker-3", labels={**LAB_NODE_SELECTOR, "kubernetes.io/os": "linux"})])  # its hostname label says worker-4
+    assert not spoofed.available and health(spoofed) == "misconfigured"
+    both = worker_state([_node("worker-3"), _node()])
+    assert both.available and [n.schedulable for n in both.nodes] == [False, True]
     unknown = worker_state(None)
     assert unknown.available and not unknown.known and health(unknown) == "unknown"  # the selector still holds
     public = worker_state([_node()]).public()
-    assert public["nodes"][0]["name"] == "linux-lab" and "addresses" not in json.dumps(public)
+    assert public["nodes"][0]["name"] == "worker-4" and public["nodes"][0]["identity_ok"] and "addresses" not in json.dumps(public)
 
 
 def test_capabilities_are_proved_and_windows_is_unsupported() -> None:
     w = worker_state([_node()])
-    caps = {c["id"]: c for c in capabilities(w, {"exit_code": 0, "stdout": "Linux\nx86_64\n1000\n", "node": "linux-lab"})}
+    caps = {c["id"]: c for c in capabilities(w, {"exit_code": 0, "stdout": "Linux\nx86_64\n1000\n", "node": "worker-4"})}
     assert caps["k8s.node"]["ok"] and caps["k8s.placement"]["ok"] and caps["linux.cli"]["ok"] and caps["gui"]["ok"]
     assert caps["windows"] == {"id": "windows", "ok": False, "detail": "unsupported: Windows is a future external target (D-405)"}
     elsewhere = {c["id"]: c for c in capabilities(w, {"exit_code": 0, "stdout": "Linux\n", "node": "worker-1"})}
@@ -232,7 +240,7 @@ def test_capabilities_are_proved_and_windows_is_unsupported() -> None:
 async def test_a_run_queues_while_the_worker_is_unavailable_and_never_runs_elsewhere(tmp_path: Path, nodes: list[dict[str, Any]], reason: str) -> None:
     kube = Kube(nodes)
     res = await _mgr(tmp_path, kube, queue_wait_s=0, failover=("node", "arch", "digest")).run(mode="sandbox", command="echo ok")
-    assert res["not_started"] and res["queued"] == reason and "Lab Jobs run only on linux-lab" in res["stderr"]
+    assert res["not_started"] and res["queued"] == reason and "Lab Jobs run only on worker-4" in res["stderr"]
     assert kube.jobs == [] and "failover_tried" not in res
 
 
@@ -297,7 +305,7 @@ async def test_a_job_that_is_not_pinned_is_never_created(tmp_path: Path) -> None
     kube = Kube()
     mgr = _mgr(tmp_path, kube)
     with pytest.raises(LabPlacementRefused, match="nodeSelector"):
-        await mgr._create_job({"metadata": {"name": "seo-lab-x"}, "spec": {"template": {"spec": {"tolerations": [LAB_TOLERATION], "containers": [{"name": "lab"}]}}}})
+        await mgr._create_job({"metadata": {"name": "seo-lab-x"}, "spec": {"template": {"spec": {"nodeSelector": {"moks.io/gui": "true"}, "containers": [{"name": "lab"}]}}}})
     assert kube.jobs == []
 
 
@@ -305,7 +313,7 @@ async def test_a_pod_on_a_node_that_is_not_the_lab_worker_is_stopped(tmp_path: P
     kube = Kube([_node(), _node("worker-1", labels={"kubernetes.io/os": "linux"}, taints=[])], pod_node="worker-1")
     kube.silent = True
     res = await _mgr(tmp_path, kube).run(mode="sandbox", command="echo ok")
-    assert res["not_started"] and res["placement_refused"] and "not the dedicated Lab worker" in res["stderr"]
+    assert res["not_started"] and res["placement_refused"] and "not the Lab worker worker-4" in res["stderr"]
     assert kube.node_reads == ["worker-1"] and kube.deleted == [kube.jobs[0]["metadata"]["name"]]
 
 
@@ -322,7 +330,7 @@ async def test_a_pod_lost_with_its_node_ends_the_wait_without_a_rerun(tmp_path: 
     task = asyncio.create_task(node_restarts())
     res = await mgr.run(mode="sandbox", command="echo ok")
     await task
-    assert res["interrupted"] == "its node linux-lab went NotReady" and res["exit_code"] == 124
+    assert res["interrupted"] == "its node worker-4 went NotReady" and res["exit_code"] == 124
     assert len(kube.jobs) == 1 and kube.deleted == [kube.jobs[0]["metadata"]["name"]]  # cleaned up, never run again
     assert mgr._pending == {}
 
@@ -395,7 +403,7 @@ async def test_the_probe_runs_a_lab_job_on_the_worker_even_when_the_target_is_di
     assert out["target"] == "linux-lab" and out["health"] == "ready"
     caps = {c["id"]: c["ok"] for c in out["capabilities"]}
     assert caps == {"k8s.node": True, "k8s.placement": True, "linux.cli": True, "gui": True, "windows": False}
-    assert out["probe"]["node"] == "linux-lab" and "stdout" not in out["probe"]
+    assert out["probe"]["node"] == "worker-4" and "stdout" not in out["probe"]
     assert out["dispatch"]["enabled"] is False
     env = {e["name"]: e.get("value") for e in kube.jobs[0]["spec"]["template"]["spec"]["containers"][0]["env"]}
     assert env["LAB_COMMAND"] == PROBE_COMMAND
@@ -474,7 +482,7 @@ def test_the_discovery_and_probe_endpoints() -> None:
     with TestClient(create_app(c)) as client:
         assert client.get("/internal/lab/targets").status_code == 401
         body = client.get("/internal/lab/targets", headers=auth).json()
-        assert body["configured"] is False and body["policy"] == {"node_selector": LAB_NODE_SELECTOR, "toleration": LAB_TOLERATION, "fallback": False}
+        assert body["configured"] is False and body["policy"] == {"node": "worker-4", "node_selector": LAB_NODE_SELECTOR, "toleration": None, "fallback": False}
         assert client.post("/internal/lab/targets/linux-lab/probe", headers=auth).status_code == 503
     kube = Kube([_node(ready=False)])
     c.lab = LabManager(kube, namespace="jithendar", sandbox_template_path="", k3s_ro_template_path="", callback_base_url="http://cb")  # type: ignore[arg-type]

@@ -1,5 +1,9 @@
 # Lab production readiness (Phase 25, KAN-198)
 
+> **2026-12-17 (D-440).** The Lab worker is now `worker-4` (joined, Ready, label `moks.io/gui=true`, no taint). Lab Jobs
+> are pinned to it by name and the GUI label (moks-cms D-440). Items below that say linux-lab has not joined are out of
+> date; the KAN-188 acceptance matrix (`docs/engineering/kan-188-acceptance-matrix.md`) holds the current state.
+
 Last updated: 2026-12-16 19:30 UTC. Decision: **NO-GO** for production Lab execution, today.
 
 This report follows epic KAN-188 and decisions D-405 to D-409. It keeps five levels apart, as the epic asks:

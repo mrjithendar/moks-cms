@@ -52,7 +52,7 @@ export function LabLiveView({ live }: { live: LabLive }) {
               </p>
             )}
             {target!.nodes.length > 0 && (
-              <Table head={<tr><th className={th}>Node</th><th className={th}>State</th><th className={th}>Dedicated</th><th className={th}>Capacity</th></tr>}>
+              <Table head={<tr><th className={th}>Node</th><th className={th}>State</th><th className={th}>Lab placement</th><th className={th}>Capacity</th></tr>}>
                 {target!.nodes.map((n) => (
                   <tr key={n.name}>
                     <td className={`${td} min-w-40 [overflow-wrap:anywhere]`}>
@@ -63,7 +63,7 @@ export function LabLiveView({ live }: { live: LabLive }) {
                       <StatusPill status={n.ready && n.schedulable ? "ok" : "down"} label={n.ready ? (n.schedulable ? "ready" : "cordoned") : "not ready"} />
                       <span className="block text-xs text-fg-subtle">since {when(n.ready_since)}{n.pressure.length ? `; pressure: ${n.pressure.join(", ")}` : ""}</span>
                     </td>
-                    <td className={td}>{n.lab_label && n.dedicated_taint ? "label and taint set" : `missing: ${[!n.lab_label && "label", !n.dedicated_taint && "taint"].filter(Boolean).join(" and ")}`}</td>
+                    <td className={td}>{!n.lab_node ? "not worker-4 with the GUI label" : n.blocking_taints.length ? `blocked by taint: ${n.blocking_taints.join(", ")}` : "worker-4, GUI label set"}</td>
                     <td className={`${td} tabular-nums`}>{[n.allocatable.cpu && `${n.allocatable.cpu} CPU`, n.allocatable.memory].filter(Boolean).join(" / ") || "—"}</td>
                   </tr>
                 ))}

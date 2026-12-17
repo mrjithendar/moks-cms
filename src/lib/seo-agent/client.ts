@@ -303,7 +303,9 @@ export type LabNodeView = {
   ready: boolean;
   cordoned: boolean;
   labels_ok: boolean;
-  taint_ok: boolean;
+  /** D-440: the node object's own name is worker-4 (a kubelet can set its own hostname label, not another node's name). */
+  identity_ok: boolean;
+  blocking_taints: string[];
   schedulable: boolean;
   reason: string | null;
   other_taints: string[];
@@ -318,7 +320,7 @@ export type LabDispatchView = { target: string; enabled: boolean; maintenance: b
 export type LabTargetsDiscovery = {
   configured: boolean;
   target: string;
-  policy: { node_selector: Record<string, string>; toleration: Record<string, string>; fallback: boolean };
+  policy: { node: string; node_selector: Record<string, string>; toleration: Record<string, string> | null; fallback: boolean };
   health: string;
   worker: LabWorkerView | null;
   dispatch: LabDispatchView | null;
@@ -506,8 +508,10 @@ export type LabNodeStatus = {
   ready: boolean;
   ready_since: string | null;
   schedulable: boolean;
-  dedicated_taint: boolean;
-  lab_label: boolean;
+  /** D-440: the node is worker-4 by name and carries moks.io/gui=true. */
+  lab_node: boolean;
+  /** Taints Lab pods do not tolerate (worker-4 should have none): while any is set, Lab runs queue. */
+  blocking_taints: string[];
   gui: boolean;
   pressure: string[];
   kubelet: string | null;

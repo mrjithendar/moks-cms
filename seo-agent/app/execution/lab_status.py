@@ -1,7 +1,7 @@
 """The Lab's live status for the admin Lab page and its alerts (Phase 24, KAN-197, D-409).
 
-`lab_status` answers GET /internal/lab/status (agent token only): the Lab target's node (Ready, schedulable, the
-dedicated taint and the lab label present), the Lab Jobs in the namespace with a plain waiting reason each, the runs
+`lab_status` answers GET /internal/lab/status (agent token only): the Lab target's node (Ready, schedulable, worker-4
+by name and label, no taint that Lab pods do not tolerate), the Lab Jobs in the namespace with a plain waiting reason each, the runs
 this replica waits on, and the scale-to-zero demand. It reads; it changes nothing.
 
 What it never returns: node addresses, the kubelet's or the host's details, pod IPs, environment values, tokens,
@@ -18,10 +18,11 @@ from typing import Any
 
 from .. import metrics
 
-# D-405: the dedicated worker's label and taint.
-LAB_NODE_SELECTOR = "moks.io/workload=lab"
-LAB_TAINT_KEY = "moks.io/dedicated"
-LAB_TAINT_VALUE = "lab"
+# D-440: the Lab runs on worker-4, found by its GUI capability label and checked by name.
+from .lab_placement import LAB_NODE_NAME
+from .lab_placement import NODE_LABEL_SELECTOR as LAB_NODE_SELECTOR
+from .lab_placement import node_view as _placement_view
+
 LAB_JOB_SELECTOR = "app.kubernetes.io/managed-by=seo-agent-manager,seo-agent/lab-job"
 
 # Waiting reasons a pod's status may give, in words for the page (anything else: "waiting").
@@ -41,14 +42,14 @@ def bind_metrics(manager: Any) -> None:
 
 
 def node_view(node: Mapping[str, Any]) -> dict[str, Any]:
-    """What the page may show of the Lab node: name, Ready, schedulable, taint and label present, kubelet version,
+    """What the page may show of the Lab node: name, Ready, schedulable, whether it is worker-4 with the GUI label, kubelet version,
     allocatable CPU and memory. No addresses, no system info beyond the kubelet version."""
     meta: Mapping[str, Any] = node.get("metadata") or {}
     spec: Mapping[str, Any] = node.get("spec") or {}
     status: Mapping[str, Any] = node.get("status") or {}
     ready = next((c for c in status.get("conditions") or [] if isinstance(c, Mapping) and c.get("type") == "Ready"), {})
     pressure = sorted(str(c.get("type")) for c in status.get("conditions") or [] if isinstance(c, Mapping) and c.get("type") != "Ready" and c.get("status") == "True")
-    taints = [t for t in spec.get("taints") or [] if isinstance(t, Mapping)]
+    view = _placement_view(dict(node))
     alloc: Mapping[str, Any] = status.get("allocatable") or {}
     labels: Mapping[str, Any] = meta.get("labels") or {}
     return {
@@ -56,8 +57,8 @@ def node_view(node: Mapping[str, Any]) -> dict[str, Any]:
         "ready": ready.get("status") == "True",
         "ready_since": str(ready.get("lastTransitionTime") or "") or None,
         "schedulable": not bool(spec.get("unschedulable")),
-        "dedicated_taint": any(t.get("key") == LAB_TAINT_KEY and t.get("value") == LAB_TAINT_VALUE and t.get("effect") == "NoSchedule" for t in taints),
-        "lab_label": labels.get("moks.io/workload") == "lab",
+        "lab_node": view.identity_ok and view.labels_ok,
+        "blocking_taints": list(view.blocking_taints),
         "gui": labels.get("moks.io/gui") == "true",
         "pressure": pressure,
         "kubelet": str(((status.get("nodeInfo") or {}).get("kubeletVersion")) or "") or None,
@@ -94,7 +95,7 @@ async def lab_status(kube: Any, manager: Any, namespace: str, *, now: datetime |
     """The status the admin page shows; every part says when it could not be read, never guesses."""
     e = env if env is not None else os.environ
     at = (now or datetime.now(UTC)).isoformat(timespec="seconds")
-    out: dict[str, Any] = {"checked_at": at, "configured": manager is not None, "target": {"name": str(e.get("SEO_LAB_TARGET_NAME", "")).strip() or "linux-lab"}}
+    out: dict[str, Any] = {"checked_at": at, "configured": manager is not None, "target": {"name": str(e.get("SEO_LAB_TARGET_NAME", "")).strip() or LAB_NODE_NAME}}
     nodes: list[dict[str, Any]] = []
     node_error = ""
     if kube is not None:
@@ -106,7 +107,7 @@ async def lab_status(kube: Any, manager: Any, namespace: str, *, now: datetime |
         node_error = "no Kubernetes access"
     out["target"]["nodes"] = nodes
     out["target"]["error"] = node_error or None
-    usable = [n for n in nodes if n["ready"] and n["schedulable"] and n["dedicated_taint"]]
+    usable = [n for n in nodes if n["ready"] and n["schedulable"] and n["lab_node"] and not n["blocking_taints"]]
     out["target"]["state"] = "unknown" if node_error else "ready" if usable else "not_joined" if not nodes else "unavailable"
     metrics.LAB_TARGET_READY.set(-1 if node_error else 1 if usable else 0)
     jobs: list[dict[str, Any]] = []
