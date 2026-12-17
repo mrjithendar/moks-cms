@@ -1,7 +1,8 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { audit } from "@/lib/audit";
 import { log } from "@/lib/log";
+import { PostError } from "@/lib/posts";
 import { recordLabCloudApplyCheck } from "@/lib/metrics";
 import { ACTIVE_POLICY, evaluatePlan, limitsSchema, planDigest, type Evaluation, type InfraContext, type PolicyBundle, type Reason } from "./infra-policy";
 import { SANDBOX_REGISTRY, registryVerdict, type SandboxRegistry } from "./model";
@@ -92,11 +93,19 @@ export async function checkBeforeApply(actor: { id?: string | null; label: strin
   return ok ? { ok: true, approvalId: req.approvalId } : { ok: false, reasons };
 }
 
-/** After a successful apply: the approval is used up (a second apply needs a new approval). */
+/**
+ * After a successful apply: the approval is used up (a second apply needs a new approval). Only an approval still
+ * `approved` is marked, in one conditional update, so two applies racing on one approval cannot both use it.
+ */
 export async function markApplied(actor: { id?: string | null; label: string }, approvalId: string): Promise<void> {
   const db = await getDb();
   await db.transaction(async (tx) => {
-    await tx.update(schema.labInfraApproval).set({ status: "applied", appliedAt: new Date(), updatedAt: new Date() }).where(eq(schema.labInfraApproval.id, approvalId));
+    const used = await tx
+      .update(schema.labInfraApproval)
+      .set({ status: "applied", appliedAt: new Date(), updatedAt: new Date() })
+      .where(and(eq(schema.labInfraApproval.id, approvalId), eq(schema.labInfraApproval.status, "approved")))
+      .returning({ id: schema.labInfraApproval.id });
+    if (!used.length) throw new PostError("The approval is not approved any more: it was already used, expired or invalidated.", 409);
     await audit(actor, "lab.cloud.apply.done", approvalId, {}, { db: tx, severity: "notice" });
   });
 }

@@ -147,6 +147,7 @@ describe("plan approvals and the apply gate (KAN-209)", () => {
     expect(await apply(a.id)).toEqual({ ok: true, approvalId: a.id });
     await markApplied(OWNER, a.id);
     expect(await apply(a.id)).toMatchObject({ ok: false, reasons: [{ code: "not_approved" }] });
+    await expect(markApplied(OWNER, a.id)).rejects.toMatchObject({ status: 409 });
   });
 
   it("blocks a plan changed after approval, another source, another target, and an expired approval", async () => {
