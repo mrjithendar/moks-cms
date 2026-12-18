@@ -22,7 +22,7 @@ Blocked.
 builds images, publishes and rolls out to the k3s cluster (jobs `publish` and `rollout`). Production checks: the
 read-only MCP tools (`list_flow_runs`, `get_flow_run`, `get_llm_usage`, `get_settings`).
 
-Last updated: 2026-12-18 01:45 UTC.
+Last updated: 2026-12-18 02:20 UTC.
 
 ## Summary
 
@@ -174,11 +174,15 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   Discovery activity, Performance and Promotion as panels that open in place on the Calendar page; the planner and
   the unified list on that page; Editorial settings as one page of expandable sections; redirects from the old
   addresses, with their query (from the PR description; not yet checked in production).
-- **Outstanding requirements:** Screenshots from 375 to 1920 px and the Playwright e2e run. Neither has run: the
-  workspace that built #580 has no browser, and on 2026-12-16 `npx playwright install chromium` was refused there
-  (the workspace points `PLAYWRIGHT_DOWNLOAD_HOST` at an address that does not answer). They need a machine with
-  Chrome; the e2e specs that open `/admin/review` were updated in #580 to look inside the Review queue panel.
-- **Related PR numbers:** #580
+- **Outstanding requirements:** A person has not yet looked at the screenshots, and no live page has been checked.
+  The six-width browser run itself now exists: KAN-167 (#666) added `e2e/calendar-responsive.spec.ts` and the CI job
+  `e2e (Calendar, six widths)`, which runs on pull requests at 375, 390, 768, 1024, 1440 and 1920 px, checks for
+  sideways scroll and one Calendar menu entry with nothing under it, and uploads full-page screenshots as the artifact
+  `e2e-calendar-<PR>-<attempt>` (for example run 50030111967, artifact `e2e-calendar-760-1`, passed 2026-12-17). The
+  phase 03 review on 2026-12-18 found that run covered only the Calendar list, a row's details and approval;
+  #781 adds the open panels, the old sub-page addresses and Editorial settings (with its search and old sub-pages)
+  at every width. The job is non-blocking and runs on pull requests only.
+- **Related PR numbers:** #580; #666 (KAN-167, six-width browser run); #781 (Phase 03 width checks)
 - **Commit SHA:** 7f480909
 - **Tests executed:** Recorded in #580: full Vitest run after rebasing on a0d3d47 (3155 passed, 1 skipped, 0 failed),
   `tests/calendar-panels.test.ts` 16/16, typecheck, ESLint (0 errors), build.
@@ -186,8 +190,8 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 - **Deployment status:** Released: run 49638410344 on the merge passed release website (amd64, arm64), publish and
   rollout (rollout passed 20:30 UTC).
 - **Production verification:** None
-- **Remaining risks:** Layouts at 375 to 1920 px are checked only by markup tests until the screenshots run; no live
-  page has been checked after the release.
+- **Remaining risks:** The six-width run is non-blocking, so a layout regression shows as a failed check but does not
+  stop a merge; no live page has been checked after the release.
 - **Owner decisions required:** None recorded
 
 ## Phase 04: Intelligent topic discovery
@@ -447,8 +451,8 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   Mermaid only for draw.io diagrams and architecture specs (no Mermaid for other infographic layouts); the
   duplicate check reads the newest 5000 draft images and skips SVG; the fake-evidence guard uses fixed word lists in
   English and ten more languages, so other phrasings or languages can still get through;
-  layout-shift protection is added on the review page only (published pages unchanged); no live generation run since
-  the merge.
+  layout-shift protection is added on the review page only (published pages unchanged); the review page's image
+  panel has not yet run on a live pipeline draft (see Production verification).
 - **Related PR numbers:** #586, #632, #641
 - **Commit SHA:** 08cbbeaaf8d07b0e11761aead9b5be77721187b9 (#586, squash of e9b08e52); 344425df (#632, head 099ea909);
   da3e45c8 (#641, head 30847bcb)
@@ -469,12 +473,18 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   #641's own release runs were cancelled because newer master commits replace them (D-362); #632 went out with run
   49710325564 and #641 with run 49714564699 (release commit 666e96f1, publish 04:07, rollout passed 04:11 UTC,
   2026-12-16).
-- **Production verification:** None. No image was generated after the merges, so no run record shows the new
-  behaviour yet; the owner chose to wait for the next scheduled draft (2026-12-16) rather than spend budget.
+- **Production verification:** Partial. On 2026-12-18 the owner pressed Generate featured image in the editor for
+  the draft "Linux Disk Full Inodes or Blocks?" (post fa236b58): image job a36e7f29 ran through LiteLLM from 02:07:36
+  to 02:08:35 UTC and completed with one output and no error (read with `list_media_jobs`). This shows the
+  server-built cover prompt passes the #641 guard in production. Not yet seen live: the review page's Images and
+  diagrams panel (Regenerate, history, provenance, AI label, cost, duration), because that draft's images were made
+  by hand on 2026-12-15, before #586, and editorial automation has been paused since 2026-12-15 16:28 UTC, so no
+  pipeline draft has been written since.
 - **Remaining risks:** Sections that are short now get no illustration (by design), so some drafts carry fewer
   images than before; the duplicate check could hold a draft whose diagram legitimately matches one in another
   article.
-- **Owner decisions required:** None now. The owner chose to wait for the next scheduled draft for the live check.
+- **Owner decisions required:** None now. The panel check waits for the first pipeline draft after editorial
+  automation is resumed (the owner's call).
 
 ## Phase 10: Engineering Lab verification
 
