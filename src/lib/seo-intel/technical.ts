@@ -492,6 +492,17 @@ async function pageSpeed(ctx: RunContext, urls: string[]): Promise<Issue[]> {
  */
 export type TechDeps = { fetcher?: PageFetcher; fetchAs?: (url: string, userAgent: string) => Promise<FetchResult>; expectedRobots?: string | null };
 
+/**
+ * A scan still `running` after this many hours was cut off: the pod was replaced or killed mid-crawl, so neither the
+ * success nor the failure update ran. The longest crawl the settings allow (5,000 pages at 0.1 request/s) takes under
+ * 14 hours. Without this, the cut-off scan stays the "latest scan" with 0 pages until the next one starts.
+ */
+export const STALE_SCAN_HOURS = 24;
+
+function isStaleRunning(status: unknown, startedAt: unknown, now = Date.now()) {
+  return status === "running" && now - new Date(String(startedAt)).getTime() > STALE_SCAN_HOURS * 3_600_000;
+}
+
 export async function runTechnicalScan(ctx: RunContext, deps: TechDeps = {}): Promise<RunOutcome> {
   const db = ctx.db;
   const origin = siteOrigin(ctx.deps.env ?? process.env);
@@ -499,6 +510,7 @@ export async function runTechnicalScan(ctx: RunContext, deps: TechDeps = {}): Pr
   const fetchOpts = { timeoutMs: c.timeoutMs, maxBytes: c.maxBytes, maxRedirects: c.maxRedirects };
   const fetcher = deps.fetcher ?? safeFetcher(origin, fetchOpts);
   const fetchAs = deps.fetchAs ?? (deps.fetcher ? undefined : (url: string, userAgent: string) => safeFetcher(origin, fetchOpts, { "User-Agent": userAgent })(url));
+  await db.execute(sql`update seo_technical_scans set status = 'interrupted', finished_at = now() where status = 'running' and started_at < now() - make_interval(hours => ${STALE_SCAN_HOURS})`);
   const [scan] = rowsOf<{ id: string }>(await db.execute(sql`insert into seo_technical_scans (status) values ('running') returning id`));
   try {
     const expectedRobots = deps.expectedRobots !== undefined ? deps.expectedRobots : deps.fetcher ? null : await servedRobotsTxt(isIndexableHost(origin.host));
@@ -538,7 +550,7 @@ export async function latestScan(opts: { severity?: string; check?: string; limi
   );
   const byCheck = rowsOf<{ check_key: string; severity: string; n: number }>(await db.execute(sql`select check_key, severity, count(*)::int as n from seo_technical_issues where scan_id = ${scan.id} group by 1, 2 order by 3 desc`));
   return {
-    scan: { id: String(scan.id), status: String(scan.status), startedAt: new Date(String(scan.started_at)).toISOString(), finishedAt: scan.finished_at ? new Date(String(scan.finished_at)).toISOString() : null, pagesCrawled: Number(scan.pages_crawled), summary: scan.summary },
+    scan: { id: String(scan.id), status: isStaleRunning(scan.status, scan.started_at) ? "interrupted" : String(scan.status), startedAt: new Date(String(scan.started_at)).toISOString(), finishedAt: scan.finished_at ? new Date(String(scan.finished_at)).toISOString() : null, pagesCrawled: Number(scan.pages_crawled), summary: scan.summary },
     total: Number(issues[0]?.total ?? 0),
     byCheck: byCheck.map((b) => ({ check: b.check_key, severity: b.severity, count: Number(b.n) })),
     issues: issues.map((i) => ({ url: String(i.url), check: String(i.check_key), severity: String(i.severity), message: String(i.message), detail: i.detail })),

@@ -169,6 +169,22 @@ describe("technical crawl (fixture site)", () => {
       expect(latest!.scan.pagesCrawled).toBeGreaterThan(4);
       expect(latest!.byCheck.some((b) => b.check === "orphan")).toBe(true);
     });
+    it("marks a scan cut off mid-crawl as interrupted instead of running forever", async () => {
+      const { sql } = await import("drizzle-orm");
+      const ago = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
+      await db.execute(sql`insert into seo_technical_scans (status, started_at) values ('running', ${ago(72)})`);
+      let latest = await latestScan();
+      expect(latest!.scan.status).toBe("interrupted");
+      await db.execute(sql`insert into seo_technical_scans (status, started_at) values ('running', ${ago(1)})`);
+      latest = await latestScan();
+      expect(latest!.scan.status).toBe("running");
+      const { getSeoSettings } = await import("@/lib/seo-intel/settings");
+      const ctx = { db, settings: await getSeoSettings(), stats: { apiRequests: 0, retries: 0 }, correlationId: "c", payload: { type: "technical_scan" as const, trigger: "manual" as const }, now: new Date(), deps: { sleep: async () => {}, env: { SITE_URL: "https://jithendar.com" }, fetchImpl: (async () => new Response("{}")) as unknown as typeof fetch }, heartbeat: async () => {} };
+      await runTechnicalScan(ctx, { fetcher: fakeFetch });
+      const { rowsOf } = await import("@/db/rows");
+      const rows = rowsOf<{ status: string; finished_at: unknown }>(await db.execute(sql`select status, finished_at from seo_technical_scans order by started_at`));
+      expect(rows.map((r) => [r.status, r.finished_at !== null])).toEqual([["interrupted", true], ["running", false], ["succeeded", true]]);
+    });
   });
 });
 
