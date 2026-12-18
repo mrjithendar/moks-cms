@@ -1,13 +1,14 @@
 import { Card } from "@/components/admin/ui";
 import { Alert } from "@/components/ui/form";
-import { reasonWords, VERDICT_WORDS, type PilotVerdict, type PilotView } from "@/lib/editorial/claim-pilot";
+import { COVERAGE_STATE_WORDS, coverageLines, reasonWords, VERDICT_WORDS, type PilotVerdict, type PilotView } from "@/lib/editorial/claim-pilot";
 import { ClaimPilotActions } from "./ClaimPilotActions";
 
 /**
  * KAN-238: "Claim verification (pilot)" on a draft's review page (server-rendered; the buttons are ClaimPilotActions).
  * The latest result of claim_verification_flow: its status, whether it is for the draft as it is now, and each claim's
  * verdict with its evidence. A provider failure (unavailable, timeout, disabled, error) is shown as such, never as
- * missing evidence. Styled like Claims and evidence (ClaimEvidence).
+ * missing evidence. KAN-251: how many of the selected claims were checked, and whether none were selected, the
+ * extraction limit was reached or the time budget ran out. Styled like Claims and evidence (ClaimEvidence).
  */
 
 const VERDICT_CLS: Record<PilotVerdict, string> = {
@@ -51,10 +52,17 @@ export function ClaimPilotPanel({ draftId, view }: { draftId: string; view: Pilo
           {r.failure ? (
             <Alert tone="error">{r.failureText}</Alert>
           ) : (
-            <p className="text-xs text-fg-subtle">
-              {r.status === "complete" ? "Complete" : "Partial: some claims were not checked"} · {total} claim{total === 1 ? "" : "s"}
-              {VERDICTS.filter((v) => r.counts[v]).map((v) => ` · ${r.counts[v]} ${VERDICT_WORDS[v].toLowerCase()}`)}
-            </p>
+            <div className="space-y-1" data-coverage-state={r.state}>
+              <p className="text-xs text-fg-subtle">
+                {COVERAGE_STATE_WORDS[r.state]} · {total} selected claim{total === 1 ? "" : "s"}
+                {VERDICTS.filter((v) => r.counts[v]).map((v) => ` · ${r.counts[v]} ${VERDICT_WORDS[v].toLowerCase()}`)}
+              </p>
+              {coverageLines(r.state, r.coverage).map((line) => (
+                <p key={line} className="text-sm text-fg-muted">
+                  {line}
+                </p>
+              ))}
+            </div>
           )}
           <p className="text-xs text-fg-subtle">
             Checked {dt(r.createdAt)}
@@ -66,7 +74,6 @@ export function ClaimPilotPanel({ draftId, view }: { draftId: string; view: Pilo
             {r.verifier ? ` · ${r.verifier}` : ""}
             {view.results > 1 ? ` · ${view.results} results in all` : ""}
           </p>
-          {!r.failure && r.claims.length === 0 && <p className="text-sm text-fg-subtle">The verifier found no claim to check in this revision.</p>}
           {r.claims.length > 0 && (
             <ul className="divide-y divide-line">
               {r.claims.map((c, i) => (

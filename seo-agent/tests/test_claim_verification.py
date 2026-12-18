@@ -39,6 +39,7 @@ class FakeVerifier:
         self.timeout = False
         self.partial = False
         self.revision: str | None = None  # the revision to echo; None echoes the request's
+        self.coverage: Any = None  # KAN-251: moks-rag's coverage object; None sends none (an older moks-rag)
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
@@ -66,6 +67,7 @@ class FakeVerifier:
                 "partial": self.partial,
                 "stages": {},
                 "usage": {"llm_calls": 3, "tokens": 1200, "cost_usd": 0.0042},
+                **({"coverage": self.coverage} if self.coverage is not None else {}),
             },
         )
 
@@ -286,6 +288,57 @@ async def test_a_draft_edited_while_it_was_checked_shows_the_result_as_stale(web
 async def test_the_result_names_the_revision_it_checked(rag: RagClient) -> None:
     r = await verify_claims(rag, draft_id=DRAFT_ID, revision=claim_revision(BODY), text=BODY)
     assert r["revision"] == claim_revision(BODY)
+
+
+# --- KAN-251: coverage of the selected claims ------------------------------------------------------------------------
+
+COVERAGE = {"source": "model", "selected": 2, "checked": 2, "unchecked": 0, "limit": 2, "cap_reached": True, "over_cap": 3, "duplicates": 1}
+
+
+async def test_the_coverage_of_the_selected_claims_is_passed_on(web: FakeWebApp, rag: RagClient, verifier: FakeVerifier, caplog: pytest.LogCaptureFixture) -> None:
+    opt_in(web)
+    verifier.coverage = COVERAGE
+    flow = claim_flow(web, rag)
+    with caplog.at_level("INFO"):
+        await flow.check()
+    assert web.claim_results[0][1]["coverage"] == COVERAGE
+    assert "checked 2 of 2 selected claims" in caplog.text and "extraction limit was reached" in caplog.text
+
+
+async def test_without_coverage_from_moks_rag_none_is_sent(rag: RagClient) -> None:
+    r = await verify_claims(rag, draft_id=DRAFT_ID, revision=claim_revision(BODY), text=BODY)
+    assert "coverage" not in r
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {**COVERAGE, "selected": 3, "checked": 3},  # more selected claims than the answer holds
+        {**COVERAGE, "checked": 1},  # checked + unchecked != selected
+        {**COVERAGE, "cap_reached": "yes"},
+        {**COVERAGE, "checked": -1, "unchecked": 3},
+        {**COVERAGE, "cap_reached": False},  # over_cap without the cap reached
+        "two of two",
+    ],
+)
+async def test_a_coverage_that_disagrees_with_the_claims_is_dropped(rag: RagClient, verifier: FakeVerifier, bad: Any) -> None:
+    verifier.coverage = bad
+    r = await verify_claims(rag, draft_id=DRAFT_ID, revision=claim_revision(BODY), text=BODY)
+    assert r["status"] == "complete" and "coverage" not in r
+
+
+async def test_a_partial_run_keeps_its_unchecked_count(rag: RagClient, verifier: FakeVerifier) -> None:
+    verifier.partial = True
+    verifier.coverage = {"source": "request", "selected": 2, "checked": 1, "unchecked": 1, "limit": 25, "cap_reached": False}
+    r = await verify_claims(rag, draft_id=DRAFT_ID, revision=claim_revision(BODY), text=BODY)
+    assert r["status"] == "partial" and r["coverage"] == {"source": "request", "selected": 2, "checked": 1, "unchecked": 1, "limit": 25, "cap_reached": False}
+
+
+async def test_a_failed_request_carries_no_coverage(rag: RagClient, verifier: FakeVerifier) -> None:
+    verifier.status = 503
+    verifier.coverage = COVERAGE
+    r = await verify_claims(rag, draft_id=DRAFT_ID, revision=claim_revision(BODY), text=BODY)
+    assert r["status"] == "unavailable" and "coverage" not in r
 
 
 # --- draft_topic_flow's verify step -----------------------------------------------------------------------------------

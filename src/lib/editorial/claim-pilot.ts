@@ -161,6 +161,25 @@ export type PilotCitation = z.output<typeof citationSchema>;
 export type PilotClaim = z.output<typeof claimSchema>;
 
 const summaryValue = z.union([z.number(), z.string().max(400), z.boolean(), z.null()]);
+const count = z.number().int().min(0).max(10_000);
+/**
+ * KAN-251: how many of the claims the verifier selected from this revision it checked (moks-rag's `coverage`).
+ * "Selected" claims are the ones extracted or sent for checking, never every claim in the article.
+ */
+const coverageSchema = z
+  .object({
+    source: z.enum(["request", "model"]).nullable().optional(),
+    selected: count,
+    checked: count,
+    unchecked: count,
+    limit: z.number().int().min(1).max(10_000).nullable().optional(),
+    cap_reached: z.boolean(),
+    over_cap: count.nullable().optional(),
+    duplicates: count.nullable().optional(),
+  })
+  .refine((c) => c.checked + c.unchecked === c.selected, "checked + unchecked must equal selected")
+  .refine((c) => !c.over_cap || c.cap_reached, "over_cap needs cap_reached");
+export type PilotCoverageInput = z.output<typeof coverageSchema>;
 const resultSchema = z.object({
   revision: z.string().regex(/^sha256:[0-9a-f]{64}$/, "must be sha256:<64 hex>"),
   runId: optText(100),
@@ -183,7 +202,25 @@ const resultSchema = z.object({
     .nullable()
     .optional(),
   error: optText(2000),
-});
+  coverage: coverageSchema.nullable().optional(),
+})
+  .refine((b) => !b.coverage || b.coverage.selected === b.claims.length, { message: "coverage.selected must equal the number of claims", path: ["coverage"] })
+  .refine((b) => !b.coverage || !FAILURE_STATUSES.has(b.status), { message: "a failed run carries no coverage", path: ["coverage"] });
+
+/** The coverage as flat keys of the stored summary (jsonb, no migration): coverage_selected, coverage_checked, … */
+function coverageSummary(c: PilotCoverageInput | null | undefined): Record<string, number | string | boolean | null> {
+  if (!c) return {};
+  return {
+    coverage_source: c.source ?? null,
+    coverage_selected: c.selected,
+    coverage_checked: c.checked,
+    coverage_unchecked: c.unchecked,
+    coverage_limit: c.limit ?? null,
+    coverage_cap_reached: c.cap_reached,
+    coverage_over_cap: c.over_cap ?? 0,
+    coverage_duplicates: c.duplicates ?? 0,
+  };
+}
 
 function parseResult(body: unknown) {
   const r = resultSchema.safeParse(body ?? {});
@@ -200,7 +237,7 @@ export async function claimsResultCallback(draftId: string, body: unknown, deps:
   if (!d.opted_in) throw new ClaimPilotError("not_opted_in", 409, "not_opted_in");
   const b = parseResult(body);
   const claims = b.claims.slice(0, MAX_CLAIMS);
-  const summary = b.claims.length > MAX_CLAIMS ? { ...b.summary, claims_received: b.claims.length, claims_kept: MAX_CLAIMS } : b.summary;
+  const summary = { ...b.summary, ...coverageSummary(b.coverage), ...(b.claims.length > MAX_CLAIMS ? { claims_received: b.claims.length, claims_kept: MAX_CLAIMS } : {}) };
   const [row] = rowsOf<{ id: string }>(
     await db.execute(sql`
       insert into seo_claim_verifications (draft_id, revision, status, verifier, model, run_id, request_id, claims, summary, latency_ms, llm_calls, tokens, cost_usd, error)
@@ -209,7 +246,7 @@ export async function claimsResultCallback(draftId: string, body: unknown, deps:
       returning id`),
   );
   const stale = b.revision !== currentRevision(d.document);
-  log.info("claim verification stored", { operation: "claim_pilot", draftId: d.id, status: b.status, claims: claims.length, stale });
+  log.info("claim verification stored", { operation: "claim_pilot", draftId: d.id, status: b.status, claims: claims.length, coverage: b.coverage ? `${b.coverage.checked}/${b.coverage.selected}` : null, stale });
   return { id: row!.id, stale };
 }
 
@@ -294,6 +331,76 @@ export const STATUS_WORDS: Record<PilotStatus, string> = {
 
 export const reasonWords = (reason: string | null | undefined): string | null => (reason ? (REASON_WORDS[reason] ?? reason.replace(/_/g, " ")) : null);
 
+/**
+ * KAN-251: what one result says about coverage. `recorded` is false for a result stored before coverage existed:
+ * its counts come from the stored claims, and whether the extraction limit was reached is unknown (null).
+ */
+export type PilotCoverage = {
+  recorded: boolean;
+  selected: number;
+  checked: number;
+  unchecked: number;
+  limit: number | null;
+  capReached: boolean | null;
+  overCap: number | null;
+};
+/** failure: a dependency error; empty: no claim selected; partial: the time budget ran out; capped: the extraction limit was reached. */
+export type PilotCoverageState = "failure" | "empty" | "partial" | "capped" | "complete";
+
+const intOf = (v: unknown): number | null => (typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : null);
+
+/** The coverage of a stored result: its recorded keys when they agree with its claims, else counted from the claims. */
+export function pilotCoverage(summary: unknown, claims: PilotClaim[]): PilotCoverage {
+  const s = (summary && typeof summary === "object" ? summary : {}) as Record<string, unknown>;
+  const unchecked = claims.filter((c) => c?.reason === "time_budget").length;
+  const selected = intOf(s.coverage_selected);
+  const kept = intOf(s.claims_kept);
+  const fits = selected !== null && (selected === claims.length || (kept !== null && kept === claims.length));
+  if (fits && typeof s.coverage_cap_reached === "boolean") {
+    const recUnchecked = intOf(s.coverage_unchecked) ?? unchecked;
+    return {
+      recorded: true,
+      selected: selected!,
+      checked: intOf(s.coverage_checked) ?? selected! - recUnchecked,
+      unchecked: recUnchecked,
+      limit: intOf(s.coverage_limit),
+      capReached: s.coverage_cap_reached,
+      overCap: intOf(s.coverage_over_cap),
+    };
+  }
+  return { recorded: false, selected: claims.length, checked: claims.length - unchecked, unchecked, limit: null, capReached: null, overCap: null };
+}
+
+export function pilotCoverageState(status: PilotStatus, c: PilotCoverage | null): PilotCoverageState {
+  if (FAILURE_STATUSES.has(status) || !c) return "failure";
+  if (c.selected === 0) return "empty";
+  if (c.unchecked > 0 || status === "partial") return "partial";
+  if (c.capReached) return "capped";
+  return "complete";
+}
+
+export const COVERAGE_STATE_WORDS: Record<PilotCoverageState, string> = {
+  failure: "Verification unavailable",
+  empty: "No claims selected",
+  partial: "Partial: some selected claims were not checked",
+  capped: "Extraction limit reached",
+  complete: "Complete for the selected claims",
+};
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** The panel's coverage lines. Coverage is always about selected claims, never every claim in the article. */
+export function coverageLines(state: PilotCoverageState, c: PilotCoverage | null): string[] {
+  if (state === "failure" || !c) return [];
+  if (state === "empty") return ["No checkable claim was selected from this revision, so nothing was checked. That does not mean the article has no claims."];
+  const lines = [`Checked ${c.checked} of ${plural(c.selected, "selected claim")}. Selected claims are the ones picked from this revision for checking, not necessarily every claim in the article.`];
+  if (c.unchecked > 0) lines.push(`The time budget ran out before ${plural(c.unchecked, "selected claim")} could be checked.`);
+  else if (state === "partial") lines.push("The run ended early, so the result may not cover every selected claim.");
+  if (c.capReached) lines.push(`The extraction limit${c.limit ? ` of ${c.limit} claims` : ""} was reached${c.overCap ? ` (${plural(c.overCap, "more claim")} found than the limit allows)` : ""}, so the article may hold claims that were not selected.`);
+  if (!c.recorded) lines.push("This result was stored before coverage was recorded, so whether the extraction limit was reached is not known.");
+  return lines;
+}
+
 export type PilotResultView = {
   id: string;
   status: PilotStatus;
@@ -312,6 +419,9 @@ export type PilotResultView = {
   error: string | null;
   counts: Record<PilotVerdict, number>;
   claims: PilotClaim[];
+  /** KAN-251: null for a failed run (nothing was checked). */
+  coverage: PilotCoverage | null;
+  state: PilotCoverageState;
 };
 export type PilotView = {
   enabled: boolean;
@@ -344,6 +454,8 @@ export async function claimPilotView(draftId: string, deps: ClaimPilotDeps = {})
     const failure = FAILURE_STATUSES.has(status);
     const counts: Record<PilotVerdict, number> = { supported: 0, contradicted: 0, insufficient_evidence: 0 };
     for (const c of list) if (c && c.verdict in counts) counts[c.verdict] += 1;
+    const summary = typeof r.summary === "string" ? safeJson(r.summary) : r.summary;
+    const coverage = failure ? null : pilotCoverage(summary, list);
     latest = {
       id: String(r.id),
       status,
@@ -361,6 +473,8 @@ export async function claimPilotView(draftId: string, deps: ClaimPilotDeps = {})
       error: (r.error as string | null) ?? null,
       counts,
       claims: failure ? [] : list,
+      coverage,
+      state: pilotCoverageState(status, coverage),
     };
   }
   return { enabled, eligible: ineligible(d) === null, optedIn: Boolean(d.opted_in), optedInBy: d.opted_in_by, optedInAt: iso(d.opted_in_at), currentRevision: current, results: r ? Number(r.total) : 0, latest };
