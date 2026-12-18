@@ -52,6 +52,8 @@ comparison run in this repository. Nothing was changed.
 | Restores | No restore operation among the newest ten backup operations | Unchanged: real archive not restored |
 | Phase 06 | `schedule_topic_flow`, 2026-12-17 03:13 UTC (manual): one topic scheduled, capacity limited by the owner's cap of one per run; two `validate_calendar_topic_flow` runs before it | First production run |
 | Phase 07 | No research or drafting run in the run history since 2026-12-16 | Unchanged |
+| Releases | #777's release (merged 00:39 UTC) built and published, and the site pods restarted about 00:50 UTC (Running 2/2); its `rollout` job failed at 01:08 UTC because `deployment/lab-tool-cache` was not ready within 25 minutes (the cluster's API server also restarted about 01:02 UTC). At 01:45 UTC that Lab pod was still 1 of 2 containers ready. Lab only; none of the 15 phases depends on it | New |
+| CI on master | Five Lab test files failed on master after 20:00 UTC on 2026-12-17: their plan fixture's fixed `moks:expires-at` had passed. Fixed with this refresh (the tests set it to now + 6 hours) | New |
 | Model budget | $85.16 of $100 at 2026-12-17 03:05 UTC (from that scheduling run's capacity check) | Up from $84.82 |
 
 Later work is reported in the enterprise hardening report ([enterprise-readiness-report.md](enterprise-readiness-report.md),
