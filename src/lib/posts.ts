@@ -660,38 +660,65 @@ export async function publishDuePosts(now = new Date()): Promise<string[]> {
   return published;
 }
 
-/** Move to the trash: hidden from readers and lists, restorable. Its calendar item and topic go with it (D-220). */
+/**
+ * Move to the trash: hidden from readers and lists, restorable. Its calendar item and topic go with it (D-220), in the
+ * same transaction (KAN-188 finding 6): a failure leaves all three as they were, so trying again works. A post already in
+ * the trash still takes along an item or topic that an earlier, half-done move (before this fix) left behind.
+ */
 export async function trashPost(actor: Actor, id: string): Promise<void> {
   const row = await getPostRow(actor, id);
-  if (row.deletedAt) return;
+  const trash = await import("./editorial/trash");
+  const rules = await trash.trashRules();
   const db = await getDb();
-  const [after] = await db.update(schema.post).set({ deletedAt: new Date(), version: row.version + 1 }).where(eq(schema.post.id, id)).returning();
-  await audit(actor, "post.trash", id, { slug: row.slug });
-  await (await import("./editorial/trash")).afterPostTrashed(id, actor);
-  await afterChange(row, after ?? null);
+  const { after, calendarIds } = await db.transaction(async (tx) => {
+    let after: PostRow | undefined;
+    if (!row.deletedAt) {
+      [after] = await tx.update(schema.post).set({ deletedAt: new Date(), version: row.version + 1 }).where(and(eq(schema.post.id, id), isNull(schema.post.deletedAt))).returning();
+      if (after) await audit(actor, "post.trash", id, { slug: row.slug }, { db: within(tx) });
+    }
+    return { after, calendarIds: await trash.afterPostTrashed(id, actor, within(tx), rules) };
+  });
+  await trash.afterPostTrashCommitted("trash", id, calendarIds, actor);
+  if (after) await afterChange(row, after);
 }
 
+/** Back from the trash, with its calendar item and topic, in one transaction (D-220; KAN-188 finding 6, as trashPost). */
 export async function restorePost(actor: Actor, id: string): Promise<void> {
   const row = await getPostRow(actor, id);
-  if (!row.deletedAt) return;
+  const trash = await import("./editorial/trash");
   const db = await getDb();
-  const [after] = await db.update(schema.post).set({ deletedAt: null, version: row.version + 1 }).where(eq(schema.post.id, id)).returning();
-  await audit(actor, "post.restore", id, { slug: row.slug });
-  await (await import("./editorial/trash")).afterPostRestored(id, actor); // its calendar item and topic come back (D-220)
-  await afterChange(null, after ?? null);
+  const { after, calendarIds } = await db.transaction(async (tx) => {
+    let after: PostRow | undefined;
+    if (row.deletedAt) {
+      [after] = await tx.update(schema.post).set({ deletedAt: null, version: row.version + 1 }).where(and(eq(schema.post.id, id), isNotNull(schema.post.deletedAt))).returning();
+      if (after) await audit(actor, "post.restore", id, { slug: row.slug }, { db: within(tx) });
+    }
+    return { after, calendarIds: await trash.afterPostRestored(id, actor, within(tx)) };
+  });
+  await trash.afterPostTrashCommitted("restore", id, calendarIds, actor);
+  if (after) await afterChange(null, after);
 }
 
-/** Permanent deletion: only from the trash (revisions are kept for the audit trail). */
+/**
+ * Permanent deletion: only from the trash (revisions are kept for the audit trail). The post, its calendar item and
+ * topic, and the links from other posts go in one transaction (KAN-188 finding 6).
+ */
 export async function deletePostPermanently(actor: Actor, id: string): Promise<void> {
   const row = await getPostRow(actor, id);
   if (!row.deletedAt) throw new PostError("Move the post to the trash first.", 409);
+  const trash = await import("./editorial/trash");
+  const rules = await trash.trashRules();
   const db = await getDb();
-  await (await import("./editorial/trash")).beforePostDeletedForever(id, actor); // its calendar item and topic are deleted too (D-220)
-  await db.delete(schema.post).where(eq(schema.post.id, id));
-  // Other posts must not keep naming it: every later edit of theirs would be refused.
-  const ref = `${row.collection}/${row.slug}`;
-  await db.execute(sql`update post set related = array_remove(related, ${ref}) where ${ref} = any(related)`);
-  await audit(actor, "post.delete", id, { slug: row.slug });
+  const calendarIds = await db.transaction(async (tx) => {
+    const ids = await trash.beforePostDeletedForever(id, actor, within(tx), rules); // its calendar item and topic are deleted too (D-220)
+    await tx.delete(schema.post).where(eq(schema.post.id, id));
+    // Other posts must not keep naming it: every later edit of theirs would be refused.
+    const ref = `${row.collection}/${row.slug}`;
+    await tx.execute(sql`update post set related = array_remove(related, ${ref}) where ${ref} = any(related)`);
+    await audit(actor, "post.delete", id, { slug: row.slug }, { db: within(tx) });
+    return ids;
+  });
+  await trash.afterPostTrashCommitted("delete", id, calendarIds, actor);
   invalidateContent();
   // Removed from moks-rag when it was trashed; once more in case that sync never got through.
   await queueRagSync([row]);

@@ -106,7 +106,7 @@ const OTHER = fn("moks-lab-exp-other-1-fn", "exp-other-1");
  * `failAfter`), destroy removes what its state holds (minus `forget`) or fails `destroyFails` times, the workload
  * answers per `workload`.
  */
-function fake(opts: { creates?: CloudResource[]; lose?: string[]; failAfter?: number; forget?: string[]; destroyFails?: number; workload?: "ok" | "fail" | "hang" | "throw" } = {}) {
+function fake(opts: { creates?: CloudResource[]; lose?: string[]; failAfter?: number; forget?: string[]; destroyFails?: number; workload?: "ok" | "fail" | "hang" | "throw"; duringApply?: () => Promise<void> } = {}) {
   const store = new Map([FOREIGN, OTHER].map((r) => [r.id, r]));
   const creates = opts.creates ?? [fn("moks-lab-exp-lambda-1-py", EXP), fn("moks-lab-exp-lambda-1-go", EXP)];
   const state = new Set<string>();
@@ -121,6 +121,7 @@ function fake(opts: { creates?: CloudResource[]; lose?: string[]; failAfter?: nu
     },
     async apply(_ctx, onResource) {
       calls.apply += 1;
+      await opts.duringApply?.();
       for (const [i, r] of creates.entries()) {
         if (opts.failAfter !== undefined && i >= opts.failAfter) throw new Error("Error: creating Lambda Function: ThrottlingException");
         store.set(r.id, r);
@@ -318,6 +319,34 @@ describe("run lifecycle (KAN-213)", () => {
     expect(f.calls).toMatchObject({ plan: 0, apply: 0, destroy: 1 });
     expect(f.held()).not.toContain(created.id);
     expect(await audits()).toEqual(["lab.experiment.run.takeover", "lab.experiment.run.completed"]);
+  });
+
+  it("keeps renewing the lease through a long apply, so Recover leaves the live run alone (KAN-188 finding 10)", async () => {
+    let recovered: Awaited<ReturnType<typeof recoverRuns>> | undefined;
+    const f = fake({
+      duringApply: async () => {
+        // Apply runs well past the 0.3 s lease; a Recover from the admin page comes in half way.
+        await new Promise((r) => setTimeout(r, 600));
+        recovered = await recoverRuns(LAB, f.deps({ workerId: "worker-b", leaseSeconds: 0.3 }));
+        await new Promise((r) => setTimeout(r, 300));
+      },
+    });
+    const r = done(await runExperiment(LAB, EXP, f.deps({ leaseSeconds: 0.3, leaseRenewMs: 50 })));
+    expect(recovered).toEqual({ recovered: [], verified: [], stillLeft: [] });
+    expect(r).toMatchObject({ phase: "completed", outcome: "succeeded", takeovers: 0, leaseOwner: "worker-a" });
+    expect(f.calls).toMatchObject({ apply: 1, destroy: 1 });
+  });
+
+  it("a worker whose run was taken over stops writing to it and leaves cleanup to the new owner", async () => {
+    const f = fake({
+      duringApply: async () => {
+        // Another worker took the run over while this one was applying.
+        await db.update(schema.labExperimentRun).set({ leaseOwner: "worker-b" }).where(eq(schema.labExperimentRun.experimentId, EXP));
+      },
+    });
+    const out = await runExperiment(LAB, EXP, f.deps());
+    expect(out).toMatchObject({ status: "lost", run: { leaseOwner: "worker-b", phase: "applying" } });
+    expect(f.calls).toMatchObject({ apply: 1, workload: 0, destroy: 0 });
   });
 
   it("two workers racing on one approval: exactly one applies", async () => {

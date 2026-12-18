@@ -115,7 +115,11 @@ export function slotRules(settings: EditorialSettings, tz = editorialTimeZone())
 /** Backoff after `attempts` failed publish attempts: 1, 2, 4, 8 minutes. */
 export const publishBackoffMs = (attempts: number) => BACKOFF_BASE_MS * 2 ** Math.max(0, attempts - 1);
 
-type MoveOpts = { note?: string | null; actor: string; detail?: Record<string, unknown>; from?: readonly PipelineState[]; db?: Db };
+/**
+ * `requireApproval`: the editorial setting, read beforehand by a caller that moves items inside a transaction (the
+ * lifecycle sync would otherwise read it on a second connection while the transaction holds the first).
+ */
+type MoveOpts = { note?: string | null; actor: string; detail?: Record<string, unknown>; from?: readonly PipelineState[]; db?: Db; requireApproval?: boolean };
 
 /** The stored status follows the pipeline state (D-188, calendar-status.ts); never fails the move. */
 const followStatus = (db: Db, id: string) =>
@@ -153,7 +157,7 @@ export async function moveTo(id: string, state: PipelineState, opts: MoveOpts): 
   log.info("editorial pipeline", { operation: "editorial_state", outcome: state });
   recordEditorialTransition(state);
   // The five lifecycle fields follow (D-181, lifecycle.ts); never fails the move.
-  await syncLifecycle([id], { actor: opts.actor, reason: note, detail: { pipeline: state, ...(opts.detail ?? {}) }, db }).catch((err) => log.warn("editorial lifecycle not updated", { operation: "editorial_lifecycle", err }));
+  await syncLifecycle([id], { actor: opts.actor, reason: note, detail: { pipeline: state, ...(opts.detail ?? {}) }, db, requireApproval: opts.requireApproval }).catch((err) => log.warn("editorial lifecycle not updated", { operation: "editorial_lifecycle", err }));
   return true;
 }
 

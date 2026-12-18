@@ -204,4 +204,15 @@ describe("planner date move", () => {
     const [r] = rowsOf<{ target_date: string }>(await db.execute(sql`select target_date::text as target_date from seo_editorial_calendar where id = ${c}`));
     expect(r!.target_date).toBe("2030-01-05");
   });
+
+  it("two items dragged to the same day at once: the day's limit still holds (KAN-188 finding 12)", async () => {
+    await settings.saveEditorialSettings({ ...(await settings.getEditorialSettings()), limits: { perDay: 1, perWeek: null, minGapMinutes: null } }, { id: "admin", label: "admin" });
+    const a = await item("Race A", { date: "2030-01-05" });
+    const b = await item("Race B", { date: "2030-01-09" });
+    const out = await Promise.allSettled([move.moveItemDate(a, "2030-01-07", actor, { db, now }), move.moveItemDate(b, "2030-01-07", actor, { db, now })]);
+    expect(out.map((o) => o.status).sort()).toEqual(["fulfilled", "rejected"]);
+    expect(String((out.find((o) => o.status === "rejected") as PromiseRejectedResult).reason)).toMatch(/That day already has/);
+    const days = rowsOf<{ n: number }>(await db.execute(sql`select count(*)::int as n from seo_editorial_calendar where id in (${a}, ${b}) and target_date = '2030-01-07'`));
+    expect(days[0]!.n).toBe(1);
+  });
 });

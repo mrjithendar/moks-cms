@@ -81,6 +81,8 @@ export type LifecycleDeps = {
   now?: () => Date;
   workerId?: string;
   leaseSeconds?: number;
+  /** How often a worker renews the lease of the run it holds (default: a third of the lease). */
+  leaseRenewMs?: number;
   workloadTimeoutMs?: number;
   cancelPollMs?: number;
   destroyAttempts?: number;
@@ -91,7 +93,9 @@ type Run = typeof schema.labExperimentRun.$inferSelect;
 export type RunResult =
   | { status: "waiting"; reason: string; detail: string; notified: boolean }
   | { status: "duplicate"; run: Run }
-  | { status: "done"; run: Run };
+  | { status: "done"; run: Run }
+  /** This worker lost the run to another (its lease was taken over): it stopped, and the other worker cleans up. */
+  | { status: "lost"; run: Run };
 
 const sanitise = (rs: CloudResource[]): InventoryEntry[] =>
   rs
@@ -110,6 +114,7 @@ function defaults(d: LifecycleDeps) {
     now: d.now ?? (() => new Date()),
     workerId: d.workerId ?? `cms-${process.pid}`,
     leaseMs: (d.leaseSeconds ?? 300) * 1000,
+    leaseRenewMs: Math.max(10, d.leaseRenewMs ?? ((d.leaseSeconds ?? 300) * 1000) / 3),
     workloadTimeoutMs: d.workloadTimeoutMs ?? HARD_LIMITS.maxRuntimeSeconds * 1000,
     cancelPollMs: d.cancelPollMs ?? 5000,
     destroyAttempts: Math.max(1, d.destroyAttempts ?? 3),
@@ -125,11 +130,44 @@ function defaults(d: LifecycleDeps) {
 }
 type D = ReturnType<typeof defaults>;
 
-async function setRun(id: string, values: Partial<typeof schema.labExperimentRun.$inferInsert>, now: Date): Promise<Run> {
+/** The run was taken over by another worker: this one stops writing to it (KAN-188 finding 10). */
+class LeaseLost extends Error {}
+
+/** Writes the run only while `owner` still holds its lease; otherwise LeaseLost (another worker took it over). */
+async function setRun(id: string, values: Partial<typeof schema.labExperimentRun.$inferInsert>, now: Date, owner: string): Promise<Run> {
   const db = await getDb();
-  const [r] = await db.update(schema.labExperimentRun).set({ ...values, updatedAt: now }).where(eq(schema.labExperimentRun.id, id)).returning();
-  return r!;
+  const [r] = await db
+    .update(schema.labExperimentRun)
+    .set({ ...values, updatedAt: now })
+    .where(and(eq(schema.labExperimentRun.id, id), eq(schema.labExperimentRun.leaseOwner, owner)))
+    .returning();
+  if (!r) throw new LeaseLost(`Run ${id} is no longer held by ${owner}: another worker took it over.`);
+  return r;
 }
+
+/**
+ * Renews the run's lease on a timer for as long as this worker works on it, so a long plan, apply or destroy never lets
+ * it expire and Recover never takes over a live run (KAN-188 finding 10). Only the holder renews.
+ */
+async function withLease<T>(runId: string, d: D, work: () => Promise<T>): Promise<T> {
+  const timer = setInterval(() => {
+    void (async () => {
+      const db = await getDb();
+      await db
+        .update(schema.labExperimentRun)
+        .set({ leaseExpiresAt: new Date(d.now().getTime() + d.leaseMs) })
+        .where(and(eq(schema.labExperimentRun.id, runId), eq(schema.labExperimentRun.leaseOwner, d.workerId)));
+    })().catch(() => undefined); // a missed renewal is retried; the lease outlives several
+  }, d.leaseRenewMs);
+  timer.unref?.();
+  try {
+    return await work();
+  } finally {
+    clearInterval(timer);
+  }
+}
+
+const currentRun = async (id: string): Promise<Run> => (await (await getDb()).select().from(schema.labExperimentRun).where(eq(schema.labExperimentRun.id, id)))[0]!;
 
 /** Why a new run may not start on this account now (null: it may). Cleanup never asks this. */
 async function accountBlock(accountId: string): Promise<string | null> {
@@ -165,7 +203,12 @@ export async function runExperiment(actor: Actor, experimentId: string, deps: Li
     if (open.leaseOwner !== d.workerId && open.leaseExpiresAt.getTime() > now.getTime()) return { status: "duplicate", run: open };
     const taken = await takeOver(actor, open, d);
     if (!taken) return { status: "duplicate", run: (await db.select().from(schema.labExperimentRun).where(eq(schema.labExperimentRun.id, open.id)))[0]! };
-    return { status: "done", run: await cleanup(actor, taken, d, open.outcome ? (open.outcome as RunOutcome) : "crashed", null) };
+    try {
+      return { status: "done", run: await withLease(taken.id, d, () => cleanup(actor, taken, d, open.outcome ? (open.outcome as RunOutcome) : "crashed", null)) };
+    } catch (e) {
+      if (e instanceof LeaseLost) return { status: "lost", run: await currentRun(taken.id) };
+      throw e;
+    }
   }
 
   if (d.runner === notWiredRunner) throw new SeoApiError("No Terraform runner is wired (D-418): the owner has to configure the Lab runner on linux-lab first. Nothing was created.", 503, "not_wired");
@@ -238,54 +281,63 @@ export async function runExperiment(actor: Actor, experimentId: string, deps: Li
   recordLabExperimentRun("claimed");
   await audit(actor, "lab.experiment.run.claimed", experimentId, { run: run.id, approval: approval.id, state: backend.key }, { severity: "notice" });
 
-  let outcome: RunOutcome = "failed";
-  let error: string | null = null;
-  let applied = 0;
-  try {
-    // Recheck the sandbox identity: the session the broker issues must be the sandbox account itself.
-    const issued = await d.issue(actor, { accountId: exp.accountId, experimentId, tenant: account!.scope, region: approval.region });
-    if (!issued.ok) throw new StepError(`The broker refused a session: ${issued.reason}.`);
-    if (issued.identity.account !== account!.accountRef) throw new StepError("The session's identity is not the sandbox account: nothing is applied.");
-    const ctx: RunContext = { runId: run.id, experimentId, accountRef: account!.accountRef, region: approval.region, backend, credentials: issued.credentials };
-
-    run = await setRun(run.id, { phase: "applying" }, d.now());
-    const plan = await d.runner.plan(ctx);
-    const pd = planDigest(plan);
-    const gate = await checkBeforeApply(actor, { approvalId: approval.id, accountId: exp.accountId, region: approval.region, experimentId, plan, sourceDigest: source }, { ...deps.gate, now: deps.gate?.now ?? d.now() });
-    if (!gate.ok) throw new StepError(`The apply gate blocked the run: ${gate.reasons.map((r) => r.code).join(", ")}.`);
-    const before = await d.inventory.list({ accountRef: account!.accountRef, regions: account!.regions ?? [] });
-    run = await setRun(run.id, { planDigest: pd, inventoryBefore: sanitise(before) }, d.now());
-    if (ofExperiment(before, experimentId).length) throw new StepError("Resources of this experiment already exist in the account: nothing is applied; they are handed to cleanup.");
-
-    await markApplied(actor, approval.id); // used up before apply: a racing worker cannot apply it again
-    run = await setRun(run.id, { applyStartedAt: d.now() }, d.now());
+  const accountId = exp.accountId;
+  return withLease(run.id, d, async (): Promise<RunResult> => {
+    let outcome: RunOutcome = "failed";
+    let error: string | null = null;
+    let applied = 0;
     try {
-      await d.runner.apply(ctx, async (r) => {
-        applied += 1;
-        await recordApplied(actor, exp.accountId!, experimentId, [r]);
-      });
-    } catch (e) {
-      outcome = applied > 0 ? "partial_apply" : "failed";
-      throw new StepError(`Apply failed${applied ? ` after ${applied} resource(s)` : ""}: ${msg(e)}`);
-    }
-    run = await setRun(run.id, { appliedAt: d.now(), phase: "running", workloadStartedAt: d.now() }, d.now());
-    await cloudAudit(actor, "run.applied", experimentId, { run: run.id, resources: applied });
+      // Recheck the sandbox identity: the session the broker issues must be the sandbox account itself.
+      const issued = await d.issue(actor, { accountId: accountId, experimentId, tenant: account!.scope, region: approval.region });
+      if (!issued.ok) throw new StepError(`The broker refused a session: ${issued.reason}.`);
+      if (issued.identity.account !== account!.accountRef) throw new StepError("The session's identity is not the sandbox account: nothing is applied.");
+      const ctx: RunContext = { runId: run.id, experimentId, accountRef: account!.accountRef, region: approval.region, backend, credentials: issued.credentials };
 
-    const result = await workload(run, ctx, exp.deadline, d);
-    outcome = result.outcome;
-    error = result.error;
-    run = await setRun(run.id, { workloadEndedAt: d.now() }, d.now());
-    // Evidence is persisted before destroy; a failure to persist it never holds cleanup back.
-    try {
-      run = await setRun(run.id, { evidence: { ...result.evidence, outcome, recordedAt: d.now().toISOString() } }, d.now());
+      run = await setRun(run.id, { phase: "applying" }, d.now(), d.workerId);
+      const plan = await d.runner.plan(ctx);
+      const pd = planDigest(plan);
+      const gate = await checkBeforeApply(actor, { approvalId: approval.id, accountId: accountId, region: approval.region, experimentId, plan, sourceDigest: source }, { ...deps.gate, now: deps.gate?.now ?? d.now() });
+      if (!gate.ok) throw new StepError(`The apply gate blocked the run: ${gate.reasons.map((r) => r.code).join(", ")}.`);
+      const before = await d.inventory.list({ accountRef: account!.accountRef, regions: account!.regions ?? [] });
+      run = await setRun(run.id, { planDigest: pd, inventoryBefore: sanitise(before) }, d.now(), d.workerId);
+      if (ofExperiment(before, experimentId).length) throw new StepError("Resources of this experiment already exist in the account: nothing is applied; they are handed to cleanup.");
+
+      await markApplied(actor, approval.id); // used up before apply: a racing worker cannot apply it again
+      run = await setRun(run.id, { applyStartedAt: d.now() }, d.now(), d.workerId);
+      try {
+        await d.runner.apply(ctx, async (r) => {
+          applied += 1;
+          await recordApplied(actor, accountId, experimentId, [r]);
+        });
+      } catch (e) {
+        outcome = applied > 0 ? "partial_apply" : "failed";
+        throw new StepError(`Apply failed${applied ? ` after ${applied} resource(s)` : ""}: ${msg(e)}`);
+      }
+      run = await setRun(run.id, { appliedAt: d.now(), phase: "running", workloadStartedAt: d.now() }, d.now(), d.workerId);
+      await cloudAudit(actor, "run.applied", experimentId, { run: run.id, resources: applied });
+
+      const result = await workload(run, ctx, exp.deadline, d);
+      outcome = result.outcome;
+      error = result.error;
+      run = await setRun(run.id, { workloadEndedAt: d.now() }, d.now(), d.workerId);
+      // Evidence is persisted before destroy; a failure to persist it never holds cleanup back.
+      try {
+        run = await setRun(run.id, { evidence: { ...result.evidence, outcome, recordedAt: d.now().toISOString() } }, d.now(), d.workerId);
+      } catch (e) {
+        error = `${error ? `${error} ` : ""}Evidence could not be saved: ${msg(e)}`;
+      }
     } catch (e) {
-      error = `${error ? `${error} ` : ""}Evidence could not be saved: ${msg(e)}`;
+      if (e instanceof LeaseLost) return { status: "lost", run: await currentRun(run.id) };
+      error = msg(e);
+      if (!(e instanceof StepError)) log.error("lab experiment run failed", { operation: "lab_experiment_run", outcome: "error", errorType: (e as Error)?.name ?? "Error" });
     }
-  } catch (e) {
-    error = msg(e);
-    if (!(e instanceof StepError)) log.error("lab experiment run failed", { operation: "lab_experiment_run", outcome: "error", errorType: (e as Error)?.name ?? "Error" });
-  }
-  return { status: "done", run: await cleanup(actor, run, d, outcome, error) };
+    try {
+      return { status: "done", run: await cleanup(actor, run, d, outcome, error) };
+    } catch (e) {
+      if (e instanceof LeaseLost) return { status: "lost", run: await currentRun(run.id) };
+      throw e;
+    }
+  });
 }
 
 class StepError extends Error {}
@@ -307,7 +359,10 @@ async function workload(run: Run, ctx: RunContext, deadline: Date, d: D): Promis
         ac.abort();
         return;
       }
-      await db.update(schema.labExperimentRun).set({ leaseExpiresAt: new Date(d.now().getTime() + d.leaseMs) }).where(eq(schema.labExperimentRun.id, run.id));
+      await db
+        .update(schema.labExperimentRun)
+        .set({ leaseExpiresAt: new Date(d.now().getTime() + d.leaseMs) })
+        .where(and(eq(schema.labExperimentRun.id, run.id), eq(schema.labExperimentRun.leaseOwner, d.workerId)));
     } catch {
       // a missed poll is retried; the lease outlives several polls
     }
@@ -350,7 +405,7 @@ async function cleanup(actor: Actor, run: Run, d: D, outcome: RunOutcome, error:
   const ref = { accountRef: account!.accountRef, regions: account!.regions ?? [] };
   const notes: string[] = error ? [error] : [];
   if (run.applyStartedAt) {
-    run = await setRun(run.id, { phase: "destroying", destroyStartedAt: run.destroyStartedAt ?? d.now(), outcome }, d.now());
+    run = await setRun(run.id, { phase: "destroying", destroyStartedAt: run.destroyStartedAt ?? d.now(), outcome }, d.now(), d.workerId);
     // A fresh session for destroy: the apply session may have expired or belonged to a crashed worker.
     // A cleanup session (D-441): destroy must still run after a hard-limit stop revoked the experiment or the account was
     // quarantined; that session can only read and delete the experiment's own resources.
@@ -359,20 +414,20 @@ async function cleanup(actor: Actor, run: Run, d: D, outcome: RunOutcome, error:
     else {
       const ctx: RunContext = { runId: run.id, experimentId: run.experimentId, accountRef: ref.accountRef, region: run.region, backend: { bucket: run.stateBucket, key: run.stateKey, region: run.region, encrypt: true, use_lockfile: true }, credentials: issued.credentials };
       for (let i = 1; i <= d.destroyAttempts; i++) {
-        run = await setRun(run.id, { destroyAttempts: run.destroyAttempts + 1 }, d.now());
+        run = await setRun(run.id, { destroyAttempts: run.destroyAttempts + 1 }, d.now(), d.workerId);
         try {
           await d.runner.destroy(ctx);
-          run = await setRun(run.id, { destroyedAt: d.now() }, d.now());
+          run = await setRun(run.id, { destroyedAt: d.now() }, d.now(), d.workerId);
           break;
         } catch (e) {
           if (i === d.destroyAttempts) notes.push(`Destroy failed ${run.destroyAttempts} time(s): ${msg(e)}`);
         }
       }
     }
-  } else run = await setRun(run.id, { outcome }, d.now());
+  } else run = await setRun(run.id, { outcome }, d.now(), d.workerId);
 
   // Verify by the provider's own inventory, not by state or by what apply reported.
-  run = await setRun(run.id, { phase: "verifying" }, d.now());
+  run = await setRun(run.id, { phase: "verifying" }, d.now(), d.workerId);
   let left: CloudResource[] | null = null;
   try {
     left = ofExperiment(await d.inventory.list(ref), run.experimentId);
@@ -387,7 +442,7 @@ async function cleanup(actor: Actor, run: Run, d: D, outcome: RunOutcome, error:
       .set({ state: "deleted", deletedAt: now, note: `Destroyed by run ${run.id}; verified absent.` })
       .where(and(eq(schema.labCloudResource.accountId, run.accountId), eq(schema.labCloudResource.experimentId, run.experimentId), inArray(schema.labCloudResource.state, ["active", "delete_failed"])));
     await releaseReservation(actor, run.experimentId, now);
-    run = await setRun(run.id, { phase: "completed", verifiedAt: now, inventoryAfter: [], error: notes.join(" ") || null }, now);
+    run = await setRun(run.id, { phase: "completed", verifiedAt: now, inventoryAfter: [], error: notes.join(" ") || null }, now, d.workerId);
     await revokeExperiment(actor, run.experimentId, "Run finished and verified clean (D-418).").catch(() => undefined);
     recordLabExperimentRun("completed");
     await cloudAudit(actor, "run.verified_clean", run.experimentId, { run: run.id, outcome });
@@ -406,7 +461,7 @@ async function cleanup(actor: Actor, run: Run, d: D, outcome: RunOutcome, error:
   }
   const reason = left ? `Run ${run.id} of ${run.experimentId} left ${left.length} resource(s) after destroy.` : `Run ${run.id} of ${run.experimentId} could not verify its cleanup.`;
   if (!account!.quarantinedAt) await quarantineAccount(actor, run.accountId, `${reason} No new apply until the reconciler has removed them.`);
-  run = await setRun(run.id, { phase: "cleanup_failed", inventoryAfter: left ? sanitise(left) : null, error: notes.join(" ") || reason }, now);
+  run = await setRun(run.id, { phase: "cleanup_failed", inventoryAfter: left ? sanitise(left) : null, error: notes.join(" ") || reason }, now, d.workerId);
   await revokeExperiment(actor, run.experimentId, "Run ended with resources left: handed to recovery (D-418).").catch(() => undefined);
   recordLabExperimentRun("cleanup_failed");
   await cloudAudit(actor, "run.cleanup_failed", run.experimentId, { run: run.id, outcome, left: (left ?? []).map((r) => r.id) });
@@ -468,7 +523,13 @@ export async function recoverRuns(actor: Actor, deps: LifecycleDeps = {}): Promi
   for (const r of stale) {
     const taken = await takeOver(actor, r, d);
     if (!taken) continue;
-    const done = await cleanup(actor, taken, d, (r.outcome as RunOutcome | null) ?? "crashed", r.error);
+    let done: Run;
+    try {
+      done = await withLease(taken.id, d, () => cleanup(actor, taken, d, (r.outcome as RunOutcome | null) ?? "crashed", r.error));
+    } catch (e) {
+      if (e instanceof LeaseLost) continue; // yet another worker took it over: it cleans up
+      throw e;
+    }
     (done.phase === "completed" ? out.recovered : out.stillLeft).push(r.id);
   }
   for (const r of await db.select().from(schema.labExperimentRun).where(eq(schema.labExperimentRun.phase, "cleanup_failed"))) {
