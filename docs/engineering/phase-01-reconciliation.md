@@ -128,3 +128,15 @@ Statuses: Fixed · Partly fixed · Verified open · Open · Owner decision.
 | 8 Agent-down alert; repair contradictory items by recovery logic | P1 | Open |
 | 9 Idempotency keys for relay, dispatch, fan-out, custom children | P1 | Open |
 | 10 Database pool exhaustion | P1 | Open |
+
+## Follow-up batches (2026-12-18)
+
+The owner asked on 2026-12-18 to fix what the 2026-12-17 review left open or partly fixed.
+
+| Row | Finding | Batch 1 (D-447) |
+| --- | --- | --- |
+| 6 | G-RUN-4 publish before the compare-and-set | Reviewed, kept: a scheduled post is set for a future slot and the take-back undoes it |
+| 7 | G-RUN-6 publish requests per process | Fixed: each request claimed by one worker, re-read, released |
+| 11 | G-PERF-1 Calendar reconcile on draft | Partly fixed: a new draft reconciles only its item; list paging later |
+| 13 | G-PERF-2 discovery pod every hour | Partly fixed: no pod when discovery is off or no source is due; funnel counts unchanged |
+| 20 | Focus keyword and source failures | Fixed: limits told to the writer upfront; linked research sources count |

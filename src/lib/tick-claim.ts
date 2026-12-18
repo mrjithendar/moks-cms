@@ -20,3 +20,17 @@ export async function claimRound(db: Db, key: string, everySeconds: number): Pro
   );
   return rows[0] ? (rows[0].value ?? {}) : null;
 }
+
+/**
+ * A short lock on one piece of work (Phase 01 follow-up, G-RUN-6): true when this replica took `key`, false when another
+ * replica holds it. The same conditional insert as claimRound, so two replicas never both win; a holder that died is
+ * overtaken after `staleSeconds`. Call releaseClaim when the work is done, so the next tick can take it at once.
+ */
+export async function claimWork(db: Db, key: string, staleSeconds: number): Promise<boolean> {
+  return (await claimRound(db, key, staleSeconds)) !== null;
+}
+
+/** Drops a claimWork lock. */
+export async function releaseClaim(db: Db, key: string): Promise<void> {
+  await db.execute(sql`delete from setting where key = ${key}`);
+}

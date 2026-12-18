@@ -25,7 +25,7 @@ from app.agents.runner import task_text
 from app.flows import CRON_FLOWS, DRAFTING_FLOWS, FLOW_INFO, MCP_KICKOFF_ALLOWLIST, SPECS, check_kickoff
 from app.flows.content_research import BRIEF_LIMITS, brief_body, evidence_assessment, researcher_input, researcher_max_tokens, researcher_spec
 from app.flows.draft_images import outcome_of
-from app.flows.draft_topic import FACT_CHECK_REASONS, check_document, fact_check_flags, slugify, writer_input
+from app.flows.draft_topic import FACT_CHECK_REASONS, check_document, draft_requirements, fact_check_flags, linked_sources, slugify, writer_input
 from app.flows.gap_research import merge_gap_facts, unsupported_claims
 from app.index import MemoryRetriever
 from app.llm import BudgetExceeded, FakeLlm, MemorySpendStore, UsageLedger
@@ -931,3 +931,29 @@ def test_the_researcher_sees_the_results_page_features_and_which_link_here() -> 
     text = search_text({"serp": serp}, [])
     assert "Results-page features: featured snippet, people also ask (links to this site)" in text
     assert "Results-page features" not in search_text({"serp": {"keyword": "k", "checkedOn": "2026-12-05", "top": []}}, [])
+
+
+def test_the_writer_is_told_the_cms_limits_before_its_first_attempt_but_not_on_a_section_rewrite() -> None:
+    # Phase 01 follow-up (backlog 20): the same limits check_document enforces, given upfront.
+    plan = {"title": "Rotating certs", "collection": "blog", "targetKeyword": "cert-manager renew"}
+    note = draft_requirements(plan)
+    assert "title 10-110 characters" in note and "meta_description 50-160 characters" in note and "seo_title at most 110" in note
+    assert "“cert-manager renew”" in note and "word for word" in note and "source_references" in note
+    assert draft_requirements({**plan, "titleFixed": True}).count("title 10-110") == 0  # the author's title is not the writer's to fit
+    assert note in writer_input(plan, stored_brief(), []).notes
+    assert note not in writer_input(plan, stored_brief(), [], sections=["Verify"]).notes
+
+
+def test_a_news_draft_that_lists_no_source_but_links_to_the_research_sources_keeps_them_as_its_references() -> None:
+    body = BODY + f"\n\nSee [the docs]({DOC.rstrip("/")}) and [the release]({NEWS}), [the docs again]({DOC}) and [a stranger]({INVENTED})."
+    doc, problems = check_document(writer_output(content_type="news", body_mdx=body, source_references=[]), {"collection": "news"}, stored_brief(), site_url=SITE, research_id=None)
+    assert not any("source_references" in p for p in problems)
+    # Only the research brief's sources, once each, in the order the article links them, with the research's titles.
+    assert [(r["url"], r["title"]) for r in doc["source_references"]] == [(DOC.rstrip("/"), "Certificate resource"), (NEWS, "cert-manager 1.16")]
+
+
+def test_links_to_sources_the_research_never_gave_do_not_count_as_references() -> None:
+    body = BODY + f"\n\nSee [a stranger]({INVENTED}) and [a page](/blog/unknown)."
+    _, problems = check_document(writer_output(content_type="news", body_mdx=body, source_references=[]), {"collection": "news"}, stored_brief(), site_url=SITE, research_id=None)
+    assert any("needs at least one source" in p for p in problems)
+    assert linked_sources("[own](/blog/x)", {"sources": [{"url": "/blog/x", "title": "Own"}]}, SITE + "/") == [{"title": "Own", "url": f"{SITE}/blog/x", "publisher": ""}]
