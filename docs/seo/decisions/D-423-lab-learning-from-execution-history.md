@@ -78,6 +78,9 @@
   it is a follow-up: a callback (like `/internal/seo-agent/lab/evidence`) that calls `outcomeFromRecipeEvidence` and
   `recordOutcome`. Evidence reuse is a library gate the Lab Manager would ask before running; nothing asks it yet, and
   it is off. Until then the page shows an empty history.
+  **Update 2026-12-18 (D-446):** wired. The cloud experiment lifecycle records every finished run and asks the reuse
+  gate before apply; the evidence callback records an accepted recipe run when its post carries the runner's document
+  (`src/lib/lab/run-lifecycle.ts`). The seo-agent still has no recipe dispatcher (D-444), so nothing posts one yet.
 - **Rollback.** The ticket's: set `LAB_LEARNING_SUGGESTIONS` and `LAB_EVIDENCE_REUSE` off (their defaults): nothing is
   drafted or reused; the history and the proposals stay. Recipes are never changed by this feature, so "restore the
   last reviewed recipe version" is a revert of the recipe's own pull request in Git; each proposal records the recipe
