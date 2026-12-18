@@ -13,6 +13,9 @@ import { labOwnership, EXPERIMENT_TAG } from "@/lib/lab-cloud/ownership";
 import { notWiredInventory, quarantineAccount, recordApplied, type CloudInventoryAdapter, type CloudResource } from "@/lib/lab-cloud/reconciler";
 import { HARD_LIMITS, releaseReservation } from "@/lib/lab-cloud/spend";
 import type { TemporaryCredentials } from "@/lib/lab-cloud/sts";
+import type { ReuseDecision, ReuseRequest } from "@/lib/lab-learning/reuse";
+import { labRunFinished, reuseBeforeDispatch, siteHost, type FinishedReport, type FinishedRun } from "@/lib/lab/run-lifecycle";
+import { experimentReuseRequest, experimentRunHistory } from "./history";
 import { stateBackend, type StateBackend } from "./state";
 
 /**
@@ -36,6 +39,12 @@ import { stateBackend, type StateBackend } from "./state";
  *
  * Terraform itself and the cloud inventory are adapters. The defaults are not wired and refuse (fail closed): until a
  * real runner is configured on linux-lab (an owner's decision, D-418), nothing is ever applied.
+ *
+ * KAN-218/219 (D-446): once the plan is known and before anything is applied, the evidence reuse gate is asked
+ * (`reuseBeforeDispatch`; off by default, fails closed). When an earlier run's signed evidence may stand in, nothing is
+ * applied and the run completes with that evidence named. Every run that ends (cleanup done or handed to recovery)
+ * reports its outcome to the execution history and links itself for cost (`labRunFinished`, history.ts); that report
+ * never fails, delays or changes the run.
  */
 
 export const RUN_PHASES = ["claimed", "applying", "running", "destroying", "verifying", "completed", "cleanup_failed"] as const;
@@ -86,6 +95,12 @@ export type LifecycleDeps = {
   workloadTimeoutMs?: number;
   cancelPollMs?: number;
   destroyAttempts?: number;
+  /** KAN-218: the evidence reuse gate asked before apply (default: reuseBeforeDispatch with the runtime switches). */
+  reuse?: (req: ReuseRequest) => Promise<ReuseDecision>;
+  /** KAN-218/219: where a finished run is reported (default: labRunFinished with the runtime switches). */
+  finished?: (run: FinishedRun, by: string) => Promise<FinishedReport>;
+  /** This site's host for the history (default: SITE_URL's host). */
+  site?: string;
 };
 
 export type InventoryEntry = { id: string; type: string; region: string; experiment: string | null; ownership: "verified" | "partial" | "foreign" };
@@ -118,6 +133,9 @@ function defaults(d: LifecycleDeps) {
     workloadTimeoutMs: d.workloadTimeoutMs ?? HARD_LIMITS.maxRuntimeSeconds * 1000,
     cancelPollMs: d.cancelPollMs ?? 5000,
     destroyAttempts: Math.max(1, d.destroyAttempts ?? 3),
+    reuse: d.reuse ?? ((req: ReuseRequest) => reuseBeforeDispatch(req, { env: d.env })),
+    finished: d.finished ?? ((run: FinishedRun, by: string) => labRunFinished(run, { env: d.env, by })),
+    site: d.site ?? siteHost(d.env ?? process.env),
     issue: d.issue ?? ((actor: Actor, req: IssueRequest) => issueCredentials(actor, req, d.broker ?? {})),
     notify: d.notify ?? (async (s: string, t: string) => (await import("@/lib/seo-intel/notify")).sendSeoAlert(s, t)),
     labTarget:
@@ -298,33 +316,41 @@ export async function runExperiment(actor: Actor, experimentId: string, deps: Li
       const pd = planDigest(plan);
       const gate = await checkBeforeApply(actor, { approvalId: approval.id, accountId: accountId, region: approval.region, experimentId, plan, sourceDigest: source }, { ...deps.gate, now: deps.gate?.now ?? d.now() });
       if (!gate.ok) throw new StepError(`The apply gate blocked the run: ${gate.reasons.map((r) => r.code).join(", ")}.`);
-      const before = await d.inventory.list({ accountRef: account!.accountRef, regions: account!.regions ?? [] });
-      run = await setRun(run.id, { planDigest: pd, inventoryBefore: sanitise(before) }, d.now(), d.workerId);
-      if (ofExperiment(before, experimentId).length) throw new StepError("Resources of this experiment already exist in the account: nothing is applied; they are handed to cleanup.");
+      // KAN-218 (D-446): may an earlier run's signed evidence stand in? Only on an exact, fresh, countersigned match.
+      const reused = await askReuse(exp, run, pd, d);
+      if (reused) {
+        outcome = "succeeded";
+        run = await setRun(run.id, { planDigest: pd, evidence: { reused, outcome, recordedAt: d.now().toISOString() } }, d.now(), d.workerId);
+        await audit(actor, "lab.experiment.run.reused", experimentId, { run: run.id, outcome: reused.outcomeId, evidence: reused.evidenceId }, { severity: "notice" });
+      } else {
+        const before = await d.inventory.list({ accountRef: account!.accountRef, regions: account!.regions ?? [] });
+        run = await setRun(run.id, { planDigest: pd, inventoryBefore: sanitise(before) }, d.now(), d.workerId);
+        if (ofExperiment(before, experimentId).length) throw new StepError("Resources of this experiment already exist in the account: nothing is applied; they are handed to cleanup.");
 
-      await markApplied(actor, approval.id); // used up before apply: a racing worker cannot apply it again
-      run = await setRun(run.id, { applyStartedAt: d.now() }, d.now(), d.workerId);
-      try {
-        await d.runner.apply(ctx, async (r) => {
-          applied += 1;
-          await recordApplied(actor, accountId, experimentId, [r]);
-        });
-      } catch (e) {
-        outcome = applied > 0 ? "partial_apply" : "failed";
-        throw new StepError(`Apply failed${applied ? ` after ${applied} resource(s)` : ""}: ${msg(e)}`);
-      }
-      run = await setRun(run.id, { appliedAt: d.now(), phase: "running", workloadStartedAt: d.now() }, d.now(), d.workerId);
-      await cloudAudit(actor, "run.applied", experimentId, { run: run.id, resources: applied });
+        await markApplied(actor, approval.id); // used up before apply: a racing worker cannot apply it again
+        run = await setRun(run.id, { applyStartedAt: d.now() }, d.now(), d.workerId);
+        try {
+          await d.runner.apply(ctx, async (r) => {
+            applied += 1;
+            await recordApplied(actor, accountId, experimentId, [r]);
+          });
+        } catch (e) {
+          outcome = applied > 0 ? "partial_apply" : "failed";
+          throw new StepError(`Apply failed${applied ? ` after ${applied} resource(s)` : ""}: ${msg(e)}`);
+        }
+        run = await setRun(run.id, { appliedAt: d.now(), phase: "running", workloadStartedAt: d.now() }, d.now(), d.workerId);
+        await cloudAudit(actor, "run.applied", experimentId, { run: run.id, resources: applied });
 
-      const result = await workload(run, ctx, exp.deadline, d);
-      outcome = result.outcome;
-      error = result.error;
-      run = await setRun(run.id, { workloadEndedAt: d.now() }, d.now(), d.workerId);
-      // Evidence is persisted before destroy; a failure to persist it never holds cleanup back.
-      try {
-        run = await setRun(run.id, { evidence: { ...result.evidence, outcome, recordedAt: d.now().toISOString() } }, d.now(), d.workerId);
-      } catch (e) {
-        error = `${error ? `${error} ` : ""}Evidence could not be saved: ${msg(e)}`;
+        const result = await workload(run, ctx, exp.deadline, d);
+        outcome = result.outcome;
+        error = result.error;
+        run = await setRun(run.id, { workloadEndedAt: d.now() }, d.now(), d.workerId);
+        // Evidence is persisted before destroy; a failure to persist it never holds cleanup back.
+        try {
+          run = await setRun(run.id, { evidence: { ...result.evidence, outcome, recordedAt: d.now().toISOString() } }, d.now(), d.workerId);
+        } catch (e) {
+          error = `${error ? `${error} ` : ""}Evidence could not be saved: ${msg(e)}`;
+        }
       }
     } catch (e) {
       if (e instanceof LeaseLost) return { status: "lost", run: await currentRun(run.id) };
@@ -447,6 +473,7 @@ async function cleanup(actor: Actor, run: Run, d: D, outcome: RunOutcome, error:
     recordLabExperimentRun("completed");
     await cloudAudit(actor, "run.verified_clean", run.experimentId, { run: run.id, outcome });
     await audit(actor, "lab.experiment.run.completed", run.experimentId, { run: run.id, outcome, destroyAttempts: run.destroyAttempts }, { severity: "notice" });
+    await reportFinished(actor, run, d);
     return run;
   }
 
@@ -473,7 +500,31 @@ async function cleanup(actor: Actor, run: Run, d: D, outcome: RunOutcome, error:
       `${reason}\nTeardown owner: ${exp?.owner ?? "unknown"}.\nThe account is quarantined: no new apply there until the reconciler (Settings → AI & SEO → Lab) has removed what is left and an admin lifts the quarantine.\nLeft: ${(left ?? []).map((r) => `${r.type} ${r.id}`).join(", ") || "unknown (inventory not readable)"}.`,
     )
     .catch(() => false);
+  await reportFinished(actor, run, d);
   return run;
+}
+
+/** KAN-218 (D-446): the reuse gate's answer for this run, or null (run it). Never throws: an error runs the run. */
+async function askReuse(exp: typeof schema.labExperiment.$inferSelect, run: Run, plan: string, d: D): Promise<{ outcomeId: string; evidenceId: string; signedAt: string } | null> {
+  const req = experimentReuseRequest(exp, run, plan, d.site);
+  if (!req) return null;
+  const decision = await d.reuse(req).catch(() => ({ reuse: false as const, reason: "no earlier run" as const }));
+  return decision.reuse ? { outcomeId: decision.outcomeId, evidenceId: decision.evidenceId, signedAt: decision.signedAt } : null;
+}
+
+/**
+ * KAN-218/219 (D-446): report a run that ended (completed or handed to recovery) to the execution history and the cost
+ * ledger. Idempotent per run; any error is logged and never reaches the run.
+ */
+async function reportFinished(actor: Actor, run: Run, d: D): Promise<void> {
+  try {
+    const db = await getDb();
+    const [exp] = await db.select().from(schema.labExperiment).where(eq(schema.labExperiment.experimentId, run.experimentId));
+    if (!exp) return;
+    await d.finished(experimentRunHistory(run, exp, d.site), actor.label);
+  } catch (e) {
+    log.warn("lab experiment run not reported to the history", { event: "lab_run_history_skipped", operation: "lab_experiment_run_finished", outcome: "error", errorType: (e as Error)?.name ?? "Error" });
+  }
 }
 
 async function waiting(actor: Actor, exp: typeof schema.labExperiment.$inferSelect, reason: string, detail: string, d: D): Promise<RunResult> {
