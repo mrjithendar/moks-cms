@@ -208,8 +208,14 @@ describe("one home per form", () => {
     // AI & SEO's pages of their own are sub-entries of AI settings (D-317).
     expect(MENU_PLACES.filter(([href, p]) => href.startsWith("/admin/settings/ai-seo/") && p.parent).map(([href, p]) => [href, p.parent])).toEqual(areas.settingsPartsOf("ai-seo").map((x) => [`/admin/settings/ai-seo/${x.id}`, "/admin/settings/ai-seo"]));
     for (const id of SETTINGS_IN_MENU) expect(IN_SETTINGS.some((c) => c.id === id), id).toBe(true);
-    // The content settings: one entry, in Editorial, with no sub-entries (Phase 03, D-342).
-    expect(MENU_PLACES.filter(([href]) => href.startsWith("/admin/calendar/settings")).map(([href, p]) => [href, p.group, p.parent])).toEqual([["/admin/calendar/settings", "editorial", undefined]]);
+    // The content settings: one page in Editorial (Phase 03, D-342) with its Discovery, Writing and Publishing sections
+    // as sub-entries that open that section (D-448).
+    expect(MENU_PLACES.filter(([href]) => href.startsWith("/admin/calendar/settings")).map(([href, p]) => [href, p.group, p.parent])).toEqual([
+      ["/admin/calendar/settings", "editorial", undefined],
+      ["/admin/calendar/settings?open=topic-discovery", "editorial", "/admin/calendar/settings"],
+      ["/admin/calendar/settings?open=content-writing", "editorial", "/admin/calendar/settings"],
+      ["/admin/calendar/settings?open=publishing", "editorial", "/admin/calendar/settings"],
+    ]);
   });
 });
 

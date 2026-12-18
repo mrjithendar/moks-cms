@@ -24,6 +24,8 @@ const ITEMS: NavItem[] = [
   { href: "/admin/user-manual", label: "User manual", section: "Overview" },
   // Phase 03 (D-342): the Editorial group as the owner listed it, with the review badge on the Calendar.
   { href: "/admin/calendar", label: "Editorial calendar", badge: 3, section: "Editorial" },
+  // D-448: the Calendar's panels are its sub-entries again (one of them here).
+  { href: "/admin/calendar?panels=review", label: "Calendar: Review queue", section: "Editorial" },
   { href: "/admin/posts", label: "Posts", section: "Editorial" },
   { href: "/admin/pages", label: "Pages", section: "Editorial" },
   { href: "/admin/media", label: "Media", section: "Editorial" },
@@ -90,8 +92,11 @@ afterEach(() => {
 async function viewHrefs(): Promise<string[]> {
   const layout = readFileSync(path.resolve(__dirname, "../src/app/admin/layout.tsx"), "utf8");
   const v = await import("@/lib/admin-views");
-  // Phase 03 (D-342): Editorial's views (Promotion's, Posts', Pages', Media's, Comments') are chosen on their pages.
+  // Phase 03 (D-342): Editorial's views (Promotion's, Posts', Pages', Media's, Comments') are chosen on their pages;
+  // the Calendar's panels and Editorial settings' sections are sub-entries again (D-448).
   const lists: Array<[string, string[]]> = [
+    ["CALENDAR_MENU_PANELS", v.CALENDAR_MENU_PANELS.map(([panel]) => v.calendarPanelHref(panel))],
+    ["EDITORIAL_SETTINGS_MENU_SECTIONS", v.EDITORIAL_SETTINGS_MENU_SECTIONS.map(([section]) => v.editorialSettingsSectionHref(section))],
     ["MESSAGE_VIEWS", v.MESSAGE_VIEWS.map(([status]) => `/admin/messages?status=${status}`)],
     ["BOOKING_VIEWS", v.BOOKING_VIEWS.map(([status]) => `/admin/bookings?status=${status}`)],
   ];
@@ -106,7 +111,7 @@ describe("how the menu is arranged (lib/admin-menu.ts)", () => {
     expect(groups.map((g) => g.id)).toEqual(["overview", "editorial", "seo", "ai", "admin", "more-operations"]);
     const by = Object.fromEntries(groups.map((g) => [g.id, g]));
     expect(by.overview!.items.map((i) => i.title)).toEqual(["Dashboard", "User manual"]);
-    expect(by.editorial!.items.map((i) => i.title)).toEqual(["Calendar", "Posts", "Pages", "Media", "Categories", "Tags", "Comments", "Content sources", "Editorial settings"]);
+    expect(by.editorial!.items.map((i) => i.title)).toEqual(["Calendar", "Review queue", "Posts", "Pages", "Media", "Categories", "Tags", "Comments", "Editorial settings", "Content sources"]);
     expect(by.seo!.items.map((i) => i.title)).toEqual(["Keywords", "Rank tracking", "Backlinks", "Reports"]);
     expect(by.ai!.items.map((i) => i.title)).toEqual(["Skills"]);
     expect(by.admin!.items.map((i) => i.title)).toEqual(["Messages", "Bookings", "Appearance", "Python practice", "Settings", "Integrations"]);
@@ -132,8 +137,19 @@ describe("how the menu is arranged (lib/admin-menu.ts)", () => {
       expect(here, href).toBeGreaterThan(at);
       expect(MENU_PLACES.slice(at + 1, here).every(([h]) => under(h, place.parent!)), href).toBe(true);
     }
-    // Phase 03 (D-342): Editorial has no sub-entries at all, and the Calendar's old sub-pages are not entries.
-    expect(MENU_PLACES.filter(([, p]) => p.group === "editorial" && p.parent).map(([href]) => href)).toEqual([]);
+    // D-448 (the owner's "bring them back"): Editorial's sub-entries are under the Calendar (its panels, as links that
+    // open the one Calendar page on that panel), Posts, Media and Editorial settings. The Calendar's old sub-pages are
+    // not entries (their addresses redirect to the Calendar).
+    const editorialSubs = MENU_PLACES.filter(([, p]) => p.group === "editorial" && p.parent);
+    expect([...new Set(editorialSubs.map(([, p]) => p.parent))]).toEqual(["/admin/calendar", "/admin/posts", "/admin/media", "/admin/calendar/settings"]);
+    expect(editorialSubs.filter(([, p]) => p.parent === "/admin/calendar").map(([href, p]) => [href, p.title])).toEqual([
+      ["/admin/calendar?panels=planner", "Planner"],
+      ["/admin/calendar?panels=discovery", "Discovery"],
+      ["/admin/calendar?panels=review", "Review queue"],
+      ["/admin/calendar?panels=results", "Results"],
+      ["/admin/calendar?panels=promotion", "Promotion"],
+    ]);
+    expect(editorialSubs.length).toBe(15);
     for (const href of ["/admin/calendar/topics", "/admin/calendar/pipeline", "/admin/calendar/planner", "/admin/calendar/discovery", "/admin/review", "/admin/calendar/results", "/admin/promotion"]) expect(MENU_PLACES.some(([h]) => h === href), href).toBe(false);
     // Every entry is a page of its own: no anchor, no duplicate; an address with a query is a view of a page (D-322),
     // and only sub-entries have one.
@@ -193,7 +209,7 @@ describe("how the menu is arranged (lib/admin-menu.ts)", () => {
     // The hrefs outside every `isAdmin ?` block are the pages an author sees, as before D-305.
     const open = layout.replace(/\.\.\.\(isAdmin\s*\?[\s\S]*?: \[\]\)/g, "");
     const forAuthors = [...open.matchAll(/href: "(\/admin[^"]*)"/g)].map((m) => m[1]);
-    expect(forAuthors).toEqual(["/admin", "/admin/user-manual", "/admin/user-manual/faq", "/admin/posts", "/admin/pages", "/admin/media", "/admin/categories", "/admin/tags", "/admin/comments", "/admin/profile", "/admin/api-keys", "/admin/practice", "/admin/practice/problems", "/admin/practice/catalog"]);
+    expect(forAuthors).toEqual(["/admin", "/admin/user-manual", "/admin/user-manual/faq", "/admin/posts", "/admin/posts/seo", "/admin/pages", "/admin/media", "/admin/media/alt-text", "/admin/media/generate", "/admin/media/generate/history", "/admin/categories", "/admin/tags", "/admin/comments", "/admin/profile", "/admin/api-keys", "/admin/practice", "/admin/practice/problems", "/admin/practice/catalog"]);
   });
 
   it("the current page is the longest matching link; views of a page mark that page", () => {
@@ -207,8 +223,12 @@ describe("how the menu is arranged (lib/admin-menu.ts)", () => {
     expect(currentOf(ITEMS, "/admin/appearance", new URLSearchParams("section=theme"))?.label).toBe("Appearance");
     expect(currentOf(ITEMS, "/admin/keywords", new URLSearchParams("view=gaps"))?.label).toBe("Keywords");
     expect(currentOf(ITEMS, "/admin/keywords/tracked")?.label).toBe("Rank tracking");
-    // Phase 03 (D-342): every old Calendar view and sub-page, and one draft's review, mark the one Calendar entry.
-    for (const p of ["/admin/calendar", "/admin/calendar/topics", "/admin/calendar/pipeline", "/admin/calendar/planner", "/admin/calendar/discovery", "/admin/calendar/results", "/admin/review", "/admin/promotion", "/admin/review/abc"]) expect(currentOf(ITEMS, p)?.href, p).toBe("/admin/calendar");
+    // Phase 03 (D-342): every old Calendar view and sub-page marks the one Calendar entry; one draft's review marks the
+    // Review queue sub-entry (D-448), and Promotion falls back to the Calendar where its sub-entry is not listed.
+    for (const p of ["/admin/calendar", "/admin/calendar/topics", "/admin/calendar/pipeline", "/admin/calendar/planner", "/admin/calendar/discovery", "/admin/calendar/results", "/admin/promotion"]) expect(currentOf(ITEMS, p)?.href, p).toBe("/admin/calendar");
+    for (const p of ["/admin/review", "/admin/review/abc"]) expect(currentOf(ITEMS, p)?.href, p).toBe("/admin/calendar?panels=review");
+    expect(currentOf(ITEMS, "/admin/calendar", new URLSearchParams("panels=review"))?.href).toBe("/admin/calendar?panels=review");
+    expect(currentOf(ITEMS, "/admin/calendar", new URLSearchParams("panels=planner,review"))?.href).toBe("/admin/calendar");
     expect(currentOf(ITEMS, "/admin/calendar/settings", new URLSearchParams("group=media"))?.label).toBe("Editorial settings");
     expect(currentOf(ITEMS, "/admin/content/sources/abc")?.href).toBe("/admin/content/sources");
     expect(currentOf(ITEMS, "/admin/content/topics")?.href).toBe("/admin/calendar/settings");
@@ -257,25 +277,26 @@ describe("admin sidebar", () => {
     expect(container.querySelector('a[href="/admin/somewhere-new"]')).toBeTruthy();
   });
 
-  it("draws groups and direct links: one Calendar entry with nothing under it, and nothing that opens (Phase 03)", () => {
+  it("draws groups and direct links: one Calendar entry with its panels under it, and nothing that opens (D-448)", () => {
     render();
     expect(container.querySelectorAll("[data-group]").length).toBe(6);
     expect(container.querySelectorAll("[data-nav-item]").length).toBe(0);
     expect(container.querySelectorAll("[data-group] ul ul").length).toBe(0);
-    // The Calendar and Editorial settings.
-    expect(container.querySelectorAll('a[href^="/admin/calendar"]').length).toBe(2);
+    // The Calendar, its Review queue panel and Editorial settings.
+    expect(container.querySelectorAll('a[href^="/admin/calendar"]').length).toBe(3);
     expect(container.querySelectorAll('a[href="/admin/calendar"]').length).toBe(1);
-    expect([...list("editorial").querySelectorAll("a[data-nav-sub]")].map((a) => a.getAttribute("href"))).toEqual([]);
-    expect(container.querySelector('button[data-nav-fold="/admin/calendar"]')).toBeNull();
+    expect([...list("editorial").querySelectorAll("a[data-nav-sub]")].map((a) => a.getAttribute("href"))).toEqual(["/admin/calendar?panels=review", "/admin/content/sources"]);
+    expect(container.querySelector('button[data-nav-fold="/admin/calendar"]')).not.toBeNull();
     expect(container.querySelector('a[href="/admin/calendar"]')!.hasAttribute("data-nav-sub")).toBe(false);
     expect(container.querySelector('[role="tablist"]')).toBeNull();
   });
 
-  it("marks the Calendar current while one draft's review is open, and opens Editorial for it", () => {
+  it("marks the Review queue current while one draft's review is open, and opens Editorial for it (D-448)", () => {
     pathname = "/admin/review/abc";
     render({ rail: false, pins: [], group: "seo" });
     expect(header("editorial").getAttribute("aria-expanded")).toBe("true");
-    expect(currentLink()?.getAttribute("href")).toBe("/admin/calendar");
+    expect(currentLink()?.getAttribute("href")).toBe("/admin/calendar?panels=review");
+    expect(currentLink()?.closest("[hidden]")).toBeNull();
   });
 
   it("draws a sub-page whose parent this person cannot see as an ordinary entry", () => {

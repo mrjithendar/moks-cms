@@ -19,9 +19,25 @@ stays separate"): **Editorial calendar** (called **Editorial** since D-211; open
 every content setting is in the first; nothing in the second creates or edits content or queries search data. AI & SEO
 was split: its SEO pages are the calendar's Keywords and SEO tools, and its flows and crews are AI & automation.
 
+## Editorial sub-items back (D-448, the owner's "bring them back", 2026-12-18)
+
+Phase 03 (below) left Editorial with no sub-entries; the owner asked for them back. Editorial is the same eight entries
+plus their own pages drawn under them, with the open-and-fold button of D-321:
+
+| Entry | Sub-items |
+| --- | --- |
+| Calendar | Planner, Discovery, Review queue, Results, Promotion: links to the one Calendar page with only that panel open (`/admin/calendar?panels=<panel>`, `CALENDAR_MENU_PANELS` in `src/lib/admin-views.ts`) |
+| Posts | Bulk SEO (`/admin/posts/seo`) |
+| Media | Alt text review (`/admin/media/alt-text`), Generate (`/admin/media/generate`), Generation history (`/admin/media/generate/history`) |
+| Editorial settings | Discovery, Writing, Publishing: the one settings page with that section open (`/admin/calendar/settings?open=<section>`, `EDITORIAL_SETTINGS_MENU_SECTIONS`); Content sources, Topic categories, Writing & image profiles (SEO agent only) |
+
+The Calendar stays one page (D-342) and its old sub-page addresses still redirect to it. One draft's review page
+(`/admin/review/<id>`) marks the Review queue sub-item. Authors see Bulk SEO and Media's three sub-items, as they could
+open those pages before.
+
 ## Editorial since Phase 03 (D-342, the owner's spec "Unified Editorial Calendar")
 
-Editorial is **nine direct entries with no sub-entries**: Calendar, Posts, Pages, Media, Categories, Tags, Comments,
+Editorial was **nine direct entries with no sub-entries** (sub-entries back since D-448, above): Calendar, Posts, Pages, Media, Categories, Tags, Comments,
 Content sources (only while the SEO agent is set up) and Editorial settings. This replaces the Editorial parts of
 D-315, D-319 and D-322 below; the other groups keep their sub-entries.
 
