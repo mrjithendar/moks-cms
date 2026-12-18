@@ -140,6 +140,8 @@ def writer_input(
         if target and target.lower() not in one_line(brief.get("title")).lower():
             # The title cannot carry the keyword, so the article must: the draft check wants it word for word in one or the other.
             notes.append(f"The target keyword “{target}” is not in the title, which cannot change, so write it word for word (same words, same order) in the article's first paragraph.")
+    if not sections:
+        notes.append(draft_requirements(brief))
     if brief.get("notes"):
         notes.append(one_line(brief["notes"], 1500))
     conflicts = [c for c in research.get("conflicts") or [] if isinstance(c, dict)]
@@ -200,6 +202,21 @@ def writer_input(
         code_examples=[one_line(x, 300) for x in brief.get("codeExamples") or [] if isinstance(x, str) and x.strip()][:20],
         diagrams=[one_line(x, 300) for x in brief.get("diagrams") or [] if isinstance(x, str) and x.strip()][:20],
         sections_to_rewrite=[one_line(h, 200) for h in sections if str(h).strip()][:5],
+    )
+
+
+def draft_requirements(brief: dict[str, Any]) -> str:
+    """Phase 01 follow-up (backlog 20): what check_document refuses, told to the writer before its first attempt, so a draft
+    is not lost to a check it could have met (the audit found drafts refused for the focus keyword and for missing source
+    references). The same limits check_document uses, never stricter."""
+    target = one_line(brief.get("targetKeyword") or brief.get("primaryKeyword"), 100)
+    keyword = f"the focus keyword (“{target}” unless you choose a better one)" if target else "the focus keyword you choose"
+    title = "" if brief.get("titleFixed") else f"title {TITLE[0]}-{TITLE[1]} characters; "
+    return (
+        "Before you return the draft, check it against what the CMS requires, or the draft is refused: "
+        f"{title}meta_description {DESCRIPTION[0]}-{DESCRIPTION[1]} characters; seo_title at most {SEO_TITLE_MAX} characters; "
+        f"{keyword} written word for word (same words, same order) in the title or the article; "
+        f"a {' or '.join(NEEDS_SOURCES)} article lists in source_references at least one of the sources given here, with its URL exactly as given."
     )
 
 
@@ -270,6 +287,26 @@ def source_refs(out: a.WriterOutput, research: dict[str, Any], site_url: str) ->
         return f"{site_url.rstrip('/')}{url}" if url.startswith("/") and not url.startswith("//") else url
 
     return [{"title": one_line(r.title, 300) or r.url, "url": absolute(r.url), "publisher": one_line(r.publisher, 200)} for r in out.source_references if r.url.rstrip("/") in known]
+
+
+MD_LINK_RE = re.compile(r"\]\((https?://[^)\s]+|/[^)\s]*)\)")
+
+
+def linked_sources(body: str, research: dict[str, Any], site_url: str) -> list[dict[str, str]]:
+    """The research brief's sources the article body links to (Markdown links), in the order they first appear, with the
+    title and publisher the research recorded. Used only when the writer listed no source reference."""
+    by_url = {str(x.get("url")).rstrip("/"): x for x in research.get("sources") or [] if isinstance(x, dict) and x.get("url")}
+    out: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for url in MD_LINK_RE.findall(body or ""):
+        key = url.rstrip("/")
+        src = by_url.get(key)
+        if src is None or key in seen:
+            continue
+        seen.add(key)
+        absolute = f"{site_url.rstrip('/')}{url}" if url.startswith("/") and not url.startswith("//") else url
+        out.append({"title": one_line(src.get("title"), 300) or absolute, "url": absolute, "publisher": one_line(src.get("publisher"), 200)})
+    return out
 
 
 def format_of(brief: dict[str, Any]) -> dict[str, str]:
@@ -409,6 +446,10 @@ def check_document(out: a.WriterOutput, brief: dict[str, Any], research: dict[st
     if not content_type:
         problems.append(f"content_type: “{out.content_type}” is not one of {', '.join(allowed)}")
     refs = source_refs(out, research, site_url)
+    if content_type in NEEDS_SOURCES and not refs:
+        # Phase 01 follow-up (backlog 20): the brief's own sources the article links to are its references, as given in
+        # the research (never a source the writer was not given).
+        refs = linked_sources(body, research, site_url)
     if content_type in NEEDS_SOURCES and not refs:
         problems.append(f"source_references: a {content_type} article needs at least one source from the research")
     og_title = one_line(out.og_title) or seo_title

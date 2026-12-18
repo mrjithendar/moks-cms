@@ -124,6 +124,32 @@ describe("a person's Publish that only waits for what clears on its own (D-192)"
     expect(attempt).toMatchObject({ status: "published", requested_by: "admin@example.com" });
   });
 
+  it("is carried out by one worker only: a request another worker holds is skipped, and two ticks at once publish once", async () => {
+    const { id, postId } = await readyItem();
+    const job = await runningImage(postId);
+    await posts.publishPost(ADMIN, postId, { publishedAt: NOW.toISOString() }, {}, NOW);
+    await finishJob(job);
+
+    // Another worker holds the request (the second pod of a rolling update): this tick leaves it alone.
+    const key = `${publication.PUBLISH_REQUEST_CLAIM_PREFIX}${id}`;
+    await db.execute(sql`insert into setting (key, value, updated_at) values (${key}, '{}'::jsonb, now())`);
+    expect(await publication.publishRequestsTick(NOW)).toMatchObject({ done: 0, withdrawn: 0, skipped: 1 });
+    expect(await post(postId)).toMatchObject({ status: "draft" });
+    expect((await request(id)).publish_request_at).not.toBeNull();
+
+    // A holder that died is overtaken once its claim is stale; two ticks at the same moment publish it once.
+    await db.execute(sql`update setting set updated_at = now() - interval '10 minutes' where key = ${key}`);
+    const both = await Promise.all([publication.publishRequestsTick(NOW), publication.publishRequestsTick(NOW)]);
+    expect(both.reduce((n, r) => n + r.done, 0)).toBe(1);
+    expect(both.reduce((n, r) => n + r.withdrawn, 0)).toBe(0);
+    expect(await post(postId)).toMatchObject({ status: "published" });
+    expect((await request(id)).publish_request_at).toBeNull();
+    const attempts = rowsOf<{ status: string }>(await db.execute(sql`select status from seo_publications where calendar_id = ${id}`));
+    expect(attempts.map((a) => a.status)).toEqual(["published"]);
+    // The claim is let go once the work is done.
+    expect(rowsOf(await db.execute(sql`select 1 from setting where key = ${key}`))).toHaveLength(0);
+  });
+
   it("a hold still fails with its message; so does a wait that needs someone (an API key is not an approval)", async () => {
     const { postId } = await readyItem();
     await runningImage(postId);

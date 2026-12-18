@@ -584,7 +584,8 @@ export async function deleteItem(id: string, actorLabel = "manual") {
  * publishes. An item whose post still holds only the outline reuses that post; one with a real draft is refused.
  */
 export async function createDraftFromItem(id: string, actor: Actor, now = new Date()) {
-  await reconcileCalendar();
+  // Phase 01 follow-up (G-PERF-1): only this item is reconciled; the worker's tick reconciles the rest.
+  await reconcileCalendar(id);
   const db = await getDb();
   const [item] = rowsOf<Row>(await db.execute(sql`select c.*, p.body as post_body from seo_editorial_calendar c left join post p on p.id = c.post_id and p.deleted_at is null where c.id = ${id} and c.status <> 'dropped'`));
   if (!item) throw new CalendarError("Calendar item not found.", 404);

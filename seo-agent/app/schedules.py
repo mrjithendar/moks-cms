@@ -73,6 +73,26 @@ def schedule_precheck(web: Any) -> Precheck:
     return check
 
 
+def discovery_precheck(web: Any) -> Precheck:
+    """Phase 01 follow-up (G-PERF-2): a scheduled find_content_topics_flow starts a run pod only when topic discovery is on
+    and at least one source is due. The web app's /editorial/discovery/plan reads only, the same plan the flow's first
+    step reads (find_content_topics.py plan). Run now (`force`) always starts the flow, and so does a plan this check
+    cannot read, as before."""
+
+    async def check(inputs: dict[str, Any]) -> str | None:
+        if inputs.get("force"):
+            return None
+        p = await web.editorial_discovery_plan()
+        if not isinstance(p, dict) or "enabled" not in p or not isinstance(p.get("sources"), dict):
+            return None  # not a plan this check understands: start the flow as before
+        if not p.get("enabled"):
+            return "discovery is switched off: Topic discovery is off in Editorial settings"
+        due = [k for k, v in p["sources"].items() if (v or {}).get("due", True)]
+        return None if due else "nothing due: no discovery source is due (each has its own interval in Topic discovery)"
+
+    return check
+
+
 class SchedulesUnavailable(Exception):
     """The schedules table is missing (moks-cms migration 0037 not applied yet)."""
 

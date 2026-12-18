@@ -687,6 +687,11 @@ async function withdrawRequest(db: Db, calendarId: string, postId: string | null
   await lifecycleNote(calendarId, "publication", { actor, reason: `The publish request by ${by} was withdrawn: ${why}`.slice(0, 1000), db }).catch(() => undefined);
 }
 
+/** The setting-row key that holds one request while a replica carries it out (tick-claim.ts claimWork). */
+export const PUBLISH_REQUEST_CLAIM_PREFIX = "editorial_publish_request_claim:";
+/** A holder that died is overtaken after this long; carrying out one request takes seconds. */
+const PUBLISH_REQUEST_CLAIM_STALE_SECONDS = 300;
+
 /**
  * The publish tick's side of D-192: every pending request is checked again with publicationEligibility() in the mode the
  * person asked for and with them as the approver. Eligible → carried out in their name through the same save as their
@@ -694,12 +699,12 @@ async function withdrawRequest(db: Db, calendarId: string, postId: string | null
  * anything else (a hold, a refusal, a wait that needs someone, the person no longer an admin) → withdrawn with the
  * reasons, which the item's history shows. A request never publishes what the checks would not.
  */
-export async function publishRequestsTick(now = new Date(), opts: { db?: Db } = {}): Promise<{ done: number; waiting: number; withdrawn: number }> {
+export async function publishRequestsTick(now = new Date(), opts: { db?: Db } = {}): Promise<{ done: number; waiting: number; withdrawn: number; skipped: number }> {
   const db = opts.db ?? (await getDb());
-  const out = { done: 0, waiting: 0, withdrawn: 0 };
-  const rows = rowsOf<{ id: string; post_id: string | null; by: string | null; by_label: string | null; mode: "publish_now" | "schedule"; publish_at: string | null; source: ApprovalSource | null; note: string | null; text_hash: string | null; text_now: string | null; email: string | null; role: string | null; banned: boolean }>(
+  const out = { done: 0, waiting: 0, withdrawn: 0, skipped: 0 };
+  const rows = rowsOf<{ id: string; post_id: string | null; asked_at: string; by: string | null; by_label: string | null; mode: "publish_now" | "schedule"; publish_at: string | null; source: ApprovalSource | null; note: string | null; text_hash: string | null; text_now: string | null; email: string | null; role: string | null; banned: boolean }>(
     await db.execute(sql`
-      select c.id, c.post_id, c.publish_request_by as by, c.publish_request_by_label as by_label, c.publish_request_mode as mode, c.publish_request_publish_at as publish_at,
+      select c.id, c.post_id, c.publish_request_at::text as asked_at, c.publish_request_by as by, c.publish_request_by_label as by_label, c.publish_request_mode as mode, c.publish_request_publish_at as publish_at,
         c.publish_request_source as source, c.publish_request_note as note, c.publish_request_text_hash as text_hash, editorial_text_hash(c.post_id) as text_now,
         u.email, u.role, coalesce(u.banned, false) as banned
       from seo_editorial_calendar c left join "user" u on u.id = c.publish_request_by
@@ -707,11 +712,25 @@ export async function publishRequestsTick(now = new Date(), opts: { db?: Db } = 
   );
   if (!rows.length) return out;
   const settings = await getEditorialSettings();
+  const { claimWork, releaseClaim } = await import("../tick-claim");
   for (const r of rows) {
     const by = r.by_label ?? "a person";
     // D-340: a person banned since they asked can no longer approve, whatever their role says.
     const actor = r.by && r.email && r.role && !r.banned ? ({ id: r.by, role: r.role, label: r.email } as Actor) : null;
+    // Phase 01 follow-up (G-RUN-6): one replica at a time carries out a request. Another worker (a second pod during a
+    // rolling update) skips it while it is held, and the request is read again once held, because the holder before may
+    // have carried it out or withdrawn it after this tick's list was read.
+    const claimKey = `${PUBLISH_REQUEST_CLAIM_PREFIX}${r.id}`;
+    if (!(await claimWork(db, claimKey, PUBLISH_REQUEST_CLAIM_STALE_SECONDS))) {
+      out.skipped++;
+      continue;
+    }
     try {
+      const [still] = rowsOf<{ id: string }>(await db.execute(sql`select id from seo_editorial_calendar where id = ${r.id} and publish_request_at = ${r.asked_at}::timestamptz`));
+      if (!still) {
+        out.skipped++;
+        continue;
+      }
       if (!canApprove(actor)) {
         await withdrawRequest(db, r.id, r.post_id, by, `${by} can no longer approve publications.`, AUTOMATION);
         out.withdrawn++;
@@ -764,6 +783,8 @@ export async function publishRequestsTick(now = new Date(), opts: { db?: Db } = 
       out.done++;
     } catch (err) {
       log.warn("a publish request was not carried out; it is tried again on the next tick", { operation: "editorial_publish", err });
+    } finally {
+      await releaseClaim(db, claimKey).catch((err) => log.warn("publish request claim not released; it lapses on its own", { operation: "editorial_publish", err }));
     }
   }
   if (out.done || out.withdrawn) log.info("publish requests", { operation: "editorial_publish", ...out });
