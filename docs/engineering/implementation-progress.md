@@ -179,10 +179,10 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   `e2e (Calendar, six widths)`, which runs on pull requests at 375, 390, 768, 1024, 1440 and 1920 px, checks for
   sideways scroll and one Calendar menu entry with nothing under it, and uploads full-page screenshots as the artifact
   `e2e-calendar-<PR>-<attempt>` (for example run 50030111967, artifact `e2e-calendar-760-1`, passed 2026-12-17). The
-  phase 03 review on 2026-12-18 found that run covered only the Calendar list, a row's details and approval; the PR
-  below adds the open panels, the old sub-page addresses and Editorial settings (with its search and old sub-pages)
+  phase 03 review on 2026-12-18 found that run covered only the Calendar list, a row's details and approval;
+  #781 adds the open panels, the old sub-page addresses and Editorial settings (with its search and old sub-pages)
   at every width. The job is non-blocking and runs on pull requests only.
-- **Related PR numbers:** #580; #666 (KAN-167, six-width browser run); the Phase 03 width-check PR (this change)
+- **Related PR numbers:** #580; #666 (KAN-167, six-width browser run); #781 (Phase 03 width checks)
 - **Commit SHA:** 7f480909
 - **Tests executed:** Recorded in #580: full Vitest run after rebasing on a0d3d47 (3155 passed, 1 skipped, 0 failed),
   `tests/calendar-panels.test.ts` 16/16, typecheck, ESLint (0 errors), build.
