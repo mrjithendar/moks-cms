@@ -8,8 +8,8 @@ name: moks-cms
 #
 # Which files belong to which image: scripts/changed-images.mjs. It applies no manifests: each website has its own
 # repository (jithendar.com: mrjithendar/jithendar.com) whose manifests run the images' :latest. After a release, job
-# `rollout` sets the workloads in namespace jithendar that run the web app, the crews or the lab image (the lab tool
-# cache) to the new :latest digests, a rolling update; nothing else there is touched (D-167).
+# `rollout` sets the workloads in namespace jithendar that run the web app or the crews image to the new :latest
+# digests, a rolling update; nothing else there is touched (D-167). The lab image is published, not rolled out (D-444).
 #
 # Speed & caching architecture:
 # - `check`, `test` (4 shards), `seo-agent`, and per-image PR builds (`image-website`, `image-crews`, `image-lab`) all
@@ -1013,10 +1013,11 @@ jobs:
   # workload already running that digest, and one running neither image (the practice executor), keeps its pods. The
   # web app goes first and must be ready before the agent moves: it applies the migrations the agent needs.
   # Every image is resolved from :latest, which publish only moves forward (D-362), whichever this release built: concurrency replaces a waiting job
-  # with a newer one, and the newer one must still bring the image the older one was for. The lab image's run pods are
-  # made per run, but deploy/lab-tool-cache (the tool cache and package mirrors, jithendar.com
-  # kubernetes/seo-agent-45-lab-tool-cache.yaml) runs it too: it goes last, pinned like the others, so cache fixes go
-  # live with the release (KAN-94; it was on :latest and moved only when restarted by hand). Signs in as jithendar/github-ci-restarter (jithendar.com
+  # with a newer one, and the newer one must still bring the image the older one was for. The lab image (moks-cms-lab)
+  # is not rolled out: D-444 (owner, 2026-12-18) made the GUI desktop on worker-4 the only Lab and retired
+  # deploy/lab-tool-cache, its only workload here (jithendar.com #124 removed its manifest and its istiod egress, so a
+  # new cache pod's sidecar can never get ready and the rollout timed out; KAN-188). Its live objects go when the owner
+  # runs the delete block in jithendar.com kubernetes/README.md. Signs in as jithendar/github-ci-restarter (jithendar.com
   # kubernetes/86-ci-restarter.yaml: list, watch and patch those three kinds, read pods) through the SSH tunnel
   # (.github/actions/contabo-k3s-api). The secrets are written here by mrjithendar/k8s-deployments → Actions → Contabo
   # k3s CI access; until they are, this job warns and stops.
@@ -1035,7 +1036,6 @@ jobs:
       NAMESPACE: jithendar
       REGISTRY_IMAGE: ghcr.io/mrjithendar/moks-cms
       RUNNER_IMAGE: ghcr.io/mrjithendar/moks-cms-runner
-      LAB_IMAGE: ghcr.io/mrjithendar/moks-cms-lab
     steps:
       - name: Cluster access is set up
         id: access
@@ -1056,7 +1056,7 @@ jobs:
         run: |
           set -euo pipefail
           pinned=()
-          for image in "$REGISTRY_IMAGE" "$RUNNER_IMAGE" "$LAB_IMAGE"; do  # this order: the web app first, the lab tool cache last
+          for image in "$REGISTRY_IMAGE" "$RUNNER_IMAGE"; do  # this order: the web app first (it applies the migrations), then the agent; no lab image (D-444)
             path="${image#ghcr.io/}"
             token="$(curl -fsS "https://ghcr.io/token?scope=repository:$path:pull" | jq -er .token)"
             digest="$(curl -fsSI -H "Authorization: Bearer $token" \
