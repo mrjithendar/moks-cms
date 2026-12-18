@@ -140,3 +140,8 @@ The owner asked on 2026-12-18 to fix what the 2026-12-17 review left open or par
 | 11 | G-PERF-1 Calendar reconcile on draft | Partly fixed: a new draft reconciles only its item; list paging later |
 | 13 | G-PERF-2 discovery pod every hour | Partly fixed: no pod when discovery is off or no source is due; funnel counts unchanged |
 | 20 | Focus keyword and source failures | Fixed: limits told to the writer upfront; linked research sources count |
+
+| Row | Finding | Batch 2 (D-448) |
+| --- | --- | --- |
+| 32 | Timeouts, RAG mode and agent bounds | Partly fixed: a crew waits for a model call as long as the gateway may retry it, then cancels it; RAG mode already documented; bound mismatch left to the owner |
+| 35 | Out-of-date docs | Fixed: EXECUTION, CREWS, REVIEW_WORKFLOW, OBSERVABILITY, settings reference |

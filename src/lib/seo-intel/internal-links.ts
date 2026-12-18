@@ -156,7 +156,7 @@ export function planLinks(source: LinkDoc, corpus: LinkDoc[], graph: Graph, vect
   const scored = corpus
     .filter((t) => t.path !== source.path && !already.has(t.path))
     .map((t) => {
-      // v3: pgvector similarity blended with shared Search Console queries (seo-agent internal_linking graph) replaces
+      // v3: article-index similarity (moks-rag, D-119) blended with shared Search Console queries (seo-agent internal_linking graph) replaces
       // the TF-IDF cosine when given; every limit below is unchanged.
       const sem = opts.semantic?.get(t.path);
       const cos = sem ?? cosine(srcVec, vectors.get(t.path));
