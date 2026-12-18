@@ -1,6 +1,6 @@
 # Production readiness report: the 15 editorial phases
 
-Phase 15 review, 2026-12-16 (last updated 06:20 UTC). This report checks every merged phase against the owner's specification and the
+Phase 15 review, 2026-12-16, refreshed 2026-12-18 (production read again 01:30 to 01:50 UTC; section 0). This report checks every merged phase against the owner's specification and the
 acceptance targets, using evidence only: a PR, a commit, a CI run, a test run in this review, or a read-only
 production reading. A check that could not be run is listed as blocked, with the exact reason. Nothing in this
 review changed production resources, production data or repository settings.
@@ -18,20 +18,44 @@ for the claim the specification asks for, for four reasons, each detailed below:
    production run since. #630 also broke master's tests until #644
    (and #639 until #643), both merged by 04:00 UTC. The P0 from the audit (G-SEC-1, a
    `posts:draft` key scheduling a Git item without approval) is fixed on master by #605.
-2. The checks that need a real browser (Playwright, the 375 to 1920 px layout checks, screenshots) are blocked
-   here, not failed; a read-only look at the live home page (1440 px) and an article (500 px) found both rendering.
-   The recovery rehearsal ran in code (an empty database and bucket, row counts and media checksums checked), and
-   the 2026-12-16 production backup completed and verified, but the real archive has not been restored outside
-   production: its key is only in the cluster, so that is an owner step (section 8).
+2. Browser checks: the Calendar runs at all six widths in CI (KAN-167, section 5); the other admin pages have no
+   browser run at those widths. The recovery rehearsal ran in code (an empty database and bucket, row counts and
+   media checksums checked), and three more production backups completed and verified (2026-12-16 06:02, 2026-12-16
+   20:48 and 2026-12-17 20:46 UTC), but no real archive has been restored outside production: its key is only in
+   the cluster, so that is an owner step (section 8).
 3. Several phases have no production run yet after their code went live: Phase 04 (the topic finder is off by
-   the owner's choice), Phase 06 (scheduling runs only after discovery), Phase 07 (no research run since #604).
-4. Alerts now email the owner for spend, stopped agents, failed or overdue backups and missed schedules.
-   Alertmanager is merged in all three repositories (D-374) but is not live until the owner creates its token and
-   applies the Prometheus chart, and the 29 generated editorial rules are still not in the cluster. Master has no
-   required checks yet: the ruleset is written out for the owner to import (GitHub refused it from here).
+   the owner's choice) and Phase 07 (no research run since #604; editorial automation is paused). Phase 06 has one:
+   a manual scheduling run on 2026-12-17 at 03:13 UTC scheduled one topic, held to the owner's cap of one per run.
+4. Alerts: Alertmanager is live in the cluster since 2026-12-17 and the cluster's rule file matches all 78
+   generated rules (section 0). Its delivery to the site failed until 14:42 UTC that day and has logged no error
+   since; whether an alert email reaches the owner's mailbox is still unconfirmed. Master has no required checks
+   yet: the ruleset is written out for the owner to import (GitHub refused it from here), and on 2026-12-18 it was
+   still not imported.
 
 Reviewed head: moks-cms master `99d46bbc (after #620)`. Readings in production were taken through the site's read-only MCP
 tools on 2026-12-16 between 01:50 and 03:00 UTC.
+
+## 0. Refresh, 2026-12-18
+
+Read-only readings through the site's MCP tools and the cluster's read-only MCP, 01:30 to 01:50 UTC, plus one
+comparison run in this repository. Nothing was changed.
+
+| Item | Reading | Change since 2026-12-16 |
+|---|---|---|
+| Alertmanager | Pod `alertmanager` in `monitoring`, Running 2/2, started about 10:30 UTC on 2026-12-17 | Live (was merged, not live) |
+| Rules in the cluster copy | `python3 scripts/build-alerts.py --compare` against k8s-deployments master `afd713a`: all 78 generated rules in 8 groups match | Merged in k8s-deployments #136, #139, #163, #164 and #196; the next row shows Prometheus loads them (was: 29 rules not in the cluster) |
+| Alerts reaching Alertmanager | Its log shows `SeoFlowStale`, `AgentSloQueueAgeHigh`, `MoksMetricsDown` and `AlertmanagerNotificationsFailing` routed to the `site` receiver, so Prometheus loads generated rules | New |
+| Delivery to the site | Failed 14:27 UTC (token file missing), then 404 until 14:42 UTC on 2026-12-17; no delivery error logged after that, to 01:30 UTC on 2026-12-18 | Webhook token now set |
+| Alert email to the owner | Not confirmed: no reading here shows that a message arrives | Unchanged |
+| Ruleset on master | `GET /repos/mrjithendar/moks-cms/rulesets`: only `protection-rules` (id 26373781); `GET /rules/branches/master`: no rules | Unchanged: not imported |
+| Backups | 2026-12-16 20:31 UTC: 305 MB, 175 tables, 131,116 rows, 774 files, signature valid, verified again 2026-12-17 03:31 UTC. 2026-12-17 20:31 UTC: 305 MB, 220 tables, 132,011 rows, 774 files, signature valid, verified | Two more daily backups, both verified |
+| Restores | No restore operation among the newest ten backup operations | Unchanged: real archive not restored |
+| Phase 06 | `schedule_topic_flow`, 2026-12-17 03:13 UTC (manual): one topic scheduled, capacity limited by the owner's cap of one per run; two `validate_calendar_topic_flow` runs before it | First production run |
+| Phase 07 | No research or drafting run in the run history since 2026-12-16 | Unchanged |
+| Model budget | $85.16 of $100 at 2026-12-17 03:05 UTC (from that scheduling run's capacity check) | Up from $84.82 |
+
+Later work is reported in the enterprise hardening report ([enterprise-readiness-report.md](enterprise-readiness-report.md),
+KAN-158) and its final acceptance runbook and 72-hour plan (KAN-178); this report does not repeat them.
 
 ## 1. Architecture
 
@@ -169,8 +193,8 @@ All counts below are from runs I or a review agent made, or from CI logs; none i
 | Real multi-connection concurrency for the web app | Not run | Web tests use PGlite (one connection); the CI PostgreSQL service is used only by seo-agent |
 | Lab flagship test locally | Blocked | PostgreSQL refuses to run as root in this container. It runs in CI (`LAB_FLAGSHIP_REQUIRED=1`) |
 | Two seo-agent tests locally | Skipped | The bge tokenizer and the reranker model are not downloadable here |
-| Production verification of phases 04, 06, 07, 08, 09, 10, 11, 14 | Not possible yet | No production run has happened since each change went live (the topic finder is off by the owner's choice) |
-| Alert delivery | Not confirmed | Whether the owner's mailbox receives the site's emails is unconfirmed: the owner's Gmail showed no site email in 60 days (Phase 02 check) |
+| Production verification of phases 04, 07, 08, 09, 10, 11, 14 | Not possible yet | No production run has happened since each change went live (the topic finder is off by the owner's choice; editorial automation is paused). Phase 06 had one manual run on 2026-12-17 (section 0) |
+| Alert delivery | Partly confirmed (2026-12-18) | Alertmanager is live and its log shows no delivery error to the site after 14:42 UTC on 2026-12-17 (section 0). Whether the owner's mailbox receives the site's emails is unconfirmed: the owner's Gmail showed no site email in 60 days (Phase 02 check), and nothing read here shows a sent message |
 
 ## 6. Measurements
 
@@ -203,8 +227,8 @@ Open, by severity. Each has an owner phase; "rechecking" means a fix is in its p
 - Phase 12 corrections path: #630 puts drafts and corrections in the publishing record and requires a person; the approval record at scheduling is best effort and the 0107 trigger lets one email in `detail` be swapped.
 
 **Medium**
-- Prometheus rules are generated (29 rules) but not applied in the cluster; Alertmanager is merged but not live
-  until the owner's token and Terraform apply (G-OBS-1, D-374). Email covers spend, agent down, backups, restores and schedules; it does not cover the other 24 rules.
+- Alertmanager and the generated rules are live since 2026-12-17 (section 0; G-OBS-1, D-374); whether its alerts
+  reach the owner's mailbox is not confirmed. Its silences and notification log are on an emptyDir.
 - Automatic retries are off by the owner's choice (G-RUN-1); recovery of a failed draft is a person's action.
 - Editorial audits now have severities and the calendar publication audits commit with their change (G-EV-4, partly
   fixed). Settings, pause and resume audits are still written just after their change commits.
@@ -256,7 +280,8 @@ file). `tests/backup-lifecycle.test.ts` (13 tests) still covers the damaged-site
   (170 tables, about 130k rows, 774 uploads, as reported by that task).
 - The 2026-12-15 backup was interrupted by releases and was marked failed at 02:49 UTC with an actionable reason
   (#615); #659 (D-375) now lets a release wait for a running backup.
-- Daily backups run at 20:30 UTC to R2, encrypted, 30 kept.
+- Daily backups run at 20:30 UTC to R2 (the `website-full-backup` flow schedule), encrypted, 30 kept. The runs of
+  2026-12-16 and 2026-12-17 completed with valid signatures and verified (section 0).
 
 **Real archive restored outside production: not yet (owner step).** The archive can be opened only with a key
 derived from `SETTINGS_ENCRYPTION_KEY`, which lives in the cluster's Secret; this review neither holds nor asks for
@@ -290,9 +315,9 @@ k3s cluster. There is no push trigger and no manual deploy step in this review.
    from this environment.
 2. Add hygiene to the release gate (the `:latest` ordering is fixed by #624).
 3. Avoid releases between 20:30 and 21:00 UTC, while the backup runs.
-4. Turn Alertmanager on: one token in Secrets `monitoring/alertmanager-webhook` and
-   `jithendar/jithendar-com-alertmanager`, `terraform apply` of the Prometheus chart, restart the site
-   (k8s-deployments Prometheus README, "Alertmanager"). Then apply the 29 generated editorial rules.
+4. Alertmanager: done on 2026-12-17 (section 0). Confirm one alert email arrives: Settings → Email & notifications
+   → Send test alert, then the `amtool alert add MoksCmsDeliveryTest` step in
+   [monitoring-owner-actions.md](monitoring-owner-actions.md).
 5. Run the real-archive restore rehearsal (section 8).
 
 ## 10. Owner decisions and next steps
@@ -301,10 +326,14 @@ Owner decisions taken on 2026-12-16 (UTC): Alertmanager rather than email only (
 the site's MCP by another task (04:28; it completed at 06:02); "proceed with your recommendations" (05:17), which
 covers the master ruleset and the defaults recorded in the tracker's Phase 15 section.
 
-Owner steps still open (none blocks the code):
+Done since: the Alertmanager token, the Prometheus chart and the rules (2026-12-17, section 0).
+
+Owner steps still open (none blocks the code; the owner has set aside 2026-12-20 for the first two):
+- Run the real-archive restore rehearsal (section 8), for example on the newest verified archive.
 - Import `master-ruleset.json`.
-- Create the Alertmanager token in both Secrets, apply the Prometheus chart, restart the site.
-- Run the real-archive restore rehearsal (section 8).
+- Confirm that an alert email arrives.
+- The final acceptance in KAN-178: a person's review of 20 drafts and 72 hours of observation (needs the owner's
+  go-ahead, because it starts research runs that spend).
 - Hygiene in the release gate (asked, no answer).
 - Turning the topic finder back on (Phase 04 after-measurement and Phase 06 production run need it).
 - Automatic retries (off by choice).
@@ -317,3 +346,5 @@ Next steps for engineering, in order:
 3. Close the Phase 15 code items left: settings, pause and resume audits in their transaction (G-EV-4), bounded
    calendar sync and metrics scrape (G-PERF-5).
 4. Read one production run of each phase once the finder is on.
+5. When the owner reports the restore, record the archive name, the report's summary lines and its result in
+   section 8, and change the recommendation only if every reason above is closed.
