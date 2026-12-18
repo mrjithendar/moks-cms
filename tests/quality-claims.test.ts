@@ -864,10 +864,17 @@ describe("stored claims and a person's decision", () => {
     const elig = await publicationEligibility(id, { mode: "schedule", db });
     expect(elig.reasons.find((r) => r.message.startsWith("Critical quality failures"))).toMatchObject({ code: "quality_failed", kind: "hold" });
     expect(rowsOf(await db.execute(sql`select 1 from seo_quality_runs where post_id = ${postId}`))).toHaveLength(0);
+    // The quality report shows the same hold (it used to show none until a check run was stored), and the sentence.
+    const rep = await getQualityReport(id);
+    expect(rep).toMatchObject({ run: null, blockersFrom: "rules" });
+    expect(rep.blockers.map((b) => b.checkId)).toContain("claim_evidence");
+    expect(rep.ruleClaims.map((c) => c.claim)).toEqual([CLAIM]);
+    expect(rowsOf(await db.execute(sql`select 1 from seo_quality_runs where post_id = ${postId}`))).toHaveLength(0);
     // The sentence changed to what the evidence supports (here: no figure): nothing critical is left.
     await db.execute(sql`update post set body = replace(body, ${CLAIM}, 'Gateway API made our routing rules easier to read.'), saved_at = now() where id = ${postId}`);
     const after = await publicationEligibility(id, { mode: "schedule", db });
     expect(after.reasons.some((r) => r.message.startsWith("Critical quality failures"))).toBe(false);
+    expect((await getQualityReport(id)).blockers).toEqual([]);
   });
 
   it("KAN-161: a crew draft that states the opposite of the author's notes stores a contradicted claim and approval is refused", async () => {

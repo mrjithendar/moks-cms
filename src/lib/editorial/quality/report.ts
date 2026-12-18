@@ -1,6 +1,6 @@
 import { getDb } from "@/db";
-import { appliesTo, CHECK_BY_ID, CHECKS, criticalBlockers, qualityScore } from "./checks";
-import { isCurrentHash, loadCalendar, loadPost } from "./facts";
+import { appliesTo, CHECK_BY_ID, CHECKS, claimsOf, criticalBlockers, qualityScore, ruleChecks } from "./checks";
+import { gatherFacts, isCurrentHash, loadCalendar, loadPost } from "./facts";
 import { qualityGate } from "./gate";
 import { QualityError, currentHashes } from "./service";
 import { getQualitySettings } from "./settings";
@@ -22,6 +22,14 @@ export type QualityReport = {
    * run's claims (the first page; the rest through GET …/claims).
    */
   blockers: GateFailure[];
+  /**
+   * Where `blockers` come from: "run" (the latest check run, about the post as it is now) or "rules" (no run is about
+   * the post as it is now, so the rules were run in memory: no model, nothing written). "rules" is what approval and
+   * scheduling go by in that case (gate.ts approvalBlockers, eligibility.ts), so the reviewer sees the same hold.
+   */
+  blockersFrom: "run" | "rules";
+  /** With blockersFrom "rules": the sentences that hold the item, as the rules judge them now (first 25). Empty otherwise. */
+  ruleClaims: EvaluatedClaim[];
   score: number | null;
   claims: { total: number; counts: Partial<Record<ClaimVerdict | "blocking", number>>; first: EvaluatedClaim[] };
   history: { id: string; startedAt: string; finishedAt: string | null; trigger: QualityRun["trigger"]; status: QualityRun["status"]; readiness: QualityRun["readiness"]; summary: QualityRun["summary"]; approvedBy: string | null; approvedAt: string | null; current: boolean }[];
@@ -42,6 +50,22 @@ export async function getQualityReport(calendarId: string): Promise<QualityRepor
   }));
   // A check id the catalogue no longer has (an older version) still shows, at the end of its category.
   for (const c of checks) if (!CHECK_BY_ID.has(c.checkId)) categories.find((x) => x.category === c.category)?.checks.push(c);
+  // The hold approval and scheduling apply (gate.ts approvalBlockers): the run's blockers when the run is about the post
+  // as it is now, else the rules run in memory. Before this, a missing or stale run showed no blockers (or old ones)
+  // while scheduling was refused for "Critical quality failures".
+  const runIsCurrent = !!latest && latest.status !== "cancelled" && latest.postId === item.post_id && isCurrentHash(hashes, latest.contentHash);
+  let blockers: GateFailure[] = latest && runIsCurrent ? criticalBlockers(checks, latest.version) : [];
+  let blockersFrom: QualityReport["blockersFrom"] = "run";
+  let ruleClaims: EvaluatedClaim[] = [];
+  if (!runIsCurrent && item.post_id) {
+    const gathered = await gatherFacts(db, { postId: item.post_id, calendarId }, settings);
+    if (gathered) {
+      const evaluated = claimsOf(gathered.facts);
+      blockers = criticalBlockers(ruleChecks(gathered.facts, evaluated));
+      blockersFrom = "rules";
+      ruleClaims = evaluated.filter((c) => c.blocking).slice(0, 25);
+    }
+  }
   return {
     item: { id: item.id, title: item.title, pipelineState: item.pipeline_state, status: item.status, postId: item.post_id, postTitle: post?.title ?? null, postPath: post?.path ?? null, postStatus: post?.status ?? null },
     enabled: settings.enabled,
@@ -49,7 +73,9 @@ export async function getQualityReport(calendarId: string): Promise<QualityRepor
     run: latest ? { ...latest, current: isCurrentHash(hashes, latest.contentHash) } : null,
     categories: latest ? categories : [],
     audits,
-    blockers: latest ? criticalBlockers(checks, latest.version) : [],
+    blockers,
+    blockersFrom,
+    ruleClaims,
     score: latest ? qualityScore(checks) : null,
     claims: { total: claimPage.total, counts: claimPage.counts, first: claimPage.claims },
     history: runs.map((r) => ({ id: r.id, startedAt: r.startedAt, finishedAt: r.finishedAt, trigger: r.trigger, status: r.status, readiness: r.readiness, summary: r.summary, approvedBy: r.approvedBy, approvedAt: r.approvedAt, current: isCurrentHash(hashes, r.contentHash) })),

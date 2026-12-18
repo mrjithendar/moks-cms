@@ -64,10 +64,16 @@ function GateSummary({ report }: { report: QualityReport }) {
   return (
     <Alert tone={tone}>
       <p className="font-medium">{text}</p>
-      {!enabled && <p className="mt-1 text-sm">The quality gate is off (Editorial → Editorial Settings → Writing → Quality Controls → Quality review): these checks are for information and do not hold the item.</p>}
+      {!enabled && (
+        <p className="mt-1 text-sm">
+          The quality gate is off (Editorial → Editorial Settings → Writing → Quality Controls → Quality review): these checks are for information
+          {report.blockers.length > 0 ? ", but the critical failures below still hold approval and publishing (no switch turns them off)." : " and do not hold the item."}
+        </p>
+      )}
       {report.blockers.length > 0 && (
         <div className="mt-2 text-sm">
           <p className="font-medium">Critical failures block approval and publishing, whatever the score:</p>
+          {report.blockersFrom === "rules" && <p className="mt-1">Found by the rules on the post as it is now (no check run is about this version yet). Scheduling and approval go by these.</p>}
           <ul className="mt-1 list-disc space-y-0.5 pl-5">
             {report.blockers.map((f) => (
               <li key={f.checkId}>
@@ -75,6 +81,19 @@ function GateSummary({ report }: { report: QualityReport }) {
               </li>
             ))}
           </ul>
+          {report.ruleClaims.length > 0 && (
+            <div className="mt-2">
+              <p className="font-medium">Sentences that hold it:</p>
+              <ul className="mt-1 list-disc space-y-0.5 pl-5">
+                {report.ruleClaims.map((c) => (
+                  <li key={c.key}>
+                    “{c.claim}”{c.section ? ` (${c.section})` : ""}: {c.reason}
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-1">Change each sentence to what your evidence supports: the hold lifts once nothing critical is left. To accept a claim you know is true instead, check the post first, then accept it in the claims list.</p>
+            </div>
+          )}
         </div>
       )}
       {report.score !== null && (
