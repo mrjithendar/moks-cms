@@ -36,6 +36,13 @@ export const INGEST_REJECTIONS = [
   "replayed",
   "media upload missing",
   "media does not match",
+  // KAN-252 (D-452): desktop evidence from the worker-4 Lab desktop.
+  "draft not open",
+  "revision changed",
+  "sensitive content",
+  "media not checked",
+  "media unreadable",
+  "watermark unavailable",
 ] as const;
 export type IngestRejection = (typeof INGEST_REJECTIONS)[number];
 
@@ -51,6 +58,7 @@ export const SIGNED_FAILURES = [
   "for another command",
   "the lab saw it fail",
   "output changed after the lab signed it",
+  "for another revision",
 ] as const;
 export type SignedFailure = (typeof SIGNED_FAILURES)[number];
 
@@ -209,7 +217,13 @@ export function checkSignedEvidence(
   r: Rec,
   row: EvidenceRow | undefined,
   key: Buffer | null,
-  ctx: { articleId?: string | null; revisionIds?: ReadonlySet<string> | null; now: Date },
+  ctx: {
+    articleId?: string | null;
+    revisionIds?: ReadonlySet<string> | null;
+    now: Date;
+    /** KAN-252: each draft's current revision ("sha256:…" of its body). Desktop evidence needs its draft here. */
+    draftRevisions?: ReadonlyMap<string, string | null> | null;
+  },
 ): SignedCheck {
   if (!row || str(r.lab_evidence_id) !== row.id) return { ok: false, reason: "no evidence" };
   if (row.status !== "accepted" || !row.countersignedAt) return { ok: false, reason: "not accepted" };
@@ -220,6 +234,12 @@ export function checkSignedEvidence(
   if (!env) return { ok: false, reason: "envelope changed" };
   if (ctx.articleId && row.articleId && row.articleId !== ctx.articleId) return { ok: false, reason: "for another article" };
   if (ctx.revisionIds && row.revisionId && !ctx.revisionIds.has(row.revisionId)) return { ok: false, reason: "for another article" };
+  // KAN-252 (D-452): desktop evidence is bound to one revision of one draft. It counts only where the caller knows
+  // that draft's current revision and it is the one the run was submitted for; without that it fails closed.
+  if (isDesktopEnvelope(row.envelope)) {
+    const current = row.revisionId ? ctx.draftRevisions?.get(row.revisionId) : undefined;
+    if (!current || current !== desktopRevisionOf(row.envelope)) return { ok: false, reason: "for another revision" };
+  }
   if (Date.parse(env.times.expires_at) <= ctx.now.getTime()) return { ok: false, reason: "expired" };
   if (env.mode !== (str(r.mode) || "sandbox")) return { ok: false, reason: "for another mode" };
   const digest = commandSha256(str(r.command));
@@ -239,6 +259,7 @@ export function checkSignedEvidence(
  * the real one, and a run outside the Lab target is not said to have run on it.
  */
 export function signedEnvironmentLabel(f: SignedFacts): string {
+  if (f.target === DESKTOP_TARGET) return "Run by the site owner on the MOKS Lab desktop (worker-4), not in a short-lived sandbox";
   const where = f.target === "linux-lab" ? " on the dedicated Lab worker" : "";
   switch (f.kind) {
     case "live-read":
@@ -252,6 +273,22 @@ export function signedEnvironmentLabel(f: SignedFacts): string {
     default:
       return `Short-lived lab container${where}`;
   }
+}
+
+/** KAN-252 (D-452): the Lab target, mode and source of evidence submitted from the worker-4 Lab desktop. */
+export const DESKTOP_TARGET = "worker-4-desktop";
+export const DESKTOP_MODE = "desktop";
+export const DESKTOP_SOURCE = "desktop";
+/** Whether a stored or arriving envelope came from the Lab desktop (operator-attested, revision-bound). */
+export function isDesktopEnvelope(env: unknown): boolean {
+  const e = obj(env);
+  return !!e && (e.source === DESKTOP_SOURCE || e.target === DESKTOP_TARGET);
+}
+/** The draft revision ("sha256:…") a desktop envelope was submitted for, or null. */
+export function desktopRevisionOf(env: unknown): string | null {
+  const r = obj(obj(env)?.revision);
+  const sha = r ? str(r.sha256) : "";
+  return /^sha256:[0-9a-f]{64}$/.test(sha) ? sha : null;
 }
 
 /** Captures a reader may see: only those the Lab marked as checked for secrets. Others are for staff only. */

@@ -445,3 +445,10 @@ KAN-188 final acceptance, owner's decision. seo-agent pauses Lab dispatch (`SEO_
 article Lab check and crew research runs off; the tool cache, emulator pool, vCluster slots and the moks-lab isolation
 group leave Git (jithendar.com #124, k8s-deployments #204), and the owner deletes the live objects by hand. No code
 changes. See `D-444-gui-desktop-is-the-only-lab.md`.
+
+## Evidence from the worker-4 Lab desktop, bound to the exact draft revision (D-452, 2026-12-18)
+
+KAN-252. An admin-only API key scope `lab:evidence-submit` lets the desktop submit one local run for one draft
+revision. The CMS checks it (open draft, exact revision, replay, freshness, no credentials, checked and watermarked
+captures), stores it countersigned in the D-408 table and shows it on the draft's review page; it counts only for the
+revision it names and never on public pages. No migration. See `D-452-desktop-evidence-to-the-exact-draft-revision.md`.

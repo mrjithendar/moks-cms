@@ -7,6 +7,8 @@ import { DiffReview, type SubmissionRow } from "@/components/seo/DiffReview";
 import { NewArticleReview, type NewArticleDoc } from "@/components/seo/NewArticleReview";
 import { DraftDiagrams, type DraftDiagram } from "@/components/editorial/DraftDiagrams";
 import { ClaimPilotPanel } from "@/components/editorial/ClaimPilotPanel";
+import { DesktopEvidencePanel } from "@/components/editorial/DesktopEvidencePanel";
+import { desktopEvidenceForDraft } from "@/lib/lab/desktop-evidence";
 import { NewsReview } from "@/components/news/NewsReview";
 import { newsArticleForDraft } from "@/lib/news/service";
 import { labTranscriptOf } from "@/lib/editorial/lab-transcript";
@@ -96,11 +98,14 @@ export default async function DraftPage({ params }: { params: Promise<{ draftId:
       : [];
     // KAN-238: the claim verification pilot (lib/editorial/claim-pilot.ts), when it is on or the draft was in it.
     const pilot = await claimPilotView(d.id, { db });
+    // KAN-252 (D-452): evidence from the worker-4 Lab desktop, judged against this draft's revision now.
+    const desktop = await desktopEvidenceForDraft(d.id, { db });
     return (
       <>
         {runStrip}
         <NewArticleReview draft={{ id: d.id, status: d.status, flags: d.flags, failureReason: (d.failure_reason as string | null) ?? null, calendarId: d.calendar_id ? String(d.calendar_id) : null }} doc={doc} html={doc?.body_mdx ? await markdownToHtml(doc.body_mdx.slice(0, 200_000)) : ""} editorUrl={`/admin/posts/${d.article_id}`} labTranscript={labTranscript} />
         {showPilotPanel(pilot) && <ClaimPilotPanel draftId={d.id} view={pilot} />}
+        {desktop.runs.length > 0 && <DesktopEvidencePanel currentRevision={desktop.currentRevision} runs={desktop.runs} />}
         {diagrams.length > 0 && <DraftDiagrams diagrams={diagrams} editable={["draft", "review"].includes(d.article.status) && !["scheduled", "publishing", "published"].includes(d.status)} />}
       </>
     );

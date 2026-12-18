@@ -39,6 +39,9 @@ export function CreateKeyForm() {
           <label className="flex items-center gap-2" title="Import a CrewAI configuration bundle: plans, or applied in one transaction. A deployment restores crewconfig/ with it. Admins only.">
             <input type="checkbox" name="scopes" value="crewai:import" /> crewai:import <span className="text-fg-subtle">(configuration import, admins)</span>
           </label>
+          <label className="flex items-center gap-2" title="For the worker-4 Lab desktop only: submit Lab evidence for a draft and read a draft's revision. Nothing else, and no other scope on the same key. Admins only.">
+            <input type="checkbox" name="scopes" value="lab:evidence-submit" /> lab:evidence-submit <span className="text-fg-subtle">(Lab desktop evidence only, admins)</span>
+          </label>
         </fieldset>
         <Field label="Expires" htmlFor="expiresInDays">
           <Select id="expiresInDays" name="expiresInDays" defaultValue="90">
