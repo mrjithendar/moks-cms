@@ -49,7 +49,7 @@ const OWNER = { id: "owner", label: "owner@example.com" };
 const LAB = { id: null, label: "lab:system" };
 const EXP = "lambda-py-go-1";
 const TEARDOWN_OWNER = "jithendar.owner@example.com"; // an email, so the bundle must withhold it
-const PLAN = JSON.parse(readFileSync(path.resolve("tests/fixtures/lab-infra/minimal-lambda.json"), "utf8").replaceAll("exp-lambda-1", EXP)) as Record<string, unknown>;
+const PLAN = JSON.parse(readFileSync(path.resolve("tests/fixtures/lab-infra/minimal-lambda.json"), "utf8").replaceAll("exp-lambda-1", EXP).replaceAll("2026-12-17T20:00:00Z", new Date(Date.now() + 6 * 3600_000).toISOString()) /* the fixture's fixed moks:expires-at must stay within the next 24 hours */) as Record<string, unknown>;
 const SHA = (c: string) => c.repeat(40);
 const ENV = { LAB_PUBLISH_GITHUB_TOKEN: "test-token" } as Record<string, string | undefined>;
 
