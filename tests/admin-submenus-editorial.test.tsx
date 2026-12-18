@@ -45,34 +45,42 @@ const EDITORIAL: NavItem[] = [
   { href: "/admin/content/sources", label: "Content sources", section: "Editorial" },
   { href: "/admin/calendar/settings", label: "Editorial settings", section: "Editorial" },
 ];
-const NINE = ["Calendar", "Posts", "Pages", "Media", "Categories", "Tags", "Comments", "Content sources", "Editorial settings"];
 
-describe("Editorial: nine direct entries (Phase 03, D-342)", () => {
-  it("lists Calendar, Posts, Pages, Media, Categories, Tags, Comments, Content sources and Editorial settings, none with a sub-entry", () => {
+describe("Editorial: eight top entries with their sub-items back (D-447, after Phase 03's D-342)", () => {
+  const TOP = ["Calendar", "Posts", "Pages", "Media", "Categories", "Tags", "Comments", "Editorial settings"];
+  const SUBS: Record<string, string[]> = {
+    "/admin/calendar": ["/admin/calendar?panels=planner", "/admin/calendar?panels=discovery", "/admin/calendar?panels=review", "/admin/calendar?panels=results", "/admin/calendar?panels=promotion"],
+    "/admin/posts": ["/admin/posts/seo"],
+    "/admin/media": ["/admin/media/alt-text", "/admin/media/generate", "/admin/media/generate/history"],
+    "/admin/calendar/settings": ["/admin/calendar/settings?open=topic-discovery", "/admin/calendar/settings?open=content-writing", "/admin/calendar/settings?open=publishing", "/admin/content/sources", "/admin/content/topics", "/admin/content/profiles"],
+  };
+
+  it("lists Calendar, Posts, Pages, Media, Categories, Tags, Comments and Editorial settings, with the sub-items #580 removed back under them", () => {
     const editorial = MENU_PLACES.filter(([, p]) => p.group === "editorial");
-    expect(editorial.map(([href, p]) => p.title ?? EDITORIAL.find((i) => i.href === href)!.label)).toEqual(NINE);
-    for (const [href, p] of editorial) expect(p.parent, href).toBeUndefined();
-    const parents = new Set(editorial.map(([href]) => href));
-    expect(MENU_PLACES.filter(([, p]) => p.parent && parents.has(p.parent))).toEqual([]);
-    // Exactly one Calendar entry, and nothing under it.
-    expect(MENU_PLACES.filter(([href]) => href === "/admin/calendar" || href.startsWith("/admin/calendar/") && !href.startsWith("/admin/calendar/settings"))).toHaveLength(1);
-    expect(MENU_PLACES.filter(([, p]) => p.parent === "/admin/calendar")).toEqual([]);
+    const top = editorial.filter(([, p]) => !p.parent);
+    expect(top.map(([href, p]) => p.title ?? EDITORIAL.find((i) => i.href === href)!.label)).toEqual(TOP);
+    const subs: Record<string, string[]> = {};
+    for (const [href, p] of editorial) if (p.parent) (subs[p.parent] ??= []).push(href);
+    expect(subs).toEqual(SUBS);
+    // Exactly one Calendar page entry; its panels are links to that one page, not pages of their own.
+    expect(MENU_PLACES.filter(([href]) => href === "/admin/calendar")).toHaveLength(1);
+    for (const href of SUBS["/admin/calendar"]!) expect(href.split("?")[0]).toBe("/admin/calendar");
   });
 
-  it("is the Editorial group as an admin with the SEO agent sees it: nine entries at one level", () => {
+  it("is the Editorial group as an admin with the SEO agent sees it: Content sources under Editorial settings", () => {
     const editorial = arrangeMenu(EDITORIAL).groups.find((g) => g.id === "editorial")!;
-    expect(editorial.items.map((i) => i.title)).toEqual(NINE);
-    for (const i of editorial.items) expect(i.parent, i.href).toBeFalsy();
+    expect(editorial.items.map((i) => i.title)).toEqual([...TOP, "Content sources"]);
+    for (const i of editorial.items) expect(i.parent, i.href).toBe(i.href === "/admin/content/sources" ? "/admin/calendar/settings" : undefined);
   });
 
-  it("lists Content sources only for an admin with the SEO agent; authors get the content pages only", () => {
+  it("lists the Library pages only for an admin with the SEO agent; authors get the content pages and their tools", () => {
     const layout = read("src/app/admin/layout.tsx");
-    expect(layout).toMatch(/seoAgent \? \[\{ href: "\/admin\/content\/sources", label: "Content sources", section: "Editorial" \}\] : \[\]/);
+    expect(layout).toMatch(/\.\.\.\(isAdmin\s*\?\s*\(seoAgent\s*\?\s*\[\s*\{ href: "\/admin\/content\/sources", label: "Content sources", section: "Editorial" \}/);
     expect(layout.split('href: "/admin/content/sources"')).toHaveLength(2);
     const forAuthors = [...layout.replace(/\.\.\.\(isAdmin\s*\?[\s\S]*?: \[\]\)/g, "").matchAll(/href: "(\/admin[^"]*)"/g)].map((m) => m[1]);
-    for (const href of ["/admin/posts", "/admin/pages", "/admin/media", "/admin/categories", "/admin/tags", "/admin/comments"]) expect(forAuthors, href).toContain(href);
+    for (const href of ["/admin/posts", "/admin/posts/seo", "/admin/pages", "/admin/media", "/admin/media/alt-text", "/admin/media/generate", "/admin/media/generate/history", "/admin/categories", "/admin/tags", "/admin/comments"]) expect(forAuthors, href).toContain(href);
     for (const href of ["/admin/calendar", "/admin/calendar/settings", "/admin/content/sources"]) expect(forAuthors, href).not.toContain(href);
-    // Generate, Alt text and Bulk SEO are still pages an author may open, chosen on their page (PagePicker).
+    // Generate, Alt text and Bulk SEO are pages an author may open.
     for (const p of ["generate/page.tsx", "generate/history/page.tsx", "alt-text/page.tsx"]) expect(read(`src/app/admin/media/${p}`), p).toContain('requireRole("admin", "author")');
     expect(read("src/app/admin/posts/seo/page.tsx")).toContain('requireRole("admin", "author")');
   });

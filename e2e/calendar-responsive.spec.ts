@@ -89,11 +89,12 @@ test("list: every width fits the screen, long titles wrap", async ({ page }) => 
   });
   expect(inner, `the list scrolls sideways inside its box (${columns})`).toBeLessThanOrEqual(1);
 
-  // One Calendar entry in the admin menu, with no sub-items (Phase 03).
+  // One Calendar entry in the admin menu, with its five panel links under it (D-447).
   const nav = page.locator("#admin-nav");
   expect(await nav.locator('a[href="/admin/calendar"]').count(), "one Calendar entry in the menu").toBe(1);
-  // Editorial settings (/admin/calendar/settings) is a sibling entry of its own; a sub-item would sit under Calendar.
-  expect(await nav.locator('[data-nav-under="/admin/calendar"], [data-nav-parent="/admin/calendar"]').count(), "Calendar has no sub-items in the menu").toBe(0);
+  // Editorial settings (/admin/calendar/settings) is a sibling entry of its own, not one of Calendar's sub-items.
+  expect(await nav.locator('[data-nav-under="/admin/calendar"]').count(), "Calendar's five panel links in the menu").toBe(5);
+  expect(await nav.locator('[data-nav-under="/admin/calendar"][href^="/admin/calendar/settings"]').count(), "Editorial settings is not under Calendar").toBe(0);
 
   await shot(page, "list");
 });

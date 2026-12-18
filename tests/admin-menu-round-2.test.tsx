@@ -41,21 +41,19 @@ describe("Editorial's views are picked on their pages (Phase 03, D-342)", () => 
     expect(v.profileKindOf("x")).toBeNull();
   });
 
-  it("has no menu entry for a view of Posts, Pages, Media, Comments or Promotion; each page's Show picker offers them all", () => {
+  it("has no menu entry for a view of Posts, Pages, Media, Comments or Promotion (Bulk SEO and Media's tools are sub-items again, D-447); each page's Show picker offers them all", () => {
     const views = [
       ...PROMOTION_VIEWS.map(([view]) => promotionViewHref(view)),
       "/admin/promotion",
       ...v.POST_VIEWS.map(([status]) => v.postsViewHref(status)),
-      "/admin/posts/seo",
       v.PAGES_TRASH_HREF,
-      "/admin/media/alt-text",
-      "/admin/media/generate",
-      "/admin/media/generate/history",
       ...v.MEDIA_HISTORY_VIEWS.map(([kind]) => v.mediaHistoryHref(kind)),
       ...v.COMMENT_VIEWS.map(([status]) => `/admin/comments?status=${status}`),
     ];
     const placed = new Set(MENU_PLACES.map(([href]) => href));
     expect(views.filter((href) => placed.has(href))).toEqual([]);
+    const tools = new Map(MENU_PLACES.map(([href, p]) => [href, p.parent]));
+    expect(["/admin/posts/seo", "/admin/media/alt-text", "/admin/media/generate", "/admin/media/generate/history"].map((href) => tools.get(href))).toEqual(["/admin/posts", "/admin/media", "/admin/media", "/admin/media"]);
     const picked = new Set([...v.POSTS_PICKER, ...v.PAGES_PICKER, ...v.MEDIA_PICKER, ...v.COMMENTS_PICKER].map((o) => o.href));
     for (const href of [...v.POST_VIEWS.filter(([s]) => s !== "all").map(([status]) => v.postsViewHref(status)), "/admin/posts", "/admin/posts/seo", v.PAGES_TRASH_HREF, "/admin/pages", "/admin/media", "/admin/media/alt-text", "/admin/media/generate", "/admin/media/generate/history", ...v.MEDIA_HISTORY_VIEWS.map(([kind]) => v.mediaHistoryHref(kind)), "/admin/comments", ...v.COMMENT_VIEWS.filter(([s]) => s !== "pending").map(([status]) => `/admin/comments?status=${status}`)]) {
       expect(picked.has(href), href).toBe(true);
