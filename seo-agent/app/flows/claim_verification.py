@@ -74,6 +74,29 @@ def _usage(u: Any) -> dict[str, Any]:
     return out
 
 
+def _coverage(c: Any, claims: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """KAN-251: moks-rag's coverage of the selected claims, passed on only when it agrees with the claims kept here.
+
+    An older moks-rag sends none; the CMS then counts the stored claims and says the extraction cap is unknown.
+    """
+    if not isinstance(c, dict):
+        return None
+    ints = {k: c.get(k) for k in ("selected", "checked", "unchecked", "limit", "over_cap", "duplicates")}
+    if any(v is not None and (not isinstance(v, int) or isinstance(v, bool) or v < 0) for v in ints.values()):
+        return None
+    selected, checked, unchecked = ints["selected"], ints["checked"], ints["unchecked"]
+    if not isinstance(c.get("cap_reached"), bool) or selected is None or checked is None or unchecked is None:
+        return None
+    if checked + unchecked != selected or selected != len(claims):
+        return None
+    if ints["limit"] is not None and ints["limit"] < 1:
+        return None
+    if ints["over_cap"] and not c["cap_reached"]:
+        return None
+    source = c.get("source") if c.get("source") in ("request", "model") else None
+    return {"source": source, **{k: v for k, v in ints.items() if v is not None}, "cap_reached": c["cap_reached"]}
+
+
 async def verify_claims(rag: RagClient | None, *, draft_id: str, revision: str, text: str) -> dict[str, Any]:
     """One verification of one draft revision: the body POST /editorial/claims/{draft}/result takes."""
     started = time.monotonic()
@@ -90,6 +113,7 @@ async def verify_claims(rag: RagClient | None, *, draft_id: str, revision: str, 
         return {**base, "status": "error", "error": "moks-rag answered for another revision", "latencyMs": latency}
     claims = [c for c in r.get("claims") or [] if isinstance(c, dict) and c.get("verdict") in VERDICTS]
     summary = {k: int(v) for k, v in (r.get("summary") or {}).items() if isinstance(v, (int, float))}
+    coverage = _coverage(r.get("coverage"), claims)
     return {
         **base,
         "status": "partial" if r.get("partial") else "complete",
@@ -100,6 +124,7 @@ async def verify_claims(rag: RagClient | None, *, draft_id: str, revision: str, 
         "summary": summary,
         "latencyMs": latency,
         "usage": _usage(r.get("usage")),
+        **({"coverage": coverage} if coverage else {}),
     }
 
 
@@ -110,7 +135,13 @@ def describe(result: dict[str, Any]) -> str:
         return f"the verifier did not answer ({status}: {result.get('error') or 'no reason'}); the editor sees it as unavailable, not as missing evidence"
     s = result.get("summary") or {}
     words = f"{count(len(result.get('claims') or []), 'claim')}: {s.get('supported', 0)} supported, {s.get('contradicted', 0)} contradicted, {s.get('insufficient_evidence', 0)} without enough evidence"
-    return words + (" (the time budget ended before every claim was checked)" if status == "partial" else "")
+    words += " (the time budget ended before every claim was checked)" if status == "partial" else ""
+    cov = result.get("coverage")
+    if isinstance(cov, dict):
+        words += f"; checked {cov.get('checked', 0)} of {count(cov.get('selected', 0), 'selected claim')}"
+        if cov.get("cap_reached"):
+            words += ", the extraction limit was reached so the article may hold claims that were not selected"
+    return words
 
 
 class ClaimVerificationInput(_In):
