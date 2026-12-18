@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useState } from "react";
 import { Button } from "@/components/ui/form";
+import { GovernanceStatusLine, PublishingRecord, type GovernanceData } from "./GovernanceSummary";
 import { ChecklistView, type ChecklistData, type RequestData } from "./ReadinessChecklist";
 
 /**
@@ -13,7 +14,8 @@ import { ChecklistView, type ChecklistData, type RequestData } from "./Readiness
  * D-192: the readiness checklist (the seven requirements for Publish now, each ok / waiting / blocked), Publish now
  * (disabled only while something is blocked, with the reason as its hint; queued when it only waits for images, checks
  * or the draft) and a pending publish request with Withdraw.
- * D-354: Roll back to an earlier version this item published (a reason is asked; the live check runs again).
+ * D-354: Roll back to an earlier version this item published (a reason is asked; the live check runs again), and the
+ * publishing status in the governance policy's words with the immutable publishing record (GovernanceSummary.tsx).
  */
 type Reason = { code: string; requirement: number; kind: "wait" | "hold" | "refuse"; message: string };
 type Attempt = { id: string; attempt: number; trigger: string; executor: string; status: string; requestedBy: string | null; publicUrl: string | null; publishedAt: string | null; createdAt: string; error: string | null; verification: { state: string; attempts: number; checks?: { key: string; ok: boolean; detail: string }[] } | null };
@@ -28,7 +30,8 @@ type View = {
   request: RequestData;
   actions: { approve: boolean; reject: boolean; validate: boolean; retry: boolean; cancel: boolean; verify: boolean; publish: boolean; withdraw: boolean; rollback: boolean };
   rollback: { currentVersion: number | null; targets: { version: number; at: string; by: string }[] };
-  labels: { fields: Record<string, string>; states: Record<string, Record<string, string>> };
+  governance: GovernanceData;
+  labels: { fields: Record<string, string>; states: Record<string, Record<string, string>>; audit: Record<string, string> };
 };
 
 const FIELDS = ["topic", "validation", "draft", "asset", "publication"] as const;
@@ -97,6 +100,7 @@ export function PublicationPanel({ id, timeZone }: { id: string; timeZone: strin
         {!view && !error && <p>Loading…</p>}
         {view && (
           <>
+            <GovernanceStatusLine governance={view.governance} />
             <dl className="grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-5">
               {FIELDS.map((f) => (
                 <div key={f}>
@@ -225,6 +229,7 @@ export function PublicationPanel({ id, timeZone }: { id: string; timeZone: strin
                 </ol>
               </div>
             )}
+            <PublishingRecord audit={view.governance.audit} eventLabels={view.labels.audit} formatAt={(iso) => at(iso, timeZone)} />
           </>
         )}
       </div>

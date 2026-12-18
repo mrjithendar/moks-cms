@@ -22,7 +22,7 @@ Blocked.
 builds images, publishes and rolls out to the k3s cluster (jobs `publish` and `rollout`). Production checks: the
 read-only MCP tools (`list_flow_runs`, `get_flow_run`, `get_llm_usage`, `get_settings`).
 
-Last updated: 2026-12-16 04:05 UTC.
+Last updated: 2026-12-18 01:45 UTC.
 
 ## Summary
 
@@ -39,7 +39,7 @@ Last updated: 2026-12-16 04:05 UTC.
 | 09 | Content-aware visual generation | In progress | #586 |
 | 10 | Engineering Lab verification | Deployed | #595, #602, #607, #629, #638 |
 | 11 | Content quality and factual accuracy | In progress | #598 |
-| 12 | Enterprise publishing governance | In progress | #605, #630, #648, #654, #656 |
+| 12 | Enterprise publishing governance | CI verified | #605, #630, #648, #654, #656, #663, this PR |
 | 13 | Self-maintaining technical content | Not started | None |
 | 14 | SEO intelligence and continuous improvement | Deployed | #601, #609, #614, #618, #622, #627, #631, #647, #651 |
 | 15 | Enterprise production readiness | In progress | #615, #621 |
@@ -552,7 +552,7 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 ## Phase 12: Enterprise publishing governance
 
 - **Phase name:** Enterprise publishing governance
-- **Status:** In progress
+- **Status:** CI verified (the code before this PR is deployed; the panel view ships with this PR's release)
 - **Original requirements:** Governed publishing: Git-source items need approval unless a person with publish rights
   pushed them (Phase 01 row 2, P0, G-SEC-1); publish requests approve a content hash; one publication system for
   calendar and optimization drafts (rows 24 and 25).
@@ -582,10 +582,12 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   1 µs after the item's or post's newest record, so an approval and a publication written in one transaction keep
   their order (a test failed now and then on CI because of it; #660, docs only, was merged by another session while
   that test was red on it). D-354.
-- **Outstanding requirements:** governance statuses are shown by the API only.
+- **Statuses in the panel (follow-up PR, no migration):** Pipeline → Publication shows the governance status in
+  words first and the immutable publishing record last (newest 20, read-only). D-354.
+- **Outstanding requirements:** none. Phase 12 code is complete; Jira KAN-154 is tracked separately.
 - **Related PR numbers:** #605 (merged), #630 (merged), #648 (merged, checks after publication), #654 (merged,
   governed rollback), #656 (merged, resilience tests), #660 (merged, tracker), #663 (merged 2026-12-16 05:45 UTC,
-  record order)
+  record order), statuses in the panel (this PR)
 - **Commit SHA:** #605 b2e09699; #630 f2886342 (squash of head 171f66b7); #648 98166cb5 (squash of head c949c87a); #654 b9d6c0eb (squash of head 58fb3d9d);
   #656 4da7a4fc (squash of head 2d8f2e4e); #663 66bdf718
 - **Tests executed:** #605: full local run 274 files, 3242 passed, 1 skipped; typecheck clean; lint 0 errors;

@@ -9,7 +9,7 @@ import { canApprove, gates, onlySelfClearing, publicationEligibility, queuedMess
 import { APPROVAL_CURRENT_SQL, FIELD_LABELS, LIFECYCLE_LABELS, lifecycleNote, lifecycleOf, lifecycleSnapshot, listLifecycleEvents, LifecycleError, syncLifecycle, type LifecycleEvent, type LifecycleView } from "./lifecycle";
 import { AUTOMATION, automationActor, MIN_LEAD_MS, moveTo } from "./pipeline";
 import { calendarPublished, calendarPublishFailed, dueCalendarItems, type DueCalendarItem } from "./publishing";
-import { appendPublicationAudit, GIT_SELF_APPROVED_SQL, GOVERNANCE_LABELS, governanceStatus, nextAuditTime, notePublicationAudit, publicationAuditOf, type AuditRecord, type GovernanceStatus } from "./governance";
+import { appendPublicationAudit, AUDIT_EVENT_LABELS, GIT_SELF_APPROVED_SQL, GOVERNANCE_LABELS, governanceStatus, nextAuditTime, notePublicationAudit, publicationAuditOf, type AuditRecord, type GovernanceStatus } from "./governance";
 import { getEditorialSettings } from "./settings";
 
 /**
@@ -1337,7 +1337,7 @@ export type PublicationView = {
   /** D-354: the publishing status in the governance policy's words, and the newest immutable governance records. */
   governance: { status: GovernanceStatus; label: string; audit: AuditRecord[] };
   /** The fields' and states' names in words (the panel is a client component). */
-  labels: { fields: typeof FIELD_LABELS; states: typeof LIFECYCLE_LABELS };
+  labels: { fields: typeof FIELD_LABELS; states: typeof LIFECYCLE_LABELS; audit: typeof AUDIT_EVENT_LABELS };
 };
 
 /** Everything the panel shows for one item: the five fields, what blocks publication, the attempts and the history. */
@@ -1380,6 +1380,6 @@ export async function publicationView(calendarId: string, viewer?: Actor | null)
     },
     rollback: { currentVersion: rollback.currentVersion, targets: rollback.targets.map(({ version, at, by }) => ({ version, at, by })) },
     governance: { status, label: GOVERNANCE_LABELS[status], audit },
-    labels: { fields: FIELD_LABELS, states: LIFECYCLE_LABELS },
+    labels: { fields: FIELD_LABELS, states: LIFECYCLE_LABELS, audit: AUDIT_EVENT_LABELS },
   };
 }

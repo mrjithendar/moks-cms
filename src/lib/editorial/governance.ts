@@ -100,6 +100,23 @@ export type AuditEvent =
   | "unpublished"
   | "rolled_back";
 
+/** The governance records' events in words, for the Publication panel (D-354). */
+export const AUDIT_EVENT_LABELS: Record<AuditEvent, string> = {
+  approved: "Approved",
+  approval_cleared: "Approval cleared",
+  publish_requested: "Publish requested",
+  publish_request_withdrawn: "Publish request withdrawn",
+  publication_cancelled: "Publication cancelled",
+  published: "Published",
+  publish_refused: "Publishing refused",
+  verified: "Live page checked",
+  verification_failed: "Live page check failed",
+  follow_up_done: "Follow-up work done",
+  follow_up_failed: "Follow-up work failed",
+  unpublished: "Unpublished",
+  rolled_back: "Rolled back",
+};
+
 export type AuditEntry = {
   calendarId: string;
   event: AuditEvent;
