@@ -62,7 +62,7 @@ describe("the menu", () => {
     expect(MENU_GROUPS.map((g) => g.id)).not.toContain("newsroom");
     const place = new Map(MENU_PLACES);
     for (const href of ["/admin/crewai/flows", "/admin/crewai/runs", "/admin/crewai/crews"]) expect(place.get(href)?.group, href).toBe("ai");
-    // The Library's record pages (D-211) are Editorial settings' sub-entries (D-319, again since D-446); the profiles'
+    // The Library's record pages (D-211) are Editorial settings' sub-entries (D-319, again since D-447); the profiles'
     // kinds are chosen on their page.
     for (const [href, title] of [["/admin/content/sources", "Content sources"], ["/admin/content/topics", "Topic categories"], ["/admin/content/profiles", "Writing & image profiles"]]) expect(place.get(href!), href).toEqual({ group: "editorial", title, parent: "/admin/calendar/settings" });
     for (const href of ["/admin/content/profiles?kind=writing", "/admin/content/profiles?kind=image"]) expect(place.get(href), href).toBeUndefined();

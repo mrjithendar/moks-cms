@@ -19,7 +19,7 @@ stays separate"): **Editorial calendar** (called **Editorial** since D-211; open
 every content setting is in the first; nothing in the second creates or edits content or queries search data. AI & SEO
 was split: its SEO pages are the calendar's Keywords and SEO tools, and its flows and crews are AI & automation.
 
-## Editorial sub-items back (D-446, the owner's "bring them back", 2026-12-18)
+## Editorial sub-items back (D-447, the owner's "bring them back", 2026-12-18)
 
 Phase 03 (below) left Editorial with no sub-entries; the owner asked for them back. Editorial is the same eight entries
 plus their own pages drawn under them, with the open-and-fold button of D-321:
@@ -37,7 +37,7 @@ open those pages before.
 
 ## Editorial since Phase 03 (D-342, the owner's spec "Unified Editorial Calendar")
 
-Editorial was **nine direct entries with no sub-entries** (sub-entries back since D-446, above): Calendar, Posts, Pages, Media, Categories, Tags, Comments,
+Editorial was **nine direct entries with no sub-entries** (sub-entries back since D-447, above): Calendar, Posts, Pages, Media, Categories, Tags, Comments,
 Content sources (only while the SEO agent is set up) and Editorial settings. This replaces the Editorial parts of
 D-315, D-319 and D-322 below; the other groups keep their sub-entries.
 

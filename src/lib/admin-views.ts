@@ -99,7 +99,7 @@ export const MEDIA_PICKER: readonly ViewOption[] = [
 export const COMMENTS_PICKER: readonly ViewOption[] = COMMENT_VIEWS.map(([status, label]) => ({ id: status, label, href: status === "pending" ? "/admin/comments" : `/admin/comments?status=${status}` }));
 
 /**
- * The Calendar's panels that are Editorial → Calendar sub-entries (D-446, the owner's "bring them back" of 2026-12-18),
+ * The Calendar's panels that are Editorial → Calendar sub-entries (D-447, the owner's "bring them back" of 2026-12-18),
  * in the menu's order. Each opens the one Calendar page with only that panel open (`panels`, PANELS_KEY in
  * lib/editorial/calendar-address-keys.ts); the old sub-pages' addresses still redirect there too.
  */
@@ -114,7 +114,7 @@ export type CalendarMenuPanel = (typeof CALENDAR_MENU_PANELS)[number][0];
 export const calendarPanelHref = (panel: CalendarMenuPanel) => `/admin/calendar?panels=${panel}`;
 
 /**
- * Editorial settings' sections that are its sub-entries (D-446; they were the Discovery, Writing and Publishing pages of
+ * Editorial settings' sections that are its sub-entries (D-447; they were the Discovery, Writing and Publishing pages of
  * D-319): each opens the one settings page with that section open and scrolled to (`open`, lib/editorial-settings.ts).
  */
 export const EDITORIAL_SETTINGS_MENU_SECTIONS = [

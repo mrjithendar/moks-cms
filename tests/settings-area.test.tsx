@@ -209,7 +209,7 @@ describe("one home per form", () => {
     expect(MENU_PLACES.filter(([href, p]) => href.startsWith("/admin/settings/ai-seo/") && p.parent).map(([href, p]) => [href, p.parent])).toEqual(areas.settingsPartsOf("ai-seo").map((x) => [`/admin/settings/ai-seo/${x.id}`, "/admin/settings/ai-seo"]));
     for (const id of SETTINGS_IN_MENU) expect(IN_SETTINGS.some((c) => c.id === id), id).toBe(true);
     // The content settings: one page in Editorial (Phase 03, D-342) with its Discovery, Writing and Publishing sections
-    // as sub-entries that open that section (D-446).
+    // as sub-entries that open that section (D-447).
     expect(MENU_PLACES.filter(([href]) => href.startsWith("/admin/calendar/settings")).map(([href, p]) => [href, p.group, p.parent])).toEqual([
       ["/admin/calendar/settings", "editorial", undefined],
       ["/admin/calendar/settings?open=topic-discovery", "editorial", "/admin/calendar/settings"],
