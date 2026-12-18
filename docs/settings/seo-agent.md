@@ -49,7 +49,7 @@ Column "jithendar.com": `CM <value>` = ConfigMap literal; `Secret <name>/<key>`;
 | OPENAI_API_KEY | Env fallback key for an OpenAI provider row; OpenAI cover images | "" | secret | none | env | restart | `catalog.py:68`; `store.py:218`; `discover.py:45`; `news/desk.py:767` | not in seo-agent-env per `create-seo-agent-secrets.sh:6` (unverified live) |
 | SEO_LLM_MONTHLY_BUDGET_USD | Nothing: replaced by the one budget (`llm.py:5-6`) | — | USD | — | — | — | **0 readers** in `seo-agent/app` and `src/` | CM "15" (dead) |
 | FALLBACK_MODELS (code) | Models sent with the server-side refusal fallback beta | sonnet-5-5, opus-5-5, opus-5, fable-5-1 | — | none | code | — | `llm.py:580-581,628-631` | — |
-| Anthropic SDK retries (code) | Retries per request; SEO_LLM_TIMEOUT_SECONDS is per attempt | 2 | retries | none | code | — | `llm.py:615` | — |
+| LiteLLM gateway retries (code) | Retries per request (timeouts, connection errors, 408/409/429/5xx); SEO_LLM_TIMEOUT_SECONDS is per attempt | 2 | retries | none | code | — | `llm_gateway.py` `MAX_RETRIES` | — |
 | HOLD_SECONDS (code) | A POST /llm-budget/reserve hold that is never settled lapses after | 900 | s | none | code | — | `llm.py:295,420` | — |
 
 ## 2. Crews & flows
@@ -78,10 +78,10 @@ Column "jithendar.com": `CM <value>` = ConfigMap literal; `Secret <name>/<key>`;
 | CREW_MAX_RPM | Model requests per minute per crew (per pod) | 20 (min 1) | requests/min (admin 1-600) | S → Agent limits "Model requests per minute, per crew" | admin > env > default | live | `config.py:275`; `crews/common.py:339,351` | CM "20" |
 | CREW_TIMEOUT_SECONDS | Crew wall clock; each agent gets half (min 30 s) | 600 | seconds, integer (admin 60-7200) | S → Agent limits "Crew run time limit" | admin > env > default | live | `config.py:273`; `crews/common.py:340,479-482` | CM "1200" |
 | SEO_FLOW_TIMEOUT_SECONDS | Wall clock per flow run; also the default step timeout of custom step flows | 1800 (min 60) | seconds, integer (admin 60-86,400) | S → Agent limits "Flow run time limit" | admin > env > default | registry says restart (FlowRunner copies it, `main.py:278`) but `flows/custom.py:523` reads it live | `config.py:315`; `main.py:278`; `flows/custom.py:523` | CM "2700" |
-| SEO_LLM_TIMEOUT_SECONDS | Anthropic request timeout per attempt (SDK retries twice) | 120 (clamp 30-900) | seconds, number (admin 30-900) | S → Agent limits "Model request time limit" | admin > env > default | restart | `config.py:278`; `main.py:257`; `llm.py:615` | CM "240" |
+| SEO_LLM_TIMEOUT_SECONDS | LiteLLM request timeout per attempt (the gateway retries twice) | 120 (clamp 30-900) | seconds, number (admin 30-900) | S → Agent limits "Model request time limit" | admin > env > default | restart | `config.py:278`; `main.py:257`; `llm.py:615` | CM "240" |
 | CREW_LONG_OUTPUT_MAX_TOKENS | Output-token cap of writer, reviewer, editor agents | 16,000 (outside 1,024-64,000 = 16,000) | tokens | none (Console → Crews agent "output-token limit" wins) | crew version max_tokens > env > 16,000 | restart (env, read per crew build) | `crews/common.py:59-73,324` | not set |
 | DEFAULT_MAX_TOKENS (code) | Output cap of other crew agents | 4096 | tokens | none (crew version max_tokens) | code | — | `crews/common.py:59,324` | — |
-| Crew wait per model call (code) | The crew thread gives up on one model call after this, whatever SEO_LLM_TIMEOUT_SECONDS says | 300 | s | none | code | — | `crews/common.py:216` | — |
+| Crew wait per model call (code) | The crew thread waits for one model call as long as the gateway may retry it: 3 x SEO_LLM_TIMEOUT_SECONDS + 20 s, at least 300 s; past it the call is cancelled and the crew fails (D-448) | 300 or more | s | none | code | — | `crews/common.py` `call_wait_s` | — |
 | Crew wait per tool call (code) | Same for one tool call | 60 | s | none | code | — | `crews/common.py:277` | — |
 | Web callback client timeout (code) | Default per call to the web app's internal API (some calls pass 120) | 60 | s | none | code | — | `webapp.py:91,302` | — |
 | Callback fetch timeouts (code) | Flow switches, crew configs, run-history switches | 5 | s | none | code | — | `flows/switches.py:24`; `crews/config.py:43`; `run_history.py:404` | — |
@@ -396,9 +396,9 @@ prices are ignored by costing (`llm.py:45-62`) although the catalog says "an adm
 reading GET /llm-models (`ModelPicker.tsx`) is used by no page.
 
 ### F8. Timeouts that do not compose
-- S → Agent limits allows "Model request time limit" up to 900 s (`groups/agent_limits.py:69-79`), but a crew waits at
-  most 300 s for one model call (`crews/common.py:216`), and the SDK retries twice per attempt timeout (`llm.py:615`),
-  so the real wait is up to 3x the setting outside crews and capped at 300 s inside them.
+- S → Agent limits allows "Model request time limit" up to 900 s (`groups/agent_limits.py:69-79`), and the gateway
+  retries twice per attempt timeout, so the real wait is up to 3x the setting. Fixed for crews by D-448: a crew waits
+  that long too (it used to give up at 300 s and leave the call running).
 - CREW_TIMEOUT_SECONDS (up to 7200) may exceed SEO_FLOW_TIMEOUT_SECONDS (down to 60): no cross-check. The CM sizes
   flow = 2 x crew + retry by hand (CM:53).
 - SEO_FLOW_TIMEOUT_SECONDS is "restart" in the registry (`groups/agent_limits.py:64`) but `flows/custom.py:523` reads

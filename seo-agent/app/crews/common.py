@@ -46,6 +46,7 @@ from pydantic import BaseModel, PrivateAttr
 from .. import metrics
 from ..config import Settings
 from ..llm import BudgetExceeded, CallSpec, InvalidOutput, Llm, TokenCapExceeded, Usage
+from ..llm_gateway import MAX_RETRIES
 from ..logs import RUN_ONLY
 from ..narrate import count
 from ..runs import CURRENT_RUN_ID
@@ -234,6 +235,21 @@ _LLM_CLASS: type | None = None
 _TOOL_CLASS: type | None = None
 
 
+# Phase 01 follow-up (backlog 32): how long a crew's worker thread waits for one model call. It used to be a fixed 300 s
+# whatever SEO_LLM_TIMEOUT_SECONDS said, so a call the gateway was still retrying (each attempt may take the whole
+# timeout) was abandoned while it went on spending. Now it is the gateway's own worst case: every attempt timing out,
+# plus the backoff between them, never below the old 300 s. The crew's wall clock (CREW_TIMEOUT_SECONDS) still bounds
+# the whole run.
+CALL_WAIT_MIN_S = 300.0
+CALL_BACKOFF_S = 20.0  # MAX_RETRIES backoffs of at most 8 s each (+20 % jitter), rounded up
+
+
+def call_wait_s(llm: Any) -> float:
+    """Seconds to wait for one model call through `llm` (a GatewayLlm; anything else: CALL_WAIT_MIN_S)."""
+    timeout = float(getattr(getattr(llm, "gw", None), "timeout_s", 0) or 0)
+    return max(CALL_WAIT_MIN_S, timeout * (MAX_RETRIES + 1) + CALL_BACKOFF_S)
+
+
 def llm_class() -> type:
     global _LLM_CLASS
     if _LLM_CLASS is not None:
@@ -271,8 +287,14 @@ def llm_class() -> type:
                 with span(f"crew.{run.crew}.{self._agent or 'agent'}", {"crew": run.crew, "agent": self._agent or "", "model": self.model}):
                     fut = asyncio.run_coroutine_threadsafe(self._llm.text(spec), self._loop)
                     run.track(fut)
+                    wait = call_wait_s(self._llm)
                     try:
-                        text, usage = fut.result(timeout=300)
+                        text, usage = fut.result(timeout=wait)
+                    except concurrent.futures.TimeoutError as e:
+                        # Stop the call rather than leave it spending with no one to take its answer.
+                        fut.cancel()
+                        run.fail(e)
+                        raise CrewAborted(f"model call from {self._agent or 'agent'} took longer than {wait:.0f}s") from e
                     except (concurrent.futures.CancelledError, asyncio.CancelledError):
                         raise CrewCancelled("crew run cancelled during a model call") from None
                     except InvalidOutput as e:  # e.g. Truncated (stop_reason max_tokens): an error, not a short answer

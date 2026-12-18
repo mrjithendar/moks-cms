@@ -38,7 +38,7 @@ The pod reads its inputs from the row. They are never put in the pod spec.
 | What happened | Status and error |
 |---|---|
 | The flow failed | `failed`, the flow's own error |
-| The flow's time limit (`SEO_FLOW_TIMEOUT_SECONDS`) | `failed`, "flow wall-clock limit … reached" |
+| The flow's time limit (the workflow's own, else `SEO_FLOW_TIMEOUT_SECONDS`) | `timed_out`, "flow time limit …s reached" (or "waited …s for a slot" when it never got one); retried where its workflow allows. Before migration 0074 it is recorded as `failed` |
 | Cancelled in the admin | `cancelled`. The pod notices within 5 s; it is deleted after 60 s if it has not stopped |
 | SIGTERM: Job deadline, eviction, node drain | `failed`, "Kubernetes stopped its pod …" |
 | Out of memory, crash, image pull failure, no node with room | `failed`, with that reason, recorded by the manager |

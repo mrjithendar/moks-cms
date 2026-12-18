@@ -7,7 +7,7 @@ you approve that article. This guide covers the review queue and the diff view; 
 
 | Source | When |
 |---|---|
-| Weekly batch | Settings → Drafts → weekly (default Tuesday 04:00 UTC), the top 20 articles by recommendation priority. Uses the cheaper Message Batches API; results arrive within about an hour. |
+| Weekly batch | Settings → Drafts → weekly (default Tuesday 04:00 UTC), the top 20 articles by recommendation priority. `weekly_recommendations_flow` starts one optimization run per article (at most 2 at a time), each through LiteLLM. |
 | "Draft with Claude" | Button on an article's SEO panel. Runs right away (synchronous API). |
 | "Fix with Claude" | In Content optimization, on any fixable issue behind a number. |
 | "Draft optimization" | On a row in Keyword opportunities: uses that query as the evidence. |
@@ -21,15 +21,17 @@ One article has at most one open draft. A new recommendation for it is **merged*
 "Regenerate" replaces the pending changes (it never stacks a second draft). If someone edits the article in the
 editor, the draft is superseded on the next run because its "before" text no longer matches.
 
-## The queue — Admin → SEO → Review queue
+## The queue — Calendar → Review queue
+
+Since Phase 03 (D-342) the review queue is a panel of the Calendar page; /admin/review redirects there.
 
 - Tabs: **Articles**, **News**, **Published** (history).
 - Each card: article, categories, number of changes and a breakdown ("3 edits · 2 links · 1 meta"), priority, the main
   evidence, when it was generated and an estimated review time.
 - Filter by type, priority and age; sorted by priority. Select several to **reject** them together. There is no bulk
   approve: each article is approved on its own page.
-- "Needs credentials" at the top means `ANTHROPIC_API_KEY` is not set; a red banner means the monthly budget is
-  reached and drafting is paused (existing drafts can still be reviewed).
+- Every model call goes through LiteLLM (docs/LLM_GATEWAY.md). A run that would pass the monthly LLM budget stops
+  as "Paused: budget" and sends nothing; existing drafts can still be reviewed.
 - A weekly digest email lists what is waiting, once the draft digest recipients are set in Settings → Email & notifications and email is
   configured (Admin → Settings → Email).
 

@@ -125,3 +125,39 @@ async def test_only_a_new_article_is_approved_without_a_change_list(kind: str, o
 def test_invented_figures_are_counted(narrative: str) -> None:
     out = check_numbers(narrative, [{"label": "clicks", "value": "10"}])
     assert out["checked"] >= 1 and not out["ok"]
+
+
+def test_a_crew_waits_for_one_model_call_as_long_as_the_gateway_may_retry_it() -> None:
+    # Phase 01 follow-up (backlog 32): the wait follows SEO_LLM_TIMEOUT_SECONDS (three attempts and their backoff),
+    # never below the old fixed 300 s; a client with no gateway (the test model) keeps 300 s.
+    from app.crews.common import CALL_WAIT_MIN_S, call_wait_s
+
+    assert call_wait_s(FakeLlm(UsageLedger(MemorySpendStore()))) == CALL_WAIT_MIN_S == 300
+    assert call_wait_s(GatewayLlm(Gateway(base_url="http://litellm/v1", api_key="k", timeout_s=60), UsageLedger(MemorySpendStore()))) == 300
+    assert call_wait_s(GatewayLlm(Gateway(base_url="http://litellm/v1", api_key="k", timeout_s=240), UsageLedger(MemorySpendStore()))) == 240 * 3 + 20
+
+
+async def test_a_model_call_past_the_wait_is_cancelled_and_fails_the_crew(monkeypatch: pytest.MonkeyPatch) -> None:
+    import asyncio
+
+    import app.crews.common as common
+
+    started = asyncio.Event()
+    cancelled = asyncio.Event()
+
+    class Slow:
+        async def text(self, spec: CallSpec) -> Any:
+            started.set()
+            try:
+                await asyncio.sleep(30)
+            except asyncio.CancelledError:
+                cancelled.set()
+                raise
+
+    monkeypatch.setattr(common, "call_wait_s", lambda _llm: 0.2)
+    run = common.CrewRun(max_tokens=10_000)
+    agent_llm = common.llm_class()(model="cms-claude-sonnet-latest").bind(Slow(), asyncio.get_running_loop(), run, None, "draft", "t", agent="writer")  # type: ignore[arg-type]
+    with pytest.raises(common.CrewAborted, match="took longer than 0s"):
+        await asyncio.to_thread(agent_llm.call, [{"role": "user", "content": "write"}])
+    await asyncio.wait_for(cancelled.wait(), 2)
+    assert started.is_set() and isinstance(run.failure, TimeoutError) and not run.inflight

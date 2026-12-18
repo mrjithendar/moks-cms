@@ -1,7 +1,7 @@
 # SEO v4: Crews
 
 Crews are used only where reasoning or writing adds value. Data steps (sync, scoring, crawling, link limits) are plain
-Python in the flows ([FLOWS.md](FLOWS.md)). All three crews share `app/crews/common.py`: the Claude adapter, the
+Python in the flows ([FLOWS.md](FLOWS.md)). The crews share `app/crews/common.py`: the model adapter (every call through LiteLLM), the
 allowlisted tools, the limits and the runner; `app/crews/config.py` the editable configuration (versions, Test run).
 
 ## Common rules
@@ -240,7 +240,7 @@ own data. Output that does not match the schema is `incomplete`, with nothing sa
 
 ## Internal linking (no crew)
 
-Enforced in code by v2's deterministic planner, fed with pgvector + shared-query relevance (INTERNAL_LINKING.md): ≤ 3
+Enforced in code by v2's deterministic planner, fed with article-index similarity (the moks-rag `cms_content` collection, D-119) + shared-query relevance (INTERNAL_LINKING.md): ≤ 3
 new links per article per draft, ≤ 1 internal link per 250 words, one link per target, nothing in headings, code,
 captions or the first sentence, ≥ 100 words between new links, ≤ 5 new inbound links per target per weekly run,
 anchors from existing text and varied, never a redirect, `noindex` or 404 target.

@@ -1,9 +1,10 @@
 """Hybrid retrieval (v5): vector + full-text candidates fused with Reciprocal Rank Fusion, an exact-identifier boost,
 window de-duplication and per-article diversification (docs/seo/RAG.md "Hybrid retrieval").
 
-The candidate lists come from Postgres in production (app/index.py: pgvector cosine top-N, `tsvector` full-text top-N,
-`identifiers && …` exact matches); the fusion below is plain Python and shared with the in-memory index used by tests
-and the CI smoke run of the evaluation, so both rank the same way.
+The candidate lists come from the article index (until D-119 Postgres: pgvector cosine top-N, `tsvector` full-text
+top-N, `identifiers && …` exact matches; now the moks-rag `cms_content` collection, app/rag_index.py); the fusion
+below is plain Python and shared with the in-memory index used by tests and the CI smoke run of the evaluation, so
+both rank the same way.
 
 RAG_MODE=vector keeps v4's ranking (cosine only) but still de-duplicates code windows and diversifies.
 
