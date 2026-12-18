@@ -447,8 +447,8 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   Mermaid only for draw.io diagrams and architecture specs (no Mermaid for other infographic layouts); the
   duplicate check reads the newest 5000 draft images and skips SVG; the fake-evidence guard uses fixed word lists in
   English and ten more languages, so other phrasings or languages can still get through;
-  layout-shift protection is added on the review page only (published pages unchanged); no live generation run since
-  the merge.
+  layout-shift protection is added on the review page only (published pages unchanged); the review page's image
+  panel has not yet run on a live pipeline draft (see Production verification).
 - **Related PR numbers:** #586, #632, #641
 - **Commit SHA:** 08cbbeaaf8d07b0e11761aead9b5be77721187b9 (#586, squash of e9b08e52); 344425df (#632, head 099ea909);
   da3e45c8 (#641, head 30847bcb)
@@ -469,12 +469,18 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   #641's own release runs were cancelled because newer master commits replace them (D-362); #632 went out with run
   49710325564 and #641 with run 49714564699 (release commit 666e96f1, publish 04:07, rollout passed 04:11 UTC,
   2026-12-16).
-- **Production verification:** None. No image was generated after the merges, so no run record shows the new
-  behaviour yet; the owner chose to wait for the next scheduled draft (2026-12-16) rather than spend budget.
+- **Production verification:** Partial. On 2026-12-18 the owner pressed Generate featured image in the editor for
+  the draft "Linux Disk Full Inodes or Blocks?" (post fa236b58): image job a36e7f29 ran through LiteLLM from 02:07:36
+  to 02:08:35 UTC and completed with one output and no error (read with `list_media_jobs`). This shows the
+  server-built cover prompt passes the #641 guard in production. Not yet seen live: the review page's Images and
+  diagrams panel (Regenerate, history, provenance, AI label, cost, duration), because that draft's images were made
+  by hand on 2026-12-15, before #586, and editorial automation has been paused since 2026-12-15 16:28 UTC, so no
+  pipeline draft has been written since.
 - **Remaining risks:** Sections that are short now get no illustration (by design), so some drafts carry fewer
   images than before; the duplicate check could hold a draft whose diagram legitimately matches one in another
   article.
-- **Owner decisions required:** None now. The owner chose to wait for the next scheduled draft for the live check.
+- **Owner decisions required:** None now. The panel check waits for the first pipeline draft after editorial
+  automation is resumed (the owner's call).
 
 ## Phase 10: Engineering Lab verification
 
