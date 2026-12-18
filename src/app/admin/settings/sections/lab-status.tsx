@@ -7,6 +7,7 @@ const TARGET_PILL: Record<string, { status: string; label: string }> = {
   unavailable: { status: "down", label: "unavailable" },
   not_joined: { status: "needs attention", label: "not joined" },
   unknown: { status: "not available", label: "unknown" },
+  off: { status: "not available", label: "off" },
 };
 const JOB_PILL: Record<string, string> = { waiting: "pending", running: "running", succeeded: "completed", failed: "failed" };
 
@@ -34,7 +35,9 @@ const when = (iso: string | null | undefined) => (iso ? iso.replace("T", " ").re
 export function LabLiveView({ live }: { live: LabLive }) {
   const { status, evidence } = live;
   const target = status?.target;
-  const pill = TARGET_PILL[target?.state ?? "unknown"] ?? TARGET_PILL.unknown!;
+  // No Lab Manager in the agent: the Lab pods are retired (D-444), so a target the agent cannot read is off, not a fault.
+  const retired = status?.configured === false;
+  const pill = retired ? TARGET_PILL.off! : TARGET_PILL[target?.state ?? "unknown"] ?? TARGET_PILL.unknown!;
   return (
     <div className="space-y-4" data-testid="lab-live">
       <Section id="lab-worker" title={`Worker and target${target ? `: ${target.name}` : ""}`} open aside={<StatusPill status={pill.status} label={pill.label} />}>
@@ -42,7 +45,11 @@ export function LabLiveView({ live }: { live: LabLive }) {
           <p className="text-sm text-fg-muted">{live.statusError ?? "No answer."}</p>
         ) : (
           <>
-            {target!.state !== "ready" && (
+            {retired ? (
+              <p className="rounded-lg border border-line bg-surface p-3 text-sm text-fg-muted">
+                No Lab pods run in the cluster: they were retired on 2026-12-18 (D-444) and the agent creates no Lab Jobs. The Ubuntu desktop on worker-4 is the Lab.
+              </p>
+            ) : target!.state !== "ready" && (
               <p className="rounded-lg border border-warning-line bg-warning-soft p-3 text-sm text-warning-strong">
                 {target!.state === "not_joined"
                   ? "No node carries the Lab label yet. Lab Jobs wait until the Lab worker joins; they never run on another worker."

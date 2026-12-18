@@ -95,13 +95,13 @@ describe("Settings → AI & SEO → Lab", () => {
     expect(html).toContain("not set: the code&#x27;s default");
     expect(html).toContain("worked out from the others");
     expect(html).not.toMatch(/<(input|select|textarea|button)\b/); // read-only
-    expect(html).not.toContain("not set up in this agent");
+    expect(html).not.toContain("The Lab pods are retired");
   });
 
   it("says when the cache did not answer and when the lab is not set up", () => {
     const html = renderToStaticMarkup(<LabOverview lab={{ ...LAB, configured: false, cache: { ...LAB.cache, manifest: null, error: "the tool cache did not answer: URLError" } }} />);
     expect(html).toContain("the tool cache did not answer: URLError");
-    expect(html).toContain("not set up in this agent");
+    expect(html).toContain("The Lab pods are retired (2026-12-18, D-444)");
   });
 
   it("shows why there is nothing when the agent cannot be asked", async () => {
