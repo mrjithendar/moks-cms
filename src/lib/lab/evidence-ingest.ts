@@ -120,10 +120,18 @@ export async function ingestLabEvidence(body: unknown, deps: IngestDeps = {}): P
   }
 }
 
-/** The internal route: 503 (retry) when the Lab Manager cannot be asked or ingestion is off; else the result. */
+/**
+ * The internal route: 503 (retry) when the Lab Manager cannot be asked or ingestion is off; else the result. A recipe
+ * run's post may carry the runner's evidence document (`recipeEvidence`) and the flow run that served it
+ * (`flowRunId`): once the envelope is accepted, the run's outcome is recorded and the run linked for cost
+ * (run-lifecycle.ts, KAN-218/219, D-446). That never changes this answer.
+ */
 export async function labEvidenceCallback(body: unknown) {
   try {
-    return await ingestLabEvidence(body);
+    const result = await ingestLabEvidence(body);
+    const { recipeRunFinished } = await import("./run-lifecycle");
+    await recipeRunFinished(body, result);
+    return result;
   } catch (e) {
     if (e instanceof LabEvidenceUnavailable) {
       const { CallbackError } = await import("@/lib/seo-agent/callbacks");
