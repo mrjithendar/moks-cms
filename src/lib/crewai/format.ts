@@ -61,3 +61,11 @@ export function healthOf(f: { recent: string[]; succeeded7d: number; failed7d: n
 export function logLineText(l: { at: string; level: string; step: string | null; message: string }): string {
   return `${l.at} ${l.level.toUpperCase().padEnd(7)} ${l.step ? `[${l.step}] ` : ""}${l.message}`;
 }
+
+/** The crew page's Test run source line when no run can be picked. A crew that no flow's run can feed (replay_flows
+ * empty, e.g. the visual crew, whose test would spend the image budget) says so, instead of "No finished run of  to replay". */
+export function noReplaySourceText(replayFlows: readonly string[]): string {
+  return replayFlows.length === 0
+    ? "This crew has no Test run: no flow's runs can be replayed by it"
+    : `No finished run of ${replayFlows.join(" or ")} to replay yet`;
+}

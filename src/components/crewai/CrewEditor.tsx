@@ -5,6 +5,7 @@ import Link from "@/components/admin/AdminLink";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { Button, Input, Select, Textarea } from "@/components/ui/form";
+import { noReplaySourceText } from "@/lib/crewai/format";
 import type { AgentCrew } from "@/lib/seo-agent/client";
 
 /**
@@ -271,7 +272,7 @@ export function CrewEditor({ crew, overlay, loaded, activeVersion, sources, pres
             <div className="min-w-48 flex-1">
               <label htmlFor="crew-source" className="text-xs font-medium text-fg-muted">Test run: replay this run with the prompts above (nothing is saved)</label>
               <Select id="crew-source" value={source} onChange={(e) => setSource(e.target.value)} disabled={sources.length === 0}>
-                {sources.length === 0 && <option value="">No finished run of {crew.replay_flows.join(" or ")} to replay yet</option>}
+                {sources.length === 0 && <option value="">{noReplaySourceText(crew.replay_flows)}</option>}
                 {sources.map((r) => <option key={r.runId} value={r.runId}>{r.label} #{r.number ?? "?"} · {r.status} · {r.startedAt.slice(0, 16).replace("T", " ")} UTC</option>)}
               </Select>
             </div>

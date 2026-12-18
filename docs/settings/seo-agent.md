@@ -81,7 +81,7 @@ Column "jithendar.com": `CM <value>` = ConfigMap literal; `Secret <name>/<key>`;
 | SEO_LLM_TIMEOUT_SECONDS | LiteLLM request timeout per attempt (the gateway retries twice) | 120 (clamp 30-900) | seconds, number (admin 30-900) | S → Agent limits "Model request time limit" | admin > env > default | restart | `config.py:278`; `main.py:257`; `llm.py:615` | CM "240" |
 | CREW_LONG_OUTPUT_MAX_TOKENS | Output-token cap of writer, reviewer, editor agents | 16,000 (outside 1,024-64,000 = 16,000) | tokens | none (Console → Crews agent "output-token limit" wins) | crew version max_tokens > env > 16,000 | restart (env, read per crew build) | `crews/common.py:59-73,324` | not set |
 | DEFAULT_MAX_TOKENS (code) | Output cap of other crew agents | 4096 | tokens | none (crew version max_tokens) | code | — | `crews/common.py:59,324` | — |
-| Crew wait per model call (code) | The crew thread waits for one model call as long as the gateway may retry it: 3 x SEO_LLM_TIMEOUT_SECONDS + 20 s, at least 300 s; past it the call is cancelled and the crew fails (D-448) | 300 or more | s | none | code | — | `crews/common.py` `call_wait_s` | — |
+| Crew wait per model call (code) | The crew thread waits for one model call as long as the gateway may retry it: 3 x SEO_LLM_TIMEOUT_SECONDS + 20 s, at least 300 s; past it the call is cancelled and the crew fails (D-449) | 300 or more | s | none | code | — | `crews/common.py` `call_wait_s` | — |
 | Crew wait per tool call (code) | Same for one tool call | 60 | s | none | code | — | `crews/common.py:277` | — |
 | Web callback client timeout (code) | Default per call to the web app's internal API (some calls pass 120) | 60 | s | none | code | — | `webapp.py:91,302` | — |
 | Callback fetch timeouts (code) | Flow switches, crew configs, run-history switches | 5 | s | none | code | — | `flows/switches.py:24`; `crews/config.py:43`; `run_history.py:404` | — |
@@ -397,7 +397,7 @@ reading GET /llm-models (`ModelPicker.tsx`) is used by no page.
 
 ### F8. Timeouts that do not compose
 - S → Agent limits allows "Model request time limit" up to 900 s (`groups/agent_limits.py:69-79`), and the gateway
-  retries twice per attempt timeout, so the real wait is up to 3x the setting. Fixed for crews by D-448: a crew waits
+  retries twice per attempt timeout, so the real wait is up to 3x the setting. Fixed for crews by D-449: a crew waits
   that long too (it used to give up at 300 s and leave the call running).
 - CREW_TIMEOUT_SECONDS (up to 7200) may exceed SEO_FLOW_TIMEOUT_SECONDS (down to 60): no cross-check. The CM sizes
   flow = 2 x crew + retry by hand (CM:53).

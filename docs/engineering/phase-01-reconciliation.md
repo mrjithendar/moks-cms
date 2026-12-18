@@ -69,7 +69,7 @@ Statuses: Fixed · Partly fixed · Verified open · Open · Owner decision.
 | G-EV-2 Triggers misattributed | Open | — | 15 |
 | G-EV-3 Validation counter not exported; topics gauge incomplete | Fixed | #621: `moks_editorial_topic_validation_total` exported; deleted, archived and trashed topics counted | 15 |
 | G-EV-4 Audit severities all info; audits outside the transaction | Fixed (KAN-184, merged 88fa371) | Editorial warnings and notices mapped (test); the 13 calendar publication audits commit with the caller's transaction (test). KAN-184 (D-383): settings, pause and resume audits commit in the settings transaction, with severities for `editorial.*` (test) | 15 |
-| G-EV-5 Agent metric names collapsed; crew_test gaps | Partly fixed | #621: every agent of every crew has its own label (test). crew_test gaps not changed | 15 |
+| G-EV-5 Agent metric names collapsed; crew_test gaps | Fixed | #621: every agent of every crew has its own label (test). D-450: a crew with nothing to replay says it has no Test run; the visual crew has none on purpose (it would spend the image budget), the news crew is retired | 15 |
 | G-OBS-2 Two rules point at things that do not exist | Fixed | #615 removed the two `seo_llm_budget_used_ratio` rules (LiteLLM budgets are covered by #585) and pointed SeoFlowStale at the schedule settings and the dispatcher | 15 |
 | G-OBS-3 No notice after a final failure | Fixed: one email as soon as items enter a failed step (on by default, can be turned off under Stuck items) | #612 | 02 |
 
@@ -78,14 +78,14 @@ Statuses: Fixed · Partly fixed · Verified open · Open · Owner decision.
 | Finding | Status | Evidence | Owner phase |
 | --- | --- | --- | --- |
 | G-DUP-1 Five RAG indexing paths | Fixed | D-363 (Phase 13 follow-up): two paths remain, the web app's change queue (drained by `rag_sync_flow`) and one full rebuild that `rag_reindex_flow` and `reindex_flow` both run; publish_flow's reindex step and the agent's queue-every-post path removed | 13 |
-| G-DUP-2 Seven topic entry points; news ingest twice | Open | #575 records a run ledger but keeps every entry point | 04 |
-| G-DUP-3 Two publication systems | Open | — | 12 |
+| G-DUP-2 Seven topic entry points; news ingest twice | Reviewed, kept (D-450) | #575 records a run ledger but keeps every entry point; both triggers call one ingest that fetches a source only when its interval has passed, one ingest at a time | 04 |
+| G-DUP-3 Two publication systems | Reviewed, kept (D-450) | Calendar publishing reuses the optimization path's live checks and alert; the two state machines publish different things | 12 |
 | G-DUP-4 `recommendations_flow` unscheduled | Fixed | Same PR: `recommendations` and `drafts_weekly` are covered by the weekly recommendations schedule (its prepare step refreshes the rules), the two reports by `report_flow`; `FLOW_OWNED_JOB_SCHEDULES` names the schedule for each and a test checks each exists. `recommendations_flow` stays the on-demand run | 14 |
 | G-DUP-5 News crew has no live caller | Fixed | D-365 | 13 |
 | G-DUP-6 Six admin skills target the dead news crew | Fixed | D-365 | 13 |
-| G-DUP-7 News runs recorded twice | Open | — | 04 |
-| G-DUP-8 Two admin API trees for calendar items | Open | — | 03 |
-| G-DUP-9 Dead code and redirect-only calendar pages | Partly fixed: test-only `listTopics`/`queryTopics` removed (D-367); redirect pages and reindex inputs open | D-367 | 03, 13 |
+| G-DUP-7 News runs recorded twice | Reviewed, kept (D-450) | `news_runs` holds the desk's counters, `seo_flow_runs` the flow ledger | 04 |
+| G-DUP-8 Two admin API trees for calendar items | Reviewed, kept (D-450) | The two trees expose different actions; none is duplicated | 03 |
+| G-DUP-9 Dead code and redirect-only calendar pages | Fixed or kept: test-only `listTopics`/`queryTopics` removed (D-367); redirect pages kept for old links, reindex inputs documented as no-ops (D-450) | D-367, D-450 | 03, 13 |
 
 ## Configuration and deployment
 
@@ -141,7 +141,15 @@ The owner asked on 2026-12-18 to fix what the 2026-12-17 review left open or par
 | 13 | G-PERF-2 discovery pod every hour | Partly fixed: no pod when discovery is off or no source is due; funnel counts unchanged |
 | 20 | Focus keyword and source failures | Fixed: limits told to the writer upfront; linked research sources count |
 
-| Row | Finding | Batch 2 (D-448) |
+| Row | Finding | Batch 2 (D-449) |
 | --- | --- | --- |
 | 32 | Timeouts, RAG mode and agent bounds | Partly fixed: a crew waits for a model call as long as the gateway may retry it, then cancels it; RAG mode already documented; bound mismatch left to the owner |
 | 35 | Out-of-date docs | Fixed: EXECUTION, CREWS, REVIEW_WORKFLOW, OBSERVABILITY, settings reference |
+
+| Row | Finding | Batch 3 (D-450) |
+| --- | --- | --- |
+| 12 | G-DUP-8/9 calendar API trees, menu, redirect pages | Reviewed, kept: no action in both trees; menu owned by D-448; redirects keep old links |
+| 14 | G-DUP-2/7 news ingest twice, two run ledgers | Reviewed, kept: one guarded ingest, per-source intervals; X discovery is the owner's setting |
+| 25 | G-DUP-3 two publication systems | Reviewed, kept: shared checks and alert, two different state machines |
+| 31 | G-EV-3/4/5 metrics, audits, crew_test | Fixed: crew Test run text for a crew with nothing to replay |
+| 33 | Site specifics in code | Not started: planned for a later phase |
