@@ -47,7 +47,7 @@ const SPEC_DIGEST = "b".repeat(64);
 const FUTURE = new Date(Date.now() + 6 * 3600_000).toISOString();
 const PLAN_TEXT = readFileSync(path.resolve("tests/fixtures/lab-infra/minimal-lambda.json"), "utf8");
 /** The fixture plan, for another experiment id (its names and tags carry the id). */
-const planFor = (experimentId: string) => JSON.parse(PLAN_TEXT.replaceAll(EXP, experimentId)) as Record<string, unknown>;
+const planFor = (experimentId: string) => JSON.parse(PLAN_TEXT.replaceAll(EXP, experimentId).replaceAll("2026-12-17T20:00:00Z", FUTURE) /* the fixture's fixed moks:expires-at must stay within the next 24 hours */) as Record<string, unknown>;
 const PLAN = planFor(EXP);
 
 let db: Db;
