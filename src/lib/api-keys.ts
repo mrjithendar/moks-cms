@@ -21,9 +21,12 @@ import { getRedis } from "./redis";
  *                transaction under the import's rules (a deployment restores crewconfig/ with it). Admins only.
  * - lab:runner-enroll register the MOKS Lab runner once (POST /api/v1/lab/runners/register, KAN-190, D-404): the site
  *                answers with the runner's own credential. Nothing else. Admins only.
+ * - lab:evidence-submit submit evidence from the worker-4 Lab desktop for a draft (POST /api/v1/lab/evidence) and read
+ *                a draft's status and revision (GET /api/v1/lab/evidence/drafts/{id}), KAN-252 (D-452). Nothing else:
+ *                a key with this scope carries no other scope. Admins only.
  * No scope deletes a post permanently: that needs a signed-in admin or author (Admin → Posts → Trash).
  */
-export const SCOPES = ["posts:read", "posts:draft", "posts:write", "images:write", "crewai:read", "crewai:import", "lab:runner-enroll"] as const;
+export const SCOPES = ["posts:read", "posts:draft", "posts:write", "images:write", "crewai:read", "crewai:import", "lab:runner-enroll", "lab:evidence-submit"] as const;
 export type Scope = (typeof SCOPES)[number];
 const RATE_PER_MINUTE = 120;
 
@@ -43,6 +46,8 @@ export async function createApiKey(actor: Actor, raw: unknown): Promise<{ key: s
   if (parsed.data.scopes.includes("images:write") && actor.role !== "admin") throw new PostError("Only an admin can create a key with the images:write scope.", 403);
   if (parsed.data.scopes.some((s) => s.startsWith("crewai:")) && actor.role !== "admin") throw new PostError("Only an admin can create a key with a crewai scope.", 403);
   if (parsed.data.scopes.some((s) => s.startsWith("lab:")) && actor.role !== "admin") throw new PostError("Only an admin can create a key with a lab scope.", 403);
+  // KAN-252 (D-452): the desktop's key submits evidence and nothing else, so a key on the desktop can't edit or publish.
+  if (parsed.data.scopes.includes("lab:evidence-submit") && parsed.data.scopes.length > 1) throw new PostError("A key with the lab:evidence-submit scope can't have any other scope.", 400);
   const key = `jk_${randomBytes(32).toString("base64url")}`;
   const db = await getDb();
   const [row] = await db

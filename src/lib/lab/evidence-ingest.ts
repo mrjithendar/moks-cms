@@ -53,7 +53,7 @@ const defaultVerify = async (envelope: Envelope) => {
   }
 };
 
-async function store(db: Db, env: Envelope, raw: unknown, status: "accepted" | "rejected", reason: string | null, media: { sha256: string; mediaId: string }[], key: Buffer | null, now: Date): Promise<string> {
+export async function storeEvidenceRow(db: Db, env: Envelope, raw: unknown, status: "accepted" | "rejected", reason: string | null, media: { sha256: string; mediaId: string }[], key: Buffer | null, now: Date): Promise<string> {
   const id = randomUUID();
   const sha = envelopeSha256(raw);
   const at = now.toISOString();
@@ -85,7 +85,7 @@ export async function ingestLabEvidence(body: unknown, deps: IngestDeps = {}): P
     .map((m) => ({ sha256: String(m.sha256), mediaId: String(m.mediaId) }));
   const reject = async (reason: IngestRejection): Promise<IngestResult> => {
     recordLabEvidence("rejected", reason);
-    const id = await store(db, envelope, b.envelope, "rejected", reason, refs, null, now);
+    const id = await storeEvidenceRow(db, envelope, b.envelope, "rejected", reason, refs, null, now);
     return { ok: false, reason, evidenceId: id };
   };
   if (!key) return reject("no countersign key");
@@ -111,7 +111,7 @@ export async function ingestLabEvidence(body: unknown, deps: IngestDeps = {}): P
     return reject("replayed");
   }
   try {
-    const id = await store(db, envelope, b.envelope, "accepted", null, refs, key, now);
+    const id = await storeEvidenceRow(db, envelope, b.envelope, "accepted", null, refs, key, now);
     recordLabEvidence("accepted", "");
     return { ok: true, evidenceId: id, replay: false };
   } catch {
