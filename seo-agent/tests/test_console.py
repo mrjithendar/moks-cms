@@ -19,7 +19,7 @@ from app.index import MemoryRetriever
 from app.llm import FakeLlm
 from app.main import create_app, memory_container
 from app.runs import RunError
-from app.schedules import MemoryScheduleStore, SchedulesUnavailable, dispatch, reverify_precheck, schedule_precheck
+from app.schedules import MemoryScheduleStore, SchedulesUnavailable, discovery_precheck, dispatch, reverify_precheck, schedule_precheck
 from tests.conftest import FakeWebApp, sample_report, settings
 
 AUTH = {"Authorization": "Bearer " + "t" * 40}
@@ -195,6 +195,58 @@ async def test_kan239_the_30_minute_schedule_starts_when_topics_wait_or_the_prec
 async def test_kan239_a_schedule_that_names_topics_is_never_prechecked() -> None:
     web = ScheduleWeb({"peek": True, "waiting": 0, "paused": True, "due": False, "reason": "paused"})
     assert await schedule_precheck(web)({"candidate_ids": ["00000000-0000-4000-8000-000000000001"]}) is None and web.bodies == []
+
+
+class DiscoveryWeb:
+    """The web app's /editorial/discovery/plan, as the discovery precheck sees it (Phase 01 follow-up, G-PERF-2)."""
+
+    def __init__(self, answer: Any) -> None:
+        self.answer = answer
+        self.calls = 0
+
+    async def editorial_discovery_plan(self) -> dict[str, Any]:
+        self.calls += 1
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer
+
+
+@pytest.mark.parametrize(
+    ("answer", "why"),
+    [
+        ({"enabled": True, "sources": {"x": {"due": False, "nextDueAt": "2026-12-18T06:00:00Z"}, "news": {"due": False}, "gsc": {"due": False}}}, "nothing due: no discovery source is due"),
+        ({"enabled": False, "sources": {"x": {"due": True}}}, "discovery is switched off"),
+    ],
+)
+async def test_g_perf_2_discovery_starts_no_pod_when_no_source_is_due_or_it_is_off(answer: dict[str, Any], why: str) -> None:
+    store, runner = MemoryScheduleStore(), Runner()
+    store.add(id="d", name="find-topics", flow_name="find_content_topics_flow", cron="0 * * * *")
+    web = DiscoveryWeb(answer)
+    out = await dispatch(store, runner, schedulable=CRON_FLOWS, now=NOW, prechecks={"find_content_topics_flow": discovery_precheck(web)})
+    assert runner.calls == [] and web.calls == 1
+    assert out["fired"][0]["status"] == "skipped" and store.rows["d"]["last_error"].startswith(why)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        {"enabled": True, "sources": {"x": {"due": False}, "news": {"due": True}}},
+        {"enabled": True, "sources": {"news": {}}},  # no due flag: the flow counts it as due, so does the check
+        {"now": "2026-12-18T00:00:00Z"},  # not a plan the check understands: start as before
+        RuntimeError("web app down"),  # a precheck never stops the run
+    ],
+)
+async def test_g_perf_2_discovery_starts_when_a_source_is_due_or_the_plan_cannot_be_read(answer: Any) -> None:
+    store, runner = MemoryScheduleStore(), Runner()
+    store.add(id="d", name="find-topics", flow_name="find_content_topics_flow", cron="0 * * * *")
+    out = await dispatch(store, runner, schedulable=CRON_FLOWS, now=NOW, prechecks={"find_content_topics_flow": discovery_precheck(DiscoveryWeb(answer))})
+    assert [c[0] for c in runner.calls] == ["find_content_topics_flow"]
+    assert out["fired"][0]["status"] == "started"
+
+
+async def test_g_perf_2_run_now_is_never_prechecked() -> None:
+    web = DiscoveryWeb({"enabled": False, "sources": {}})
+    assert await discovery_precheck(web)({"force": True}) is None and web.calls == 0
 
 
 async def test_prechecks_only_apply_to_their_own_flow() -> None:

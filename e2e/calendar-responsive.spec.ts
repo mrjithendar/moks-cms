@@ -3,7 +3,8 @@ import { ADMIN, noHorizontalScroll } from "./helpers";
 import { approveTitle, LONG_TITLE } from "./viewports";
 
 /**
- * The Calendar at every width in e2e/viewports.ts (KAN-167): the list, a row's details and the approve flow, with no
+ * The Calendar at every width in e2e/viewports.ts (KAN-167): the list, a row's details and the approve flow, every
+ * expandable panel and the old sub-page addresses, and Editorial settings with its search (Phase 03, D-342), with no
  * sideways scroll, nothing drawn past the screen's edge, and the page usable from the keyboard. Each width approves
  * its own seeded item (scripts/e2e-seed.ts), so the projects can run in any order. Runs against the seeded local
  * instance only (fake services, a throwaway PGlite database): nothing here touches production.
@@ -157,4 +158,73 @@ test("approve: a written draft is approved for publication from its details", as
   await expect(approve).toHaveCount(0);
   await noHorizontalScroll(page);
   await shot(page, "approved");
+});
+
+/** The Calendar's expandable panels (Phase 03, D-342), in page order. */
+const PANELS = ["planner", "review", "discovery", "results", "promotion", "control"] as const;
+
+test("panels: every Calendar panel opens on the one page and fits the screen", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto(`/admin/calendar?panels=${PANELS.join(",")}#panel-planner`);
+  await expect(page.getByRole("heading", { level: 1, name: "Editorial Calendar" })).toBeVisible();
+  for (const id of PANELS) {
+    const panel = page.locator(`section[data-panel="${id}"]`);
+    await expect(panel, `the ${id} panel is on the page`).toHaveCount(1);
+    await expect(panel, `the ${id} panel is open`).toHaveAttribute("data-open", "true");
+    await expect(panel.locator(`#panel-${id}-body`)).toBeVisible();
+    await withinScreen(page, panel, `the ${id} panel`);
+  }
+  // Panels, not tabs or a second menu (Phase 03).
+  expect(await page.locator('main [role="tab"], main [role="tablist"]').count(), "no tabs on the Calendar page").toBe(0);
+  await noHorizontalScroll(page);
+  await shot(page, "panels");
+
+  // A panel's heading closes it through the address; the others stay open.
+  await page.locator("#panel-review-h").getByRole("link").click();
+  await expect(page.locator('section[data-panel="review"]')).toHaveAttribute("data-open", "false");
+  await expect(page.locator('section[data-panel="results"]')).toHaveAttribute("data-open", "true");
+  await noHorizontalScroll(page);
+});
+
+test("old addresses: the Calendar's former sub-pages open their panel", async ({ page }) => {
+  for (const [path, id] of [
+    ["/admin/calendar/planner", "planner"],
+    ["/admin/calendar/discovery", "discovery"],
+    ["/admin/calendar/results", "results"],
+  ] as const) {
+    await page.goto(path);
+    await expect(page, `${path} lands on the Calendar`).toHaveURL(/\/admin\/calendar(\?|#|$)/);
+    await expect(page.locator(`section[data-panel="${id}"]`), `${path} opens the ${id} panel`).toHaveAttribute("data-open", "true");
+  }
+});
+
+test("settings: Editorial settings is one searchable page that fits the screen", async ({ page }) => {
+  await page.goto("/admin/calendar/settings");
+  await expect(page.getByRole("heading", { level: 1, name: "Editorial Settings" })).toBeVisible();
+  const search = page.getByRole("searchbox", { name: "Search editorial settings" });
+  await expect(search).toBeVisible();
+  await withinScreen(page, search, "the settings search");
+  expect(await page.locator('main [role="tab"], main [role="tablist"]').count(), "no tabs on Editorial settings").toBe(0);
+  await noHorizontalScroll(page);
+  await shot(page, "settings");
+
+  // Every section heading is a button that opens it in place; opening one keeps the page within the screen.
+  const sections = page.locator('section[id^="editorial-settings-"]');
+  const first = sections.first().locator(":scope > button[aria-expanded]");
+  await expect(first).toBeVisible();
+  if ((await first.getAttribute("aria-expanded")) !== "true") await first.click();
+  await expect(first).toHaveAttribute("aria-expanded", "true");
+  await noHorizontalScroll(page);
+
+  // Searching narrows the page to the matching sections, still within the screen.
+  await search.fill("approval");
+  await expect(sections.locator("visible=true").first()).toBeVisible();
+  await noHorizontalScroll(page);
+  await shot(page, "settings-search");
+
+  // The former sub-pages (Discovery, Writing, Publishing) land on this one page.
+  for (const old of ["discovery", "writing", "publishing"]) {
+    await page.goto(`/admin/calendar/settings/${old}`);
+    await expect(page, `/admin/calendar/settings/${old} lands on Editorial settings`).toHaveURL(/\/admin\/calendar\/settings(\?|#|$)/);
+  }
 });
