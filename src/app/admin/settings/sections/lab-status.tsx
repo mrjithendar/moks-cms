@@ -7,6 +7,7 @@ const TARGET_PILL: Record<string, { status: string; label: string }> = {
   unavailable: { status: "down", label: "unavailable" },
   not_joined: { status: "needs attention", label: "not joined" },
   unknown: { status: "not available", label: "unknown" },
+  off: { status: "not available", label: "off" },
 };
 const JOB_PILL: Record<string, string> = { waiting: "pending", running: "running", succeeded: "completed", failed: "failed" };
 
@@ -44,7 +45,9 @@ export function LabLiveView({ live }: { live: LabLive }) {
           <>
             {target!.state !== "ready" && (
               <p className="rounded-lg border border-warning-line bg-warning-soft p-3 text-sm text-warning-strong">
-                {target!.state === "not_joined"
+                {target!.state === "off"
+                  ? "No Lab pods run in the cluster: they were retired on 2026-12-18 (D-444) and the agent creates no Lab Jobs. The Ubuntu desktop on worker-4 is the Lab."
+                  : target!.state === "not_joined"
                   ? "No node carries the Lab label yet. Lab Jobs wait until the Lab worker joins; they never run on another worker."
                   : target!.state === "unknown"
                     ? `The Lab worker's state could not be read${target!.error ? ` (${target!.error})` : ""}. Nothing is assumed.`

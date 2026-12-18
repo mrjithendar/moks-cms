@@ -113,7 +113,7 @@ export function LabOverview({ lab }: { lab: LabSettings }) {
     <div className="space-y-4">
       {!lab.configured && (
         <p className="rounded-lg border border-warning-line bg-warning-soft p-3 text-sm text-warning-strong">
-          Lab runs are not set up in this agent (no sandbox Job template), so drafts are not run in the lab. The lists below are what it would use.
+          The Lab pods are retired (2026-12-18, D-444): the agent has no Lab Job templates, so drafts are not run in the lab. The Ubuntu desktop on worker-4 is the Lab. The lists below are what the agent would use.
         </p>
       )}
       <Part id="lab-limits" title="Limits and settings in effect" source={<>the seo-agent Deployment&apos;s environment (ConfigMap <Code>{lab.configmap}</Code>)</>}>
@@ -263,7 +263,7 @@ export function LabTargets({ targets, discovery, discoveryError }: { targets: Ta
         {discovery
           ? worker
             ? `Discovered now from the Kubernetes API: ${worker.nodes.length ? worker.nodes.map((n) => `${n.name} (${n.schedulable ? "Ready" : n.reason ?? "not schedulable"})`).join(", ") : "no node carries the Lab labels"}${worker.known ? "" : " (the nodes could not be read)"}. Queue: ${discovery.queue ? `${discovery.queue.active} running, ${discovery.queue.waiting} waiting, up to ${discovery.queue.wait_s} s${discovery.queue.paused ? ", dispatch paused" : ""}` : "none"}.`
-            : "The agent has no Lab Manager configured."
+            : "The agent has no Lab Manager: the Lab pods are retired (D-444)."
           : `Discovery did not answer: ${discoveryError ?? "no answer"}.`}
       </p>
     </Part>

@@ -96,9 +96,14 @@ async def lab_status(kube: Any, manager: Any, namespace: str, *, now: datetime |
     e = env if env is not None else os.environ
     at = (now or datetime.now(UTC)).isoformat(timespec="seconds")
     out: dict[str, Any] = {"checked_at": at, "configured": manager is not None, "target": {"name": str(e.get("SEO_LAB_TARGET_NAME", "")).strip() or LAB_NODE_NAME}}
+    # No Lab Manager and no Kubernetes client: the agent has no Lab Job templates because the Lab pods are retired
+    # (D-444, the Ubuntu desktop on worker-4 is the Lab). That is "off", not a failed read.
+    off = manager is None and kube is None
     nodes: list[dict[str, Any]] = []
     node_error = ""
-    if kube is not None:
+    if off:
+        pass
+    elif kube is not None:
         try:
             nodes = [node_view(n) for n in await kube.list_nodes(LAB_NODE_SELECTOR)]
         except Exception as ex:  # 403 without node read access: say so
@@ -108,8 +113,8 @@ async def lab_status(kube: Any, manager: Any, namespace: str, *, now: datetime |
     out["target"]["nodes"] = nodes
     out["target"]["error"] = node_error or None
     usable = [n for n in nodes if n["ready"] and n["schedulable"] and n["lab_node"] and not n["blocking_taints"]]
-    out["target"]["state"] = "unknown" if node_error else "ready" if usable else "not_joined" if not nodes else "unavailable"
-    metrics.LAB_TARGET_READY.set(-1 if node_error else 1 if usable else 0)
+    out["target"]["state"] = "off" if off else "unknown" if node_error else "ready" if usable else "not_joined" if not nodes else "unavailable"
+    metrics.LAB_TARGET_READY.set(-1 if node_error or off else 1 if usable else 0)
     jobs: list[dict[str, Any]] = []
     jobs_error = ""
     if kube is not None and manager is not None:

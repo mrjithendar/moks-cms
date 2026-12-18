@@ -79,6 +79,9 @@ describe("Lab page: live status", () => {
     expect(down).toContain("blocked by taint: moks.io/dedicated=lab:NoSchedule");
     const unknown = renderToStaticMarkup(<LabLiveView live={live({ status: { ...STATUS, target: { ...STATUS.target, state: "unknown", nodes: [], error: "HTTP 403" } } })} />);
     expect(unknown).toContain("could not be read (HTTP 403). Nothing is assumed.");
+    const off = renderToStaticMarkup(<LabLiveView live={live({ status: { ...STATUS, configured: false, target: { ...STATUS.target, state: "off", nodes: [], error: null } } })} />);
+    expect(off).toContain("retired on 2026-12-18 (D-444)");
+    expect(off).not.toContain("could not be read");
     const none = renderToStaticMarkup(<LabLiveView live={live({ status: null, statusError: "The SEO agent did not answer: down", evidence: null, evidenceError: "Signed evidence could not be read: no table" })} />);
     expect(none).toContain("The SEO agent did not answer: down");
     expect(none).toContain("Signed evidence could not be read: no table");

@@ -87,6 +87,15 @@ async def test_a_forbidden_node_read_is_unknown_not_a_guess() -> None:
     assert metrics.LAB_TARGET_READY._value.get() == -1
 
 
+async def test_no_lab_manager_and_no_kubernetes_is_off_not_an_error() -> None:
+    # The Lab pods are retired (D-444): the agent has no Lab Job templates, so no Lab Manager and no Kubernetes client.
+    out = await lab_status(None, None, "jithendar", now=NOW, env={})
+    assert out["configured"] is False
+    assert out["target"]["state"] == "off" and out["target"]["error"] is None and out["target"]["nodes"] == []
+    assert out["queue"] == {"in_flight": 0, "jobs": [], "waiting": 0, "error": None, "demand": {}}
+    assert metrics.LAB_TARGET_READY._value.get() == -1
+
+
 def test_a_waiting_job_says_why_in_words_and_carries_no_spec() -> None:
     job = {"metadata": {"name": "seo-lab-a", "creationTimestamp": "2026-12-16T11:59:00Z", "labels": {"seo-agent/lab-job": "seo-lab-a"}}, "spec": {"template": {"spec": {"containers": [{"env": [{"name": "LAB_CALLBACK_TOKEN", "value": "secret"}]}]}}}, "status": {}}
     pod = {"metadata": {"labels": {"seo-agent/lab-job": "seo-lab-a"}}, "status": {"phase": "Pending", "podIP": "10.0.0.9", "conditions": [{"type": "PodScheduled", "status": "False", "reason": "Unschedulable"}]}}
