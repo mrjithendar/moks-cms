@@ -41,7 +41,7 @@ describe("Editorial's views are picked on their pages (Phase 03, D-342)", () => 
     expect(v.profileKindOf("x")).toBeNull();
   });
 
-  it("has no menu entry for a view of Posts, Pages, Media, Comments or Promotion (Bulk SEO and Media's tools are sub-items again, D-447); each page's Show picker offers them all", () => {
+  it("has no menu entry for a view of Posts, Pages, Media, Comments or Promotion (Bulk SEO and Media's tools are sub-items again, D-448); each page's Show picker offers them all", () => {
     const views = [
       ...PROMOTION_VIEWS.map(([view]) => promotionViewHref(view)),
       "/admin/promotion",

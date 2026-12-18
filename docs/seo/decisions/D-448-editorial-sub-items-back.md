@@ -1,4 +1,4 @@
-## D-447 Editorial's menu sub-items back (the owner's "bring them back", 2026-12-18)
+## D-448 Editorial's menu sub-items back (the owner's "bring them back", 2026-12-18)
 
 - **Why.** Phase 03 (D-342, #580) made Editorial nine direct entries with nothing under them, which removed the
   sub-items D-315 and D-319 had added. On 2026-12-18 the owner said something was missing in the menu and, asked whether

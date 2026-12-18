@@ -46,7 +46,7 @@ const EDITORIAL: NavItem[] = [
   { href: "/admin/calendar/settings", label: "Editorial settings", section: "Editorial" },
 ];
 
-describe("Editorial: eight top entries with their sub-items back (D-447, after Phase 03's D-342)", () => {
+describe("Editorial: eight top entries with their sub-items back (D-448, after Phase 03's D-342)", () => {
   const TOP = ["Calendar", "Posts", "Pages", "Media", "Categories", "Tags", "Comments", "Editorial settings"];
   const SUBS: Record<string, string[]> = {
     "/admin/calendar": ["/admin/calendar?panels=planner", "/admin/calendar?panels=discovery", "/admin/calendar?panels=review", "/admin/calendar?panels=results", "/admin/calendar?panels=promotion"],

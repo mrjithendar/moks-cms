@@ -14,7 +14,7 @@
  * stands on its own.
  *
  * Editorial's Calendar is one page since Phase 03 (D-342): its old sub-pages (Plan, Discovery, Review, Results,
- * Promotion) are panels of it, and their addresses redirect there with their query. Since D-447 (the owner's ask of
+ * Promotion) are panels of it, and their addresses redirect there with their query. Since D-448 (the owner's ask of
  * 2026-12-18) those panels are its sub-entries again, as links that open the Calendar on one panel, and Posts', Media's
  * and Editorial settings' own pages are sub-entries too. Posts', Pages', Media's and Comments' views are chosen on the
  * page with its Show picker, not in the menu. A button beside an entry opens and folds its sub-entries
@@ -104,7 +104,7 @@ export const MENU_PLACES: [href: string, place: Place][] = [
   ["/admin/user-manual/settings-reference", { group: "overview", title: "Settings reference", parent: HELP_HREF }],
 
   // Editorial (Phase 03, D-342): Calendar, Posts, Pages, Media, Categories, Tags, Comments and Editorial settings. Since
-  // D-447 (the owner's "bring them back", 2026-12-18) their own pages are sub-entries again: the Calendar's panels
+  // D-448 (the owner's "bring them back", 2026-12-18) their own pages are sub-entries again: the Calendar's panels
   // (links that open the one Calendar page on that panel), Posts' Bulk SEO, Media's three tools, and Editorial
   // settings' Discovery, Writing and Publishing sections and the Library's record pages. Messages and Bookings are in
   // Administration.
@@ -280,7 +280,7 @@ export const MENU_HOMES: [path: string, home: string][] = [
   // (Site audit's and Reports' other pages are its sub-entries since D-318.)
   ["/admin/crewai/reports", "/admin/reports"],
   ["/admin/settings", settingsCategoryHref("general")],
-  // Phase 03 (D-342): one draft's review page is the Review queue's (a Calendar panel, its sub-entry since D-447).
+  // Phase 03 (D-342): one draft's review page is the Review queue's (a Calendar panel, its sub-entry since D-448).
   ["/admin/review", calendarPanelHref("review")],
   ["/admin/promotion", calendarPanelHref("promotion")],
 ];
@@ -311,7 +311,7 @@ export function currentOf<T extends NavItem>(items: T[], pathname: string, query
   // console's Overview, which fits every /admin/crewai/ address).
   const homed = homeOf(pathname);
   if (homed && (!best || homed.path.length * 2 > bestFit)) {
-    // A home that is a view of a page (the Review queue, D-447) falls back to that page for someone without the view.
+    // A home that is a view of a page (the Review queue, D-448) falls back to that page for someone without the view.
     const home = items.find((i) => i.href === homed.home) ?? items.find((i) => i.href === homed.home.split("?")[0]);
     if (home) return home;
   }

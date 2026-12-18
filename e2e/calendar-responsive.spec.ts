@@ -90,7 +90,7 @@ test("list: every width fits the screen, long titles wrap", async ({ page }) => 
   });
   expect(inner, `the list scrolls sideways inside its box (${columns})`).toBeLessThanOrEqual(1);
 
-  // One Calendar entry in the admin menu, with its five panel links under it (D-447).
+  // One Calendar entry in the admin menu, with its five panel links under it (D-448).
   const nav = page.locator("#admin-nav");
   expect(await nav.locator('a[href="/admin/calendar"]').count(), "one Calendar entry in the menu").toBe(1);
   // Editorial settings (/admin/calendar/settings) is a sibling entry of its own, not one of Calendar's sub-items.

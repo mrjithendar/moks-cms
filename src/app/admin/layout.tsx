@@ -49,17 +49,17 @@ export default async function AdminLayout({ children }: { children: ReactNode })
     { href: "/admin/user-manual/faq", label: "FAQs", section: "Overview" },
     ...(isAdmin ? [{ href: "/admin/user-manual/settings-reference", label: "Settings reference", section: "Overview" }] : []),
     // Editorial (Phase 03, D-342): Calendar, Posts, Pages, Media, Categories, Tags, Comments and Editorial settings,
-    // with their own pages as sub-entries again since D-447. The Calendar's badge counts the drafts waiting in its review
+    // with their own pages as sub-entries again since D-448. The Calendar's badge counts the drafts waiting in its review
     // queue (a panel of the Calendar page). Authors may open Posts, Pages, Media (and their sub-pages), Categories, Tags
     // and Comments.
     ...(isAdmin
       ? [
           { href: "/admin/calendar", label: "Editorial calendar", badge: review, section: "Editorial" },
-          // The Calendar's panels as sub-entries (D-447, the owner's ask of 2026-12-18): each opens the Calendar on that panel.
+          // The Calendar's panels as sub-entries (D-448, the owner's ask of 2026-12-18): each opens the Calendar on that panel.
           ...CALENDAR_MENU_PANELS.map(([panel, label]) => ({ href: calendarPanelHref(panel), label: `Calendar: ${label}`, section: "Editorial" })),
         ]
       : []),
-    // Posts and Media with their own pages under them (D-319, back since D-447): authors may open each of them too.
+    // Posts and Media with their own pages under them (D-319, back since D-448): authors may open each of them too.
     { href: "/admin/posts", label: "Posts", section: "Editorial" },
     { href: "/admin/posts/seo", label: "Bulk SEO editing", section: "Editorial" },
     { href: "/admin/pages", label: "Pages", section: "Editorial" },
@@ -71,7 +71,7 @@ export default async function AdminLayout({ children }: { children: ReactNode })
     { href: "/admin/tags", label: "Tags", section: "Editorial" },
     { href: "/admin/comments", label: "Comments", badge: comments.pending + comments.reported, section: "Editorial" },
     // The Library's record pages are the SEO agent's (their layout's ModuleGate), so they are left out while it is not
-    // set up; they are Editorial settings' sub-entries (D-319, again since D-447).
+    // set up; they are Editorial settings' sub-entries (D-319, again since D-448).
     ...(isAdmin
       ? (seoAgent
           ? [
@@ -84,7 +84,7 @@ export default async function AdminLayout({ children }: { children: ReactNode })
     ...(isAdmin
       ? [
           { href: "/admin/calendar/settings", label: "Editorial settings", section: "Editorial" },
-          // Editorial settings' Discovery, Writing and Publishing sections as its sub-entries (D-447).
+          // Editorial settings' Discovery, Writing and Publishing sections as its sub-entries (D-448).
           ...EDITORIAL_SETTINGS_MENU_SECTIONS.map(([section, label]) => ({ href: editorialSettingsSectionHref(section), label: `${label} settings`, section: "Editorial" })),
           // Messages and Bookings (Administration since Phase 03), with their filters.
           { href: "/admin/messages", label: "Messages", badge: unread?.n, section: "Administration" },

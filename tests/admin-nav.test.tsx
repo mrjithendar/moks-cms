@@ -24,7 +24,7 @@ const ITEMS: NavItem[] = [
   { href: "/admin/user-manual", label: "User manual", section: "Overview" },
   // Phase 03 (D-342): the Editorial group as the owner listed it, with the review badge on the Calendar.
   { href: "/admin/calendar", label: "Editorial calendar", badge: 3, section: "Editorial" },
-  // D-447: the Calendar's panels are its sub-entries again (one of them here).
+  // D-448: the Calendar's panels are its sub-entries again (one of them here).
   { href: "/admin/calendar?panels=review", label: "Calendar: Review queue", section: "Editorial" },
   { href: "/admin/posts", label: "Posts", section: "Editorial" },
   { href: "/admin/pages", label: "Pages", section: "Editorial" },
@@ -93,7 +93,7 @@ async function viewHrefs(): Promise<string[]> {
   const layout = readFileSync(path.resolve(__dirname, "../src/app/admin/layout.tsx"), "utf8");
   const v = await import("@/lib/admin-views");
   // Phase 03 (D-342): Editorial's views (Promotion's, Posts', Pages', Media's, Comments') are chosen on their pages;
-  // the Calendar's panels and Editorial settings' sections are sub-entries again (D-447).
+  // the Calendar's panels and Editorial settings' sections are sub-entries again (D-448).
   const lists: Array<[string, string[]]> = [
     ["CALENDAR_MENU_PANELS", v.CALENDAR_MENU_PANELS.map(([panel]) => v.calendarPanelHref(panel))],
     ["EDITORIAL_SETTINGS_MENU_SECTIONS", v.EDITORIAL_SETTINGS_MENU_SECTIONS.map(([section]) => v.editorialSettingsSectionHref(section))],
@@ -137,7 +137,7 @@ describe("how the menu is arranged (lib/admin-menu.ts)", () => {
       expect(here, href).toBeGreaterThan(at);
       expect(MENU_PLACES.slice(at + 1, here).every(([h]) => under(h, place.parent!)), href).toBe(true);
     }
-    // D-447 (the owner's "bring them back"): Editorial's sub-entries are under the Calendar (its panels, as links that
+    // D-448 (the owner's "bring them back"): Editorial's sub-entries are under the Calendar (its panels, as links that
     // open the one Calendar page on that panel), Posts, Media and Editorial settings. The Calendar's old sub-pages are
     // not entries (their addresses redirect to the Calendar).
     const editorialSubs = MENU_PLACES.filter(([, p]) => p.group === "editorial" && p.parent);
@@ -224,7 +224,7 @@ describe("how the menu is arranged (lib/admin-menu.ts)", () => {
     expect(currentOf(ITEMS, "/admin/keywords", new URLSearchParams("view=gaps"))?.label).toBe("Keywords");
     expect(currentOf(ITEMS, "/admin/keywords/tracked")?.label).toBe("Rank tracking");
     // Phase 03 (D-342): every old Calendar view and sub-page marks the one Calendar entry; one draft's review marks the
-    // Review queue sub-entry (D-447), and Promotion falls back to the Calendar where its sub-entry is not listed.
+    // Review queue sub-entry (D-448), and Promotion falls back to the Calendar where its sub-entry is not listed.
     for (const p of ["/admin/calendar", "/admin/calendar/topics", "/admin/calendar/pipeline", "/admin/calendar/planner", "/admin/calendar/discovery", "/admin/calendar/results", "/admin/promotion"]) expect(currentOf(ITEMS, p)?.href, p).toBe("/admin/calendar");
     for (const p of ["/admin/review", "/admin/review/abc"]) expect(currentOf(ITEMS, p)?.href, p).toBe("/admin/calendar?panels=review");
     expect(currentOf(ITEMS, "/admin/calendar", new URLSearchParams("panels=review"))?.href).toBe("/admin/calendar?panels=review");
@@ -277,7 +277,7 @@ describe("admin sidebar", () => {
     expect(container.querySelector('a[href="/admin/somewhere-new"]')).toBeTruthy();
   });
 
-  it("draws groups and direct links: one Calendar entry with its panels under it, and nothing that opens (D-447)", () => {
+  it("draws groups and direct links: one Calendar entry with its panels under it, and nothing that opens (D-448)", () => {
     render();
     expect(container.querySelectorAll("[data-group]").length).toBe(6);
     expect(container.querySelectorAll("[data-nav-item]").length).toBe(0);
@@ -291,7 +291,7 @@ describe("admin sidebar", () => {
     expect(container.querySelector('[role="tablist"]')).toBeNull();
   });
 
-  it("marks the Review queue current while one draft's review is open, and opens Editorial for it (D-447)", () => {
+  it("marks the Review queue current while one draft's review is open, and opens Editorial for it (D-448)", () => {
     pathname = "/admin/review/abc";
     render({ rail: false, pins: [], group: "seo" });
     expect(header("editorial").getAttribute("aria-expanded")).toBe("true");
