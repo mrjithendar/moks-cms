@@ -649,7 +649,8 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 ## Phase 14: SEO intelligence and continuous improvement
 
 - **Phase name:** SEO intelligence and continuous improvement
-- **Status:** Deployed (paid competitor data deferred: the no-spend default is kept, owner review later)
+- **Status:** Deployed (owner reviewed on 2026-12-18 and kept paid competitor data, extra markets and mobile
+  ranks off)
 - **Original requirements:** SEO feedback into planning; schedule or retire `recommendations_flow`; bound the
   performance audit's deep analysis and batch internal-linking calls (Phase 01 rows 28 and 29). Phase 14 brief:
   competitor keyword gap, topic cluster coverage, content decay, multi-country keyword metrics, mobile and desktop
@@ -674,8 +675,8 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
     a sign-off names the version reviewed; the topic model needs 50 measured articles.
   - D-370 (#651): a Calendar item shows its article's report (7, 28, 56 and 90-day windows and the suggested next
     step, with a link to where to act), and the Results suggestion opens that Calendar item.
-- **Outstanding requirements:** Deferred on the owner's 2026-12-16 instruction to take the recommended defaults and
-  review later: competitor keyword gap, competitor backlinks and referring domains per article. Each needs DataForSEO's
+- **Outstanding requirements:** None to build. On 2026-12-18 the owner reviewed the deferred items and chose to keep
+  them off: competitor keyword gap, competitor backlinks and referring domains per article. Each needs DataForSEO's
   billed Backlinks or competitor APIs (Backlinks has its own monthly minimum and is off by default), so nothing is
   bought and nothing is built on data the site does not have. Extra markets and mobile ranks stay off (2840/en only).
 - **Related PR numbers:** moks-cms #601, #609, #614, #618, #622, #627, #631, #647, #651, and this PR
