@@ -522,7 +522,7 @@ export type LabJobStatus = { name: string; created_at: string | null; state: "wa
 export type LabStatus = {
   checked_at: string;
   configured: boolean;
-  target: { name: string; state: "ready" | "unavailable" | "not_joined" | "unknown" | "off"; nodes: LabNodeStatus[]; error: string | null };
+  target: { name: string; state: "ready" | "unavailable" | "not_joined" | "unknown"; nodes: LabNodeStatus[]; error: string | null };
   queue: { in_flight: number; jobs: LabJobStatus[]; waiting: number; error: string | null; demand: Record<string, number> };
 };
 export const labStatus = (deps?: AgentDeps) => call<LabStatus>("GET", "/internal/lab/status", undefined, deps, 8_000);
