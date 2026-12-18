@@ -201,6 +201,8 @@ describe("the immutable publication audit", () => {
     const view = (await publication.publicationView(id, ADMIN))!;
     expect(view.governance.status).toBe("changes_requested");
     expect(view.governance.label).toBe("Changes requested");
+    expect(view.labels.audit).toBe(governance.AUDIT_EVENT_LABELS);
+    expect(view.labels.audit.approval_cleared).toBe("Approval cleared");
     expect(view.governance.audit.map((r) => r.event)).toEqual(["approval_cleared", "approved"]);
     const older = await governance.publicationAuditOf(id, { before: view.governance.audit[0]!.at });
     expect(older.map((r) => r.event)).toEqual(["approved"]);

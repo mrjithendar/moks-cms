@@ -103,4 +103,8 @@
   column default `now()`. `now()` is the transaction's start, so an approval and the publication written in one
   transaction shared a time and the views (ordered by time, then id) could list the publication first. Records
   written before this keep their times.
-- **Not in this change (left open, recorded in the tracker).** Governance statuses are shown by the API only.
+- **Statuses and records in the Publication panel (follow-up, no migration).** Pipeline → Publication opens with
+  "Publishing status:" and the item's governance status in words (one of the ten, as `governanceStatus` derives it;
+  the server decides, the panel only draws it), and ends with "Publishing record": the newest 20 governance records,
+  newest first, each with its time, the event in words (`AUDIT_EVENT_LABELS`), who acted, the post version and a
+  reason when there is one. Both are read-only; the actions stay where they were. No tabs, sidebars or submenus.
