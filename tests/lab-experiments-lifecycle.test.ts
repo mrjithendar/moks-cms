@@ -31,6 +31,11 @@ const { reconcile, liftQuarantine } = await import("@/lib/lab-cloud/reconciler")
 const { sessionPolicy } = await import("@/lib/lab-cloud/broker");
 const { runExperiment, requestCancel, recoverRuns, notWiredRunner, RUN_PHASES } = await import("@/lib/lab-experiments/lifecycle/lifecycle");
 const { stateBackend, backendArgs } = await import("@/lib/lab-experiments/lifecycle/state");
+const { planDigest } = await import("@/lib/lab-cloud/infra-policy");
+const { loadLedger } = await import("@/lib/lab-cost/store");
+const { costConfig } = await import("@/lib/lab-cost/config");
+const { experimentReuseRequest, experimentRunHistory } = await import("@/lib/lab-experiments/lifecycle/history");
+const { labRunFinished, reuseBeforeDispatch } = await import("@/lib/lab/run-lifecycle");
 const runRoute = await import("@/app/api/admin/lab/experiments/[id]/run/route");
 const cancelRoute = await import("@/app/api/admin/lab/experiments/[id]/run/cancel/route");
 const recoverRoute = await import("@/app/api/admin/lab/cloud/runs/recover/route");
@@ -47,7 +52,7 @@ const SPEC_DIGEST = "b".repeat(64);
 const FUTURE = new Date(Date.now() + 6 * 3600_000).toISOString();
 const PLAN_TEXT = readFileSync(path.resolve("tests/fixtures/lab-infra/minimal-lambda.json"), "utf8");
 /** The fixture plan, for another experiment id (its names and tags carry the id). */
-const planFor = (experimentId: string) => JSON.parse(PLAN_TEXT.replaceAll(EXP, experimentId)) as Record<string, unknown>;
+const planFor = (experimentId: string) => JSON.parse(PLAN_TEXT.replaceAll(EXP, experimentId).replaceAll("2026-12-17T20:00:00Z", FUTURE) /* the fixture's fixed moks:expires-at must stay within the next 24 hours */) as Record<string, unknown>;
 const PLAN = planFor(EXP);
 
 let db: Db;
@@ -453,5 +458,125 @@ describe("migration 0128 and operations (KAN-213)", () => {
     const { renderMetrics } = await import("@/lib/metrics");
     const text = await renderMetrics();
     for (const p of RUN_PHASES) expect(text).toContain(`moks_lab_experiment_runs{phase="${p}"}`);
+  });
+});
+
+describe("execution history, evidence reuse and cost links of a run (KAN-218/219, D-446)", () => {
+  const SWITCHES = { LAB_EVIDENCE_REUSE: "on", LAB_COST_FORECAST: "on" };
+  const stub = (env: Record<string, string>) => Object.entries(env).forEach(([k, v]) => vi.stubEnv(k, v));
+  const history = async () =>
+    rowsOf<{ run_id: string; attempt: number; outcome: string; failure_class: string | null; session: string; recipe_digest: string; input_digest: string; command_digest: string | null; environment: string; evidence_id: string | null; subject: string | null }>(
+      await db.execute(sql`select run_id, attempt, outcome, failure_class, session, recipe_digest, input_digest, command_digest, environment, evidence_id::text as evidence_id, subject from lab_execution_outcome order by recorded_at`),
+    );
+  const costLinks = async () => db.select().from(schema.labCostRunLink);
+
+  it("records each finished run's outcome and links it for cost (success, failure, timeout, cancel), once each", async () => {
+    stub(SWITCHES);
+    const f = fake();
+    const ok = done(await runExperiment(LAB, EXP, f.deps()));
+    expect(await history()).toEqual([
+      { run_id: ok.id, attempt: 1, outcome: "passed", failure_class: null, session: "clean", recipe_digest: `sha256:${SPEC_DIGEST}`, input_digest: `sha256:${SRC}`, command_digest: `sha256:${planDigest(PLAN)}`, environment: "cloud/eu-central-1/terraform", evidence_id: null, subject: EXP },
+    ]);
+    const [l] = await costLinks();
+    expect(l).toMatchObject({ runId: ok.id, experimentId: EXP, articleId: null, configKey: "lambda-cold-start@1", controlsDigest: null, flowRunIds: [], recordedBy: "lab:system" });
+    expect(l!.cleanupSeconds).toEqual(expect.any(Number));
+    // A duplicate execution finds the run and reports nothing again.
+    expect(await runExperiment(LAB, EXP, f.deps({ workerId: "worker-b" }))).toMatchObject({ status: "duplicate" });
+    expect(await history()).toHaveLength(1);
+    expect(await costLinks()).toHaveLength(1);
+
+    for (const [i, mode] of (["fail", "hang", "cancel"] as const).entries()) {
+      const id = `exp-hist-${i}-x`;
+      await prepare(id);
+      const g = fake({ creates: [fn(`moks-lab-${id}-py`, id)], workload: mode === "cancel" ? "hang" : mode });
+      const pending = runExperiment(LAB, id, g.deps({ workloadTimeoutMs: mode === "hang" ? 50 : 60_000 }));
+      if (mode === "cancel") {
+        await vi.waitFor(async () => expect((await db.select().from(schema.labExperimentRun).where(eq(schema.labExperimentRun.experimentId, id)))[0]?.phase).toBe("running"));
+        const [open] = await db.select().from(schema.labExperimentRun).where(eq(schema.labExperimentRun.experimentId, id));
+        await requestCancel(OWNER, open!.id);
+      }
+      done(await pending);
+    }
+    expect((await history()).slice(1).map((h) => [h.outcome, h.failure_class])).toEqual([
+      ["failed", "output_mismatch:workload"],
+      ["timeout", "timeout:workload"],
+      ["inconclusive", "no_observation"],
+    ]);
+    expect(await costLinks()).toHaveLength(4);
+
+    // The cost ledger now has the run group: one success, its runtime, and an unknown cost (no charge yet), never 0.
+    const cfg = costConfig({ LAB_COST_FORECAST: "on" });
+    const unit = (await loadLedger({ db, cfg })).units.find((u) => u.experimentId === EXP)!;
+    expect(unit).toMatchObject({ runs: 1, attempts: 1, retries: 0, successes: 1, configKey: "lambda-cold-start@1", cost: { state: "unknown" } });
+    expect(unit.durationSeconds).toEqual(expect.any(Number));
+    // LiteLLM usage booked to the run counts once it is there.
+    await db.execute(sql`insert into seo_llm_usage (at, provider, model, purpose, prompt_version, request_id, input_tokens, output_tokens, cost_usd, outcome, run_id)
+      values (now(), 'litellm', 'model-a', 'lab_research', 'v1', 'req-1', 100, 0, 0.25, 'ok', ${ok.id})`);
+    expect((await loadLedger({ db, cfg })).units.find((u) => u.experimentId === EXP)!.cost).toMatchObject({ state: "known", amount: 0.25, currency: "USD" });
+  });
+
+  it("calls neither the history nor the cost ledger with the switches off, and a failing report never fails the run", async () => {
+    const f = fake();
+    expect(done(await runExperiment(LAB, EXP, f.deps()))).toMatchObject({ phase: "completed", outcome: "succeeded" });
+    expect(await history()).toHaveLength(0);
+    expect(await costLinks()).toHaveLength(0);
+    await prepare("exp-broken-1");
+    const g = fake({ creates: [fn("moks-lab-exp-broken-1-py", "exp-broken-1")] });
+    const finished = vi.fn(async () => {
+      throw new Error("history store is down");
+    });
+    expect(done(await runExperiment(LAB, "exp-broken-1", g.deps({ finished })))).toMatchObject({ phase: "completed", outcome: "succeeded" });
+    expect(finished).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks the reuse gate before apply with the run's exact digests; a refusal runs the run", async () => {
+    const reuse = vi.fn(async () => ({ reuse: false as const, reason: "no signed evidence" as const }));
+    const f = fake();
+    const r = done(await runExperiment(LAB, EXP, f.deps({ reuse })));
+    expect(reuse).toHaveBeenCalledWith({
+      site: "jithendar.com",
+      recipeId: "lambda-cold-start",
+      recipeVersion: 1,
+      recipeDigest: `sha256:${SPEC_DIGEST}`,
+      environment: "cloud/eu-central-1/terraform",
+      toolchainDigest: expect.stringMatching(/^sha256:[0-9a-f]{64}$/),
+      inputDigest: `sha256:${SRC}`,
+      commandDigest: `sha256:${planDigest(PLAN)}`,
+    });
+    expect(f.calls.apply).toBe(1);
+    expect(r).toMatchObject({ phase: "completed", outcome: "succeeded" });
+    // The real gate never reuses a cloud experiment run: it has no signed, countersigned evidence.
+    stub(SWITCHES);
+    const [exp] = await db.select().from(schema.labExperiment).where(eq(schema.labExperiment.experimentId, EXP));
+    expect(await labRunFinished(experimentRunHistory(r, exp!, "jithendar.com"), { db })).toMatchObject({ outcome: "recorded" });
+    expect(await reuseBeforeDispatch(experimentReuseRequest(exp!, r, r.planDigest!, "jithendar.com")!, { db })).toMatchObject({ reuse: false, reason: "no signed evidence" });
+  });
+
+  it("a reuse hit applies nothing, completes naming the earlier evidence, and records no outcome or cost for it", async () => {
+    stub(SWITCHES);
+    const hit = { reuse: true as const, outcomeId: "11111111-1111-4111-8111-111111111111", evidenceId: "22222222-2222-4222-8222-222222222222", signedAt: new Date().toISOString() };
+    const f = fake();
+    const r = done(await runExperiment(LAB, EXP, f.deps({ reuse: async () => hit })));
+    expect(f.calls).toMatchObject({ plan: 1, apply: 0, workload: 0, destroy: 0 });
+    expect(r).toMatchObject({ phase: "completed", outcome: "succeeded", applyStartedAt: null, evidence: { reused: { outcomeId: hit.outcomeId, evidenceId: hit.evidenceId }, outcome: "succeeded" } });
+    expect((await audits()).sort()).toEqual(["lab.experiment.run.claimed", "lab.experiment.run.completed", "lab.experiment.run.reused"]);
+    expect((await db.select().from(schema.labCloudReservation).where(eq(schema.labCloudReservation.experimentId, EXP)))[0]!.status).toBe("released");
+    expect(await history()).toHaveLength(0);
+    expect(await costLinks()).toHaveLength(0);
+    // The approval was not used up by an apply; a second call finds the run.
+    expect(await runExperiment(LAB, EXP, f.deps({ reuse: async () => hit }))).toMatchObject({ status: "duplicate", run: { id: r.id } });
+  });
+
+  it("a run handed to recovery is recorded as quarantined with an unknown cleanup time; recovery adds nothing", async () => {
+    stub(SWITCHES);
+    const f = fake({ destroyFails: 3 });
+    const r = done(await runExperiment(LAB, EXP, f.deps()));
+    expect(r.phase).toBe("cleanup_failed");
+    expect(await history()).toEqual([expect.objectContaining({ run_id: r.id, outcome: "passed", session: "quarantined" })]);
+    expect(await costLinks()).toEqual([expect.objectContaining({ runId: r.id, cleanupSeconds: null })]);
+    await reconcile(LAB, accountId, { list: f.deps().inventory!.list, remove: f.deps().inventory!.remove }, { now: new Date(Date.parse(FUTURE) + 60_000) });
+    expect(await recoverRuns(LAB, f.deps())).toEqual({ recovered: [], verified: [r.id], stillLeft: [] });
+    expect(await history()).toHaveLength(1);
+    expect(await costLinks()).toEqual([expect.objectContaining({ runId: r.id, cleanupSeconds: null })]);
   });
 });

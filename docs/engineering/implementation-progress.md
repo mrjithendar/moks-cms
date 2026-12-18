@@ -649,7 +649,8 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 ## Phase 14: SEO intelligence and continuous improvement
 
 - **Phase name:** SEO intelligence and continuous improvement
-- **Status:** Deployed (paid competitor data deferred: the no-spend default is kept, owner review later)
+- **Status:** Deployed (owner reviewed on 2026-12-18 and kept paid competitor data, extra markets and mobile
+  ranks off)
 - **Original requirements:** SEO feedback into planning; schedule or retire `recommendations_flow`; bound the
   performance audit's deep analysis and batch internal-linking calls (Phase 01 rows 28 and 29). Phase 14 brief:
   competitor keyword gap, topic cluster coverage, content decay, multi-country keyword metrics, mobile and desktop
@@ -674,8 +675,8 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
     a sign-off names the version reviewed; the topic model needs 50 measured articles.
   - D-370 (#651): a Calendar item shows its article's report (7, 28, 56 and 90-day windows and the suggested next
     step, with a link to where to act), and the Results suggestion opens that Calendar item.
-- **Outstanding requirements:** Deferred on the owner's 2026-12-16 instruction to take the recommended defaults and
-  review later: competitor keyword gap, competitor backlinks and referring domains per article. Each needs DataForSEO's
+- **Outstanding requirements:** None to build. On 2026-12-18 the owner reviewed the deferred items and chose to keep
+  them off: competitor keyword gap, competitor backlinks and referring domains per article. Each needs DataForSEO's
   billed Backlinks or competitor APIs (Backlinks has its own monthly minimum and is off by default), so nothing is
   bought and nothing is built on data the site does not have. Extra markets and mobile ranks stay off (2840/en only).
 - **Related PR numbers:** moks-cms #601, #609, #614, #618, #622, #627, #631, #647, #651, and this PR
@@ -727,10 +728,9 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   (`tests/backup-recovery-rehearsal.test.ts`), and the owner's procedure for the real archive in an isolated
   namespace (docs/BACKUPS.md, "Recovery rehearsal"). The 2026-12-16 production backup completed and verified
   (`jithendar-com-backup-2026-12-16-054642-full.zip`, finished 06:02 UTC).
-- **Outstanding requirements:** Alertmanager live (G-OBS-1: code merged in all three repositories; the owner creates
-  one token in two Secrets and applies the Prometheus chart with Terraform, k8s-deployments Prometheus README,
-  "Alertmanager"); the 29 generated editorial rules (`docs/seo/alerts-for-minikube-repo.yaml`) are still not in the
-  cluster's `alerts.yml`; a required-checks ruleset on master (approved, not applied: see Owner decisions);
+- **Outstanding requirements:** Alertmanager and the generated rules are live since 2026-12-17 (report section 0,
+  read 2026-12-18: all 78 generated rules match the cluster copy; no delivery error to the site after 14:42 UTC);
+  an alert email reaching the owner is unconfirmed; a required-checks ruleset on master (approved, not applied: see Owner decisions);
   settings, pause and resume audits in the same transaction (G-EV-4, rest); configuration drift (rows 32 to 34, report only); Playwright (blocked,
   see the report); a restore of the real archive in an isolated namespace (owner step: the archive's key is only in
   the cluster); recheck of the four High findings in production.
@@ -752,7 +752,7 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 - **Production verification:** #615: the backup stuck "running" since 2026-12-15 20:49 UTC was marked failed at
   2026-12-16 02:49:09 UTC with "Interrupted… start a backup again" (`get_backup_status`).
 - **Remaining risks:** See the report: all four High fixes merged; Phase 12 (#630) only partly closes its finding; no browser checks; the real archive not yet restored outside production;
-  Prometheus rules not applied; no branch protection on master. Alertmanager keeps silences and its notification log
+  alert email to the owner unconfirmed; no branch protection on master. Alertmanager keeps silences and its notification log
   on an emptyDir (lost on restart; the site drops a repeat within 10 minutes).
 - **Owner decisions taken:** Alertmanager over email only (2026-12-16 04:25 UTC). Backup started through the site's
   MCP by another task, not here (04:28 UTC). "Proceed with your recommendations" (05:17 UTC) covers the master
@@ -766,6 +766,6 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   before merging (each thread already merges master in first); Alertmanager sends critical and warning alerts, keeps
   info alerts in Prometheus only, groups by alert name and severity (30 s, 5 min, 12 h repeat); a critical alert hides
   the warning of the same name; one replica, no persistent volume.
-- **Owner steps still open:** import the ruleset; create the Alertmanager token Secrets and apply the Prometheus chart;
-  hygiene in the release gate (asked, no answer); run the real-archive restore rehearsal in a disposable namespace
+- **Owner steps still open (refreshed 2026-12-18):** import the ruleset (still not imported); confirm an alert email
+  arrives (the Alertmanager token and chart were done on 2026-12-17); hygiene in the release gate (asked, no answer); run the real-archive restore rehearsal in a disposable namespace
   (docs/BACKUPS.md, "Recovery rehearsal") and record the result in the report.

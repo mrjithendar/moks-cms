@@ -72,6 +72,8 @@
   Lab Manager (as Phase 39's `recordOutcome`, also not wired). Invoices are recorded by an admin (or a billing export
   someone sets up) through the API; nothing fetches invoices from a provider. Until runs are linked, the ledger shows
   no run groups and every panel asks for manual review. Forecasting itself is off by default (`LAB_COST_FORECAST`).
+  **Update 2026-12-18 (D-446):** wired. With `LAB_COST_FORECAST` on, every finished cloud experiment run, and every
+  accepted recipe run whose evidence post carries the runner's document, is linked (`src/lib/lab/run-lifecycle.ts`).
 - **Rollback.** The ticket's: leave or set `LAB_COST_FORECAST` off (the default): no forecast, interval or suggestion is
   shown; the panel shows the approved static estimate (the Phase 31 reservation's estimate, set at reservation or by
   an admin's review) and asks for manual review when there is none or the budget is unknown. The ledger stays

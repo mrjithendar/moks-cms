@@ -145,7 +145,7 @@ describe("storage, review and routes (KAN-215)", () => {
   const LAB = { id: null, label: "lab:system" };
   const EXP = "lambda-py-go-1";
   const SRC = RUN.build.sourceDigest;
-  const PLAN = JSON.parse(readFileSync(path.resolve("tests/fixtures/lab-infra/minimal-lambda.json"), "utf8").replaceAll("exp-lambda-1", EXP)) as Record<string, unknown>;
+  const PLAN = JSON.parse(readFileSync(path.resolve("tests/fixtures/lab-infra/minimal-lambda.json"), "utf8").replaceAll("exp-lambda-1", EXP).replaceAll("2026-12-17T20:00:00Z", new Date(Date.now() + 6 * 3600_000).toISOString()) /* the fixture's fixed moks:expires-at must stay within the next 24 hours */) as Record<string, unknown>;
   let db: Db;
   let runId: string;
   let rawId: string;
