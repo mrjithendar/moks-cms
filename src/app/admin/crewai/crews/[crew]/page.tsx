@@ -107,7 +107,7 @@ async function CodeCrewEditor({ id, crews, sp }: { id: string; crews: Awaited<Re
         <p className="text-sm text-fg-muted">Runs <strong>{active ? `v${active.version}` : "the code's defaults"}</strong>{crew ? <> · <code className="text-xs">{crew.prompt_version}</code></> : null}. Edit prompts, models, tools and limits and save them as versions; to change its structure (add or remove agents and tasks), duplicate it.</p>
       </div>
       {sp.saved && loaded && <p role="status" className="rounded-lg border border-success-line bg-success-soft p-3 text-sm text-success-strong">Saved as v{loaded.version}{loaded.active ? ": the crew runs it from its next run" : ". Activate it below when it is ready"}.</p>}
-      {sp.source && !preselect && <p role="status" className="rounded-lg border border-line bg-surface-muted p-3 text-sm text-fg-muted">That run cannot be replayed by this crew (only finished runs of {crew?.replay_flows.join(", ")} can).</p>}
+      {sp.source && !preselect && <p role="status" className="rounded-lg border border-line bg-surface-muted p-3 text-sm text-fg-muted">That run cannot be replayed by this crew ({crew?.replay_flows.length ? `only finished runs of ${crew.replay_flows.join(", ")} can` : "no flow's runs can"}).</p>}
       {crew ? (
         <CrewEditor
           key={`${loaded?.version ?? "code"}`}

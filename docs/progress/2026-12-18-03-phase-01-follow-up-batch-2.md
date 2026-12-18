@@ -1,4 +1,4 @@
-## Phase 01 follow-up, batch 2 (D-448, 2026-12-18)
+## Phase 01 follow-up, batch 2 (D-449, 2026-12-18)
 
 ### What changed
 
@@ -7,7 +7,7 @@
 - Docs corrected (row 35): docs/seo/EXECUTION.md, docs/seo/CREWS.md, docs/seo/REVIEW_WORKFLOW.md,
   docs/OBSERVABILITY.md, docs/settings/seo-agent.md; comments in `seo-agent/app/retrieval.py` and
   `src/lib/seo-intel/internal-links.ts`.
-- Docs: D-448; phase-01-reconciliation.md batch 2 rows.
+- Docs: D-449; phase-01-reconciliation.md batch 2 rows.
 - No migration, setting, route or dependency.
 
 ### Commands and results (local, 2026-12-18)
@@ -17,4 +17,4 @@
 
 ### Open issues
 
-- Agent bound mismatch (Console up to 25 turns, env 1-20) and crew vs flow time limits: owner decision (D-448).
+- Agent bound mismatch (Console up to 25 turns, env 1-20) and crew vs flow time limits: owner decision (D-449).

@@ -1,4 +1,4 @@
-## D-448 Phase 01 follow-up, batch 2: a crew waits for a model call as long as the gateway may retry it; out-of-date docs corrected (2026-12-18)
+## D-449 Phase 01 follow-up, batch 2: a crew waits for a model call as long as the gateway may retry it; out-of-date docs corrected (2026-12-18)
 
 Follow-up of D-447 (batch 1). Backlog rows 32 (part) and 35 of the Phase 01 audit
 ([editorial-gap-analysis.md](../../engineering/editorial-gap-analysis.md)). No migration, setting, route or dependency.
