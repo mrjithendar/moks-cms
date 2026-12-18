@@ -22,7 +22,7 @@ Blocked.
 builds images, publishes and rolls out to the k3s cluster (jobs `publish` and `rollout`). Production checks: the
 read-only MCP tools (`list_flow_runs`, `get_flow_run`, `get_llm_usage`, `get_settings`).
 
-Last updated: 2026-12-16 04:05 UTC.
+Last updated: 2026-12-18 01:50 UTC.
 
 ## Summary
 
@@ -174,11 +174,15 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
   Discovery activity, Performance and Promotion as panels that open in place on the Calendar page; the planner and
   the unified list on that page; Editorial settings as one page of expandable sections; redirects from the old
   addresses, with their query (from the PR description; not yet checked in production).
-- **Outstanding requirements:** Screenshots from 375 to 1920 px and the Playwright e2e run. Neither has run: the
-  workspace that built #580 has no browser, and on 2026-12-16 `npx playwright install chromium` was refused there
-  (the workspace points `PLAYWRIGHT_DOWNLOAD_HOST` at an address that does not answer). They need a machine with
-  Chrome; the e2e specs that open `/admin/review` were updated in #580 to look inside the Review queue panel.
-- **Related PR numbers:** #580
+- **Outstanding requirements:** A person has not yet looked at the screenshots, and no live page has been checked.
+  The six-width browser run itself now exists: KAN-167 (#666) added `e2e/calendar-responsive.spec.ts` and the CI job
+  `e2e (Calendar, six widths)`, which runs on pull requests at 375, 390, 768, 1024, 1440 and 1920 px, checks for
+  sideways scroll and one Calendar menu entry with nothing under it, and uploads full-page screenshots as the artifact
+  `e2e-calendar-<PR>-<attempt>` (for example run 50030111967, artifact `e2e-calendar-760-1`, passed 2026-12-17). The
+  phase 03 review on 2026-12-18 found that run covered only the Calendar list, a row's details and approval;
+  #781 adds the open panels, the old sub-page addresses and Editorial settings (with its search and old sub-pages)
+  at every width. The job is non-blocking and runs on pull requests only.
+- **Related PR numbers:** #580; #666 (KAN-167, six-width browser run); #781 (Phase 03 width checks)
 - **Commit SHA:** 7f480909
 - **Tests executed:** Recorded in #580: full Vitest run after rebasing on a0d3d47 (3155 passed, 1 skipped, 0 failed),
   `tests/calendar-panels.test.ts` 16/16, typecheck, ESLint (0 errors), build.
@@ -186,8 +190,8 @@ from the weekly figure, not a forecast). When the team maximum is reached, every
 - **Deployment status:** Released: run 49638410344 on the merge passed release website (amd64, arm64), publish and
   rollout (rollout passed 20:30 UTC).
 - **Production verification:** None
-- **Remaining risks:** Layouts at 375 to 1920 px are checked only by markup tests until the screenshots run; no live
-  page has been checked after the release.
+- **Remaining risks:** The six-width run is non-blocking, so a layout regression shows as a failed check but does not
+  stop a merge; no live page has been checked after the release.
 - **Owner decisions required:** None recorded
 
 ## Phase 04: Intelligent topic discovery
