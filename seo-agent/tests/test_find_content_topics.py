@@ -815,6 +815,7 @@ class Strategist:
     verdicts: dict[str, str] = field(default_factory=dict)
     raises: Exception | None = None
     calls: int = 0
+    omit: set[str] = field(default_factory=set)  # topics it gives no decision for (they fail)
 
     async def __call__(self, topics: list[dict[str, Any]], site: str, existing: list[str], notes: str) -> Any:
         from app.flows.topic_validation import StrategistRun
@@ -822,7 +823,7 @@ class Strategist:
         self.calls += 1
         if self.raises:
             raise self.raises
-        return StrategistRun("completed", [{"topic_id": t["id"], "verdict": self.verdicts.get(t["id"], "valid"), "explanation": "Checked."} for t in topics], cost_usd=0.01, tokens=100)
+        return StrategistRun("completed", [{"topic_id": t["id"], "verdict": self.verdicts.get(t["id"], "valid"), "explanation": "Checked."} for t in topics if t["id"] not in self.omit], cost_usd=0.01, tokens=100)
 
 
 def _validating(llm: Any, web: ValidatingWeb, strategist: Strategist) -> Any:
@@ -872,6 +873,20 @@ async def test_kan239_the_llm_budget_stops_validation_and_leaves_the_rest_waitin
     assert {x["outcome"] for x in web.results} == {"failed"}  # never let through
     assert res["validation"]["stopped"] == "budget" and res["validation"]["failed"] == 3
     assert len(web.claims) == 1  # no second round after the budget stop
+    # KAN-188 finding 11: the failed topics are still waiting, so the validation flow's trigger takes them.
+    assert res["pending_validation"] == 3 and "valid_waiting" not in res
+
+
+async def test_kan188_a_topic_that_fails_in_a_short_claim_is_left_for_the_validation_flow(llm: Any) -> None:
+    from app.workflows.catalogue import validate_after_discovery
+
+    topics = [_topic(i) for i in range(1, 4)]
+    web = ValidatingWeb(news_enabled=False, pending=3, queue=topics, unscheduled=1)
+    r = await run(_validating(llm, web, Strategist(omit={topics[2]["id"]})))
+    res = r["outputs"]["result"]
+    assert res["validation"] == {"claimed": 3, "rounds": 1, "valid": 2, "invalid": 0, "held": 0, "failed": 1}
+    assert res["pending_validation"] == 1
+    assert validate_after_discovery({"outputs": r["outputs"]}) == {}
 
 
 async def test_kan239_a_validation_failure_never_fails_discovery(llm: Any) -> None:

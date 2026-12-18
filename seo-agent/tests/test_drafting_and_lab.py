@@ -611,11 +611,19 @@ async def test_a_command_the_lab_refuses_is_flagged_and_the_rest_still_run(web: 
         (503, {"detail": "ephemeral lab verification is not configured"}, "LabUnavailable", "HTTP 503: ephemeral lab verification is not configured"),
         (422, {"detail": "verb not allowed"}, "LabCommandRefused", "verb not allowed"),
         (422, {"detail": [{"type": "string_too_long", "msg": "String should have at most 2000 characters"}]}, "LabCommandRefused", "String should have at most 2000 characters"),
+        # KAN-188: a 502 with no answer of the seo-agent's own is a restart: asked once more, then given up.
         (502, "bad gateway", "LabUnavailable", "^HTTP 502$"),
     ],
 )
 async def test_lab_errors_are_told_apart(web: FakeWebApp, monkeypatch: pytest.MonkeyPatch, status: int, payload: Any, error: str, message: str) -> None:
+    import asyncio
+
     import httpx
+
+    async def no_wait(s: float) -> None:
+        return None
+
+    monkeypatch.setattr(asyncio, "sleep", no_wait)
 
     from app.execution import lab as lab_module
     from app.execution.lab import lab_run_token
@@ -632,11 +640,18 @@ async def test_lab_errors_are_told_apart(web: FakeWebApp, monkeypatch: pytest.Mo
     blk = extract_verifiable_blocks(TWO_COMMANDS, max_commands=5, max_gifs=2)[0]
     with pytest.raises(getattr(lab_module, error), match=message):
         await flow._call_lab_manager(blk)
-    assert seen == [f"Bearer {lab_run_token('c' * 40)}"]
+    assert seen == [f"Bearer {lab_run_token('c' * 40)}"] * (2 if status == 502 else 1)
 
 
 async def test_no_answer_from_the_lab_is_unavailable(web: FakeWebApp, monkeypatch: pytest.MonkeyPatch) -> None:
+    import asyncio
+
     import httpx
+
+    async def no_wait(s: float) -> None:
+        return None
+
+    monkeypatch.setattr(asyncio, "sleep", no_wait)
 
     from app.execution.lab import LabUnavailable
 

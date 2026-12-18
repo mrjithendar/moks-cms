@@ -5,8 +5,9 @@ call transcripts. Two passes:
 
 - by key: a mapping key that names a secret (password, token, api_key, authorization, cookie, …) has its value replaced,
   whatever the value is;
-- by shape: text that looks like a credential (an Anthropic, OpenAI or GitHub key, an AWS access key id, a Slack token, a
-  bearer token, a JWT, a PEM private key, user:password in a URL) is replaced where it appears.
+- by shape: text that looks like a credential (an Anthropic, OpenAI, GitHub, Google or Stripe key, an AWS access key id,
+  a Slack token, a bearer token, a JWT, a PEM private key, user:password in a URL, NAME_TOKEN=… or NAME_PASSWORD=…) is
+  replaced where it appears. tests/fixtures/secret_samples.json is shared with the Lab media check (safety.ts).
 
 Redaction never raises: a value it cannot walk is returned as it is. Structures are walked to a fixed depth and size so
 a huge payload cannot make logging slow.
@@ -41,7 +42,16 @@ PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\beyJ[A-Za-z0-9_\-]{8,}\.eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}"), MASK),
     (re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/\-]{12,}=*"), r"\1 " + MASK),
     (re.compile(r"(?i)(://[^/\s:@]{1,100}:)[^/\s@]{1,200}@"), r"\1" + MASK + "@"),
-    (re.compile(r"(?i)\b(password|passwd|secret|api[_\-]?key|token)\s*[=:]\s*[^\s,;&\"']{4,}"), r"\1=" + MASK),
+    # KAN-188 (review finding 5): Google API keys and Stripe secret and restricted keys.
+    (re.compile(r"\bAIza[0-9A-Za-z_\-]{35}"), MASK),
+    (re.compile(r"\b[sr]k_(live|test)_[0-9A-Za-z]{16,}"), MASK),
+    # A name that ends in a secret word, then = or :. The name may run on before the word (GITHUB_TOKEN, DB_PASSWORD,
+    # PGPASSWORD, AWS_SECRET_ACCESS_KEY, client_secret): before KAN-188 only the bare words matched. It must end there,
+    # so max_tokens or TOKEN_COUNT stay. Same rule as "assignment" in src/lib/lab-experiments/media/safety.ts.
+    (
+        re.compile(r"(?i)\b([A-Za-z0-9_]*(?:password|passwd|secret|api[_\-]?key|access[_\-]?key|private[_\-]?key|token))\s*[=:]\s*[^\s,;&\"']{4,}"),
+        r"\1=" + MASK,
+    ),
 )
 
 

@@ -198,6 +198,12 @@ class LabUnavailable(Exception):
     """The lab ran nothing: it refused the token, is not configured, is down or did not answer. Not about a command."""
 
 
+class LabRestarting(LabUnavailable):
+    """KAN-188 (review finding 7): the seo-agent went away under the request (connection refused, dropped or reset, or a
+    502/503/504 from the mesh), as during a rollout. Its Job is deleted by the new seo-agent (delete_leftovers), so the
+    caller may ask once more after the new pod is up."""
+
+
 class LabQueued(Exception):
     """D-406: the run waited its whole queue time for the dedicated worker and did not start. `reason` is one of
     metrics.LAB_QUEUE_REASONS; the message says why in words."""

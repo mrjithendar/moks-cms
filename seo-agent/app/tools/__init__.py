@@ -18,6 +18,8 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
 
+from ..redaction import redact_text
+
 
 def _not_found_note(url: str, status: int) -> str:
     """KAN-142: a 404 points the researcher at the site's root and docs index instead of more guessed paths (KWOK,
@@ -78,7 +80,10 @@ TOOL_DESCRIPTIONS: dict[str, str] = {
 
 EMAIL = re.compile(r"[^\s@]+@[^\s@]+\.[^\s@]+")
 PHONE = re.compile(r"\+?\d[\d\s().-]{7,}\d")
-SECRETISH = re.compile(r"\b(sk-[A-Za-z0-9_-]{8,}|AKIA[0-9A-Z]{12,}|ya29\.[\w-]+|ghp_[A-Za-z0-9]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)")
+SECRETISH = re.compile(
+    r"\b(sk-[A-Za-z0-9_-]{8,}|(AKIA|ASIA)[0-9A-Z]{12,}|ya29\.[\w-]+|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|"
+    r"AIza[0-9A-Za-z_-]{35}|[sr]k_(live|test)_[0-9A-Za-z]{16,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)"
+)
 
 
 # What redact() replaces: an address that could reach a person. Other text with an "@" stays as written, so a model can
@@ -95,7 +100,9 @@ ADDRESS = re.compile(
 
 
 def redact(text: str) -> str:
-    return ADDRESS.sub("[email]", SECRETISH.sub("[redacted]", text))
+    """Secrets (SECRETISH, then every shape app/redaction.py knows, NAME_TOKEN=… among them: KAN-188 review finding 5)
+    and addresses that could reach a person."""
+    return ADDRESS.sub("[email]", redact_text(SECRETISH.sub("[redacted]", text)))
 
 
 def _redacted(value: Any) -> Any:

@@ -1019,8 +1019,10 @@ class FindContentTopicsFlow(NewsHelpers, SeoFlow[FindContentTopicsState]):
                 stopped = "error"
                 s.errors.append(f"validation: {type(e).__name__}: {str(e)[:250]}"[:300])
                 log.warning("Validation in this run stopped (%s: %s); the topics left wait for the next validation run", type(e).__name__, str(e)[:200], extra={"event": "discovery_validation_failed"})
-            decided = sum(counts.values())
-            left = max(0, pending - decided) if stopped or claimed >= rounds * tv.CLAIM_LIMIT else 0
+            # A failed topic is not decided: it waits to be tried again, so it stays in pending_validation and the
+            # validation flow's event trigger takes it (KAN-188 finding 11), as it does for topics never claimed.
+            decided = counts["valid"] + counts["invalid"] + counts["held"]
+            left = max(0, pending - decided) if stopped or counts["failed"] or claimed >= rounds * tv.CLAIM_LIMIT else 0
             if stopped == "error" and not decided:
                 left = pending
             s.result["validation"] = {"claimed": claimed, "rounds": rounds, **counts, **({"stopped": stopped} if stopped else {})}

@@ -280,6 +280,9 @@ class Settings:
     # How long a lab pod may take to start (pull its image, start its sidecar) before its command's time begins. 0 =
     # the same as lab_job_timeout_s. A new lab image is pulled once per node: 636 MB took 97 s on 2026-12-13 (KAN-92).
     lab_start_timeout_s: int = 0
+    # KAN-188 (review finding 7): a flow's lab request that the seo-agent dropped while restarting is asked once more
+    # after this many seconds (0: at once).
+    lab_restart_retry_s: int = 20
     # D-233: what to try, in order, when a lab pod does not start: "node" (another node), "arch" (a node of the other
     # CPU type), "digest" (the image of the last run that started), "qemu" (KAN-110: the other CPU type's build of the
     # lab image on a node of this type, under qemu; needs k8s-deployments' binfmt DaemonSet). Empty = no failover. Each
@@ -610,6 +613,7 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         lab_k3s_ro_job_template=env.get("SEO_LAB_K3S_RO_JOB_TEMPLATE", "").strip(),
         lab_job_timeout_s=max(5, min(180, _int("SEO_LAB_JOB_TIMEOUT_SECONDS", Settings.lab_job_timeout_s, env))),
         lab_start_timeout_s=max(0, _int("SEO_LAB_START_TIMEOUT_SECONDS", Settings.lab_start_timeout_s, env)),
+        lab_restart_retry_s=max(0, min(120, _int("SEO_LAB_RESTART_RETRY_SECONDS", Settings.lab_restart_retry_s, env))),
         lab_tool_cache_wake_s=max(0, _int("SEO_LAB_TOOL_CACHE_WAKE_SECONDS", Settings.lab_tool_cache_wake_s, env)),
         lab_queue_wait_s=max(0, min(3600, _int("SEO_LAB_QUEUE_WAIT_SECONDS", Settings.lab_queue_wait_s, env))),
         lab_dispatch_paused=_bool("SEO_LAB_DISPATCH_PAUSED", False, env),

@@ -144,6 +144,7 @@ def limits(s: Settings, env: Mapping[str, str], longest_run_s: int | None) -> li
         _row("SEO_LAB_VERIFICATION_ENABLED", "Lab fact-check", s.lab_verification_enabled, env),
         _row("SEO_LAB_JOB_TIMEOUT_SECONDS", "Job timeout (the command)", s.lab_job_timeout_s, env, unit="s", note="5 to 180"),
         _row("SEO_LAB_START_TIMEOUT_SECONDS", "Start timeout (pod start)", s.lab_start_timeout_s or s.lab_job_timeout_s, env, unit="s", note="unset = the job timeout"),
+        _row("SEO_LAB_RESTART_RETRY_SECONDS", "Retry after a seo-agent restart", s.lab_restart_retry_s, env, unit="s", note="one more try for a run the restart dropped, 0 to 120 (KAN-188)"),
         _row("SEO_LAB_INSTALL_TIMEOUT_SECONDS", "Install time", install_s, env, unit="s", note="unset = the start timeout while the tool cache is on, else 0 (D-254, D-273)"),
         _row("SEO_LAB_INSTALL_ATTEMPTS", "Install attempts", s.lab_install_attempts, env),
         _row("SEO_LAB_INSTALL_WAIT_SECONDS", "Wait between install attempts", s.lab_install_wait_s, env, unit="s"),

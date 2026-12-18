@@ -61,7 +61,10 @@ export function sniff(bytes: Buffer): string | null {
 
 export type Finding = { code: string; detail: string };
 
-/** Credentials, by shape (same families as seo-agent/app/redaction.py), plus personal details a capture must not carry. */
+/**
+ * Credentials, by shape (same families as seo-agent/app/redaction.py), plus personal details a capture must not carry.
+ * seo-agent/tests/fixtures/secret_samples.json is checked against both (tests/lab-secret-samples.test.ts).
+ */
 const SENSITIVE: { code: string; re: RegExp; keep?: (m: RegExpExecArray) => string }[] = [
   { code: "private_key", re: /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$)/g },
   { code: "anthropic_key", re: /\bsk-ant-[A-Za-z0-9_-]{16,}/g },
@@ -73,7 +76,12 @@ const SENSITIVE: { code: string; re: RegExp; keep?: (m: RegExpExecArray) => stri
   { code: "jwt", re: /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g },
   { code: "bearer", re: /\b(bearer|basic)\s+[A-Za-z0-9._~+/-]{12,}=*/gi },
   { code: "url_credentials", re: /:\/\/[^/\s:@]{1,100}:[^/\s@]{1,200}@/g },
-  { code: "assignment", re: /\b(password|passwd|secret|api[_-]?key|token)\s*[=:]\s*[^\s,;&"']{4,}/gi },
+  // KAN-188 (review finding 5): Google API keys, Stripe secret and restricted keys.
+  { code: "google_api_key", re: /\bAIza[0-9A-Za-z_-]{35}/g },
+  { code: "stripe_key", re: /\b[sr]k_(live|test)_[0-9A-Za-z]{16,}/g },
+  // A name that ends in a secret word, then = or :, so GITHUB_TOKEN=, DB_PASSWORD=, PGPASSWORD= and client_secret: are
+  // caught (before KAN-188 only the bare words were); max_tokens and TOKEN_COUNT are not. Same rule as seo-agent.
+  { code: "assignment", re: /\b[A-Za-z0-9_]*(password|passwd|secret|api[_-]?key|access[_-]?key|private[_-]?key|token)\s*[=:]\s*[^\s,;&"']{4,}/gi },
   { code: "email", re: /\b[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,190}\.[A-Za-z]{2,24}\b/g },
   { code: "home_folder", re: /(\/home\/[a-z_][a-z0-9_-]{0,31}|\/root|\/run\/user\/\d+|\/Users\/[A-Za-z0-9._-]{1,64})(?=[\/\s:'"]|$)/g },
 ];
