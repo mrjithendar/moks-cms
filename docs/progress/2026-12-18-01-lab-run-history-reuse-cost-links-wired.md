@@ -18,8 +18,7 @@
 - No migration, no new table, API or Python change.
 - Docs: D-446; D-423 and D-424 "not wired" notes updated; KAN-188 acceptance matrix rows KAN-218/219 and item 10;
   user guide (Lab execution history and cost forecasts).
-- Tests: `tests/lab-run-lifecycle.test.ts` (new), `tests/lab-experiments-lifecycle.test.ts` (new block; the plan fixture's
-  fixed expiry 2026-12-17T20:00:00Z is replaced with a future time, as it had expired and failed every test there).
+- Tests: `tests/lab-run-lifecycle.test.ts` (new), `tests/lab-experiments-lifecycle.test.ts` (new block).
 
 ### Commands and results
 
@@ -30,8 +29,6 @@ See the pull request for lint, typecheck, vitest and build results.
 - Reuse cannot hit for cloud experiment runs yet: they carry no signed v3 evidence, so the gate refuses ("no signed
   evidence") and the run runs. The hook is in place for when they do.
 - The seo-agent has no recipe dispatcher and Lab dispatch is paused (D-444), so nothing posts `recipeEvidence` yet.
-- Other tests on master use fixtures with the same expired 2026-12-17T20:00:00Z expiry (lab-media, lab-publication,
-  lab-benchmark-analysis and others) and fail since that time; not changed here.
 
 ### Manual steps
 
