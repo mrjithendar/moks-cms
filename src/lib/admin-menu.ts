@@ -13,10 +13,11 @@
  * and Bookings' filters are sub-entries too, as links with a query. A sub-entry whose parent this person cannot see
  * stands on its own.
  *
- * Editorial has no sub-entries since Phase 03 (D-342, the owner's spec): nine direct entries, and the Calendar is
- * exactly one of them. Its old sub-entries (Plan, Discovery, Review, Results, Promotion and Promotion's views) are
- * panels of the one Calendar page, and their addresses redirect there with their query. Posts', Pages', Media's and
- * Comments' views are chosen on the page with its Show picker, not in the menu. A button beside an entry opens and folds its sub-entries
+ * Editorial's Calendar is one page since Phase 03 (D-342): its old sub-pages (Plan, Discovery, Review, Results,
+ * Promotion) are panels of it, and their addresses redirect there with their query. Since D-446 (the owner's ask of
+ * 2026-12-18) those panels are its sub-entries again, as links that open the Calendar on one panel, and Posts', Media's
+ * and Editorial settings' own pages are sub-entries too. Posts', Pages', Media's and Comments' views are chosen on the
+ * page with its Show picker, not in the menu. A button beside an entry opens and folds its sub-entries
  * (D-321, `subsShown`). No horizontal tabs. Views that are not pages of their own
  * (the keyword views, Appearance's sections, the other settings categories) are chosen on the page.
  *
@@ -24,7 +25,7 @@
  */
 
 import { libraryPageOf } from "./content-settings";
-import { BOOKING_VIEWS, MESSAGE_VIEWS } from "./admin-views";
+import { BOOKING_VIEWS, CALENDAR_MENU_PANELS, calendarPanelHref, EDITORIAL_SETTINGS_MENU_SECTIONS, editorialSettingsSectionHref, MESSAGE_VIEWS } from "./admin-views";
 import { CALENDAR_SETTINGS_PATH, settingsCategoryHref, settingsPartHref, type SettingsCategoryId } from "./settings-areas";
 
 export type NavItem = { href: string; label: string; badge?: number; section: string; exact?: boolean };
@@ -102,21 +103,29 @@ export const MENU_PLACES: [href: string, place: Place][] = [
   ["/admin/user-manual/faq", { group: "overview", title: "FAQs", parent: HELP_HREF }],
   ["/admin/user-manual/settings-reference", { group: "overview", title: "Settings reference", parent: HELP_HREF }],
 
-  // Editorial (Phase 03, D-342, the owner's spec): Calendar, Posts, Pages, Media, Categories, Tags, Comments, Content
-  // sources and Editorial settings, nine direct entries with no sub-entries. The Calendar is one page (its planner,
-  // review queue, Discovery activity, performance summary and Promotion are panels of it); the views that were
-  // sub-entries (Posts' statuses, Pages' trash, Media's tools, Comments' filters) are chosen on their pages
-  // (components/admin/PagePicker.tsx). Messages and Bookings are in Administration.
+  // Editorial (Phase 03, D-342): Calendar, Posts, Pages, Media, Categories, Tags, Comments and Editorial settings. Since
+  // D-446 (the owner's "bring them back", 2026-12-18) their own pages are sub-entries again: the Calendar's panels
+  // (links that open the one Calendar page on that panel), Posts' Bulk SEO, Media's three tools, and Editorial
+  // settings' Discovery, Writing and Publishing sections and the Library's record pages. Messages and Bookings are in
+  // Administration.
   ["/admin/calendar", { group: "editorial", title: "Calendar" }],
+  ...CALENDAR_MENU_PANELS.map(([panel, title]): [string, Place] => [calendarPanelHref(panel), { group: "editorial", title, parent: "/admin/calendar" }]),
   ["/admin/posts", { group: "editorial", title: "Posts" }],
+  ["/admin/posts/seo", { group: "editorial", title: "Bulk SEO", parent: "/admin/posts" }],
   ["/admin/pages", { group: "editorial", title: "Pages" }],
   ["/admin/media", { group: "editorial", title: "Media" }],
+  ["/admin/media/alt-text", { group: "editorial", title: "Alt text review", parent: "/admin/media" }],
+  ["/admin/media/generate", { group: "editorial", title: "Generate", parent: "/admin/media" }],
+  ["/admin/media/generate/history", { group: "editorial", title: "Generation history", parent: "/admin/media" }],
   ["/admin/categories", { group: "editorial" }],
   ["/admin/tags", { group: "editorial" }],
   ["/admin/comments", { group: "editorial", title: "Comments" }],
-  // The Library's sources (D-211), only while the SEO agent is set up (app/admin/layout.tsx).
-  ["/admin/content/sources", { group: "editorial", title: "Content sources" }],
   [CALENDAR_SETTINGS_PATH, { group: "editorial", title: "Editorial settings" }],
+  ...EDITORIAL_SETTINGS_MENU_SECTIONS.map(([section, title]): [string, Place] => [editorialSettingsSectionHref(section), { group: "editorial", title, parent: CALENDAR_SETTINGS_PATH }]),
+  // The Library's record pages (D-211), only while the SEO agent is set up (app/admin/layout.tsx).
+  ["/admin/content/sources", { group: "editorial", title: "Content sources", parent: CALENDAR_SETTINGS_PATH }],
+  ["/admin/content/topics", { group: "editorial", title: "Topic categories", parent: CALENDAR_SETTINGS_PATH }],
+  ["/admin/content/profiles", { group: "editorial", title: "Writing & image profiles", parent: CALENDAR_SETTINGS_PATH }],
 
   // Owned by the SEO agent module (lib/modules.ts): drawn only while it is set up.
   // Each entry's sub-pages are drawn under it (D-318).
@@ -271,12 +280,9 @@ export const MENU_HOMES: [path: string, home: string][] = [
   // (Site audit's and Reports' other pages are its sub-entries since D-318.)
   ["/admin/crewai/reports", "/admin/reports"],
   ["/admin/settings", settingsCategoryHref("general")],
-  // Phase 03 (D-342): one draft's review page is the Calendar's (its queue is a Calendar panel), and the Library's
-  // record pages other than Content sources are Editorial settings'.
-  ["/admin/review", "/admin/calendar"],
-  ["/admin/promotion", "/admin/calendar"],
-  ["/admin/content/topics", CALENDAR_SETTINGS_PATH],
-  ["/admin/content/profiles", CALENDAR_SETTINGS_PATH],
+  // Phase 03 (D-342): one draft's review page is the Review queue's (a Calendar panel, its sub-entry since D-446).
+  ["/admin/review", calendarPanelHref("review")],
+  ["/admin/promotion", calendarPanelHref("promotion")],
 ];
 
 /** The menu entry that a page of another entry belongs to (MENU_HOMES), the longest matching path first. */
@@ -305,7 +311,8 @@ export function currentOf<T extends NavItem>(items: T[], pathname: string, query
   // console's Overview, which fits every /admin/crewai/ address).
   const homed = homeOf(pathname);
   if (homed && (!best || homed.path.length * 2 > bestFit)) {
-    const home = items.find((i) => i.href === homed.home);
+    // A home that is a view of a page (the Review queue, D-446) falls back to that page for someone without the view.
+    const home = items.find((i) => i.href === homed.home) ?? items.find((i) => i.href === homed.home.split("?")[0]);
     if (home) return home;
   }
   if (best) return best;

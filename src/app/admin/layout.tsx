@@ -9,7 +9,7 @@ import { TableLabels } from "@/components/admin/TableLabels";
 import { SessionGuard } from "@/components/SessionGuard";
 import { Alert } from "@/components/ui/form";
 import { adminBadges } from "@/lib/admin-badges";
-import { BOOKING_VIEWS, MESSAGE_VIEWS } from "@/lib/admin-views";
+import { BOOKING_VIEWS, CALENDAR_MENU_PANELS, calendarPanelHref, EDITORIAL_SETTINGS_MENU_SECTIONS, editorialSettingsSectionHref, MESSAGE_VIEWS } from "@/lib/admin-views";
 import { NAV_PREFS_COOKIE, readNavPrefs, SETTINGS_IN_MENU, type NavItem } from "@/lib/admin-menu";
 import { menuForModules, moduleStates } from "@/lib/modules";
 import { settingsCategoryHref, settingsMenuItems } from "@/lib/settings-areas";
@@ -48,22 +48,44 @@ export default async function AdminLayout({ children }: { children: ReactNode })
     { href: "/admin/user-manual", label: "User manual", section: "Overview" },
     { href: "/admin/user-manual/faq", label: "FAQs", section: "Overview" },
     ...(isAdmin ? [{ href: "/admin/user-manual/settings-reference", label: "Settings reference", section: "Overview" }] : []),
-    // Editorial (Phase 03, D-342): Calendar, Posts, Pages, Media, Categories, Tags, Comments, Content sources and
-    // Editorial settings, with no sub-pages. The Calendar's badge counts the drafts waiting in its review queue (a panel
-    // of the Calendar page). Authors may open Posts, Pages, Media, Categories, Tags and Comments.
-    ...(isAdmin ? [{ href: "/admin/calendar", label: "Editorial calendar", badge: review, section: "Editorial" }] : []),
+    // Editorial (Phase 03, D-342): Calendar, Posts, Pages, Media, Categories, Tags, Comments and Editorial settings,
+    // with their own pages as sub-entries again since D-446. The Calendar's badge counts the drafts waiting in its review
+    // queue (a panel of the Calendar page). Authors may open Posts, Pages, Media (and their sub-pages), Categories, Tags
+    // and Comments.
+    ...(isAdmin
+      ? [
+          { href: "/admin/calendar", label: "Editorial calendar", badge: review, section: "Editorial" },
+          // The Calendar's panels as sub-entries (D-446, the owner's ask of 2026-12-18): each opens the Calendar on that panel.
+          ...CALENDAR_MENU_PANELS.map(([panel, label]) => ({ href: calendarPanelHref(panel), label: `Calendar: ${label}`, section: "Editorial" })),
+        ]
+      : []),
+    // Posts and Media with their own pages under them (D-319, back since D-446): authors may open each of them too.
     { href: "/admin/posts", label: "Posts", section: "Editorial" },
+    { href: "/admin/posts/seo", label: "Bulk SEO editing", section: "Editorial" },
     { href: "/admin/pages", label: "Pages", section: "Editorial" },
     { href: "/admin/media", label: "Media", section: "Editorial" },
+    { href: "/admin/media/alt-text", label: "Alt text suggestions", section: "Editorial" },
+    { href: "/admin/media/generate", label: "Generate media", section: "Editorial" },
+    { href: "/admin/media/generate/history", label: "Media generation history", section: "Editorial" },
     { href: "/admin/categories", label: "Categories", section: "Editorial" },
     { href: "/admin/tags", label: "Tags", section: "Editorial" },
     { href: "/admin/comments", label: "Comments", badge: comments.pending + comments.reported, section: "Editorial" },
-    // The Library's sources are the SEO agent's (their layout's ModuleGate), so the entry is left out while it is not
-    // set up. Topic categories and the writing and image profiles are opened from Editorial settings.
-    ...(isAdmin ? (seoAgent ? [{ href: "/admin/content/sources", label: "Content sources", section: "Editorial" }] : []) : []),
+    // The Library's record pages are the SEO agent's (their layout's ModuleGate), so they are left out while it is not
+    // set up; they are Editorial settings' sub-entries (D-319, again since D-446).
+    ...(isAdmin
+      ? (seoAgent
+          ? [
+              { href: "/admin/content/sources", label: "Content sources", section: "Editorial" },
+              { href: "/admin/content/topics", label: "Topic categories", section: "Editorial" },
+              { href: "/admin/content/profiles", label: "Writing & image profiles", section: "Editorial" },
+            ]
+          : [])
+      : []),
     ...(isAdmin
       ? [
           { href: "/admin/calendar/settings", label: "Editorial settings", section: "Editorial" },
+          // Editorial settings' Discovery, Writing and Publishing sections as its sub-entries (D-446).
+          ...EDITORIAL_SETTINGS_MENU_SECTIONS.map(([section, label]) => ({ href: editorialSettingsSectionHref(section), label: `${label} settings`, section: "Editorial" })),
           // Messages and Bookings (Administration since Phase 03), with their filters.
           { href: "/admin/messages", label: "Messages", badge: unread?.n, section: "Administration" },
           ...MESSAGE_VIEWS.map(([status, label]) => ({ href: `/admin/messages?status=${status}`, label: `Messages: ${label}`, section: "Administration" })),
